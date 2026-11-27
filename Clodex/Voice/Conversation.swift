@@ -313,7 +313,7 @@ final class Conversation: ObservableObject {
         systemRequest?.endAudio(); systemRequest = nil
         system = nil
         Speaker.shared.stop()
-        Cues.shared.taken()
+        Cues.shared.stopped()
         armUnload()
         Log.info("conversation", "stop", ["reason": reason, "s": Int(Date().timeIntervalSince(startedAt))])
     }
