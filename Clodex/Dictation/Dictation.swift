@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import AVFoundation
+import SwiftUI
 
 /// Dictation by Clodex (owner 27.11.2026: a choice between macOS dictation and a local model on this Mac).
 /// Off, or on with «macOS dictation» chosen: Clodex catches nothing, keeps no model, the system's dictation works.
@@ -128,6 +129,7 @@ final class Dictation: ObservableObject {
     func stop(_ reason: String) {
         guard recording else { return }
         Speaker.shared.stopListening("dictation")
+        DictationSubtitle.hide()
         recording = false
         quietStop?.cancel()
         // a phrase still going on ends by the pause: silence after it
@@ -166,7 +168,10 @@ final class Dictation: ObservableObject {
             let started = Date()
             do {
                 let s = try OnnxSpeech(model)
-                s.onPhrase = { [weak self] phrase in self?.phrase(phrase) }
+                s.onPhrase = { [weak self] phrase in DispatchQueue.main.async { DictationSubtitle.hide() }; self?.phrase(phrase) }
+                // the phrase being said, by the pointer, as macOS's dictation shows it (owner 28.11.2026); the final
+                // phrase is pasted as before
+                s.onPartial = { [weak self] text in DispatchQueue.main.async { if self?.recording == true { DictationSubtitle.show(text) } } }
                 speech = s
                 speechId = model.id
                 s.feed(waiting)
@@ -398,5 +403,54 @@ enum Memory {
             $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
         }
         return result == KERN_SUCCESS ? Int(info.phys_footprint / 1_000_000) : -1
+    }
+}
+
+/// The dictation's phrase being said, in a small glass bubble by the mouse pointer that follows it and takes no clicks
+/// (owner 28.11.2026: macOS's own dictation shows the words as they come; ours showed only the final phrase).
+enum DictationSubtitle {
+    private static var panel: NSPanel?
+    private static var host: NSHostingView<AnyView>?
+    private static var follow: Timer?
+
+    static func show(_ text: String) {
+        let p = panel ?? {
+            let p = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 200, height: 40), styleMask: [.borderless, .nonactivatingPanel],
+                            backing: .buffered, defer: false)
+            p.level = .popUpMenu
+            p.isOpaque = false
+            p.backgroundColor = .clear
+            p.hasShadow = false
+            p.ignoresMouseEvents = true
+            p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+            panel = p
+            return p
+        }()
+        let view = AnyView(
+            Text(text).font(.system(size: 13)).foregroundStyle(BubbleColor.accent).lineLimit(2).truncationMode(.head)
+                .frame(maxWidth: 420, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 10).padding(.vertical, 6)
+                .glassBubble(radius: 10, tint: BubbleColor.clodexTint, bar: BubbleColor.cyan)
+                .padding(8).environment(\.colorScheme, .light))
+        if let host { host.rootView = view } else { let h = NSHostingView(rootView: view); host = h; p.contentView = h }
+        p.setContentSize(host?.fittingSize ?? NSSize(width: 200, height: 40))
+        place(p)
+        p.orderFrontRegardless()
+        if follow == nil { follow = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { _ in if let panel { place(panel) } } }
+    }
+
+    /// Below and right of the pointer, clear of its arrow, kept on the screen.
+    private static func place(_ p: NSPanel) {
+        let mouse = NSEvent.mouseLocation
+        let area = NSScreen.screens.first { $0.frame.contains(mouse) }?.visibleFrame ?? .infinite
+        let x = min(mouse.x + 14, area.maxX - p.frame.width)
+        let y = max(mouse.y - p.frame.height - 12, area.minY)
+        p.setFrameOrigin(NSPoint(x: x, y: y))
+    }
+
+    static func hide() {
+        follow?.invalidate()
+        follow = nil
+        panel?.orderOut(nil)
     }
 }
