@@ -5,8 +5,9 @@ import SwiftUI
 /// The floating button, the subtitles bubble, the conversation above the button and the menu bubbles (owner 27.11.2026,
 /// as the assistant's on the iPhone: Resources/ui/menu.md, screen.md). Each is a small borderless panel over all windows and on
 /// every desktop, never taking the focus from the app the owner works in.
-/// - Button: the app's icon. Right click — start or stop a conversation; left click — the menu bubbles; drag — move it
-///   (the place is kept); the small × hides it (Settings → General or the menu bar brings it back).
+/// - Button: the app's icon. A click starts or stops a conversation; a right click opens the menu bubbles; drag — move
+///   it (the place is kept); the small ×, shown while the pointer is over the button, hides it (Settings → General or
+///   the menu bar brings it back). Resting the pointer on it shows a hint of what the clicks do.
 /// - Bubble: level with the button and exactly its height, it grows only sideways; two lines at most, the end of what
 ///   is said (subtitles). A hint names the first stop word; Correct and Send are icons that show their names on hover.
 /// - Conversation: the last messages above the button while a conversation is on (the menu's chat bubble hides it).
@@ -63,8 +64,10 @@ final class FloatingUI {
         let side = Self.SIZE + 16   // room for the × and the shadow
         let p = Self.panel(NSSize(width: side, height: side))
         let view = ButtonView(frame: NSRect(x: 0, y: 0, width: side, height: side))
-        view.onLeft = { [weak self] in self?.toggleMenu() }
-        view.onRight = { Conversation.shared.toggle() }
+        // owner 27.11.2026: a click starts or stops the conversation, a right click opens the menu
+        view.onLeft = { [weak self] in self?.hideHint(); Conversation.shared.toggle() }
+        view.onRight = { [weak self] in self?.hideHint(); self?.toggleMenu() }
+        view.onHover = { [weak self] inside in inside ? self?.armHint() : self?.hideHint() }
         view.onClose = { Settings.shared.floatingButton = false; Log.info("floating", "button hidden by its ×") }
         view.onMoved = { [weak self] in
             guard let self, let frame = self.button?.frame else { return }
@@ -137,16 +140,18 @@ final class FloatingUI {
 
     private func openMenu() {
         guard let c = circle else { return }
-        let items: [(String, String, CGFloat, CGFloat, () -> Void)] = [
-            ("gearshape", "Settings", 10, 70, { Delegate.showMain() }),
+        // the assistant's MenuLayout defaults (Menu/MenuLayout.swift on the iPhone): settings 52 pt at (10, 70), dialog 46 at
+        // (66, 46); with the default sizes its layout puts them exactly at these anchors
+        let items: [(String, String, CGFloat, CGFloat, CGFloat, () -> Void)] = [
+            ("gearshape.fill", "Settings", 52, 10, 70, { Delegate.showMain() }),
             (showsHistory ? "bubble.left.and.bubble.right.fill" : "bubble.left.and.bubble.right",
-             showsHistory ? "Hide the conversation" : "Show the conversation", 66, 46,
+             showsHistory ? "Hide the conversation" : "Show the conversation", 46, 66, 46,
              { [weak self] in self?.showsHistory.toggle(); self?.layout() }),
         ]
-        for (symbol, title, dx, dy, action) in items {
-            let side: CGFloat = 48 + 12
+        for (symbol, title, size, dx, dy, action) in items {
+            let side: CGFloat = size + 24   // room for the shadow
             let p = Self.panel(NSSize(width: side, height: side))
-            let host = NSHostingView(rootView: MenuBubble(symbol: symbol, title: title) { [weak self] in
+            let host = NSHostingView(rootView: MenuBubble(symbol: symbol, title: title, size: size) { [weak self] in
                 self?.closeMenu(); action()
             })
             p.contentView = host
@@ -160,6 +165,37 @@ final class FloatingUI {
         let item = DispatchWorkItem { [weak self] in self?.closeMenu() }
         menuClose = item
         DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: item)
+    }
+
+    // MARK: the hint
+
+    private var hint: NSPanel?
+    private var hintTimer: DispatchWorkItem?
+
+    private func armHint() {
+        hintTimer?.cancel()
+        let item = DispatchWorkItem { [weak self] in self?.showHint() }
+        hintTimer = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7, execute: item)
+    }
+
+    private func showHint() {
+        guard let c = circle, menu.isEmpty else { return }
+        if hint == nil {
+            let p = Self.panel(NSSize(width: 260, height: 80))
+            p.contentView = NSHostingView(rootView: HintView())
+            p.ignoresMouseEvents = true
+            hint = p
+        }
+        guard let hint, let size = hint.contentView?.fittingSize else { return }
+        let x = onRightHalf ? c.maxX - size.width : c.minX
+        hint.setFrame(NSRect(origin: NSPoint(x: x, y: c.maxY + 6), size: size), display: true)
+        hint.orderFrontRegardless()
+    }
+
+    func hideHint() {
+        hintTimer?.cancel()
+        hint?.orderOut(nil)
     }
 
     private func closeMenu() {
@@ -176,6 +212,7 @@ final class ButtonView: NSView {
     var onRight: (() -> Void)?
     var onClose: (() -> Void)?
     var onMoved: (() -> Void)?
+    var onHover: ((Bool) -> Void)?
     var active = false { didSet { if active != oldValue { needsDisplay = true } } }
     private var downAt: NSPoint?
     private var moved = false
@@ -194,15 +231,15 @@ final class ButtonView: NSView {
         addSubview(close)
         addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
                                        owner: self, userInfo: nil))
-        toolTip = "Clodex — right click: conversation, left click: menu, drag: move"
+        // the hint is FloatingUI's HintView: a tool tip does not show while another app is active
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
     @objc private func closeClicked() { onClose?() }
 
-    override func mouseEntered(with event: NSEvent) { close.isHidden = false }
-    override func mouseExited(with event: NSEvent) { close.isHidden = true }
+    override func mouseEntered(with event: NSEvent) { close.isHidden = false; onHover?(true) }
+    override func mouseExited(with event: NSEvent) { close.isHidden = true; onHover?(false) }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
@@ -230,6 +267,7 @@ final class ButtonView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        onHover?(false)
         downAt = NSEvent.mouseLocation
         moved = false
     }
@@ -365,21 +403,47 @@ struct HistoryView: View {
     }
 }
 
-/// A round menu bubble.
+/// A round menu bubble, as the assistant's: dark and half transparent with a thin light ring and a white symbol (its
+/// AssistantButton.round: black at 115/255, a white border at 90/255, the symbol size / 2.6); it grows out of the button.
 struct MenuBubble: View {
     let symbol: String
     let title: String
+    let size: CGFloat
     let action: () -> Void
+    @State private var shown = false
+    @State private var hover = false
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 19, weight: .medium)).foregroundStyle(Color.indigo)
-                .frame(width: 48, height: 48)
-                .background(Circle().fill(.white).shadow(color: .black.opacity(0.35), radius: 5, y: 2))
+            Image(systemName: symbol).font(.system(size: size / 2.6)).foregroundStyle(.white)
+                .frame(width: size, height: size)
+                .background(Circle().fill(Color.black.opacity(hover ? 0.6 : 115.0 / 255)))
+                .overlay(Circle().stroke(Color.white.opacity(hover ? 0.9 : 90.0 / 255), lineWidth: 1))
+                .shadow(color: .black.opacity(0.3), radius: 4, y: 2)
         }
         .buttonStyle(.plain)
         .help(title)
-        .padding(6)
-        .environment(\.colorScheme, .light)
+        .scaleEffect(shown ? 1 : 0.3)
+        .opacity(shown ? 1 : 0)
+        .onAppear { withAnimation(.easeOut(duration: 0.2)) { shown = true } }
+        .onHover { hover = $0 }
+        .padding(12)
+    }
+}
+
+/// What the button's clicks do, shown while the pointer rests on it.
+struct HintView: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text("Click — start or stop a conversation")
+            Text("Right click — menu")
+            Text("Drag — move · × — hide the button")
+        }
+        .font(.system(size: 11.5))
+        .foregroundStyle(.white)
+        .padding(.horizontal, 10).padding(.vertical, 7)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.75)))
+        .padding(4)
+        .fixedSize()
     }
 }
