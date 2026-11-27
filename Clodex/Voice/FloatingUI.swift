@@ -734,8 +734,8 @@ struct BubbleView: View {
                         .font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
                         .frame(width: width(talk.pending + talk.partial), alignment: .leading)
                 case .thinking:
-                    Text(talk.history.last { $0.who == .me }?.text ?? "").font(.system(size: 14)).lineLimit(2).truncationMode(.head)
-                        .frame(width: width(talk.history.last { $0.who == .me }?.text ?? ""), alignment: .leading)
+                    Text(talk.asked).font(.system(size: 14)).lineLimit(2).truncationMode(.head)
+                        .frame(width: width(talk.asked), alignment: .leading)
                     Text("thinking…").font(.system(size: 10.5)).foregroundStyle(.secondary)
                 case .speaking:
                     Text(talk.reply).font(.system(size: 14)).lineLimit(2).truncationMode(.head)

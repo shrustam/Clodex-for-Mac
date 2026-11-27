@@ -101,6 +101,9 @@ final class Conversation: ObservableObject {
     var canCorrect: Bool { corrector != nil && !pending.isEmpty }
     /// The corrector works on the draft (the Correct button spins).
     @Published private(set) var correcting = false
+    /// The request being sent: the bubble shows it while Clodex thinks, from the stop word on (owner 28.11.2026: the
+    /// previous request showed while auto-correct ran, then changed).
+    @Published private(set) var asked = ""
     private var correction = 0      // a cancelled correction's answer is dropped
 
     /// The greeting is being said: clicks wait for it (owner 27.11.2026: a second click cut it off unheard).
@@ -328,6 +331,7 @@ final class Conversation: ObservableObject {
             return
         }
         if Settings.shared.autoCorrect, beforeCorrection == nil, let corrector {
+            asked = text
             state = .thinking
             reply = ""
             corrector(text) { [weak self] fixed in
@@ -341,6 +345,7 @@ final class Conversation: ObservableObject {
     private func dispatch(_ text: String) {
         pending = ""; partial = ""; beforeCorrection = nil; selection = nil
         lastRequest = text
+        asked = text
         let pictures = images.compactMap { Clipboard.png($0, maxSide: 1600) }
         images = []
         if !pictures.isEmpty { add(Message(who: .tool, text: "🖼 " + (pictures.count == 1 ? "a picture" : "\(pictures.count) pictures"))) }
