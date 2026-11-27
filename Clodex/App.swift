@@ -70,6 +70,16 @@ final class Delegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Extensions.all.forEach { $0.start() }
+        Busy.shared.start()
+        // a conversation that was on before a restart (a build, an update) comes back by itself
+        let resume = UserDefaults.standard.double(forKey: "resume_conversation")
+        UserDefaults.standard.removeObject(forKey: "resume_conversation")
+        if resume > 0, Date().timeIntervalSince1970 - resume < 300 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                AppLog.write("conversation resumed after the restart")
+                Conversation.shared.start()
+            }
+        }
         FloatingUI.shared.apply()
         Brain.shared.attach()
         Updater.shared.start()
@@ -105,6 +115,8 @@ final class Delegate: NSObject, NSApplicationDelegate {
             .joined(separator: ", "))
     }
     func applicationWillTerminate(_ notification: Notification) {
+        if Conversation.shared.active { UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "resume_conversation") }
+        Busy.shared.clear()
         Dictation.shared.quit()
         Conversation.shared.stop("quit")
         Brain.shared.codex.stopAll()
