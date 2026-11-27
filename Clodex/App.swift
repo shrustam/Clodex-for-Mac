@@ -288,6 +288,17 @@ struct GeneralView: View {
 
     var body: some View {
         Form {
+            // owner 28.11.2026: Start at login at the top, the permissions next (moved from Speech)
+            Section("Mac") {
+                Toggle("Start at login", isOn: $startAtLogin)
+                    .onChange(of: startAtLogin) { _, on in
+                        do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } }
+                        catch { startAtLogin = SMAppService.mainApp.status == .enabled }
+                    }
+                Text("To remove Clodex, move it from Applications to the Trash: it leaves the login items, signs out of Claude and ChatGPT and quits. Settings and downloaded models in ~/Library/Application Support/Clodex stay.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            PermissionsSection()
             ForEach(Array(Extensions.all.enumerated()), id: \.offset) { _, e in
                 if let section = e.generalSection { section }
             }
@@ -298,15 +309,6 @@ struct GeneralView: View {
             }
             Section("Updates") {
                 UpdatesRow()
-            }
-            Section("Mac") {
-                Toggle("Start at login", isOn: $startAtLogin)
-                    .onChange(of: startAtLogin) { _, on in
-                        do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } }
-                        catch { startAtLogin = SMAppService.mainApp.status == .enabled }
-                    }
-                Text("To remove Clodex, move it from Applications to the Trash: it leaves the login items, signs out of Claude and ChatGPT and quits. Settings and downloaded models in ~/Library/Application Support/Clodex stay.")
-                    .font(.caption).foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)

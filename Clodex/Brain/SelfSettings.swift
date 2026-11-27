@@ -36,8 +36,6 @@ enum SelfSettings {
                  get: { s.metronome }, set: { s.metronome = try bool($0); return s.metronome }),
             Item(id: "auto_correct", label: "Correct every request before sending", confirm: false,
                  get: { s.autoCorrect }, set: { s.autoCorrect = try bool($0); return s.autoCorrect }),
-            Item(id: "corrector_model", label: "The corrector's model (empty: the provider's light one)", confirm: false,
-                 get: { s.correctorModel }, set: { s.correctorModel = "\($0)"; return s.correctorModel }),
             Item(id: "corrector_prompt", label: "The corrector's prompt, rewritten whole", confirm: false,
                  get: { Corrector.prompt }, set: { try "\($0)".write(to: Corrector.url, atomically: true, encoding: .utf8); return Corrector.prompt }),
             Item(id: "strength", label: "Model strength: economy, standard or premium (a ceiling)", confirm: false,

@@ -14,12 +14,8 @@ struct DictationView: View {
     @State private var link = ""
     @State private var askDelete: SpeechModel?
     @State private var more = false
-    @State private var microphone = AVCaptureDevice.authorizationStatus(for: .audio)
-    @State private var accessibility = AXIsProcessTrusted()
     private let refresh = NotificationCenter.default.publisher(for: SpeechStore.changed)
     private let downloads = NotificationCenter.default.publisher(for: ModelDownloads.changed)
-    private let trust = DistributedNotificationCenter.default().publisher(for: .init("com.apple.accessibility.api"))
-    private let active = NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
     static var DEFAULT: String { Defaults.speechModel }   // offered first: the system language's model (Defaults)
 
     var body: some View {
@@ -65,19 +61,6 @@ struct DictationView: View {
                         }
                 }
             }
-            if dictation.enabled {
-                Section("Permissions") {
-                    permission("Microphone", ok: microphone == .authorized,
-                               state: microphone == .authorized ? "allowed" : microphone == .notDetermined ? "not asked yet" : "not allowed",
-                               pane: "Privacy_Microphone",
-                               ask: microphone == .notDetermined ? { AVCaptureDevice.requestAccess(for: .audio) { _ in recheck() } } : nil)
-                    permission("Accessibility", ok: accessibility, state: accessibility ? "allowed" : "not allowed",
-                               pane: "Privacy_Accessibility", ask: nil)
-                    Text("Accessibility lets Clodex catch 🎤 and paste with ⌘V; the microphone is used only while you dictate. "
-                         + "In password fields and with Secure Keyboard Entry (Terminal) macOS hides the keys: 🎤 starts macOS dictation there.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-            }
             VoiceSection()
             // owner 27.11.2026: the licenses of what is in use only — a downloaded recognizer's model, a Piper voice
             // (macOS's own recognizer and voices need none here)
@@ -93,9 +76,7 @@ struct DictationView: View {
         .onReceive(refresh) { _ in tick += 1; pickModel() }
         .onChange(of: dictation.enabled) { _, _ in pickModel() }
         .onReceive(downloads) { _ in tick += 1 }
-        .onReceive(trust) { _ in DispatchQueue.main.asyncAfter(deadline: .now() + 1) { recheck() } }
-        .onReceive(active) { _ in recheck() }
-        .onAppear { recheck(); pickModel() }
+        .onAppear { pickModel() }
         .alert(item: Binding(get: { askDelete.map { Identified(model: $0) } }, set: { askDelete = $0?.model })) { item in
             Alert(title: Text("Delete \(item.model.name)?"), message: Text("Its files are removed from this Mac."),
                   primaryButton: .destructive(Text("Delete")) { SpeechStore.delete(item.model) }, secondaryButton: .cancel())
@@ -139,14 +120,6 @@ struct DictationView: View {
         guard dictation.enabled, SpeechStore.chosen().builtIn else { return }
         let models = SpeechStore.downloaded()
         if let m = models.first(where: { $0.id == Self.DEFAULT }) ?? models.first { SpeechStore.choose(m.id) }
-    }
-
-    private func recheck() {
-        DispatchQueue.main.async {
-            microphone = AVCaptureDevice.authorizationStatus(for: .audio)
-            accessibility = AXIsProcessTrusted()
-            Dictation.shared.apply()
-        }
     }
 
     private struct Identified: Identifiable { let model: SpeechModel; var id: String { model.id } }
@@ -214,19 +187,6 @@ struct DictationView: View {
             VStack(alignment: .leading, spacing: 2) {
                 if ModelDownloads.shared.busy(key) && p.total > 0 { ProgressView(value: Double(p.done), total: Double(max(p.total, 1))) }
                 Text(p.text).font(.caption).foregroundStyle(p.failed ? .red : .secondary)
-            }
-        }
-    }
-
-    private func permission(_ name: String, ok: Bool, state: String, pane: String, ask: (() -> Void)?) -> some View {
-        HStack {
-            Image(systemName: ok ? "checkmark.circle.fill" : "exclamationmark.circle").foregroundStyle(ok ? .green : .orange)
-            Text(name)
-            Text(state).foregroundStyle(.secondary)
-            Spacer()
-            if let ask, !ok { Button("Ask…", action: ask) }
-            Button("Open Settings…") {
-                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") { NSWorkspace.shared.open(url) }
             }
         }
     }
@@ -313,5 +273,52 @@ struct VoiceSection: View {
     /// The Listen sample: the greeting in the voice's language.
     static func sample(_ voice: String) -> String {
         Greeting.text(for: VoiceStore.catalog.first { $0.id == voice }?.language ?? Defaults.language)
+    }
+}
+
+/// General → Permissions (owner 28.11.2026: moved from the Speech tab, shown always): the microphone for
+/// conversations and dictation, Accessibility for the keyboard's Shift gestures, 🎤 and pasting.
+struct PermissionsSection: View {
+    @State private var microphone = AVCaptureDevice.authorizationStatus(for: .audio)
+    @State private var accessibility = AXIsProcessTrusted()
+    private let trust = DistributedNotificationCenter.default().publisher(for: .init("com.apple.accessibility.api"))
+    private let active = NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
+
+    var body: some View {
+        Section("Permissions") {
+            permission("Microphone", ok: microphone == .authorized,
+                       state: microphone == .authorized ? "allowed" : microphone == .notDetermined ? "not asked yet" : "not allowed",
+                       pane: "Privacy_Microphone",
+                       ask: microphone == .notDetermined ? { AVCaptureDevice.requestAccess(for: .audio) { _ in recheck() } } : nil)
+            permission("Accessibility", ok: accessibility, state: accessibility ? "allowed" : "not allowed",
+                       pane: "Privacy_Accessibility", ask: nil)
+            Text("The microphone is used only while you talk to Clodex or dictate. Accessibility lets Clodex catch 🎤, paste with ⌘V and use the Shift gestures. "
+                 + "In password fields and with Secure Keyboard Entry (Terminal) macOS hides the keys: 🎤 starts macOS dictation there.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .onReceive(trust) { _ in DispatchQueue.main.asyncAfter(deadline: .now() + 1) { recheck() } }
+        .onReceive(active) { _ in recheck() }
+        .onAppear { recheck() }
+    }
+
+    private func recheck() {
+        DispatchQueue.main.async {
+            microphone = AVCaptureDevice.authorizationStatus(for: .audio)
+            accessibility = AXIsProcessTrusted()
+            Dictation.shared.apply()
+        }
+    }
+
+    private func permission(_ name: String, ok: Bool, state: String, pane: String, ask: (() -> Void)?) -> some View {
+        HStack {
+            Image(systemName: ok ? "checkmark.circle.fill" : "exclamationmark.circle").foregroundStyle(ok ? .green : .orange)
+            Text(name)
+            Text(state).foregroundStyle(.secondary)
+            Spacer()
+            if let ask, !ok { Button("Ask…", action: ask) }
+            Button("Open Settings…") {
+                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") { NSWorkspace.shared.open(url) }
+            }
+        }
     }
 }
