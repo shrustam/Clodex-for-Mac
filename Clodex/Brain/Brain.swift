@@ -45,8 +45,9 @@ final class Brain {
         (Settings → General brings it back). The bubble next to it holds the draft: editable, new speech goes in at \
         the cursor, a stop word ("over" by default, Settings → Speech) or Send sends it, Correct fixes it, Cancel \
         stops a request while you think; a picture pasted into it (⌘V) comes to you with the request, × clears it. Hovering the button shows the last bubble.
-        - Settings → General: the provider (ChatGPT or Claude subscription), the strength template (economy, \
-        standard, premium — a ceiling), fixes by the user's AI agent, the floating button, updates, start at login.
+        - Settings → General: the floating button, updates, start at login.
+        - Settings → AI: the provider (ChatGPT or Claude subscription) with its sign-in, the strength template \
+        (economy, standard, premium — a ceiling), your Assistant Prompt, the user's MCP servers.
         - Settings → Speech: stop words, the metronome while you think, Use Custom Recognizer (a local speech model \
         for conversations and the 🎤 dictation key), Use Custom Synthesis (your Piper voice; off — macOS's voice).
         - Settings → Corrector: correct every request before sending, the corrector's model, its prompt.
@@ -56,7 +57,7 @@ final class Brain {
         selection or the line before the cursor, a spinner by the cursor meanwhile; a Fn tap (off by default, the Keyboard tab) switches the layout at once. While \
         the old keyboard_app.py runs, Clodex's Shift gestures wait.
         - Tools: Codex tasks, the clipboard, messages from other sessions, self-updates from GitHub releases, and the \
-        tools of the user's MCP servers (Settings → MCP): for fresh facts use web_search, for a page web_fetch. A messenger \
+        tools of the user's MCP servers (Settings → AI): for fresh facts use web_search, for a page web_fetch. A messenger \
         server may give you an account of your own and the user's: write from your own (the server's default) unless the \
         user asks to write as himself; call list_accounts when unsure which accounts there are.
         """
@@ -302,7 +303,7 @@ final class Brain {
         let profile = try await Models.profile(for: .dialog)
         if Settings.shared.metronome { Cues.shared.thinkStart() }
         defer { Cues.shared.thinkStop() }
-        // the user's MCP servers (Settings → MCP): web_search and web_fetch instead of paid OpenAI calls (owner 27.11.2026)
+        // the user's MCP servers (Settings → AI): web_search and web_fetch instead of paid OpenAI calls (owner 27.11.2026)
         await McpTools.shared.refresh(taken: Set(Self.TOOLS.compactMap { $0["name"] as? String }))
         let tools = Self.TOOLS + McpTools.shared.forModel()
         for _ in 0..<Self.ROUNDS {
@@ -431,7 +432,7 @@ enum Models {
             let model = job == .corrector && !chosen.isEmpty && chosen.hasPrefix("gpt") ? chosen : "gpt-6.1-terra"
             return AiProfile(provider: .chatgpt_subscription, model: model, effort: "low", base: ChatGptSignIn.RESOURCE, key: token)
         default:
-            throw ModelApi.ServiceError(description: "Clodex talks through the ChatGPT subscription for now: sign in to ChatGPT in Settings → General.",
+            throw ModelApi.ServiceError(description: "Clodex talks through the ChatGPT subscription for now: sign in to ChatGPT in Settings → AI.",
                                         body: "", code: 400)
         }
     }

@@ -179,11 +179,11 @@ struct MainView: View {
     var body: some View {
         TabView(selection: $tab) {
             GeneralView().tabItem { Label("General", systemImage: "gearshape") }.tag("General")
+            AIView().tabItem { Label("AI", systemImage: "sparkles") }.tag("AI")
             DictationView().tabItem { Label("Speech", systemImage: "mic") }.tag("Speech")
             CorrectorView().tabItem { Label("Corrector", systemImage: "wand.and.stars") }.tag("Corrector")
             KeyboardView().tabItem { Label("Keyboard", systemImage: "keyboard") }.tag("Keyboard")
             ExecutorsView().tabItem { Label("Executors", systemImage: "person.2") }.tag("Executors")
-            McpView().tabItem { Label("MCP", systemImage: "puzzlepiece.extension") }.tag("MCP")
             ForEach(Array(Extensions.tabs.enumerated()), id: \.offset) { _, tab in
                 tab.view.tabItem { Label(tab.title, systemImage: tab.systemImage) }.tag(tab.title)
             }
@@ -193,7 +193,8 @@ struct MainView: View {
     }
 }
 
-struct GeneralView: View {
+/// Settings → AI (owner 28.11.2026): the provider with its account and strength, the Assistant Prompt, the MCP servers.
+struct AIView: View {
     @EnvironmentObject var settings: Settings
     @EnvironmentObject var claude: ClaudeSignIn
     @State private var chatgptAccount = ChatGptSignIn.shared.account
@@ -201,15 +202,68 @@ struct GeneralView: View {
     @State private var code = ""
     @State private var pastedToken = ""
     @State private var tokenError: String?
-    @State private var startAtLogin = SMAppService.mainApp.status == .enabled
 
     var body: some View {
         Form {
+            // owner 28.11.2026: the provider and its account in one section
             Section("Provider") {
                 Picker("AI", selection: $settings.provider) {
                     ForEach(Settings.providers, id: \.0) { Text($0.1).tag($0.0) }
                 }
                 .pickerStyle(.segmented)
+                if settings.provider == "claude_subscription" {
+                    Group {
+                        if claude.signedIn && !claude.running {
+                            HStack { Text("Signed in (long-lived token)"); Spacer(); Button("Sign out") { claude.signOut(); apply() } }
+                        } else if claude.running {
+                            Text("Finish signing in in the browser. If Claude shows a code, paste it here.").font(.callout)
+                            HStack {
+                                TextField("Code", text: $code)
+                                Button("Send") { claude.send(code: code); code = "" }
+                                Button("Cancel") { claude.cancel() }
+                            }
+                            ScrollView { Text(claude.output).font(.system(.caption, design: .monospaced)).frame(maxWidth: .infinity, alignment: .leading) }
+                                .frame(height: 110)
+                        } else {
+                            HStack {
+                                Button("Sign in to Claude…") { claude.start { _ in apply() } }
+                                if let f = claude.failure { Text(f).foregroundStyle(.red).lineLimit(3) }
+                            }
+                        }
+                        if !claude.signedIn {
+                            // owner 27.11.2026: the field looked broken — a label above, the field alone, Save only with text
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("Or paste the token that `claude setup-token` printed in Terminal:").font(.callout)
+                                HStack {
+                                    SecureField("", text: $pastedToken, prompt: Text("sk-ant-oat01-…"))
+                                        .labelsHidden().textFieldStyle(.roundedBorder)
+                                        .onChange(of: pastedToken) { _, _ in tokenError = nil }
+                                    Button("Save") { tokenError = claude.save(token: pastedToken); pastedToken = ""; apply() }
+                                        .disabled(pastedToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                                }
+                                if let e = tokenError { Text(e).foregroundStyle(.red).font(.caption) }
+                            }
+                        }
+                    }
+                } else {
+                    Group {
+                        if let account = chatgptAccount {
+                            HStack { Text(account); Spacer()
+                                Button("Sign out") { ChatGptSignIn.shared.signOut(); chatgptAccount = nil; apply() } }
+                        } else {
+                            HStack {
+                                Button("Sign in to ChatGPT…") {
+                                    ChatGptSignIn.shared.start(from: NSApp.keyWindow) { reason in
+                                        chatgptError = reason
+                                        chatgptAccount = ChatGptSignIn.shared.account
+                                        apply()
+                                    }
+                                }
+                                if let e = chatgptError { Text(e).foregroundStyle(.red).lineLimit(2) }
+                            }
+                        }
+                    }
+                }
                 Picker("Strength", selection: $settings.template) {
                     ForEach(Settings.templates, id: \.0) { Text($0.1).tag($0.0) }
                 }
@@ -217,63 +271,26 @@ struct GeneralView: View {
                 Text("The template is a ceiling: Clodex picks the model and its effort for each job, up to it.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            if settings.provider == "claude_subscription" {
-                Section("Claude") {
-                    if claude.signedIn && !claude.running {
-                        HStack { Text("Signed in (long-lived token)"); Spacer(); Button("Sign out") { claude.signOut(); apply() } }
-                    } else if claude.running {
-                        Text("Finish signing in in the browser. If Claude shows a code, paste it here.").font(.callout)
-                        HStack {
-                            TextField("Code", text: $code)
-                            Button("Send") { claude.send(code: code); code = "" }
-                            Button("Cancel") { claude.cancel() }
-                        }
-                        ScrollView { Text(claude.output).font(.system(.caption, design: .monospaced)).frame(maxWidth: .infinity, alignment: .leading) }
-                            .frame(height: 110)
-                    } else {
-                        HStack {
-                            Button("Sign in to Claude…") { claude.start { _ in apply() } }
-                            if let f = claude.failure { Text(f).foregroundStyle(.red).lineLimit(3) }
-                        }
-                    }
-                    if !claude.signedIn {
-                        // owner 27.11.2026: the field looked broken — a label above, the field alone, Save only with text
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("Or paste the token that `claude setup-token` printed in Terminal:").font(.callout)
-                            HStack {
-                                SecureField("", text: $pastedToken, prompt: Text("sk-ant-oat01-…"))
-                                    .labelsHidden().textFieldStyle(.roundedBorder)
-                                    .onChange(of: pastedToken) { _, _ in tokenError = nil }
-                                Button("Save") { tokenError = claude.save(token: pastedToken); pastedToken = ""; apply() }
-                                    .disabled(pastedToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                            }
-                            if let e = tokenError { Text(e).foregroundStyle(.red).font(.caption) }
-                        }
-                    }
-                }
-            } else {
-                Section("ChatGPT (Codex)") {
-                    if let account = chatgptAccount {
-                        HStack { Text(account); Spacer()
-                            Button("Sign out") { ChatGptSignIn.shared.signOut(); chatgptAccount = nil; apply() } }
-                    } else {
-                        HStack {
-                            Button("Sign in to ChatGPT…") {
-                                ChatGptSignIn.shared.start(from: NSApp.keyWindow) { reason in
-                                    chatgptError = reason
-                                    chatgptAccount = ChatGptSignIn.shared.account
-                                    apply()
-                                }
-                            }
-                            if let e = chatgptError { Text(e).foregroundStyle(.red).lineLimit(2) }
-                        }
-                    }
-                }
-            }
+            AssistantPromptSection()
+            McpSections()
+        }
+        .formStyle(.grouped)
+        .onChange(of: settings.provider) { _, _ in apply() }
+        .onChange(of: settings.template) { _, _ in apply() }
+    }
+
+    private func apply() { Extensions.settingsChanged() }
+}
+
+struct GeneralView: View {
+    @EnvironmentObject var settings: Settings
+    @State private var startAtLogin = SMAppService.mainApp.status == .enabled
+
+    var body: some View {
+        Form {
             ForEach(Array(Extensions.all.enumerated()), id: \.offset) { _, e in
                 if let section = e.generalSection { section }
             }
-            AssistantPromptSection()
             Section("Floating button") {
                 Toggle("Show the button on the desktop", isOn: $settings.floatingButton)
                 Text("Right click: start or stop a conversation. Left click: menu. Drag it anywhere.")
@@ -294,11 +311,7 @@ struct GeneralView: View {
         }
         .formStyle(.grouped)
         .textSelection(.enabled)   // owner 27.11.2026: settings texts can be selected and copied
-        .onChange(of: settings.provider) { _, _ in apply() }
-        .onChange(of: settings.template) { _, _ in apply() }
     }
-
-    private func apply() { Extensions.settingsChanged() }
 }
 
 /// A short journal of the app itself (launch, window, dictation): ~/Library/Logs/Clodex/app.log; an extension may keep

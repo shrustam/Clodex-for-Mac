@@ -127,7 +127,7 @@ enum SelfSettings {
 }
 
 /// The Assistant Prompt (the assistant's and the phone app's): the user's standing instructions to Clodex's model, kept in
-/// Application Support/Clodex/assistant.md, edited in Settings → General or rewritten whole by the model on request.
+/// Application Support/Clodex/assistant.md, edited in Settings → AI or rewritten whole by the model on request.
 enum AssistantPrompt {
     static let MAX = 8000
     static var url: URL { Paths.root.appendingPathComponent("assistant.md") }
@@ -142,7 +142,7 @@ enum AssistantPrompt {
 }
 
 
-/// Settings → General → Assistant Prompt (owner 28.11.2026: «I don't see the assistant prompt in the settings»): the
+/// Settings → AI → Assistant Prompt (owner 28.11.2026: «I don't see the assistant prompt in the settings»): the
 /// user's standing instructions to Clodex, which Clodex also rewrites on request; saved as typed.
 struct AssistantPromptSection: View {
     @State private var text = AssistantPrompt.text
