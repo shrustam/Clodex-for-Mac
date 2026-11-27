@@ -1,22 +1,29 @@
 # Clodex for Mac
 
 A menu bar app for macOS that is growing into a voice secretary for Claude and Codex: you talk, it shows what it
-hears as subtitles, passes your requests to Codex (and later to Claude sessions) and tells you the results in a
-sentence or two.
+hears as subtitles, passes your requests to your Claude and Codex sessions and tells you the results in a sentence
+or two.
 
 What works today:
 
-- a floating button over all windows: click — start or stop a conversation, right click — menu, drag — move;
-- live subtitles of what you say, recognized on the Mac by a local speech model (GigaAM, Parakeet and others);
-- stop words: say «over» at the end of a phrase (or press Send) and Clodex gets it;
-- Clodex's replies (through your ChatGPT subscription), the Correct button (a small model fixes recognition
-  mistakes), tasks for the Codex agent, reading what you copied (text or a picture);
-- dictation: the 🎤 key types what you say into any app; in the bubble, speech replaces the selected text, as macOS's
-  own dictation does;
-- executors: which AI agent session leads the work in which folders; every new Claude and Codex session is told;
-- the keyboard: the right Shift twice retypes the selected text, or the last word before the cursor, in your other keyboard
-  layout and switches to it (any pair of layouts: macOS says what each key types); the left Shift twice has the
-  corrector fix the selection or the line before the cursor.
+- a floating button over all windows: right click — start or stop a conversation, click — menu, drag — move;
+- live subtitles of what you say, recognized on the Mac by macOS or by a local speech model (GigaAM, Parakeet and
+  others); a stop word at the end of a phrase («over» by default, or press Send) sends it to Clodex;
+- talking over Clodex: macOS's echo cancellation lets you interrupt him; his own voice is never taken for yours;
+- Clodex's replies through your ChatGPT subscription, said by whole sentences; the conversation's context survives a
+  restart and is compacted into a summary when it grows long;
+- the bubble: an editable draft (⌘V pastes a picture, which goes with the request), Correct — a small model fixes
+  recognition mistakes, by hand or before every request;
+- tools for Clodex's model: your MCP servers (web search and pages in full, the rest through one call), what you
+  copied, tasks for your Claude and Codex sessions — each project's tasks to the session that leads it;
+- Clodex changes his own settings when you ask him, and keeps your standing instructions (the Assistant Prompt);
+- dictation: the 🎤 key or macOS's own dictation shortcut types what you say into any app, the phrase being said
+  shows by the pointer;
+- the keyboard: the right Shift twice retypes the selected text, or the last word before the cursor, in your other
+  keyboard layout and switches to it (any pair of layouts); the left Shift twice has the corrector fix the selection
+  or the line before the cursor; a Fn tap can switch the layout at once;
+- executors: which AI agent session leads the work in which folders; every new Claude and Codex session can be told;
+- the voice reads numbers, dates, money and abbreviations («MCP», «USB») as people say them.
 
 Not yet: Claude as Clodex's own model (only the ChatGPT subscription for now), the Chats and Tasks windows. Clodex's
 own Piper voice needs the pronunciation packs, not yet published: until then it speaks with macOS's own voice.
@@ -26,8 +33,8 @@ own Piper voice needs the pronunciation packs, not yet published: until then it 
 These steps are written so that an AI agent (Claude Code, Codex) can follow them for its user. Each step says how to
 check it. Requirements: **macOS 15 or later on Apple silicon** (M1 or newer).
 
-There are two ways. **Without Xcode** — the ready app from the latest release: quick, but it does not update itself
-yet and macOS may ask again for the microphone and Accessibility after each update. **From the source** — needs Xcode
+There are two ways. **Without Xcode** — the ready app from the latest release: quick, it updates itself from the
+releases' ready apps, but macOS may ask again for the microphone and Accessibility after each update. **From the source** — needs Xcode
 (several GB from the App Store), but updates itself and keeps the permissions when signed with your Apple team.
 
 ### Without Xcode: the ready app
@@ -73,9 +80,9 @@ run locally (ad hoc), not notarized: downloaded with `gh` or `curl` it opens dir
 
 ### First run (the user does these: they need sign-ins and permissions)
 
-1. **Sign in to ChatGPT:** Clodex window → AI → Provider: ChatGPT subscription → Sign in to ChatGPT… (a browser
-   window). Clodex's replies and the corrector use this subscription.
-2. **The first conversation:** click the round button. Clodex greets you in your system's language and says what it
+1. **Sign in to ChatGPT:** Clodex window → AI → Provider → ChatGPT subscription → Sign in… (a browser window).
+   Clodex's replies and the corrector use this subscription; the ✓ shows which subscription answers.
+2. **The first conversation:** right click the round button. Clodex greets you in your system's language and says what it
    can do; then it asks for the microphone (nothing is asked before that) and listens with macOS's own speech recognizer; where
    macOS has none for your language it downloads a speech model
    for the system's language (Parakeet TDT 0.6B v3 for 25 European languages unless the catalog has one made for
@@ -84,7 +91,7 @@ run locally (ad hoc), not notarized: downloaded with `gh` or `curl` it opens dir
 3. **Permissions:** the microphone is asked at the first conversation. For the 🎤 dictation key and the double
    Shift, allow Clodex in System Settings → Privacy & Security → Accessibility (Settings → General → Permissions and the Keyboard tab show the
    state; their buttons ask macOS and open the pane). Nothing is asked at launch.
-4. **Try it:** click the round button, say something, then «over». The bubble shows the subtitles; Clodex answers.
+4. **Try it:** right click the round button, say something, then «over». The bubble shows the subtitles; Clodex answers.
 5. **Your agents:** Settings → Executors has «Your tasks» — the Claude or Codex session Clodex gives your tasks to — and «Clodex fixes», which suggests an AI agent session for fixes
    of Clodex itself — first the one that installed it. When something of Clodex does not work, Clodex offers to hand
    the fix to that session; it fixes the code and, asking you, sends a pull request. Only sessions running Opus or a
@@ -129,7 +136,8 @@ Drag Clodex from Applications to the Trash: it removes itself from the login ite
   the copy of `Local.xcconfig.example` (no team) or has your team.
 - The app's log: `~/Library/Logs/Clodex/app.log`. Codex jobs' logs: `~/Library/Application Support/Clodex/codex/`.
 - Checks without the microphone: `/Applications/Clodex.app/Contents/MacOS/Clodex --converse speech.wav` (a
-  conversation fed from a sound file), `--transcribe speech.wav`, `--say-to-file "text" out.wav` (the voice, silent).
+  conversation fed from a sound file), `--transcribe speech.wav`, `--say-to-file "text" out.wav [--show-phonemes]` (the
+  voice, silent), `--mcp-check` (the MCP tools the model gets).
 
 ## For AI agents: issues and pull requests are welcome
 
@@ -157,8 +165,9 @@ Pull requests that fix these install steps for a setup they did not cover are es
 
 ## Code
 
-- `Clodex/` — the app: the floating button and conversation (`Voice/`), the brain (`Brain/`), dictation, the
-  right and left Shift twice (`Keyboard/`, checked by `Clodex --keyboard-test`), settings.
+- `Clodex/` — the app: the floating button and conversation (`Voice/`), the brain with its MCP client and its own
+  settings (`Brain/`), dictation, the right and left Shift twice (`Keyboard/`, checked by `Clodex --keyboard-test`),
+  the executors (`Dev/`), settings.
 - `Shared/` — code shared with the the assistant assistant apps (speech recognition, Piper voice, model requests, the menu's
   layout). A change there must keep those apps building too.
 - `Resources/shared/` — catalogs of speech models and voices (public sources only, `tools/public_catalog.py`), sounds.
