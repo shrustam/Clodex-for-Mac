@@ -51,6 +51,12 @@ final class Settings: ObservableObject {
     @Published var template: String { didSet { defaults.set(template, forKey: "template") } }
     /// The floating button on the desktop (Voice/FloatingUI.swift); its × turns this off.
     @Published var floatingButton: Bool { didSet { defaults.set(floatingButton, forKey: "floating_button") } }
+    /// The corrector fixes every request before it is sent (Settings → Corrector).
+    @Published var autoCorrect: Bool { didSet { defaults.set(autoCorrect, forKey: "auto_correct") } }
+    /// The corrector's model; empty — the provider's light one.
+    @Published var correctorModel: String { didSet { defaults.set(correctorModel, forKey: "corrector_model") } }
+    /// The metronome while Clodex thinks (Settings → Speech; owner 27.11.2026: a setting, not a button in the bubble).
+    @Published var metronome: Bool { didSet { defaults.set(metronome, forKey: "metronome") } }
     /// Stop words (StopWords.swift), «a; b».
     @Published var stopWords: String { didSet { defaults.set(stopWords, forKey: StopWords.KEY) } }
 
@@ -59,5 +65,8 @@ final class Settings: ObservableObject {
         template = defaults.string(forKey: "template") ?? "standard"
         floatingButton = defaults.object(forKey: "floating_button") as? Bool ?? true
         stopWords = defaults.string(forKey: StopWords.KEY) ?? StopWords.DEFAULT
+        autoCorrect = defaults.bool(forKey: "auto_correct")
+        correctorModel = defaults.string(forKey: "corrector_model") ?? ""
+        metronome = defaults.object(forKey: "metronome") as? Bool ?? true
     }
 }

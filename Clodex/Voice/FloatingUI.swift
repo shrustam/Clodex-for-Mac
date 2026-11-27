@@ -25,14 +25,13 @@ final class FloatingUI {
     private var conversationHost: NSHostingView<AnyView>?
     private var menu: [NSPanel] = []
     private var menuClose: DispatchWorkItem?
-    private var menuIds: [String] = []
-    private var flipX = false, flipY = false
     private var watching: Set<AnyCancellable> = []
     private(set) var showsHistory = true   // during a conversation: shown unless hidden by the menu
     private var historyOpen = false         // outside one: shown when the menu opens it (owner 27.11.2026)
     private var historyVisible: Bool {
         let talk = Conversation.shared
-        return !talk.history.isEmpty && menu.isEmpty && (talk.active ? showsHistory : historyOpen)
+        // the menu shows it too (owner 27.11.2026: a right click shows the conversation above the button and bubble)
+        return !talk.history.isEmpty && (!menu.isEmpty || (talk.active ? showsHistory : historyOpen))
     }
 
     /// Shows or hides everything by the setting; called on launch and when the setting changes.
@@ -57,6 +56,11 @@ final class FloatingUI {
     private static func panel(_ size: NSSize) -> NSPanel {
         let p = NSPanel(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel],
                         backing: .buffered, defer: false)
+        dress(p)
+        return p
+    }
+
+    private static func dress(_ p: NSPanel) {
         p.level = .floating
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         p.isOpaque = false
@@ -65,7 +69,6 @@ final class FloatingUI {
         p.hidesOnDeactivate = false
         p.isReleasedWhenClosed = false
         p.becomesKeyOnlyIfNeeded = true
-        return p
     }
 
     private func makeButton() {
@@ -75,7 +78,10 @@ final class FloatingUI {
         // owner 27.11.2026: a click starts or stops the conversation, a right click opens the menu
         view.onLeft = { [weak self] in self?.hideHint(); Conversation.shared.toggle() }
         view.onRight = { [weak self] in self?.hideHint(); self?.toggleMenu() }
-        view.onHover = { [weak self] inside in inside ? self?.armHint() : self?.hideHint() }
+        view.onHover = { [weak self] inside in
+            self?.buttonHover(inside)
+            inside ? self?.armHint() : self?.hideHint()
+        }
         view.onClose = { Settings.shared.floatingButton = false; Log.info("floating", "button hidden by its ×") }
         view.onMoved = { [weak self] in
             guard let self, let frame = self.button?.frame else { return }
@@ -115,11 +121,14 @@ final class FloatingUI {
                                                 failed: talk.problem != nil && talk.notice != nil))
         guard let c = circle, Settings.shared.floatingButton else { bubble?.orderOut(nil); conversation?.orderOut(nil); return }
         // the subtitles step aside while the menu is open: its bubbles stand where the subtitles' top edge is
-        let bubbleVisible = (talk.active || talk.state == .speaking || talk.notice != nil) && menu.isEmpty
+        let editing = bubble?.isKeyWindow ?? false
+        let bubbleVisible = (talk.active || talk.state != .listening || talk.notice != nil || peek || editing) && menu.isEmpty
         if !bubbleVisible { bubble?.orderOut(nil) }
         // the bubble: level with the button, its height, growing sideways
         if bubbleVisible && bubble == nil {
-            let p = Self.panel(NSSize(width: 200, height: Self.SIZE + 20))
+            let p = KeyPanel(contentRect: NSRect(x: 0, y: 0, width: 200, height: Self.SIZE + 20),
+                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            Self.dress(p)
             let host = NSHostingView(rootView: AnyView(BubbleView().environmentObject(talk)))
             p.contentView = host
             bubble = p; bubbleHost = host
@@ -150,40 +159,37 @@ final class FloatingUI {
         }
     }
 
-    // MARK: menu bubbles (Fenix's places, points from the button's centre: x right, y up; mirrored on the right half)
+    // MARK: the menu (owner 27.11.2026): a right click puts a row of equal buttons where the bubble stands (the bubble
+    // steps aside) and shows the conversation above the button and the row; a right click again, a button, or five
+    // seconds close it.
 
-    /// Whether the conversation shows (or would, with the menu closed).
+    static let MENU_SIZE: CGFloat = 44, MENU_GAP: CGFloat = 10
+
+    /// Whether the conversation stays shown after the menu closes.
     private var shownHistory: Bool { Conversation.shared.active ? showsHistory : historyOpen }
 
     private func toggleMenu() { menu.isEmpty ? openMenu() : closeMenu() }
 
     private func openMenu() {
-        guard let c = circle else { return }
-        // Fenix's MenuLayout defaults (Menu/MenuLayout.swift on the iPhone): settings 52 pt at (10, 70), dialog 46 at
-        // (66, 46); with the default sizes its layout puts them exactly at these anchors
-        let items: [(String, String, CGFloat, CGFloat, CGFloat, () -> Void)] = [
-            ("gearshape.fill", "Settings", 52, 10, 70, { Delegate.showMain() }),
-            (shownHistory ? "bubble.left.and.bubble.right.fill" : "bubble.left.and.bubble.right",
-             shownHistory ? "Hide the conversation" : "Show the conversation", 46, 66, 46,
+        let items: [(String, String, () -> Void)] = [
+            ("gearshape.fill", "Settings", { Delegate.showMain() }),
+            (shownHistory ? "pin.slash.fill" : "pin.fill",
+             shownHistory ? "Stop keeping the conversation shown" : "Keep the conversation shown",
              { [weak self] in
                  guard let self else { return }
                  if Conversation.shared.active { self.showsHistory.toggle() } else { self.historyOpen.toggle() }
                  self.layout()
              }),
+            ("trash", "Clear the conversation", { Conversation.shared.clearHistory() }),
         ]
-        _ = c
-        let ids = ["settings", "dialog"]
-        for (i, (symbol, title, _, _, _, action)) in items.enumerated() {
-            let size = CGFloat(MenuLayout.size(ids[i]))
-            let side: CGFloat = size + 24   // room for the shadow
+        for (symbol, title, action) in items {
+            let side = Self.MENU_SIZE + 24   // room for the shadow
             let p = Self.panel(NSSize(width: side, height: side))
-            let host = NSHostingView(rootView: MenuBubble(symbol: symbol, title: title, size: size) { [weak self] in
+            p.contentView = NSHostingView(rootView: MenuBubble(symbol: symbol, title: title, size: Self.MENU_SIZE) { [weak self] in
                 self?.closeMenu(); action()
             })
-            p.contentView = host
             p.orderFrontRegardless()
             menu.append(p)
-            menuIds.append(ids[i])
         }
         placeMenu()
         layout()
@@ -196,6 +202,47 @@ final class FloatingUI {
         let item = DispatchWorkItem { [weak self] in self?.closeMenu() }
         menuClose = item
         DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: item)
+    }
+
+    private func closeMenu() {
+        menuClose?.cancel()
+        menu.forEach { $0.orderOut(nil) }
+        menu = []
+        layout()
+    }
+
+    /// The row level with the button, on the side the bubble takes (away from the nearer screen edge); called on
+    /// opening and on every step of a drag, so it moves with the button.
+    private func placeMenu() {
+        guard let c = circle, !menu.isEmpty else { return }
+        for (i, p) in menu.enumerated() {
+            let side = p.frame.width
+            let offset = 8 + CGFloat(i) * (Self.MENU_SIZE + Self.MENU_GAP) + Self.MENU_SIZE / 2
+            let x = onRightHalf ? c.minX - offset : c.maxX + offset
+            p.setFrameOrigin(NSPoint(x: x - side / 2, y: c.midY - side / 2))
+        }
+    }
+
+    // MARK: the bubble on hover (owner 27.11.2026): the pointer on the button shows the last bubble; it hides when the
+    // pointer has left both the button and the bubble (unless its text is being edited)
+
+    private var hoverButton = false, hoverBubble = false
+    private var peek = false
+    private var unpeek: DispatchWorkItem?
+
+    func buttonHover(_ inside: Bool) { hoverButton = inside; hoverChanged() }
+    func bubbleHover(_ inside: Bool) { hoverBubble = inside; hoverChanged() }
+
+    private func hoverChanged() {
+        unpeek?.cancel()
+        if hoverButton || hoverBubble { if !peek { peek = true; layout() }; return }
+        let item = DispatchWorkItem { [weak self] in
+            guard let self, self.peek, !(self.bubble?.isKeyWindow ?? false) else { return }
+            self.peek = false
+            self.layout()
+        }
+        unpeek = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: item)
     }
 
     // MARK: the hint
@@ -227,38 +274,6 @@ final class FloatingUI {
     func hideHint() {
         hintTimer?.cancel()
         hint?.orderOut(nil)
-    }
-
-    private func closeMenu() {
-        menuClose?.cancel()
-        menu.forEach { $0.orderOut(nil) }
-        menu = []
-        menuIds = []
-        layout()
-    }
-
-    /// The bubbles around the button by Fenix's and Rory's MenuLayout (shared): each keeps its direction from the
-    /// button, the fan mirrored towards the screen's middle (right half: to the left; upper half: downwards, with a
-    /// dead band so it does not flap while dragging), pushed clear of the button and each other, turned 15°–45°
-    /// towards the middle when it would leave the screen. Called on opening and on every step of a drag (owner
-    /// 27.11.2026: the bubbles move with the button and rearrange by its place).
-    private func placeMenu() {
-        guard let c = circle, !menu.isEmpty, let screen = button?.screen ?? NSScreen.main else { return }
-        let area = screen.visibleFrame, top = screen.frame.maxY
-        let centre = (x: Double(c.midX), y: Double(top - c.midY))   // MenuLayout: y down
-        let band = MenuLayout.FLIP_BAND
-        let midX = Double(area.midX), midY = Double(top - area.midY)
-        if centre.x > midX + band { flipX = true } else if centre.x < midX - band { flipX = false }
-        if centre.y < midY - band { flipY = true } else if centre.y > midY + band { flipY = false }
-        let bubbles = menuIds.map { (id: $0, size: MenuLayout.size($0)) }
-        let at = MenuLayout.place(bubbles, centre: centre, buttonSize: Double(Self.SIZE),
-                                  area: (Double(area.minX), Double(top - area.maxY), Double(area.maxX), Double(top - area.minY)),
-                                  flipX: flipX, flipY: flipY)
-        for (i, id) in menuIds.enumerated() {
-            guard let p = at[id] else { continue }
-            let side = menu[i].frame.width
-            menu[i].setFrameOrigin(NSPoint(x: CGFloat(p.x) - side / 2, y: top - CGFloat(p.y) - side / 2))
-        }
     }
 }
 
@@ -518,7 +533,7 @@ final class CloseDot: NSView {
     override func mouseUp(with event: NSEvent) { onClick?() }
 }
 
-/// The subtitles bubble.
+/// The subtitles bubble: the draft (editable, owner 27.11.2026), what Clodex says, or a notice.
 struct BubbleView: View {
     @EnvironmentObject var talk: Conversation
 
@@ -540,30 +555,41 @@ struct BubbleView: View {
         .environment(\.colorScheme, .light)
     }
 
+    /// The text part's width: the text's own width on one line, between 160 and 560 pt (two lines then).
+    private func width(_ text: String) -> CGFloat {
+        let w = (text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 14)]).width + 24
+        return min(560, max(160, w))
+    }
+
     @ViewBuilder private var talkBody: some View {
-        let shown = talk.shown
         let listening = talk.state == .listening
         HStack(spacing: 8) {
+            Circle().fill(dot).frame(width: 8, height: 8)
             VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: 7) {
-                    Circle().fill(dot).frame(width: 8, height: 8)
-                    line(shown.text, shown.tail)
-                        .font(.system(size: 14)).lineLimit(2).truncationMode(.head)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if listening {
-                    Text("say «\(StopWords.first)» to send").font(.system(size: 10.5)).foregroundStyle(.secondary)
+                switch talk.state {
+                case .listening:
+                    DraftEditor(talk: talk).frame(width: width(talk.pending + talk.partial), height: 36)
+                    Text(talk.partial.isEmpty ? (talk.active ? "say «\(StopWords.first)» to send" : "a draft · click the button to talk")
+                         : "hearing: " + talk.partial)
+                        .font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
+                        .frame(width: width(talk.pending + talk.partial), alignment: .leading)
+                case .thinking:
+                    Text(talk.history.last { $0.who == .me }?.text ?? "").font(.system(size: 14)).lineLimit(2).truncationMode(.head)
+                        .frame(width: width(talk.history.last { $0.who == .me }?.text ?? ""), alignment: .leading)
+                    Text("thinking…").font(.system(size: 10.5)).foregroundStyle(.secondary)
+                case .speaking:
+                    Text(talk.reply).font(.system(size: 14)).lineLimit(2).truncationMode(.head)
+                        .frame(width: width(talk.reply), alignment: .leading)
                 }
             }
-            .frame(maxWidth: 640, alignment: .leading)
             if listening {
-                IconButton(symbol: talk.corrected == nil ? "wand.and.stars" : "arrow.uturn.backward",
-                           title: talk.corrected == nil ? "Correct" : "Undo", enabled: talk.canCorrect || talk.corrected != nil,
-                           primary: false) { talk.correct() }
+                IconButton(symbol: talk.beforeCorrection == nil ? "wand.and.stars" : "arrow.uturn.backward",
+                           title: talk.beforeCorrection == nil ? "Correct" : "Undo",
+                           enabled: talk.canCorrect || talk.beforeCorrection != nil, primary: false) { talk.correct() }
                 IconButton(symbol: "arrow.right", title: "Send", enabled: !talk.pending.isEmpty, primary: true) { talk.send() }
             } else if talk.state == .thinking {
-                IconButton(symbol: talk.metronome ? "metronome.fill" : "metronome", title: talk.metronome ? "Sound on" : "Sound off",
-                           enabled: true, primary: false) { talk.metronome.toggle() }
+                // owner 27.11.2026: Cancel instead of the metronome's button (the metronome is a setting now)
+                IconButton(symbol: "xmark", title: "Cancel", enabled: true, primary: false) { talk.cancel() }
             }
         }
         .padding(.horizontal, 12)
@@ -573,22 +599,75 @@ struct BubbleView: View {
         .padding(.vertical, 10)
         .fixedSize(horizontal: true, vertical: false)
         .environment(\.colorScheme, .light)
+        .onHover { FloatingUI.shared.bubbleHover($0) }
     }
 
     private var dot: Color {
         switch talk.state {
-        case .listening: return talk.corrected == nil ? .green : .gray
+        case .listening: return talk.active ? (talk.beforeCorrection == nil ? .green : .gray) : .gray
         case .thinking, .speaking: return .indigo
         }
     }
+}
 
-    private func line(_ text: String, _ tail: String) -> Text {
-        switch talk.state {
-        case .speaking: return Text(talk.reply)
-        case .thinking: return Text(talk.history.last { $0.who == .me }?.text ?? "")
-        case .listening:
-            if text.isEmpty && tail.isEmpty { return Text("Listening…").foregroundColor(.secondary) }
-            return Text(text) + Text(tail).foregroundColor(.secondary)
+/// The draft as an editable text: typing changes it, the cursor's place is where new speech goes in.
+struct DraftEditor: NSViewRepresentable {
+    @ObservedObject var talk: Conversation
+
+    func makeCoordinator() -> Coordinator { Coordinator(talk) }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scroll = NSScrollView()
+        scroll.drawsBackground = false
+        scroll.hasVerticalScroller = false
+        scroll.borderType = .noBorder
+        let text = NSTextView()
+        text.font = .systemFont(ofSize: 14)
+        text.textColor = .black
+        text.insertionPointColor = .black
+        text.drawsBackground = false
+        text.isRichText = false
+        text.allowsUndo = true
+        text.textContainerInset = .zero
+        text.textContainer?.lineFragmentPadding = 0
+        text.textContainer?.widthTracksTextView = true
+        text.isVerticallyResizable = true
+        text.autoresizingMask = [.width]
+        text.delegate = context.coordinator
+        text.string = talk.pending
+        scroll.documentView = text
+        return scroll
+    }
+
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        guard let text = scroll.documentView as? NSTextView, text.string != talk.pending else { return }
+        text.string = talk.pending
+        if let c = talk.cursor, text.window?.firstResponder === text {
+            text.setSelectedRange(NSRange(location: min(c, (talk.pending as NSString).length), length: 0))
+        } else {
+            text.scrollToEndOfDocument(nil)
+        }
+    }
+
+    final class Coordinator: NSObject, NSTextViewDelegate {
+        let talk: Conversation
+        init(_ talk: Conversation) { self.talk = talk }
+        func textDidChange(_ note: Notification) {
+            guard let text = note.object as? NSTextView else { return }
+            talk.pending = text.string
+            talk.cursor = text.selectedRange().location
+        }
+        func textViewDidChangeSelection(_ note: Notification) {
+            guard let text = note.object as? NSTextView, text.window?.firstResponder === text else { return }
+            talk.cursor = text.selectedRange().location
+        }
+        func textDidEndEditing(_ note: Notification) { talk.cursor = nil }
+        // Return sends, as Send does; Shift-Return makes a new line
+        func textView(_ text: NSTextView, doCommandBy selector: Selector) -> Bool {
+            if selector == #selector(NSResponder.insertNewline(_:)) && !NSEvent.modifierFlags.contains(.shift) {
+                talk.send(); return true
+            }
+            return false
         }
     }
 }
@@ -691,4 +770,9 @@ struct HintView: View {
         .padding(4)
         .fixedSize()
     }
+}
+
+/// The bubble's panel takes the keyboard (its draft is edited) without making Clodex the active app.
+final class KeyPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
 }
