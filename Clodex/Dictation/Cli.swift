@@ -14,6 +14,7 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --fix-task "problem"                the task a fix is handed over with
 ///   Clodex.app/Contents/MacOS/Clodex --echo-test                          the microphone with echo cancellation, 2 s
 ///   MCP_KEY=… Clodex.app/Contents/MacOS/Clodex --mcp-tools URL [--call NAME JSON]   an MCP server's tools, one call
+///   MCP_KEY=… Clodex.app/Contents/MacOS/Clodex --mcp-add ID URL           an MCP server into the app's list
 ///   Clodex.app/Contents/MacOS/Clodex --keyboard-test     the double/triple Shift's gesture rules and layout mirror
 /// --transcribe prints the phrases Silero VAD + the model hear in the file (OnnxSpeech, as the dictation), the load and recognition
 /// times and the memory; --whole also the model on the whole file at once.
@@ -50,6 +51,16 @@ enum Cli {
                 say("echo cancelled: \(Speaker.shared.echoCancelled), \(Int(f.sampleRate)) Hz, \(f.channelCount) ch, buffers: \(count)")
                 Speaker.shared.stopListening()
             } catch { say("failed: \(error)"); exit(1) }
+            exit(0)
+        }
+        if let i = args.firstIndex(of: "--mcp-add"), i + 2 < args.count {
+            // adds an MCP server to the app's list, its key from MCP_KEY into the Keychain (not on the command line)
+            let id = args[i + 1], url = args[i + 2]
+            var list = McpServer.all().filter { $0.id != id }
+            list.append(McpServer(id: id, url: url, name: id))
+            McpServer.save(list)
+            Keys.set("mcp:" + id, ProcessInfo.processInfo.environment["MCP_KEY"] ?? "")
+            say("added \(id): \(url), key \(Keys.get("mcp:" + id) == nil ? "none" : "kept")")
             exit(0)
         }
         if let url = value("--mcp-tools") {
