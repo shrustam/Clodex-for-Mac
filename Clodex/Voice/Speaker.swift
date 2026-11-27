@@ -4,8 +4,9 @@ import Foundation
 /// Clodex's voice (owner 27.11.2026: Piper without GPL, as the assistant's): the shared Piper code (Shared/Speech/Speech —
 /// PiperVoice with the own pronunciation packs and RUAccent's stress) synthesizes sentence by sentence, an
 /// AVAudioPlayerNode plays them as they come. The voice, its pronunciation pack and RUAccent download by themselves
-/// the first time Clodex is to speak (until then the answer is only shown). The microphone's speech is not taken while
-/// Clodex speaks (Conversation mutes it), so he does not hear himself.
+/// the first time Clodex is to speak (until then the answer is only shown). During a conversation the microphone runs on
+/// this same engine with Voice Processing, so macOS takes Clodex's voice out of what is heard (startListening); where
+/// that fails, Conversation mutes the microphone while Clodex speaks.
 final class Speaker: ObservableObject {
     static let shared = Speaker()
     static let KEY = "voice"
@@ -30,6 +31,77 @@ final class Speaker: ObservableObject {
     private let system = SystemVoice()
 
     private init() { engine.attach(player) }
+
+    // MARK: the conversation's microphone with macOS's echo cancellation (owner 27.11.2026)
+
+    /// The conversation listens on this engine.
+    private(set) var listening = false
+    /// Voice Processing (FaceTime's echo cancellation) is on: what this engine plays — Clodex's voice — is taken out of
+    /// what the microphone hears, so the user can talk over Clodex. Off (it failed): Conversation mutes the microphone
+    /// while Clodex speaks.
+    private(set) var echoCancelled = false
+
+    /// Starts the microphone on the speaking engine with Voice Processing; the tap gets its buffers.
+    @discardableResult
+    func startListening(_ tap: @escaping (AVAudioPCMBuffer) -> Void) throws -> AVAudioFormat {
+        stop()
+        unload?.cancel()
+        engine.stop()
+        let input = engine.inputNode
+        do {
+            try input.setVoiceProcessingEnabled(true)
+            // other apps' sound is not turned down while Clodex listens
+            if #available(macOS 14.0, *) {
+                input.voiceProcessingOtherAudioDuckingConfiguration = .init(enableAdvancedDucking: false, duckingLevel: .min)
+            }
+            echoCancelled = true
+        } catch {
+            echoCancelled = false
+            Log.warn("voice", "echo cancellation not available", ["error": "\(error)"])
+        }
+        connected = nil
+        let format = input.outputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.channelCount > 0 else {
+            try? input.setVoiceProcessingEnabled(false)
+            echoCancelled = false
+            throw ModelDownloads.Failure("no microphone input")
+        }
+        // Voice Processing gives several channels, the first is the cleaned voice: the recognizers get it alone
+        guard let mono = AVAudioFormat(standardFormatWithSampleRate: format.sampleRate, channels: 1) else {
+            throw ModelDownloads.Failure("no mono format")
+        }
+        input.installTap(onBus: 0, bufferSize: 4096, format: format) { buffer, _ in
+            guard buffer.format.channelCount > 1 else { tap(buffer); return }
+            guard let one = AVAudioPCMBuffer(pcmFormat: mono, frameCapacity: buffer.frameLength),
+                  let from = buffer.floatChannelData, let to = one.floatChannelData else { return }
+            one.frameLength = buffer.frameLength
+            to[0].update(from: from[0], count: Int(buffer.frameLength))
+            tap(one)
+        }
+        // the output in a plain format: with Voice Processing the mixer's own choice fails to start (-10875, 27.11.2026)
+        engine.connect(engine.mainMixerNode, to: engine.outputNode, format: mono)
+        engine.prepare()
+        do { try engine.start() } catch {
+            input.removeTap(onBus: 0)
+            try? input.setVoiceProcessingEnabled(false)
+            echoCancelled = false
+            throw error
+        }
+        listening = true
+        Log.info("voice", "listening", ["echo_cancelled": echoCancelled, "rate": Int(format.sampleRate), "channels": format.channelCount])
+        return mono
+    }
+
+    func stopListening() {
+        guard listening else { return }
+        engine.inputNode.removeTap(onBus: 0)
+        engine.stop()
+        if echoCancelled { try? engine.inputNode.setVoiceProcessingEnabled(false) }
+        echoCancelled = false
+        listening = false
+        connected = nil
+        armUnload()
+    }
 
     var chosenId: String { Settings.shared.voice }
     var chosen: VoicePack? { VoiceStore.find(chosenId) ?? VoiceStore.catalog.first { $0.id == chosenId } }
@@ -104,6 +176,23 @@ final class Speaker: ObservableObject {
     func speak(_ text: String, done: @escaping () -> Void) {
         guard ready, let pack = chosen.flatMap({ VoiceStore.find($0.id) }) else {
             prepare()
+            if listening && echoCancelled {
+                // macOS's voice rendered into buffers and played by this engine, so the echo cancellation hears it
+                stop()
+                generation += 1
+                let g = generation
+                pending = 0
+                synthDone = false
+                finish = done
+                speaking = true
+                system.render(text, language: chosen?.language ?? Defaults.language) { [weak self] buffer in
+                    DispatchQueue.main.async {
+                        guard let self, self.generation == g else { return }
+                        if let buffer { self.play(buffer, g) } else { self.synthDone = true; self.ended(g) }
+                    }
+                }
+                return
+            }
             stop()
             speaking = true
             finish = done
@@ -195,7 +284,7 @@ final class Speaker: ObservableObject {
     private func armUnload() {
         unload?.cancel()
         let item = DispatchWorkItem { [weak self] in
-            guard let self, !self.speaking else { return }
+            guard let self, !self.speaking, !self.listening else { return }
             self.work.async { self.voice = nil; self.voiceId = "" }
             self.engine.stop()
             Log.info("voice", "unloaded", ["reason": "unused \(Int(Self.UNLOAD_S / 60)) min"])
@@ -228,6 +317,20 @@ final class SystemVoice: NSObject, AVSpeechSynthesizerDelegate {
     func stop() {
         done = nil
         if synth.isSpeaking { synth.stopSpeaking(at: .immediate) }
+    }
+
+    /// The text as audio buffers (to be played by Speaker's engine); nil after the last one.
+    func render(_ text: String, language: String, buffer: @escaping (AVAudioPCMBuffer?) -> Void) {
+        done = nil
+        let utterance = AVSpeechUtterance(string: text)
+        let chosen = Settings.shared.systemVoice
+        utterance.voice = (chosen.isEmpty ? nil : AVSpeechSynthesisVoice(identifier: chosen)) ?? AVSpeechSynthesisVoice(language: language)
+        var ended = false
+        synth.write(utterance) { out in
+            guard !ended else { return }
+            if let pcm = out as? AVAudioPCMBuffer, pcm.frameLength > 0 { buffer(pcm) } else { ended = true; buffer(nil) }
+        }
+        Log.info("voice", "macOS voice into the engine", ["chars": text.count, "voice": utterance.voice?.identifier ?? "default"])
     }
 
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
