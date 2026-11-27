@@ -7,6 +7,8 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --download gigaam-v3-ru     a catalog model through the app's ModelDownloads
 ///   Clodex.app/Contents/MacOS/Clodex --transcribe file.wav [--model id] [--whole]
 ///   Clodex.app/Contents/MacOS/Clodex --snapshot dictation.png     the Dictation tab drawn off screen
+///   Clodex.app/Contents/MacOS/Clodex --session-start-hook claude|codex   the agents' SessionStart hook (ExecutorMap)
+///   Clodex.app/Contents/MacOS/Clodex --send-to <session id> "task"       a task into that Claude chat or Codex thread
 /// --transcribe prints the phrases Silero VAD + the model hear in the file (OnnxSpeech, as the dictation), the load and recognition
 /// times and the memory; --whole also the model on the whole file at once.
 enum Cli {
@@ -15,6 +17,14 @@ enum Cli {
         func value(_ flag: String) -> String? {
             guard let i = args.firstIndex(of: flag), i + 1 < args.count else { return nil }
             return args[i + 1]
+        }
+        if let agent = value(HookInstaller.FLAG) { exit(ExecutorMap.runHook(agent: agent)) }
+        if args.contains("--sync-hooks") { HookInstaller.sync(force: true); exit(0) }
+        if let i = args.firstIndex(of: "--send-to"), i + 2 < args.count {
+            // an agent session hands a task to an executor (ExecutorMap): Codex has no SendMessage
+            guard let s = Executors.find(args[i + 1]) else { say("no agent session \(args[i + 1]) on this Mac"); exit(2) }
+            do { try Executors.send(args[i + 2], to: s); say("sent to \(s.title)") } catch { say("not sent: \(error)"); exit(1) }
+            exit(0)
         }
         if let id = value("--download") { exit(download(id)) }
         if let path = value("--snapshot") { exit(snapshot(path)) }

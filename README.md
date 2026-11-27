@@ -11,7 +11,9 @@ What works today:
 - stop words: say «over» at the end of a phrase (or press Send) and Clodex gets it;
 - Clodex's replies (through your ChatGPT subscription), the Correct button (a small model fixes recognition
   mistakes), tasks for the Codex agent, reading what you copied (text or a picture);
-- dictation: the 🎤 key types what you say into any app.
+- dictation: the 🎤 key types what you say into any app; in the bubble, speech replaces the selected text, as macOS's
+  own dictation does;
+- executors: which AI agent session leads the work in which folders; every new Claude and Codex session is told.
 
 Not yet: Claude as Clodex's own model (only the ChatGPT subscription for now), the Chats and Tasks windows. Clodex's
 own Piper voice needs the pronunciation packs, not yet published: until then it speaks with macOS's own voice.
@@ -85,7 +87,15 @@ run locally (ad hoc), not notarized: downloaded with `gh` or `curl` it opens dir
    stronger model (Claude: Opus, Fable, Mythos; Codex: Sol, Astra) can be chosen. A Claude Desktop chat takes the
    task while it is open (Clodex writes into it, as you would; not in Bypass permissions); a Codex thread is
    continued with `codex exec resume`.
-6. **Codex tasks** need the Codex CLI: the ChatGPT app for Mac brings it, or install `codex` so that it is on the
+6. **Executors:** Settings → Executors lists agent sessions (a Claude Desktop chat or a Codex thread) with the folders
+   each leads. While the list is not empty, Clodex adds a SessionStart hook to `~/.claude/settings.json` and
+   `~/.codex/hooks.json` (`Clodex --session-start-hook claude|codex`, other hooks are left as they are): every new,
+   resumed, cleared or compacted session gets the list, the rule «a folder belongs to the executor with the longest
+   matching path; a task in another executor's folder goes to that executor» and, for an executor, its own area.
+   Claude sessions hand a task over with SendMessage, Codex ones with `Clodex --send-to <session id> "<task>"`. Codex
+   runs the hook once its hooks are on and you trust it. The list is `~/Library/Application Support/Clodex/executors.json`;
+   an empty list or the app in the Trash takes the hook out.
+7. **Codex tasks** need the Codex CLI: the ChatGPT app for Mac brings it, or install `codex` so that it is on the
    PATH (`/opt/homebrew/bin` or `/usr/local/bin`).
 
 ### Updates
@@ -105,7 +115,7 @@ Maintainers publish a release with `tools/release.sh X.Y.Z "what changed"`.
 ### Remove
 
 Drag Clodex from Applications to the Trash: it removes itself from the login items, signs out of Claude and ChatGPT
-(the tokens leave the Keychain) and quits. Settings and downloaded models stay in
+(the tokens leave the Keychain), takes its SessionStart hook out of Claude's and Codex's settings and quits. Settings and downloaded models stay in
 `~/Library/Application Support/Clodex`; delete that folder too to remove everything.
 
 ### If something goes wrong
