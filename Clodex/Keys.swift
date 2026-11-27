@@ -28,5 +28,15 @@ enum Keys {
 
 enum JSON {
     static func object(_ data: Data) -> [String: Any]? { (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] }
-    static func data(_ value: Any) -> Data { (try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys])) ?? Data() }
+    /// Never throws: NSJSONSerialization raises an Objective-C exception (the app dies, 27.11.2026: the corrector's
+    /// lone string input) for what is not JSON, so containers are checked first and a lone value goes as a fragment
+    /// (as the iPhone's JSON.data).
+    static func data(_ value: Any) -> Data {
+        if value is [Any] || value is [String: Any] {
+            guard JSONSerialization.isValidJSONObject(value) else { return Data() }
+        } else if !(value is String || value is NSNumber || value is NSNull) || (value as? Double)?.isFinite == false {
+            return Data()
+        }
+        return (try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys, .fragmentsAllowed])) ?? Data()
+    }
 }
