@@ -73,7 +73,7 @@ final class Settings: ObservableObject {
     @Published var executorsHook: Bool { didSet { defaults.set(executorsHook, forKey: "executors_hook"); HookInstaller.sync() } }
     /// A double Shift retypes the selection or the last word in the other layout (Keyboard tab); on by default.
     @Published var doubleShift: Bool { didSet { defaults.set(doubleShift, forKey: "double_shift"); KeyboardSwitch.shared.apply() } }
-    /// A triple Shift has the corrector fix the selection or the line before the cursor; off by default.
+    /// A triple Shift has the corrector fix the selection or the line before the cursor; on by default (owner 27.11.2026).
     @Published var tripleShift: Bool { didSet { defaults.set(tripleShift, forKey: "triple_shift"); KeyboardSwitch.shared.apply() } }
 
     init() {
@@ -91,6 +91,6 @@ final class Settings: ObservableObject {
         executorId = defaults.string(forKey: "executor_id") ?? ""
         executorsHook = defaults.bool(forKey: "executors_hook")
         doubleShift = defaults.object(forKey: "double_shift") as? Bool ?? true
-        tripleShift = defaults.bool(forKey: "triple_shift")
+        tripleShift = defaults.object(forKey: "triple_shift") as? Bool ?? true
     }
 }

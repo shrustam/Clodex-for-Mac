@@ -97,7 +97,8 @@ final class KeyboardSwitch: ObservableObject {
         let data = out.fileHandleForReading.readDataToEndOfFile()
         p.waitUntilExit()
         return String(decoding: data, as: UTF8.self).split(separator: "\n").contains {
-            $0.contains("keyboard_switcher.py") && !$0.contains("--selftest")
+            // the Python interpreter running it: not a grep or an agent's command that names it
+            $0.contains("keyboard_switcher.py") && $0.contains("ython") && !$0.contains("grep") && !$0.contains("--selftest")
         }
     }
 
@@ -208,16 +209,20 @@ final class KeyboardSwitch: ObservableObject {
     private func retype(_ pair: (Layout, Layout)) {
         let (a, b) = pair
         let convert = { (text: String) in Layouts.mirror(text, a, b) }
+        Trace.start()
         let field = Field.focused()
+        if field == nil { Trace.note("ax: no element") }
         if field?.secure == true { return }
         if let field, let to = field.replaceSelectionOrLastWord(convert) {
             DispatchQueue.main.async { Layouts.select(to) }
-            Log.info("keyboard", "retyped", ["via": "ax"])
+            Log.info("keyboard", "retyped", ["via": "ax", "app": Trace.app])
             return
         }
         if let to = Pasting.replaceSelectionOrLastWord(convert) {
             DispatchQueue.main.async { Layouts.select(to) }
-            Log.info("keyboard", "retyped", ["via": "clipboard"])
+            Log.info("keyboard", "retyped", ["via": "clipboard", "app": Trace.app, "steps": Trace.steps])
+        } else {
+            Log.info("keyboard", "not retyped", ["app": Trace.app, "steps": Trace.steps])
         }
     }
 
@@ -225,6 +230,7 @@ final class KeyboardSwitch: ObservableObject {
 
     private func fix() {
         DispatchQueue.main.async { self.busyText = "Correcting…" }
+        Trace.start()
         let field = Field.focused()
         if field?.secure == true { done(); return }
         if let field, let (text, apply) = field.selectionOrLine() {
@@ -235,7 +241,11 @@ final class KeyboardSwitch: ObservableObject {
             }
             return
         }
-        guard let (text, line, restore) = Pasting.copySelectionOrLine() else { done(); return }
+        guard let (text, line, restore) = Pasting.copySelectionOrLine() else {
+            Log.info("keyboard", "nothing to correct", ["app": Trace.app, "steps": Trace.steps])
+            done()
+            return
+        }
         correct(text) { fixed in
             if let fixed { _ = Pasting.paste(fixed) } else if line { Pasting.collapse() }
             restore()
@@ -308,26 +318,27 @@ struct Field {
     /// The selection converted, or the last word before the cursor; nil when Accessibility cannot do it here (the
     /// caller tries the clipboard). Returns what convert says the text is in now.
     func replaceSelectionOrLastWord<T>(_ convert: (String) -> (String, T)?) -> T? {
-        guard let r = range else { return nil }
+        guard let r = range else { Trace.note("ax: no range"); return nil }
         if r.length > 0 {
-            guard let sel = selectedText, !sel.isEmpty else { return nil }
-            guard let (out, to) = convert(sel) else { return nil }
+            guard let sel = selectedText, !sel.isEmpty else { Trace.note("ax: no selected text"); return nil }
+            guard let (out, to) = convert(sel) else { Trace.note("ax: nothing to retype"); return nil }
             let before = value
-            guard write(out) else { return nil }
-            if let before, value == before { return nil }   // accepted and ignored (Qt)
+            guard write(out) else { Trace.note("ax: write refused"); return nil }
+            if let before, value == before { Trace.note("ax: write ignored"); return nil }   // accepted and ignored (Qt)
             return to
         }
-        guard let value else { return nil }
+        guard let value else { Trace.note("ax: no value"); return nil }
         let ns = value as NSString
         let caret = min(r.location, ns.length)
-        guard let word = Self.lastWord(ns.substring(to: caret)) else { return nil }
+        guard let word = Self.lastWord(ns.substring(to: caret)) else { Trace.note("ax: no word before the caret"); return nil }
         let span = NSRange(location: word.location, length: caret - word.location)
         let old = ns.substring(with: span)
-        guard let (out, to) = convert(old) else { return nil }
-        guard select(span), write(out) else { select(NSRange(location: caret, length: 0)); return nil }
+        guard let (out, to) = convert(old) else { Trace.note("ax: nothing to retype"); return nil }
+        guard select(span) else { Trace.note("ax: select refused"); return nil }
+        guard write(out) else { Trace.note("ax: write refused"); select(NSRange(location: caret, length: 0)); return nil }
         let expected = ns.replacingCharacters(in: span, with: out)
         let end = span.location + (out as NSString).length
-        guard self.value == expected else { select(NSRange(location: caret, length: 0)); return nil }
+        guard self.value == expected else { Trace.note("ax: write ignored"); select(NSRange(location: caret, length: 0)); return nil }
         select(NSRange(location: end, length: 0))
         return to
     }
@@ -390,10 +401,10 @@ enum Pasting {
     static func collapse() { key(RIGHT) }
 
     /// What the app copied for ⌘C, nil when nothing changed in 0.3 s (no selection).
-    static func copy() -> String? {
+    static func copy(wait: Double = 0.3) -> String? {
         let pb = NSPasteboard.general, count = pb.changeCount
         key(C, .maskCommand)
-        for _ in 0..<30 {
+        for _ in 0..<Int(wait * 100) {
             if pb.changeCount != count { return pb.string(forType: .string) }
             usleep(10_000)
         }
@@ -435,16 +446,14 @@ enum Pasting {
         let restore = save()
         defer { restore() }
         if let sel = copy(), !sel.isEmpty, !autocopiedLine(sel) {
-            guard let (out, to) = convert(sel) else { return nil }
+            guard let (out, to) = convert(sel) else { Trace.note("clipboard: selection has nothing to retype"); return nil }
             return paste(out) ? to : nil
         }
-        key(LEFT, [.maskCommand, .maskShift])   // the line before the cursor
-        usleep(30_000)
-        let line = copy()
+        guard let line = copyLine() else { return nil }
         collapse()
-        guard let line, let word = Field.lastWord(line) else { return nil }
+        guard let word = Field.lastWord(line) else { Trace.note("clipboard: no word before the caret"); return nil }
         let old = (line as NSString).substring(from: word.location)
-        guard let (out, to) = convert(old) else { return nil }
+        guard let (out, to) = convert(old) else { Trace.note("clipboard: nothing to retype"); return nil }
         for _ in old { key(LEFT, .maskShift) }
         return paste(out) ? to : nil
     }
@@ -454,9 +463,34 @@ enum Pasting {
     static func copySelectionOrLine() -> (String, Bool, () -> Void)? {
         let restore = save()
         if let sel = copy(), !sel.isEmpty, !autocopiedLine(sel) { return (sel, false, restore) }
-        key(LEFT, [.maskCommand, .maskShift])
-        usleep(30_000)
-        guard let line = copy(), !line.isEmpty else { collapse(); restore(); return nil }
+        guard let line = copyLine() else { restore(); return nil }
         return (line, true, restore)
     }
+
+    /// Selects from the cursor to the line's start and copies it (left selected); nil with nothing there. Web
+    /// fields (Electron, browsers) may take a while for the selection and the copy: the copy is tried twice.
+    static func copyLine() -> String? {
+        usleep(40_000)
+        key(LEFT, [.maskCommand, .maskShift])
+        usleep(60_000)
+        guard let line = copy() ?? copy(wait: 0.6), !line.isEmpty else {
+            Trace.note("clipboard: the line before the caret did not copy")
+            collapse()
+            return nil
+        }
+        return line
+    }
+}
+
+/// What the double Shift tried before it gave up, for the journal: steps and the app, never the text.
+enum Trace {
+    private(set) static var steps: [String] = []
+    private(set) static var app = ""
+
+    static func start() {
+        steps = []
+        app = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
+    }
+
+    static func note(_ step: String) { steps.append(step) }
 }
