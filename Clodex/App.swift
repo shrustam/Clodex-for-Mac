@@ -7,7 +7,27 @@ import SwiftUI
 enum Entry {
     static func main() {
         if Cli.run() { exit(0) }
+        guard alone() else { exit(0) }
         ClodexApp.main()
+    }
+
+    /// One Clodex at a time (owner 28.11.2026: three floating buttons from extra copies): a second copy waits up to
+    /// 5 s for the first to quit (a restart: run.sh, an update), else brings the first one forward and quits.
+    private static func alone() -> Bool {
+        let me = ProcessInfo.processInfo.processIdentifier
+        guard let id = Bundle.main.bundleIdentifier else { return true }
+        let deadline = Date().addingTimeInterval(5)
+        while true {
+            let others = NSRunningApplication.runningApplications(withBundleIdentifier: id)
+                .filter { $0.processIdentifier != me && !$0.isTerminated }
+            if others.isEmpty { return true }
+            if Date() > deadline {
+                AppLog.write("another Clodex runs (pid \(others[0].processIdentifier)): this copy quits")
+                others[0].activate()
+                return false
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        }
     }
 }
 
@@ -288,8 +308,12 @@ struct GeneralView: View {
 
     var body: some View {
         Form {
-            // owner 28.11.2026: Start at login at the top, the permissions next (moved from Speech)
+            // owner 28.11.2026: the floating button and Start at login at the top, the permissions next (moved from
+            // Speech), Updates last
             Section("Mac") {
+                Toggle("Show the floating button on the desktop", isOn: $settings.floatingButton)
+                Text("Right click: start or stop a conversation. Left click: menu. Drag it anywhere.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Toggle("Start at login", isOn: $startAtLogin)
                     .onChange(of: startAtLogin) { _, on in
                         do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } }
@@ -301,11 +325,6 @@ struct GeneralView: View {
             PermissionsSection()
             ForEach(Array(Extensions.all.enumerated()), id: \.offset) { _, e in
                 if let section = e.generalSection { section }
-            }
-            Section("Floating button") {
-                Toggle("Show the button on the desktop", isOn: $settings.floatingButton)
-                Text("Right click: start or stop a conversation. Left click: menu. Drag it anywhere.")
-                    .font(.caption).foregroundStyle(.secondary)
             }
             Section("Updates") {
                 UpdatesRow()

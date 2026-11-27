@@ -156,7 +156,8 @@ final class FloatingUI {
         if bubbleVisible, let bubble, let host = bubbleHost {
             let width = min(780, max(140, host.fittingSize.width))
             let size = NSSize(width: width, height: Self.SIZE + 20)   // 10 pt of room for the shadow above and below
-            let x = onRightHalf ? c.minX - 8 - width : c.maxX + 8
+            // owner 28.11.2026: a little further from the button
+            let x = onRightHalf ? c.minX - 18 - width : c.maxX + 18
             bubble.setFrame(NSRect(origin: NSPoint(x: x, y: c.minY - 10), size: size), display: true)
             bubble.orderFrontRegardless()
         }
