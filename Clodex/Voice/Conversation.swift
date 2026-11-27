@@ -104,18 +104,6 @@ final class Conversation: ObservableObject {
     /// The request being sent: the bubble shows it while Clodex thinks, from the stop word on (owner 28.11.2026: the
     /// previous request showed while auto-correct ran, then changed).
     @Published private(set) var asked = ""
-    /// The last recognized piece and whether the draft is being edited: unedited, the bubble shows only that piece and
-    /// the one being said, as subtitles (owner 28.11.2026); a click opens the whole draft.
-    @Published private(set) var lastPiece = ""
-    @Published var editing = false
-
-    /// What the bubble shows of the draft while it is not edited: the last piece (or the last sentence after an edit).
-    var draftTail: String {
-        if !lastPiece.isEmpty && pending.hasSuffix(lastPiece) { return lastPiece }
-        let ns = pending as NSString
-        let end = ns.range(of: "[.!?…]\\s+[^.!?…]*$", options: .regularExpression)
-        return end.location == NSNotFound ? pending : ns.substring(from: end.location + 1).trimmingCharacters(in: .whitespaces)
-    }
     private var correction = 0      // a cancelled correction's answer is dropped
 
     /// The greeting is being said: clicks wait for it (owner 27.11.2026: a second click cut it off unheard).
@@ -564,7 +552,6 @@ final class Conversation: ObservableObject {
         guard !piece.isEmpty else { return }
         let text = pending as NSString
         guard let r = selection, r.location >= 0, NSMaxRange(r) <= text.length else {
-            lastPiece = piece
             pending = pending.isEmpty ? piece : pending + " " + piece
             return
         }
@@ -573,7 +560,6 @@ final class Conversation: ObservableObject {
         let lead = before.isEmpty || before.hasSuffix(" ") ? "" : " "
         let trail = after.isEmpty || after.hasPrefix(" ") ? "" : " "
         let added = lead + piece + trail
-        lastPiece = piece
         pending = before + added + after
         selection = NSRange(location: c + (added as NSString).length, length: 0)
     }

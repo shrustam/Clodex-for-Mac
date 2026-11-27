@@ -131,7 +131,9 @@ final class Speaker: ObservableObject {
                 to[0].update(from: from[0], count: Int(buffer.frameLength))
                 out = one
             }
-            for tap in self.tapsLock.withLock({ Array(self.taps.values) }) { tap(out) }
+            // while the dictation listens, it alone hears: the conversation must not take what is dictated (owner 28.11.2026)
+            let targets = self.tapsLock.withLock { self.taps["dictation"].map { [$0] } ?? Array(self.taps.values) }
+            for tap in targets { tap(out) }
         }
         // the output in a plain format: with Voice Processing the mixer's own choice fails to start (-10875, 27.11.2026)
         engine.connect(engine.mainMixerNode, to: engine.outputNode, format: mono)
