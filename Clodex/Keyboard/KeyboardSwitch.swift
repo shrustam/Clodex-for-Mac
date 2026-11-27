@@ -304,9 +304,8 @@ final class KeyboardSwitch: ObservableObject {
         }
         let field = Field.focused()
         if field?.secure == true { done(); return }
-        // owner 28.11.2026, as the old Caramba Switcher: a spinner at the caret while the corrector thinks
-        let caret = field?.caretRect()
-        DispatchQueue.main.async { CaretSpinner.show(at: caret) }
+        // owner 28.11.2026, as the old Caramba Switcher: a spinner by the pointer while the corrector thinks
+        DispatchQueue.main.async { CaretSpinner.show(at: nil) }
         if let field, let (text, apply) = field.selectionOrLine() {
             correct(text) { fixed in
                 // the field took the selection but ignored the text (Qt): paste the answer, not ask the corrector again
@@ -631,60 +630,56 @@ enum OwnField {
     }
 }
 
-extension Field {
-    /// The caret's (or the selection's) place on the screen in AppKit's coordinates; nil when the app does not tell.
-    func caretRect() -> NSRect? {
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &value) == .success,
-              let range = value else { return nil }
-        var bounds: CFTypeRef?
-        guard AXUIElementCopyParameterizedAttributeValue(element, kAXBoundsForRangeParameterizedAttribute as CFString, range, &bounds) == .success,
-              let b = bounds, CFGetTypeID(b) == AXValueGetTypeID() else { return nil }
-        var rect = CGRect.zero
-        guard AXValueGetValue(b as! AXValue, .cgRect, &rect), rect.height > 0 else { return nil }
-        let top = NSScreen.screens.first?.frame.maxY ?? 0   // Accessibility counts from the top of the main screen
-        return NSRect(x: rect.minX, y: top - rect.maxY, width: rect.width, height: rect.height)
-    }
-}
-
-/// A small spinner beside the caret while the corrector works (owner 28.11.2026, as Caramba Switcher had it): a panel
-/// over all windows that takes no clicks; at the pointer when the app does not tell where its caret is.
+/// A small spinner by the mouse pointer while the corrector works (owner 28.11.2026, as Caramba Switcher had it): on a
+/// dark rounded pad with a light rim, so it shows on white and on dark; it follows the pointer; it takes no clicks.
 enum CaretSpinner {
     private static var panel: NSPanel?
+    private static var follow: Timer?
+    static let SIDE: CGFloat = 26
 
     static func show(at caret: NSRect?) {
-        let side: CGFloat = 18
         let p = panel ?? {
-            let p = NSPanel(contentRect: NSRect(x: 0, y: 0, width: side, height: side), styleMask: [.borderless, .nonactivatingPanel],
+            let p = NSPanel(contentRect: NSRect(x: 0, y: 0, width: SIDE, height: SIDE), styleMask: [.borderless, .nonactivatingPanel],
                             backing: .buffered, defer: false)
             p.level = .popUpMenu
             p.isOpaque = false
             p.backgroundColor = .clear
-            p.hasShadow = false
+            p.hasShadow = true
             p.ignoresMouseEvents = true
             p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-            let spinner = NSProgressIndicator(frame: NSRect(x: 1, y: 1, width: side - 2, height: side - 2))
+            let pad = NSView(frame: NSRect(x: 0, y: 0, width: SIDE, height: SIDE))
+            pad.wantsLayer = true
+            pad.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.78).cgColor
+            pad.layer?.cornerRadius = 8
+            pad.layer?.borderWidth = 1
+            pad.layer?.borderColor = NSColor.white.withAlphaComponent(0.35).cgColor
+            let spinner = NSProgressIndicator(frame: NSRect(x: 5, y: 5, width: SIDE - 10, height: SIDE - 10))
             spinner.style = .spinning
             spinner.controlSize = .small
             spinner.isDisplayedWhenStopped = false
-            p.contentView = spinner
+            spinner.appearance = NSAppearance(named: .darkAqua)   // a light spinner on the dark pad
+            pad.addSubview(spinner)
+            p.contentView = pad
             panel = p
             return p
         }()
-        let origin: NSPoint
-        if let caret {
-            origin = NSPoint(x: caret.maxX + 3, y: caret.midY - side / 2)
-        } else {
-            let mouse = NSEvent.mouseLocation
-            origin = NSPoint(x: mouse.x + 12, y: mouse.y - side - 4)
-        }
-        p.setFrameOrigin(origin)
-        (p.contentView as? NSProgressIndicator)?.startAnimation(nil)
+        place(p)
+        (p.contentView?.subviews.first as? NSProgressIndicator)?.startAnimation(nil)
         p.orderFrontRegardless()
+        follow?.invalidate()
+        follow = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { _ in place(p) }
+    }
+
+    /// Below and right of the pointer, clear of its arrow.
+    private static func place(_ p: NSPanel) {
+        let mouse = NSEvent.mouseLocation
+        p.setFrameOrigin(NSPoint(x: mouse.x + 14, y: mouse.y - SIDE - 10))
     }
 
     static func hide() {
-        (panel?.contentView as? NSProgressIndicator)?.stopAnimation(nil)
+        follow?.invalidate()
+        follow = nil
+        (panel?.contentView?.subviews.first as? NSProgressIndicator)?.stopAnimation(nil)
         panel?.orderOut(nil)
     }
 }
