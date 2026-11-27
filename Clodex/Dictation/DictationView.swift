@@ -38,16 +38,20 @@ struct DictationView: View {
             Section("Recognizer") {
                 Toggle("Use Custom Recognizer", isOn: $dictation.enabled)
                 Text(dictation.enabled
-                     ? "Speech is recognized on this Mac by the model below — in conversations and on the keys below: each phrase is pasted where the cursor is; the same key again stops it, or \(Int(Dictation.QUIET_STOP_S)) s of silence."
-                     : "Off: macOS's own recognizer — in conversations, and 🎤 (F5) starts macOS dictation. Where macOS has no on-device recognizer for your language, Clodex downloads a model.")
+                     ? "Speech in conversations with Clodex is recognized on this Mac by the model below."
+                     : "Off: macOS's own recognizer in conversations. Where macOS has no on-device recognizer for your language, Clodex downloads a model.")
                     .font(.callout).foregroundStyle(.secondary)
                 if dictation.enabled {
-                    if let p = dictation.problem { Text(p).font(.callout).foregroundStyle(.red) }
-                    else { Text(state(chosen)).font(.callout) }
+                    // owner 28.11.2026: replacing macOS's dictation is a setting of its own, offered with the recognizer
+                    Toggle("Replace macOS dictation", isOn: $dictation.replaceSystem)
                     let taken = DictationShortcut.taken
-                    if !taken.isEmpty {
-                        Text("Clodex takes from macOS:\n" + taken.map { "• " + $0 }.joined(separator: "\n"))
-                            .font(.caption).foregroundStyle(.secondary)
+                    Text(dictation.replaceSystem
+                         ? "Your dictation keys start Clodex's dictation with this model instead of macOS's: each phrase is pasted where the cursor is; the same key again stops it, or \(Int(Dictation.QUIET_STOP_S)) s of silence. Clodex takes from macOS:\n" + taken.map { "• " + $0 }.joined(separator: "\n")
+                         : "Off: macOS's dictation and its keys (\(taken.isEmpty ? "🎤" : taken.map { String($0.split(separator: " —").first ?? "") }.joined(separator: ", "))) stay as they are; this model works in conversations only.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    if dictation.replaceSystem {
+                        if let p = dictation.problem { Text(p).font(.callout).foregroundStyle(.red) }
+                        else { Text(state(chosen)).font(.callout) }
                     }
                     // the model's choice only while the switch is on (off is macOS dictation)
                     let models = SpeechStore.downloaded()
