@@ -53,8 +53,6 @@ final class Settings: ObservableObject {
     @Published var floatingButton: Bool { didSet { defaults.set(floatingButton, forKey: "floating_button") } }
     /// The corrector fixes every request before it is sent (Settings → Corrector).
     @Published var autoCorrect: Bool { didSet { defaults.set(autoCorrect, forKey: "auto_correct") } }
-    /// The corrector's model; empty — the provider's light one.
-    @Published var correctorModel: String { didSet { defaults.set(correctorModel, forKey: "corrector_model") } }
     /// The metronome while Clodex thinks (Settings → Speech; owner 27.11.2026: a setting, not a button in the bubble).
     @Published var metronome: Bool { didSet { defaults.set(metronome, forKey: "metronome") } }
     /// Clodex's own Piper voice (Speech → Use Custom Synthesis); off — macOS's voice.
@@ -90,7 +88,7 @@ final class Settings: ObservableObject {
         floatingButton = defaults.object(forKey: "floating_button") as? Bool ?? true
         stopWords = defaults.string(forKey: StopWords.KEY) ?? StopWords.DEFAULT
         autoCorrect = defaults.object(forKey: "auto_correct") as? Bool ?? true   // owner 27.11.2026: on by default
-        correctorModel = defaults.string(forKey: "corrector_model") ?? ""
+        defaults.removeObject(forKey: "corrector_model")   // owner 28.11.2026: the corrector's model is always automatic
         metronome = defaults.object(forKey: "metronome") as? Bool ?? true
         customSynthesis = defaults.object(forKey: "custom_synthesis") as? Bool ?? true
         voice = defaults.string(forKey: "voice") ?? Defaults.voice

@@ -82,7 +82,7 @@ run locally (ad hoc), not notarized: downloaded with `gh` or `curl` it opens dir
    it) — the bubble shows the progress — and starts listening. Other models: Speech tab → «Use Custom Recognizer»
    → More models.
 3. **Permissions:** the microphone is asked at the first conversation. For the 🎤 dictation key and the double
-   Shift, allow Clodex in System Settings → Privacy & Security → Accessibility (the Speech and Keyboard tabs show the
+   Shift, allow Clodex in System Settings → Privacy & Security → Accessibility (Settings → General → Permissions and the Keyboard tab show the
    state; their buttons ask macOS and open the pane). Nothing is asked at launch.
 4. **Try it:** click the round button, say something, then «over». The bubble shows the subtitles; Clodex answers.
 5. **Your agents:** Settings → Executors has «Your tasks» — the Claude or Codex session Clodex gives your tasks to — and «Clodex fixes», which suggests an AI agent session for fixes

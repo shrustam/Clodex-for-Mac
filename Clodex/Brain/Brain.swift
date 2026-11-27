@@ -50,7 +50,8 @@ final class Brain {
         (economy, standard, premium — a ceiling), your Assistant Prompt, the user's MCP servers.
         - Settings → Speech: stop words, the metronome while you think, Use Custom Recognizer (a local speech model \
         for conversations and the 🎤 dictation key), Use Custom Synthesis (your Piper voice; off — macOS's voice).
-        - Settings → Corrector: correct every request before sending, the corrector's model, its prompt.
+        - Settings → Corrector: correct every request before sending, the corrector's prompt (its model is always \
+        the provider's light one).
         - Settings → Keyboard: the right Shift twice retypes the selected text, or the last word before the cursor, in the \
         other keyboard layout (the one used before) and switches to it — on by default, needs macOS's Accessibility \
         access, which the Keyboard tab asks for; the left Shift twice (on by default) has the corrector fix the \
@@ -428,9 +429,7 @@ enum Models {
         case "chatgpt_subscription":
             let token = try await ChatGptSignIn.shared.token()
             // the light end for the voice: fast and enough for short replies and routing
-            let chosen = Settings.shared.correctorModel
-            let model = job == .corrector && !chosen.isEmpty && chosen.hasPrefix("gpt") ? chosen : "gpt-6.1-terra"
-            return AiProfile(provider: .chatgpt_subscription, model: model, effort: "low", base: ChatGptSignIn.RESOURCE, key: token)
+            return AiProfile(provider: .chatgpt_subscription, model: "gpt-6.1-terra", effort: "low", base: ChatGptSignIn.RESOURCE, key: token)
         default:
             throw ModelApi.ServiceError(description: "Clodex talks through the ChatGPT subscription for now: sign in to ChatGPT in Settings → AI.",
                                         body: "", code: 400)
