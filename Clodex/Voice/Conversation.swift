@@ -174,7 +174,7 @@ final class Conversation: ObservableObject {
         if recognizer == nil && model == nil { downloadModel(); return }
         notice = nil
         unload?.cancel()
-        // the button answers at once (owner 28.11.2026: «faster start and end»): the state, the cue and the model's
+        // the button answers at once (owner 28.11.2026: «faster start and end»): the state and the model's
         // loading first; the microphone — Voice Processing takes 0.8 s, 1.8 s the first time — on the next turn of the
         // main loop, so the button and the bubble are already shown
         let began = Date()
@@ -183,8 +183,6 @@ final class Conversation: ObservableObject {
         problem = nil
         partial = ""; reply = ""
         startedAt = began
-        let quiet = Date().timeIntervalSince1970 + Cues.shared.listening() + 0.05
-        work.async { self.muteUntil = quiet }
         if let recognizer {
             system = recognizer
             newSystemRequest()
@@ -198,6 +196,9 @@ final class Conversation: ObservableObject {
             // is taken out of what is heard, so the user can talk over him
             do {
                 let format = try Speaker.shared.startListening { [weak self] buffer in self?.heard(buffer) }
+                // the cue once the microphone hears (owner 28.11.2026: it sounded, he spoke, and for a second nothing heard)
+                let quiet = Date().timeIntervalSince1970 + Cues.shared.listening() + 0.05
+                self.work.async { self.muteUntil = quiet }
                 Log.info("conversation", "start", ["recognizer": recognizer.map { "macOS " + $0.locale.identifier } ?? model?.id ?? "",
                                                    "input": "\(Int(format.sampleRate)) Hz", "ms": Int(Date().timeIntervalSince(began) * 1000)])
             } catch {

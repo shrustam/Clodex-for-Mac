@@ -29,7 +29,6 @@ final class Dictation: ObservableObject {
     @Published private(set) var problem: String?
 
     private let tap = KeyTap()
-    private var engine: AVAudioEngine?
     private var converter: AVAudioConverter?   // the audio thread's
     private let target = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false)!
     // the work queue's: the model, the samples heard while it loads, the start cue's time not to hear it
@@ -107,20 +106,14 @@ final class Dictation: ObservableObject {
             return
         }
         unload?.cancel()
-        let engine = AVAudioEngine()
-        let input = engine.inputNode
-        let format = input.outputFormat(forBus: 0)
-        guard format.sampleRate > 0, format.channelCount > 0 else {
-            Log.warn("dictation", "no microphone input"); Cues.shared.taken(); return
-        }
-        input.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, _ in self?.heard(buffer) }
-        do { try engine.start() } catch {
-            input.removeTap(onBus: 0)
+        // the conversation's engine (Speaker): one microphone with Voice Processing, its cleaned channel in mono
+        // (28.11.2026: an engine of its own got the processed device's 3 channels and heard nothing)
+        let format: AVAudioFormat
+        do { format = try Speaker.shared.startListening("dictation") { [weak self] buffer in self?.heard(buffer) } } catch {
             Log.warn("dictation", "microphone did not start", ["error": "\(error)"])
             Cues.shared.taken()
             return
         }
-        self.engine = engine
         recording = true
         phrases = 0
         startedAt = Date()
@@ -134,9 +127,7 @@ final class Dictation: ObservableObject {
 
     func stop(_ reason: String) {
         guard recording else { return }
-        engine?.inputNode.removeTap(onBus: 0)
-        engine?.stop()
-        engine = nil
+        Speaker.shared.stopListening("dictation")
         recording = false
         quietStop?.cancel()
         // a phrase still going on ends by the pause: silence after it

@@ -43,7 +43,11 @@ final class Speaker: ObservableObject {
     /// while Clodex speaks.
     private(set) var echoCancelled = false
 
-    private var tap: ((AVAudioPCMBuffer) -> Void)?
+    /// Who listens: the conversation, the dictation (owner 28.11.2026: the dictation had its own engine, and with Voice
+    /// Processing kept on here its microphone came in 3 channels and it heard nothing) — one engine, a tap each.
+    private var taps: [String: (AVAudioPCMBuffer) -> Void] = [:]
+    private let tapsLock = NSLock()
+    private var mono: AVAudioFormat?
     private var configWatch: NSObjectProtocol?
 
     /// macOS stops an engine when the audio setup changes (a device, Voice Processing turned on just after launch;
@@ -52,18 +56,24 @@ final class Speaker: ObservableObject {
         guard configWatch == nil else { return }
         configWatch = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine,
                                                              queue: .main) { [weak self] _ in
-            guard let self, self.listening, let tap = self.tap else { return }
+            guard let self, self.listening else { return }
             Log.warn("voice", "audio setup changed: the microphone starts again", ["running": self.engine.isRunning])
             self.listening = false
             self.engine.inputNode.removeTap(onBus: 0)
-            do { try self.startListening(tap) } catch { Log.warn("voice", "microphone did not start again", ["error": "\(error)"]) }
+            do { try self.startEngine() } catch { Log.warn("voice", "microphone did not start again", ["error": "\(error)"]) }
         }
     }
 
-    /// Starts the microphone on the speaking engine with Voice Processing; the tap gets its buffers.
+    /// Starts listening for one listener (id) on the speaking engine with Voice Processing; its tap gets mono buffers.
     @discardableResult
-    func startListening(_ tap: @escaping (AVAudioPCMBuffer) -> Void) throws -> AVAudioFormat {
-        self.tap = tap
+    func startListening(_ id: String = "conversation", _ tap: @escaping (AVAudioPCMBuffer) -> Void) throws -> AVAudioFormat {
+        tapsLock.withLock { taps[id] = tap }
+        if listening, let mono { return mono }
+        do { return try startEngine() } catch { tapsLock.withLock { taps[id] = nil }; throw error }
+    }
+
+    @discardableResult
+    private func startEngine() throws -> AVAudioFormat {
         watchConfiguration()
         stop()
         unload?.cancel()
@@ -91,13 +101,17 @@ final class Speaker: ObservableObject {
         guard let mono = AVAudioFormat(standardFormatWithSampleRate: format.sampleRate, channels: 1) else {
             throw ModelDownloads.Failure("no mono format")
         }
-        input.installTap(onBus: 0, bufferSize: 4096, format: format) { buffer, _ in
-            guard buffer.format.channelCount > 1 else { tap(buffer); return }
-            guard let one = AVAudioPCMBuffer(pcmFormat: mono, frameCapacity: buffer.frameLength),
-                  let from = buffer.floatChannelData, let to = one.floatChannelData else { return }
-            one.frameLength = buffer.frameLength
-            to[0].update(from: from[0], count: Int(buffer.frameLength))
-            tap(one)
+        input.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, _ in
+            guard let self else { return }
+            var out = buffer
+            if buffer.format.channelCount > 1 {
+                guard let one = AVAudioPCMBuffer(pcmFormat: mono, frameCapacity: buffer.frameLength),
+                      let from = buffer.floatChannelData, let to = one.floatChannelData else { return }
+                one.frameLength = buffer.frameLength
+                to[0].update(from: from[0], count: Int(buffer.frameLength))
+                out = one
+            }
+            for tap in self.tapsLock.withLock({ Array(self.taps.values) }) { tap(out) }
         }
         // the output in a plain format: with Voice Processing the mixer's own choice fails to start (-10875, 27.11.2026)
         engine.connect(engine.mainMixerNode, to: engine.outputNode, format: mono)
@@ -109,13 +123,15 @@ final class Speaker: ObservableObject {
             throw error
         }
         listening = true
+        self.mono = mono
         Log.info("voice", "listening", ["echo_cancelled": echoCancelled, "rate": Int(format.sampleRate), "channels": format.channelCount])
         return mono
     }
 
-    func stopListening() {
-        tap = nil
-        guard listening else { return }
+    /// One listener done; the microphone stops with the last.
+    func stopListening(_ id: String = "conversation") {
+        let left = tapsLock.withLock { taps[id] = nil; return taps.count }
+        guard listening, left == 0 else { return }
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
         // Voice Processing stays on between conversations: turning it on again took most of a start's 1.4–1.8 s
