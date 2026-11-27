@@ -14,7 +14,7 @@ struct KeyboardView: View {
                     .font(.caption).foregroundStyle(.secondary)
                 Toggle("Fix mistakes with the left Shift twice", isOn: $settings.tripleShift)
                     .onChange(of: settings.tripleShift) { _, on in if on && !keyboard.trusted { keyboard.requestAccess() } }
-                Text("Tap the left Shift twice: the corrector (its prompt and model on the Corrector tab, the provider on the General tab) fixes the selected text, or the line before the cursor. The text goes to that provider, so don't use it on passwords and secrets. A spinner by the cursor shows while it works.")
+                Text("Tap the left Shift twice: the corrector (its prompt on the Corrector tab) fixes the selected text, or the line before the cursor. Best right after dictating: it fixes the words the recognizer misheard. The text goes to your AI subscription (Settings → AI), so don't use it on passwords and secrets. Clodex's turning icon by the pointer shows while it works.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Fn") {
