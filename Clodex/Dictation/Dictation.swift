@@ -14,6 +14,7 @@ final class Dictation: ObservableObject {
     static let shared = Dictation()
     static let KEY: Int64 = 176            // 🎤 (F5) of the Apple silicon keyboards
     static let QUIET_STOP_S = 30.0, UNLOAD_S = 600.0, TAIL_S = 0.7
+    static let QUIET_STOP_CHOICES = [10, 20, 30, 60, 120, 300]
 
     @Published var enabled: Bool {
         didSet { UserDefaults.standard.set(enabled, forKey: "dictation_enabled"); Log.info("dictation", enabled ? "on" : "off"); apply() }
@@ -22,6 +23,10 @@ final class Dictation: ObservableObject {
     /// Use Custom Recognizer on): Clodex takes 🎤 and macOS's dictation shortcut; off — they stay macOS's.
     @Published var replaceSystem: Bool {
         didSet { UserDefaults.standard.set(replaceSystem, forKey: "dictation_replace_system"); Log.info("dictation", "replace macOS dictation", ["on": replaceSystem]); apply() }
+    }
+    /// Seconds of silence that end a dictation (owner 28.11.2026: a setting, QUIET_STOP_S by default).
+    @Published var quietStopS: Int {
+        didSet { UserDefaults.standard.set(quietStopS, forKey: "dictation_quiet_stop_s"); if recording { armQuietStop() } }
     }
     @Published private(set) var recording = false
     @Published private(set) var loaded = false
@@ -49,6 +54,7 @@ final class Dictation: ObservableObject {
     private init() {
         enabled = UserDefaults.standard.bool(forKey: "dictation_enabled")
         replaceSystem = UserDefaults.standard.bool(forKey: "dictation_replace_system")
+        quietStopS = UserDefaults.standard.object(forKey: "dictation_quiet_stop_s") as? Int ?? Int(Self.QUIET_STOP_S)
         // Accessibility given or taken (System Settings posts it): the key's tap again, no polling
         DistributedNotificationCenter.default().addObserver(forName: .init("com.apple.accessibility.api"), object: nil,
                                                             queue: .main) { [weak self] _ in
@@ -219,9 +225,10 @@ final class Dictation: ObservableObject {
 
     private func armQuietStop() {
         quietStop?.cancel()
-        let item = DispatchWorkItem { [weak self] in self?.stop("\(Int(Self.QUIET_STOP_S)) s without speech") }
+        let seconds = quietStopS
+        let item = DispatchWorkItem { [weak self] in self?.stop("\(seconds) s without speech") }
         quietStop = item
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.QUIET_STOP_S, execute: item)
+        DispatchQueue.main.asyncAfter(deadline: .now() + Double(seconds), execute: item)
     }
 
     /// A phrase recognized (the main thread): pasted, a space before all but the first of a recording.

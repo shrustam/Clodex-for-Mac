@@ -42,10 +42,14 @@ struct DictationView: View {
                     Toggle("Replace macOS dictation", isOn: $dictation.replaceSystem)
                     let taken = DictationShortcut.taken
                     Text(dictation.replaceSystem
-                         ? "Your dictation keys start Clodex's dictation with this model instead of macOS's: each phrase is pasted where the cursor is; the same key again stops it, or \(Int(Dictation.QUIET_STOP_S)) s of silence. Clodex takes from macOS:\n" + taken.map { "• " + $0 }.joined(separator: "\n")
+                         ? "Your dictation keys start Clodex's dictation with this model instead of macOS's: each phrase is pasted where the cursor is; the same key again stops it, or silence (below). Clodex takes from macOS:\n" + taken.map { "• " + $0 }.joined(separator: "\n")
                          : "Off: macOS's dictation and its keys (\(taken.isEmpty ? "🎤" : taken.map { String($0.split(separator: " —").first ?? "") }.joined(separator: ", "))) stay as they are; this model works in conversations only.")
                         .font(.caption).foregroundStyle(.secondary)
                     if dictation.replaceSystem {
+                        // owner 28.11.2026: how long the dictation waits in silence
+                        Picker("Stop after silence", selection: $dictation.quietStopS) {
+                            ForEach(Dictation.QUIET_STOP_CHOICES, id: \.self) { s in Text(s < 60 ? "\(s) s" : "\(s / 60) min").tag(s) }
+                        }
                         if let p = dictation.problem { Text(p).font(.callout).foregroundStyle(.red) }
                         else { Text(state(chosen)).font(.callout) }
                     }

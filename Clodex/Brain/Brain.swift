@@ -49,7 +49,7 @@ final class Brain {
         - Settings → AI: the subscriptions with their sign-in (you answer through ChatGPT; Claude is not wired yet), \
         your Assistant Prompt, the user's MCP servers.
         - Settings → Speech: stop words, the metronome while you think, Use Custom Recognizer (a local speech model \
-        for conversations and the 🎤 dictation key), Use Custom Synthesis (your Piper voice; off — macOS's voice).
+        for conversations and the 🎤 dictation key; the dictation stops after a set silence, 30 s by default), Use Custom Synthesis (your Piper voice; off — macOS's voice).
         - Settings → Corrector: correct every request before sending, the corrector's prompt (its model is always \
         the provider's light one).
         - Settings → Keyboard: the right Shift twice retypes the selected text, or the last word before the cursor, in the \

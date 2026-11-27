@@ -65,6 +65,14 @@ enum SelfSettings {
             Item(id: "assistant_prompt", label: "Your Assistant Prompt: the user's standing instructions, rewritten whole (up to \(AssistantPrompt.MAX) characters)",
                  confirm: false, get: { AssistantPrompt.text },
                  set: { v in try AssistantPrompt.save("\(v)"); return AssistantPrompt.text }),
+            Item(id: "dictation_silence_s", label: "Seconds of silence that stop the dictation: " + Dictation.QUIET_STOP_CHOICES.map(String.init).joined(separator: ", "),
+                 confirm: false, get: { d.quietStopS },
+                 set: { v in
+                     guard let n = Int("\(v)"), Dictation.QUIET_STOP_CHOICES.contains(n) else {
+                         throw Failure(description: "one of " + Dictation.QUIET_STOP_CHOICES.map(String.init).joined(separator: ", "))
+                     }
+                     d.quietStopS = n; return n
+                 }),
             Item(id: "replace_macos_dictation", label: "Replace macOS dictation: Clodex takes the 🎤 key and macOS's dictation shortcut", confirm: true,
                  get: { d.replaceSystem }, set: { d.replaceSystem = try bool($0); return d.replaceSystem }),
             Item(id: "fn_switch", label: "A Fn tap switches the layout (macOS's own Fn use goes to Do Nothing)", confirm: true,
