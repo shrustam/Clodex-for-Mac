@@ -55,9 +55,8 @@ struct ExecutorsView: View {
                 Button("Add an executor…") {
                     editing = Executor(key: "", title: "", about: "", paths: [], agent: "claude", session: "")
                 }
-            }
-            Section("Tell agent sessions") {
-                Toggle("Add the executors' hook to Claude and Codex", isOn: $settings.executorsHook)
+                // owner 28.11.2026: the hook's switch is a row of this section, not a section of its own
+                Toggle("Tell Claude and Codex sessions about them", isOn: $settings.executorsHook)
                 // owner 28.11.2026: say what the hook is for, not only how it is installed
                 Text("Why: when several agent sessions each lead their own project, a new session does not know about them — it would do another project's task itself, beside the session that leads it, and two sessions would edit the same files. With this on, every Claude and Codex session knows from its first message which session leads which folder: a task from another executor's folder it hands to that executor (Claude by SendMessage, Codex through Clodex) instead of doing it, and an executor knows its own area. Each project's work and its context stay in one session.")
                     .font(.caption)

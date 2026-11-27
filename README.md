@@ -92,7 +92,7 @@ run locally (ad hoc), not notarized: downloaded with `gh` or `curl` it opens dir
    task while it is open (Clodex writes into it, as you would; not in Bypass permissions); a Codex thread is
    continued with `codex exec resume`.
 6. **Executors:** Settings → Executors lists agent sessions (a Claude Desktop chat or a Codex thread) with the folders
-   each leads. Only when you switch on «Add the executors' hook to Claude and Codex» there (and the list is not empty),
+   each leads. Only when you switch on «Tell Claude and Codex sessions about them» there (and the list is not empty),
    Clodex adds a SessionStart hook to `~/.claude/settings.json` and
    `~/.codex/hooks.json` (`Clodex --session-start-hook claude|codex`, other hooks are left as they are): every new,
    resumed, cleared or compacted session gets the list, the rule «a folder belongs to the executor with the longest
