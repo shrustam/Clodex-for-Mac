@@ -73,7 +73,7 @@ run locally (ad hoc), not notarized: downloaded with `gh` or `curl` it opens dir
 
 ### First run (the user does these: they need sign-ins and permissions)
 
-1. **Sign in to ChatGPT:** Clodex window → General → Provider: ChatGPT subscription → Sign in to ChatGPT… (a browser
+1. **Sign in to ChatGPT:** Clodex window → AI → Provider: ChatGPT subscription → Sign in to ChatGPT… (a browser
    window). Clodex's replies and the corrector use this subscription.
 2. **The first conversation:** click the round button. Clodex greets you in your system's language and says what it
    can do; then it asks for the microphone (nothing is asked before that) and listens with macOS's own speech recognizer; where

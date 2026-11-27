@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// Settings → MCP (owner 27.11.2026, as Fenix's McpCard): a row per server — its name or host and state; opened: URL,
+/// Settings → AI → MCP servers (owner 27.11.2026, as Fenix's McpCard): a row per server — its name or host and state; opened: URL,
 /// key (hidden, in the Keychain), Test connection with ✓ Connected or the reason and its details, the tools with a
 /// switch each, Delete; «Add a server» under the rows.
-struct McpView: View {
+struct McpSections: View {
     @State private var servers = McpServer.all()
     @State private var open: String?
     @State private var url = ""
@@ -13,12 +13,8 @@ struct McpView: View {
     @State private var testing: String?
 
     var body: some View {
-        Form {
+        Group {
             Section {
-                Text("Tools from other services for Clodex's model: web search and pages, your memory, messengers… A server's web_search and web_fetch go to the model in full, its other tools by name through one call_tool, so each request stays small.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            Section("MCP servers") {
                 if servers.isEmpty { Text("None yet.").foregroundStyle(.secondary) }
                 ForEach(servers) { server in
                     DisclosureGroup(isExpanded: Binding(get: { open == server.id }, set: { $0 ? expand(server) : (open = nil) })) {
@@ -43,9 +39,13 @@ struct McpView: View {
                     McpServer.save(servers)
                     expand(server)
                 }
+            } header: {
+                Text("MCP servers")
+            } footer: {
+                Text("Tools from other services for Clodex's model: web search and pages, your memory, messengers… A server's web_search and web_fetch go to the model in full, its other tools by name through one call_tool, so each request stays small.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
         }
-        .formStyle(.grouped)
         .onAppear { servers.forEach(test) }
     }
 
