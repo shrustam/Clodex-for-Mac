@@ -76,7 +76,12 @@ final class FloatingUI {
         let p = Self.panel(NSSize(width: side, height: side))
         let view = ButtonView(frame: NSRect(x: 0, y: 0, width: side, height: side))
         // owner 27.11.2026: a click starts or stops the conversation, a right click opens the menu
-        view.onLeft = { [weak self] in self?.hideHint(); Conversation.shared.toggle() }
+        view.onLeft = { [weak self] in
+            self?.hideHint()
+            // owner 27.11.2026: a click while the menu is open puts the bubble back at once
+            if let self, !self.menu.isEmpty { self.closeMenu(); self.showBubbleAfterMenu() }
+            Conversation.shared.toggle()
+        }
         view.onRight = { [weak self] in self?.hideHint(); self?.toggleMenu() }
         view.onHover = { [weak self] inside in
             self?.buttonHover(inside)
@@ -189,7 +194,7 @@ final class FloatingUI {
                 guard let self, let p else { return }
                 self.menuHover(inside, title: title, over: p)
             }) { [weak self] in
-                self?.closeMenu(); action()
+                self?.closeMenu(); self?.showBubbleAfterMenu(); action()
             })
             p.orderFrontRegardless()
             menu.append(p)
@@ -269,6 +274,17 @@ final class FloatingUI {
 
     func buttonHover(_ inside: Bool) { hoverButton = inside; hoverChanged() }
     func bubbleHover(_ inside: Bool) { hoverBubble = inside; hoverChanged() }
+
+    /// A menu button pressed (owner 27.11.2026): the bubble takes the menu's place at once and stays a few seconds,
+    /// longer while the pointer is on it or on the button.
+    private func showBubbleAfterMenu() {
+        unpeek?.cancel()
+        peek = true
+        layout()
+        let item = DispatchWorkItem { [weak self] in self?.hoverChanged() }
+        unpeek = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: item)
+    }
 
     private func hoverChanged() {
         unpeek?.cancel()
@@ -618,8 +634,7 @@ struct BubbleView: View {
                 switch talk.state {
                 case .listening:
                     DraftEditor(talk: talk).frame(width: width(talk.pending + talk.partial), height: 36)
-                    Text(talk.partial.isEmpty ? (talk.active ? "say «\(StopWords.first)» to send" : "a draft · click the button to talk")
-                         : "hearing: " + talk.partial)
+                    Text(talk.active ? "say «\(StopWords.first)» to send" : "a draft · click the button to talk")
                         .font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
                         .frame(width: width(talk.pending + talk.partial), alignment: .leading)
                 case .thinking:
@@ -632,10 +647,11 @@ struct BubbleView: View {
                 }
             }
             if listening {
-                // owner 27.11.2026: a spinner while the corrector works, then the button gives the draft back
+                // owner 27.11.2026: a spinner while the corrector works (pressed — cancels; the pointer on it shows ×),
+                // then the button gives the draft back
                 IconButton(symbol: talk.beforeCorrection == nil ? "wand.and.stars" : "arrow.uturn.backward",
-                           title: talk.correcting ? "Correcting…" : talk.beforeCorrection == nil ? "Correct" : "Undo the correction",
-                           enabled: !talk.correcting && (talk.canCorrect || talk.beforeCorrection != nil), primary: false,
+                           title: talk.correcting ? "Cancel the correction" : talk.beforeCorrection == nil ? "Correct" : "Undo the correction",
+                           enabled: talk.correcting || talk.canCorrect || talk.beforeCorrection != nil, primary: false,
                            busy: talk.correcting) { talk.correct() }
                 IconButton(symbol: "arrow.right", title: "Send", enabled: !talk.pending.isEmpty, primary: true) { talk.send() }
             } else if talk.state == .thinking {
@@ -684,28 +700,62 @@ struct DraftEditor: NSViewRepresentable {
         return scroll
     }
 
+    /// The draft with the phrase still being said shown in its place (owner 27.11.2026: in the text itself, as before,
+    /// not on a line below): where the next piece goes in — the selection (it looks replaced), the cursor, or the end —
+    /// in cyan; the owner's selection is kept as it was and typing waits for the phrase.
     func updateNSView(_ scroll: NSScrollView, context: Context) {
-        guard let text = scroll.documentView as? NSTextView, text.string != talk.pending else { return }
-        text.string = talk.pending
-        if let r = talk.selection, text.window?.firstResponder === text {
-            let length = (talk.pending as NSString).length
-            text.setSelectedRange(NSRange(location: min(r.location, length), length: min(r.length, length - min(r.location, length))))
-        } else {
-            text.scrollToEndOfDocument(nil)
+        guard let text = scroll.documentView as? NSTextView else { return }
+        let c = context.coordinator
+        let focused = text.window?.firstResponder === text
+        let shown = (talk.pending, talk.partial, focused ? talk.selection : nil)
+        guard c.last.map({ $0 != shown }) ?? true else { return }
+        c.last = shown
+        c.rendering = true
+        defer { c.rendering = false }
+        let pending = talk.pending as NSString
+        let font = NSFont.systemFont(ofSize: 14)
+        let plain: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.white]
+        if talk.partial.isEmpty {
+            if text.string != talk.pending || text.textStorage?.length != pending.length {
+                text.textStorage?.setAttributedString(NSAttributedString(string: talk.pending, attributes: plain))
+            }
+            if let r = shown.2 {
+                let at = min(r.location, pending.length)
+                text.setSelectedRange(NSRange(location: at, length: min(r.length, pending.length - at)))
+            } else {
+                text.scrollToEndOfDocument(nil)
+            }
+            return
         }
+        var r = shown.2 ?? NSRange(location: pending.length, length: 0)
+        if NSMaxRange(r) > pending.length { r = NSRange(location: pending.length, length: 0) }
+        let before = pending.substring(to: r.location), after = pending.substring(from: NSMaxRange(r))
+        let lead = before.isEmpty || before.hasSuffix(" ") ? "" : " "
+        let trail = after.isEmpty || after.hasPrefix(" ") ? "" : " "
+        let heard = NSMutableAttributedString(string: before + lead, attributes: plain)
+        heard.append(NSAttributedString(string: talk.partial, attributes: [.font: font, .foregroundColor: NSColor(BubbleColor.cyan)]))
+        heard.append(NSAttributedString(string: trail + after, attributes: plain))
+        text.textStorage?.setAttributedString(heard)
+        let end = (before + lead + talk.partial as NSString).length
+        text.scrollRangeToVisible(NSRange(location: end, length: 0))
     }
 
     final class Coordinator: NSObject, NSTextViewDelegate {
         let talk: Conversation
+        /// What the text view shows (draft, phrase being said, selection) and whether this view is changing it.
+        var last: (String, String, NSRange?)?
+        var rendering = false
         init(_ talk: Conversation) { self.talk = talk }
         func textDidChange(_ note: Notification) {
-            guard let text = note.object as? NSTextView else { return }
+            guard !rendering, talk.partial.isEmpty, let text = note.object as? NSTextView else { return }
             talk.pending = text.string
             talk.selection = text.selectedRange()
+            last = (talk.pending, "", talk.selection)
         }
         func textViewDidChangeSelection(_ note: Notification) {
-            guard let text = note.object as? NSTextView, text.window?.firstResponder === text else { return }
+            guard !rendering, talk.partial.isEmpty, let text = note.object as? NSTextView, text.window?.firstResponder === text else { return }
             talk.selection = text.selectedRange()
+            last = (talk.pending, "", talk.selection)
         }
         func textDidEndEditing(_ note: Notification) { talk.selection = nil }
         // Return sends, as Send does; Shift-Return makes a new line
@@ -731,7 +781,9 @@ struct IconButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 5) {
-                if busy {
+                if busy && hover {
+                    Image(systemName: "xmark").font(.system(size: 12, weight: .semibold))
+                } else if busy {
                     ProgressView().controlSize(.small).scaleEffect(0.7).frame(width: 14, height: 14).tint(BubbleColor.cyan)
                 } else {
                     Image(systemName: symbol).font(.system(size: 12, weight: .semibold))
