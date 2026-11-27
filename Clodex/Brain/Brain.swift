@@ -73,6 +73,7 @@ final class Brain {
         ModelApi.app = "clodex"
         Conversation.shared.onRequest = { [weak self] text in self?.ask(["role": "user", "content": text]) }
         Conversation.shared.onCancel = { [weak self] in self?.cancel() }
+        Conversation.shared.onNewConversation = { [weak self] in self?.newConversation() }
         Conversation.shared.corrector = { text, done in
             Task { done(try? await Corrector.correct(text)) }
         }
@@ -100,6 +101,15 @@ final class Brain {
         busy = false
         Cues.shared.thinkStop()
         Log.info("brain", "turn cancelled")
+    }
+
+    /// A new conversation (the menu's «New conversation», owner 27.11.2026: the trash only cleared the bubbles and
+    /// Clodex still remembered): the running turn stops and the model's context empties.
+    func newConversation() {
+        cancel()
+        input = []
+        waiting = []
+        Log.info("brain", "new conversation")
     }
 
     private func run(_ items: [[String: Any]]) async {

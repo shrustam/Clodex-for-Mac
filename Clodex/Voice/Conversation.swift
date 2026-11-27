@@ -356,7 +356,16 @@ final class Conversation: ObservableObject {
         }
     }
 
-    func clearHistory() { history = [] }
+    /// The menu's «New conversation»: the history and the brain's context go (the draft stays).
+    func newConversation() {
+        history = []
+        save()
+        onNewConversation?()
+        Log.info("conversation", "new conversation")
+    }
+
+    /// The brain's new conversation.
+    var onNewConversation: (() -> Void)?
 
     /// A tool's line in the history (a chip): what Clodex did.
     func note(_ text: String) { add(Message(who: .tool, text: text)) }

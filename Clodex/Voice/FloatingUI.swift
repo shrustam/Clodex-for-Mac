@@ -180,7 +180,7 @@ final class FloatingUI {
                  if Conversation.shared.active { self.showsHistory.toggle() } else { self.historyOpen.toggle() }
                  self.layout()
              }),
-            ("trash", "Clear the conversation", { Conversation.shared.clearHistory() }),
+            ("plus.bubble.fill", "New conversation", { Conversation.shared.newConversation() }),
         ]
         for (symbol, title, action) in items {
             let side = Self.MENU_SIZE + 24   // room for the shadow
