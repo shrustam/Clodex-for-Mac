@@ -99,7 +99,7 @@ final class FloatingUI {
     func layout() {
         let talk = Conversation.shared
         buttonView?.updateConversation(active: talk.active, state: talk.state)
-        guard let c = circle, Settings.shared.floatingButton, talk.active || talk.state == .speaking else {
+        guard let c = circle, Settings.shared.floatingButton, talk.active || talk.state == .speaking || talk.notice != nil else {
             bubble?.orderOut(nil); conversation?.orderOut(nil); return
         }
         // the bubble: level with the button, its height, growing sideways
@@ -463,6 +463,24 @@ struct BubbleView: View {
     @EnvironmentObject var talk: Conversation
 
     var body: some View {
+        if let notice = talk.notice, !talk.active { noticeBody(notice) } else { talkBody }
+    }
+
+    private func noticeBody(_ text: String) -> some View {
+        HStack(spacing: 7) {
+            Circle().fill(Color.orange).frame(width: 8, height: 8)
+            Text(text).font(.system(size: 13)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: 520, alignment: .leading)
+        .padding(.horizontal, 12)
+        .frame(height: FloatingUI.SIZE)
+        .background(RoundedRectangle(cornerRadius: 14).fill(.white).shadow(color: .black.opacity(0.35), radius: 8, y: 3))
+        .padding(.vertical, 10)
+        .fixedSize(horizontal: true, vertical: false)
+        .environment(\.colorScheme, .light)
+    }
+
+    @ViewBuilder private var talkBody: some View {
         let shown = talk.shown
         let listening = talk.state == .listening
         HStack(spacing: 8) {
