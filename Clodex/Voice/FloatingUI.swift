@@ -872,6 +872,23 @@ struct DraftEditor: NSViewRepresentable {
 final class DraftTextView: NSTextView {
     weak var talk: Conversation?
 
+    /// Clodex lives in the menu bar and has no Edit menu, so ⌘V, ⌘C, ⌘X, ⌘A and ⌘Z never reached the draft
+    /// (27.11.2026: a pasted picture did nothing): the text view answers them itself.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        guard window?.firstResponder === self, flags == .command || flags == [.command, .shift] else { return super.performKeyEquivalent(with: event) }
+        switch (event.charactersIgnoringModifiers?.lowercased() ?? "", flags.contains(.shift)) {
+        case ("v", false): paste(nil)
+        case ("c", false): copy(nil)
+        case ("x", false): cut(nil)
+        case ("a", false): selectAll(nil)
+        case ("z", false): undoManager?.undo()
+        case ("z", true): undoManager?.redo()
+        default: return super.performKeyEquivalent(with: event)
+        }
+        return true
+    }
+
     override func paste(_ sender: Any?) {
         let board = NSPasteboard.general
         let types = board.types ?? []
