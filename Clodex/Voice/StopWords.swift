@@ -43,9 +43,19 @@ enum StopWords {
             }
         }
         guard let best else { return nil }
-        let head = String(text[..<best.lowerBound]).replacingOccurrences(of: "[\\s,;:—–-]+$", with: "", options: .regularExpression)
-        let tail = String(text[best.upperBound...])
+        // the found range is in the folded text: back into the original by the characters' places (an «ё» the
+        // recognizer wrote decomposed, «е» + a combining mark, folds into a shorter string; its indices crashed Clodex,
+        // 28.11.2026)
+        let lower = Self.place(best.lowerBound, of: folded, in: text), upper = Self.place(best.upperBound, of: folded, in: text)
+        let head = String(text[..<lower]).replacingOccurrences(of: "[\\s,;:—–-]+$", with: "", options: .regularExpression)
+        let tail = String(text[upper...])
         return (head.trimmingCharacters(in: .whitespaces), tail.trimmingCharacters(in: .whitespaces))
+    }
+
+    /// An index of the folded text as the same character's index in the original (folding keeps one character for one).
+    private static func place(_ index: String.Index, of folded: String, in text: String) -> String.Index {
+        let offset = folded.distance(from: folded.startIndex, to: index)
+        return text.index(text.startIndex, offsetBy: offset, limitedBy: text.endIndex) ?? text.endIndex
     }
 
     /// The phrase without its trailing stop word, punctuation before it dropped ("Do it so, over." → "Do it so").
@@ -55,11 +65,27 @@ enum StopWords {
             let pattern = "(?<![\\p{L}\\p{N}])" + v.map { NSRegularExpression.escapedPattern(for: $0) }.joined(separator: "[^\\p{L}\\p{N}]+")
                 + "[^\\p{L}\\p{N}]*$"
             if let range = folded.range(of: pattern, options: [.regularExpression, .caseInsensitive]) {
-                let head = String(text[..<range.lowerBound])
+                let head = String(text[..<Self.place(range.lowerBound, of: folded, in: text)])
                 return head.replacingOccurrences(of: "[\\s,;:—–-]+$", with: "", options: .regularExpression)
                     .trimmingCharacters(in: .whitespaces)
             }
         }
         return text.trimmingCharacters(in: .whitespaces)
+    }
+
+    /// Checks (--stopwords-test) with «приём» and «over»: a decomposed «ё» (е + U+0308) must not crash or shift the split.
+    static func selfTest() -> [String] {
+        var failed: [String] = []
+        let saved = UserDefaults.standard.string(forKey: KEY)
+        UserDefaults.standard.set("приём; over", forKey: KEY)
+        defer { if let saved { UserDefaults.standard.set(saved, forKey: KEY) } else { UserDefaults.standard.removeObject(forKey: KEY) } }
+        let decomposed = "Ещ\u{0435}\u{0308} раз, при\u{0435}\u{0308}м, и ещ\u{0435}\u{0308}"
+        if let cut = split(decomposed) {
+            if cut.send != "Ещ\u{0435}\u{0308} раз" || cut.rest != "и ещ\u{0435}\u{0308}" { failed.append("decomposed split: \(cut)") }
+        } else { failed.append("decomposed: no stop word found") }
+        if split("Сделай так, приём.")?.send != "Сделай так" { failed.append("plain split") }
+        if strip("Do it so, over.") != "Do it so" { failed.append("strip over") }
+        if strip("Ещ\u{0435}\u{0308} раз, приём") != "Ещ\u{0435}\u{0308} раз" { failed.append("strip decomposed") }
+        return failed
     }
 }
