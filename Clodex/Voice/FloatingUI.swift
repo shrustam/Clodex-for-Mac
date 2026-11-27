@@ -376,21 +376,33 @@ final class FloatingUI {
         unpeek?.cancel()
         if dragging { return }
         if hoverButton || hoverBubble { if !peek { peek = true; layout() }; return }
-        // being edited it hides too (owner 28.11.2026), only later: 3 s after the pointer left and the last key;
-        // the draft and its pictures stay for the next time
-        let editing = bubble?.isKeyWindow ?? false
+        // while the caret stands in the draft it stays (owner 28.11.2026); a click elsewhere takes the caret out
+        // (watchClicks), and then it hides as usual — the draft and its pictures stay for the next time
+        watchClicks()
         let item = DispatchWorkItem { [weak self] in
-            guard let self, self.peek || editing else { return }
-            if let bubble = self.bubble, bubble.isKeyWindow { bubble.makeFirstResponder(nil); bubble.resignKey() }
+            guard let self, self.peek, !(self.bubble?.isKeyWindow ?? false) else { return }
             self.peek = false
             self.layout()
         }
         unpeek = item
-        DispatchQueue.main.asyncAfter(deadline: .now() + (editing ? 3 : 0.4), execute: item)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: item)
     }
 
-    /// A key typed in the draft: its hiding waits again.
-    func typed() { if !hoverButton && !hoverBubble { hoverChanged() } }
+    /// A click in another app ends the draft's editing: a panel that never activates the app stayed key after it,
+    /// and the bubble never hid.
+    private var clickWatch: Any?
+    private func watchClicks() {
+        guard clickWatch == nil else { return }
+        clickWatch = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in
+            guard let self, let bubble = self.bubble, bubble.isKeyWindow else { return }
+            bubble.makeFirstResponder(nil)
+            bubble.resignKey()
+            self.hoverChanged()
+        }
+    }
+
+    /// A key typed in the draft (kept for the draft's hiding rules).
+    func typed() {}
 
     // MARK: the hint
 
