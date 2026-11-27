@@ -1,0 +1,56 @@
+import AudioToolbox
+import AVFoundation
+
+/// Fenix's short sounds, the board's (clodex_assistant.Speaker cue / think_start, talk.CUES and TICKS; exported by
+/// tools/shared.py): while the model thinks a metronome ticks, high and low every 0.5 s, until his voice begins or
+/// the turn ends (owner 22.11.2026; 26.11.2026: the iPhone had none); «think» when a quick command is taken (Rory's
+/// THINK); the camera's shutter for a still (the board's freedesktop shutter; here iOS's own).
+final class Cues {
+    static let shared = Cues()
+    private var metronome: AVAudioPlayer?
+    private var think: AVAudioPlayer?
+
+    private static func player(_ name: String) -> AVAudioPlayer? {
+        guard let url = Bundle.main.url(forResource: name, withExtension: "wav", subdirectory: "shared") else { return nil }
+        let player = try? AVAudioPlayer(contentsOf: url)
+        player?.prepareToPlay()
+        return player
+    }
+
+    private var volume: Float { PhoneTools.voiceGain }
+
+    /// The metronome from now until thinkStop().
+    func thinkStart() {
+        if metronome == nil { metronome = Self.player("metronome") }
+        guard let metronome, !metronome.isPlaying else { return }
+        metronome.numberOfLoops = -1
+        metronome.volume = volume
+        metronome.currentTime = 0
+        metronome.play()
+    }
+
+    func thinkStop() { metronome?.stop() }
+
+    private var listen: AVAudioPlayer?
+
+    /// «listen»: the trigger word alone with nothing to ask (the board's talk.CUES["listen"], Rory's sound_listen;
+    /// owner 26.11.2026: «вернём в Фениксах»).
+    @discardableResult func listening() -> Double {
+        if listen == nil { listen = Self.player("sound_listen") }
+        listen?.volume = volume
+        listen?.currentTime = 0
+        listen?.play()
+        return listen?.duration ?? 0   // its length: Clodex for Mac keeps it out of the microphone
+    }
+
+    /// «think»: a quick command is taken.
+    func taken() {
+        if think == nil { think = Self.player("sound_think") }
+        think?.volume = volume
+        think?.currentTime = 0
+        think?.play()
+    }
+
+    /// The shutter of a still.
+    func shutter() { AudioServicesPlaySystemSound(1108) }
+}

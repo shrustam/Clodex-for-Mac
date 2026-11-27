@@ -360,35 +360,6 @@ private func keyTapCallback(_ proxy: CGEventTapProxy, _ type: CGEventType, _ eve
     return Unmanaged<KeyTap>.fromOpaque(refcon).takeUnretainedValue().handle(type, event)
 }
 
-/// The iPhone's Cues for the Mac: «listen» when the microphone starts, «think» when it stops (Resources/shared, the
-/// board's and Rory's sounds).
-final class Cues {
-    static let shared = Cues()
-    private var listen: AVAudioPlayer?
-    private var think: AVAudioPlayer?
-
-    private static func player(_ name: String) -> AVAudioPlayer? {
-        guard let url = Bundle.main.url(forResource: name, withExtension: "wav", subdirectory: "shared") else { return nil }
-        let player = try? AVAudioPlayer(contentsOf: url)
-        player?.prepareToPlay()
-        return player
-    }
-
-    /// The start sound; its length in seconds (the microphone does not take it as speech).
-    @discardableResult func listening() -> Double {
-        if listen == nil { listen = Self.player("sound_listen") }
-        listen?.currentTime = 0
-        listen?.play()
-        return listen?.duration ?? 0
-    }
-
-    func taken() {
-        if think == nil { think = Self.player("sound_think") }
-        think?.currentTime = 0
-        think?.play()
-    }
-}
-
 /// The process's memory as Activity Monitor shows it (the physical footprint), in MB.
 enum Memory {
     static func residentMB() -> Int {
