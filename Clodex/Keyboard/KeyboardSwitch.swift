@@ -280,7 +280,10 @@ final class KeyboardSwitch: ObservableObject {
             Log.info("keyboard", undo ? "retype undone" : "retyped", ["via": "ax", "app": Trace.app, "ms": ms()])
             return true
         }
-        if let to = Pasting.replaceSelectionOrLastWord(convert) {
+        // Accessibility may still tell that the field has no selection (Claude's quote reply: the quoted text stays
+        // selected on the page, and ⌘C copied it — the quote was retyped, 28.11.2026); then ⌘C is not asked
+        let noSelection = field?.range.map { $0.length == 0 } ?? false
+        if let to = Pasting.replaceSelectionOrLastWord(convert, noSelection: noSelection) {
             DispatchQueue.main.async { Layouts.select(to) }
             Log.info("keyboard", undo ? "retype undone" : "retyped", ["via": "clipboard", "app": Trace.app, "ms": ms(), "steps": Trace.steps])
             return true
@@ -314,7 +317,7 @@ final class KeyboardSwitch: ObservableObject {
             }
             return
         }
-        guard let (text, line, restore) = Pasting.copySelectionOrLine() else {
+        guard let (text, line, restore) = Pasting.copySelectionOrLine(noSelection: field?.range.map { $0.length == 0 } ?? false) else {
             Log.info("keyboard", "nothing to correct", ["app": Trace.app, "steps": Trace.steps])
             done()
             return
@@ -516,10 +519,11 @@ enum Pasting {
         return body != s && !body.contains("\n") && !body.contains("\r")
     }
 
-    static func replaceSelectionOrLastWord<T>(_ convert: (String) -> (String, T)?) -> T? {
+    /// noSelection: the field itself says it has none (Accessibility), so a ⌘C copy would be something else's.
+    static func replaceSelectionOrLastWord<T>(_ convert: (String) -> (String, T)?, noSelection: Bool = false) -> T? {
         let restore = save()
         defer { restore() }
-        if let sel = copy(), !sel.isEmpty, !autocopiedLine(sel) {
+        if !noSelection, let sel = copy(), !sel.isEmpty, !autocopiedLine(sel) {
             guard let (out, to) = convert(sel) else { Trace.note("clipboard: selection has nothing to retype"); return nil }
             return paste(out) ? to : nil
         }
@@ -534,9 +538,9 @@ enum Pasting {
 
     /// The selection, else the line before the cursor (line: true), left selected for the paste; and the
     /// clipboard's way back.
-    static func copySelectionOrLine() -> (String, Bool, () -> Void)? {
+    static func copySelectionOrLine(noSelection: Bool = false) -> (String, Bool, () -> Void)? {
         let restore = save()
-        if let sel = copy(), !sel.isEmpty, !autocopiedLine(sel) { return (sel, false, restore) }
+        if !noSelection, let sel = copy(), !sel.isEmpty, !autocopiedLine(sel) { return (sel, false, restore) }
         guard let line = copyLine() else { restore(); return nil }
         return (line, true, restore)
     }
