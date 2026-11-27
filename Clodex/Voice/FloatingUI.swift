@@ -134,7 +134,10 @@ final class FloatingUI {
         if talk.active || talk.notice != nil || (talk.state == .speaking && lastState != .speaking) { quiet = false }
         lastState = talk.state
         let bubbleVisible = (talk.active || talk.state != .listening || talk.notice != nil || peek || editing) && menu.isEmpty && !quiet
-        if !bubbleVisible { bubble?.orderOut(nil) }
+        if !bubbleVisible {
+            bubble?.orderOut(nil)
+            if menu.isEmpty { tipTimer?.cancel(); tip?.orderOut(nil) }
+        }
         // the bubble: level with the button, its height, growing sideways
         if bubbleVisible && bubble == nil {
             let p = KeyPanel(contentRect: NSRect(x: 0, y: 0, width: 200, height: Self.SIZE + 20),
@@ -236,18 +239,37 @@ final class FloatingUI {
 
     private func showTip(_ title: String, over bubble: NSPanel) {
         guard menu.contains(bubble) else { return }
+        // the bubble's panel has 12 pt of room around the circle
+        placeTip(title, centerX: bubble.frame.midX, bottom: bubble.frame.maxY - 12 + 2, screen: bubble.screen)
+    }
+
+    private func placeTip(_ title: String, centerX: CGFloat, bottom: CGFloat, screen: NSScreen?) {
         let p = tip ?? Self.panel(NSSize(width: 200, height: 30))
         p.ignoresMouseEvents = true
         let view = NSHostingView(rootView: TipView(text: title))
         p.contentView = view
         tip = p
         let size = view.fittingSize
-        let screen = bubble.screen?.visibleFrame ?? .infinite
-        var x = bubble.frame.midX - size.width / 2
-        x = min(max(x, screen.minX + 4), screen.maxX - size.width - 4)
-        // the bubble's panel has 12 pt of room around the circle
-        p.setFrame(NSRect(origin: NSPoint(x: x, y: bubble.frame.maxY - 12 + 2), size: size), display: true)
+        let area = screen?.visibleFrame ?? .infinite
+        let x = min(max(centerX - size.width / 2, area.minX + 4), area.maxX - size.width - 4)
+        p.setFrame(NSRect(origin: NSPoint(x: x, y: bottom), size: size), display: true)
         p.orderFrontRegardless()
+    }
+
+    /// The bubble's buttons (Correct, Send, Cancel; owner 27.11.2026: they no longer widen to show their names): the
+    /// same label above the bubble, over the pointer, after half a second.
+    func buttonTip(_ inside: Bool, title: String) {
+        tipTimer?.cancel()
+        tip?.orderOut(nil)
+        guard inside, let bubble else { return }
+        let x = NSEvent.mouseLocation.x
+        let item = DispatchWorkItem { [weak self] in
+            guard let self, bubble.isVisible else { return }
+            // the bubble's panel has 10 pt of room for the shadow above
+            self.placeTip(title, centerX: x, bottom: bubble.frame.maxY - 10 + 4, screen: bubble.screen)
+        }
+        tipTimer = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: item)
     }
 
     private func closeMenu() {
@@ -803,7 +825,7 @@ struct IconButton: View {
     @State private var hover = false
 
     var body: some View {
-        Button(action: action) {
+        Button(action: { FloatingUI.shared.buttonTip(false, title: title); action() }) {
             HStack(spacing: 5) {
                 if busy && hover {
                     Image(systemName: "xmark").font(.system(size: 12, weight: .semibold))
@@ -812,9 +834,8 @@ struct IconButton: View {
                 } else {
                     Image(systemName: symbol).font(.system(size: 12, weight: .semibold))
                 }
-                if hover { Text(title).font(.system(size: 11.5)) }
             }
-            .padding(.horizontal, 7).frame(height: 26)
+            .frame(width: 30, height: 26)
             .foregroundStyle(primary ? .white : BubbleColor.cyan)
             .background(Capsule().fill(primary ? BubbleColor.user : BubbleColor.cyan.opacity(0.12)))
             .overlay(Capsule().stroke(primary ? BubbleColor.user : BubbleColor.edge))
@@ -822,8 +843,9 @@ struct IconButton: View {
         .buttonStyle(.plain)
         .disabled(!enabled)
         .opacity(enabled || busy ? 1 : 0.45)
-        .onHover { h in withAnimation(.easeOut(duration: 0.15)) { hover = h } }
-        .help(title)
+        .onHover { h in hover = h; FloatingUI.shared.buttonTip(h, title: title) }
+        .onChange(of: title) { _, now in if hover { FloatingUI.shared.buttonTip(true, title: now) } }
+        .accessibilityLabel(title)
     }
 }
 
