@@ -19,6 +19,17 @@ enum Cli {
         if let id = value("--download") { exit(download(id)) }
         if let path = value("--snapshot") { exit(snapshot(path)) }
         if let path = value("--converse") { exit(converse(path)) }
+        if let text = value("--send-executor") {
+            guard let s = Executors.chosen else { say("no agent session chosen"); exit(2) }
+            do { try Executors.send(text, to: s); say("sent to \(s.title)") } catch { say("not sent: \(error)"); exit(1) }
+            exit(0)
+        }
+        if args.contains("--executors") {
+            for s in Executors.list().prefix(15) {
+                say("\(s.score)\t\(s.kind.rawValue)\t\(s.strong ? "strong" : "weak")\t\(s.open ? "open" : "closed")\t\(s.title) · \(s.model) · \(s.reason)")
+            }
+            exit(0)
+        }
         if let i = args.firstIndex(of: "--say-to-file"), i + 2 < args.count { exit(sayToFile(args[i + 1], args[i + 2])) }
         if let i = args.firstIndex(of: "--message"), i + 2 < args.count {
             Inbox.send(from: args[i + 1], text: args[i + 2]); say("sent to the running Clodex"); exit(0)

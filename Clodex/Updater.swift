@@ -83,6 +83,7 @@ final class Updater: ObservableObject {
                 if proc.terminationStatus != 0 {
                     UserDefaults.standard.set(tag, forKey: "update_failed_tag")
                     Updater.shared.status = "Update \(tag) failed: see ~/Library/Logs/Clodex/update.log"
+                    Brain.shared.problem("update", "the update to \(tag) failed (exit \(proc.terminationStatus)); its log is ~/Library/Logs/Clodex/update.log")
                     Log.warn("update", "failed", ["tag": tag, "status": proc.terminationStatus])
                 }
             }

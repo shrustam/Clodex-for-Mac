@@ -59,8 +59,14 @@ final class Settings: ObservableObject {
     @Published var metronome: Bool { didSet { defaults.set(metronome, forKey: "metronome") } }
     /// Clodex's own Piper voice (Speech → Use Custom Synthesis); off — macOS's voice.
     @Published var customSynthesis: Bool { didSet { defaults.set(customSynthesis, forKey: "custom_synthesis") } }
+    /// macOS's voice used without Custom Synthesis (an AVSpeechSynthesisVoice identifier; empty — the language's default).
+    @Published var systemVoice: String { didSet { defaults.set(systemVoice, forKey: "system_voice") } }
     /// The Piper voice's id (Speaker); the system language's by default.
     @Published var voice: String { didSet { defaults.set(voice, forKey: "voice") } }
+    /// Clodex offers to hand a fix to the user's AI agent when something goes wrong (General → Fixes).
+    @Published var executorEnabled: Bool { didSet { defaults.set(executorEnabled, forKey: "executor_enabled") } }
+    /// The chosen agent session (AgentSession.id).
+    @Published var executorId: String { didSet { defaults.set(executorId, forKey: "executor_id") } }
     /// Stop words (StopWords.swift), «a; b».
     @Published var stopWords: String { didSet { defaults.set(stopWords, forKey: StopWords.KEY) } }
 
@@ -74,5 +80,8 @@ final class Settings: ObservableObject {
         metronome = defaults.object(forKey: "metronome") as? Bool ?? true
         customSynthesis = defaults.object(forKey: "custom_synthesis") as? Bool ?? true
         voice = defaults.string(forKey: "voice") ?? Defaults.voice
+        systemVoice = defaults.string(forKey: "system_voice") ?? ""
+        executorEnabled = defaults.object(forKey: "executor_enabled") as? Bool ?? true
+        executorId = defaults.string(forKey: "executor_id") ?? ""
     }
 }

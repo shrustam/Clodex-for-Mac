@@ -79,7 +79,10 @@ final class Speaker: ObservableObject {
             ModelDownloads.shared.install(pack) { [weak self] got in
                 DispatchQueue.main.async {
                     Log.info("voice", got != nil ? "voice downloaded" : "voice download failed", ["voice": pack.id])
-                    if got == nil { self?.preparing = false; self?.status = "The voice did not download." }
+                    if got == nil {
+                        self?.preparing = false; self?.status = "The voice did not download."
+                        Brain.shared.problem("voice", "the voice \(pack.id) did not download")
+                    }
                     else { languageFiles(); self?.checkReady() }
                 }
             }
@@ -216,7 +219,8 @@ final class SystemVoice: NSObject, AVSpeechSynthesizerDelegate {
     func say(_ text: String, language: String, done: @escaping () -> Void) {
         self.done = done
         let utterance = AVSpeechUtterance(string: text)
-        utterance.voice = AVSpeechSynthesisVoice(language: language)
+        let chosen = Settings.shared.systemVoice
+        utterance.voice = (chosen.isEmpty ? nil : AVSpeechSynthesisVoice(identifier: chosen)) ?? AVSpeechSynthesisVoice(language: language)
         synth.speak(utterance)
         Log.info("voice", "macOS voice", ["chars": text.count, "voice": utterance.voice?.identifier ?? "default"])
     }

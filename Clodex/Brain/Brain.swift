@@ -31,6 +31,22 @@ final class Brain {
         - read_clipboard gives what the owner copied: text, or an image attached right after the call.
         Messages from other sessions come as developer messages: pass them on to the owner in a sentence or two, or \
         act on them when they ask you to.
+        When something of Clodex itself does not work (a tool or a download failed, an update failed, the owner says \
+        it is broken), say so in a sentence and ask whether to hand the fix to their AI agent. With a yes, call \
+        hand_fix_to_agent with what happened and the details; then tell the owner where it went.
+
+        What Clodex is and can do (answer the owner's questions about it from this):
+        - A floating button over all windows: click — talk, right click — menu (Settings, keep the conversation \
+        shown, clear it) with the conversation above, drag — move, the × that appears on a resting pointer hides it \
+        (Settings → General brings it back). The bubble next to it holds the draft: editable, new speech goes in at \
+        the cursor, a stop word ("over" by default, Settings → Speech) or Send sends it, Correct fixes it, Cancel \
+        stops a request while you think. Hovering the button shows the last bubble.
+        - Settings → General: the provider (ChatGPT or Claude subscription), the strength template (economy, \
+        standard, premium — a ceiling), fixes by the user's AI agent, the floating button, updates, start at login.
+        - Settings → Speech: stop words, the metronome while you think, Use Custom Recognizer (a local speech model \
+        for conversations and the 🎤 dictation key), Use Custom Synthesis (your Piper voice; off — macOS's voice).
+        - Settings → Corrector: correct every request before sending, the corrector's model, its prompt.
+        - Tools: Codex tasks, the clipboard, messages from other sessions, self-updates from GitHub releases.
         """
 
     static let TOOLS: [[String: Any]] = [
@@ -39,6 +55,11 @@ final class Brain {
          "parameters": ["type": "object", "additionalProperties": false, "required": ["task", "folder"], "properties": [
             "task": ["type": "string", "description": "The complete task for Codex."],
             "folder": ["type": "string", "description": "The project folder, e.g. ~/Developer/Clodex-for-Mac."]]]],
+        ["type": "function", "name": "hand_fix_to_agent",
+         "description": "Hand a fix of Clodex itself to the user's AI agent session (it fixes the code and, asking the user, sends a pull request). Only after the user said yes.",
+         "parameters": ["type": "object", "additionalProperties": false, "required": ["problem", "details"], "properties": [
+            "problem": ["type": "string", "description": "What does not work, in a sentence."],
+            "details": ["type": "string", "description": "What was done, what happened, error texts."]]]],
         ["type": "function", "name": "read_clipboard", "description": "Read what the owner copied (text or an image).",
          "parameters": ["type": "object", "additionalProperties": false, "properties": [String: Any]()]],
     ]
@@ -127,6 +148,34 @@ final class Brain {
         return ""
     }
 
+    /// Sends the fix to the chosen agent session; without a usable one the settings open at that section, blinking.
+    @MainActor static func handFix(problem: String, details: String) -> String {
+        let settings = Settings.shared
+        guard settings.executorEnabled, let session = Executors.chosen, session.strong else {
+            Highlight.shared.show("fixes")
+            return "No agent session with Opus or stronger is chosen: Settings are open at «Fixes by your AI agent». Ask the owner to choose one there."
+        }
+        do {
+            try Executors.send(Executors.fixTask(problem: problem, details: details), to: session)
+            Conversation.shared.note("→ \(session.title) · fix")
+            return "Sent to \(session.title)."
+        } catch {
+            if !session.open && session.kind == .claude { Highlight.shared.show("fixes") }
+            return "Not sent: \(error)"
+        }
+    }
+
+    /// A failure of Clodex's own (a download, an update, a Codex job): the brain offers the owner a fix, once per kind
+    /// in a run.
+    private var reported = Set<String>()
+    func problem(_ kind: String, _ text: String) {
+        DispatchQueue.main.async {
+            guard Settings.shared.executorEnabled, !self.reported.contains(kind) else { return }
+            self.reported.insert(kind)
+            self.ask(["role": "developer", "content": "Something of Clodex failed (\(kind)): \(text). Tell the owner in a sentence and offer to hand the fix to their AI agent."])
+        }
+    }
+
     private func call(_ name: String, _ args: [String: Any]) async -> (String, [String: Any]?) {
         Log.info("brain", "tool", ["name": name])
         switch name {
@@ -138,6 +187,9 @@ final class Brain {
             }
             await MainActor.run { Conversation.shared.note("→ Codex · \((folder as NSString).lastPathComponent) · job \(job)") }
             return ("Started Codex job \(job) in \(folder).", nil)
+        case "hand_fix_to_agent":
+            let problem = args["problem"] as? String ?? "", details = args["details"] as? String ?? ""
+            return (await MainActor.run { Self.handFix(problem: problem, details: details) }, nil)
         case "read_clipboard":
             let board = NSPasteboard.general
             if let text = board.string(forType: .string), !text.isEmpty {
