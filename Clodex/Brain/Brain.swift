@@ -14,6 +14,9 @@ final class Brain {
     private var input: [[String: Any]] = []
     private var busy = false
     private var waiting: [[String: Any]] = []
+    private var generation = 0     // a cancelled turn's results are dropped
+    private var turnStart = 0      // where the running turn's items begin in input
+    private var task: Task<Void, Never>?
     let codex = CodexJobs()
 
     static let INSTRUCTIONS = """
@@ -44,6 +47,7 @@ final class Brain {
     func attach() {
         ModelApi.app = "clodex"
         Conversation.shared.onRequest = { [weak self] text in self?.ask(["role": "user", "content": text]) }
+        Conversation.shared.onCancel = { [weak self] in self?.cancel() }
         Conversation.shared.corrector = { text, done in
             Task { done(try? await Corrector.correct(text)) }
         }
@@ -57,19 +61,34 @@ final class Brain {
         DispatchQueue.main.async {
             if self.busy { self.waiting.append(item); return }
             self.busy = true
-            Task { await self.run([item]) }
+            self.task = Task { await self.run([item]) }
         }
     }
 
+    /// Stops the running turn (the bubble's Cancel): its items leave the input, its answer is dropped.
+    func cancel() {
+        guard busy else { return }
+        generation += 1
+        task?.cancel()
+        if turnStart <= input.count { input.removeSubrange(turnStart...) }
+        waiting = []
+        busy = false
+        Cues.shared.thinkStop()
+        Log.info("brain", "turn cancelled")
+    }
+
     private func run(_ items: [[String: Any]]) async {
+        let g = await MainActor.run { () -> Int in self.turnStart = self.input.count; return self.generation }
         input += items
         do {
             let text = try await turn()
-            await MainActor.run { if !text.isEmpty { Conversation.shared.answer(text) } }
+            await MainActor.run { if g == self.generation && !text.isEmpty { Conversation.shared.answer(text) } }
         } catch {
+            guard g == generation else { return }
             Log.warn("brain", "turn failed", ["error": "\(error)"])
             await MainActor.run { Conversation.shared.answer("Something went wrong: \(error)".prefix(300).description) }
         }
+        guard g == generation else { return }
         if input.count > Self.KEEP_ITEMS { input.removeFirst(input.count - Self.KEEP_ITEMS) }
         await MainActor.run {
             if self.waiting.isEmpty { self.busy = false; return }
@@ -81,13 +100,15 @@ final class Brain {
 
     private func turn() async throws -> String {
         let profile = try await Models.profile(for: .dialog)
-        Cues.shared.thinkStart()
+        if Settings.shared.metronome { Cues.shared.thinkStart() }
         defer { Cues.shared.thinkStop() }
         for _ in 0..<Self.ROUNDS {
+            if Task.isCancelled { return "" }
             let payload: [String: Any] = ["instructions": Self.INSTRUCTIONS, "input": input, "tools": Self.TOOLS,
                                           "include": ["reasoning.encrypted_content"]]
             let started = Date()
             let response = try await ModelApi.responses(payload, profile: profile, source: "clodex")
+            if Task.isCancelled { return "" }   // cancelled meanwhile: nothing of it goes into the input
             let output = response["output"] as? [[String: Any]] ?? []
             let calls = output.filter { $0["type"] as? String == "function_call" }
             input += output.map { var copy = $0; copy.removeValue(forKey: "status"); return copy }
@@ -156,8 +177,9 @@ enum Models {
         case "chatgpt_subscription":
             let token = try await ChatGptSignIn.shared.token()
             // the light end for the voice: fast and enough for short replies and routing
-            return AiProfile(provider: .chatgpt_subscription, model: "gpt-6.1-terra", effort: job == .corrector ? "low" : "low",
-                             base: ChatGptSignIn.RESOURCE, key: token)
+            let chosen = Settings.shared.correctorModel
+            let model = job == .corrector && !chosen.isEmpty && chosen.hasPrefix("gpt") ? chosen : "gpt-6.1-terra"
+            return AiProfile(provider: .chatgpt_subscription, model: model, effort: "low", base: ChatGptSignIn.RESOURCE, key: token)
         default:
             throw ModelApi.ServiceError(description: "Clodex talks through the ChatGPT subscription for now: sign in to ChatGPT in Settings → General.",
                                         body: "", code: 400)

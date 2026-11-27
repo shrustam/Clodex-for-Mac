@@ -25,16 +25,25 @@ final class Conversation: ObservableObject {
 
     @Published private(set) var active = false
     @Published private(set) var state = State.listening
-    @Published private(set) var pending = ""        // said since the last request (whole phrases)
+    /// The draft: said (whole phrases) and typed since the last request. It outlives a conversation and the app (owner
+    /// 27.11.2026: speech begun, the conversation closed and opened again — the speech goes on), and the owner may
+    /// edit it in the bubble; a new phrase goes in at the cursor when one is set there, else at the end.
+    @Published var pending = UserDefaults.standard.string(forKey: "draft") ?? "" {
+        didSet { if pending != oldValue { UserDefaults.standard.set(pending, forKey: "draft") } }
+    }
     @Published private(set) var partial = ""        // the phrase still being said
-    @Published private(set) var corrected: String?  // the corrector's version of `pending`, shown instead of it
+    /// The draft before the corrector changed it: Correct pressed again gives it back.
+    @Published private(set) var beforeCorrection: String?
+    /// Where the owner's cursor stands in the draft (UTF-16 offset) while the bubble's text has the focus.
+    var cursor: Int?
+    /// The last request sent: a cancelled one comes back into the draft.
+    private var lastRequest = ""
     @Published private(set) var reply = ""          // what Clodex says now (subtitles while speaking)
     @Published private(set) var history: [Message] = Conversation.loadHistory()
     @Published private(set) var problem: String?
     /// A line the bubble shows outside a conversation: the speech model downloading, a missing permission.
     @Published private(set) var notice: String?
     private var downloadWatch: NSObjectProtocol?
-    @Published var metronome = true
 
     /// The brain (Clodex's model turn). Without one a request only shows in the history.
     var onRequest: ((String) -> Void)?
@@ -54,8 +63,6 @@ final class Conversation: ObservableObject {
 
     var model: SpeechModel? { let m = SpeechStore.chosen(); return m.builtIn ? nil : m }
     var canCorrect: Bool { corrector != nil && !pending.isEmpty }
-    /// What the bubble shows: the corrected request, or what was said and is being said.
-    var shown: (text: String, tail: String) { corrected.map { ($0, "") } ?? (pending, partial.isEmpty ? "" : (pending.isEmpty ? "" : " ") + partial) }
 
     func toggle() { active ? stop("right click") : start() }
 
@@ -92,7 +99,7 @@ final class Conversation: ObservableObject {
         active = true
         state = .listening
         problem = nil
-        pending = ""; partial = ""; corrected = nil; reply = ""
+        partial = ""; reply = ""
         startedAt = Date()
         let quiet = Date().timeIntervalSince1970 + Cues.shared.listening() + 0.05
         work.async { self.muteUntil = quiet }
@@ -156,30 +163,60 @@ final class Conversation: ObservableObject {
         Log.info("conversation", "stop", ["reason": reason, "s": Int(Date().timeIntervalSince(startedAt))])
     }
 
-    /// Send what is pending (the Send button, or a stop word).
+    /// Send the draft (the Send button, or a stop word); with auto-correct on (Settings → Corrector) the corrector
+    /// fixes it first, unless the owner corrected or edited it already.
     func send() {
-        let text = (corrected ?? StopWords.strip(pending)).trimmingCharacters(in: .whitespacesAndNewlines)
-        pending = ""; partial = ""; corrected = nil
-        guard !text.isEmpty else { return }
+        let text = StopWords.strip(pending).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { pending = ""; return }
+        if Settings.shared.autoCorrect, beforeCorrection == nil, let corrector {
+            state = .thinking
+            reply = ""
+            corrector(text) { [weak self] fixed in
+                DispatchQueue.main.async { self?.dispatch((fixed?.isEmpty == false ? fixed : nil) ?? text) }
+            }
+            return
+        }
+        dispatch(text)
+    }
+
+    private func dispatch(_ text: String) {
+        pending = ""; partial = ""; beforeCorrection = nil; cursor = nil
+        lastRequest = text
         add(Message(who: .me, text: text))
         Log.info("conversation", "request", ["chars": text.count])
         if let onRequest {
             state = .thinking
             onRequest(text)
         } else {
+            state = .listening
             add(Message(who: .clodex, text: "The brain is not connected yet: this request only went to the history."))
         }
     }
 
-    /// The Correct button: the corrector's version, or — pressed again — what was heard (owner 27.11.2026).
+    /// Cancel a request while Clodex thinks (owner 27.11.2026): the turn stops and the request comes back into the
+    /// draft, to be added to or fixed and sent again.
+    func cancel() {
+        guard state == .thinking else { return }
+        onCancel?()
+        if let i = history.lastIndex(where: { $0.who == .me && $0.text == lastRequest }) { history.remove(at: i); save() }
+        pending = lastRequest + (pending.isEmpty ? "" : " " + pending)
+        state = .listening
+        Log.info("conversation", "request cancelled", ["chars": lastRequest.count])
+    }
+
+    /// The brain's cancel.
+    var onCancel: (() -> Void)?
+
+    /// The Correct button: the corrector's version, or — pressed again — the draft as it was (owner 27.11.2026).
     func correct() {
-        if corrected != nil { corrected = nil; return }
+        if let before = beforeCorrection { pending = before; beforeCorrection = nil; return }
         guard let corrector, !pending.isEmpty else { return }
         let asked = StopWords.strip(pending)
         corrector(asked) { [weak self] text in
             DispatchQueue.main.async {
                 guard let self, let text, !text.isEmpty, StopWords.strip(self.pending) == asked else { return }
-                self.corrected = text
+                self.beforeCorrection = self.pending
+                self.pending = text
             }
         }
     }
@@ -208,7 +245,7 @@ final class Conversation: ObservableObject {
     func simulate(_ samples: [Float], model: SpeechModel) {
         active = true
         state = .listening
-        pending = ""; partial = ""; corrected = nil
+        pending = ""; partial = ""; beforeCorrection = nil
         load(model)
         work.async { [self] in
             let tail = [Float](repeating: 0, count: Int(Dictation.TAIL_S * 16000))
@@ -296,17 +333,33 @@ final class Conversation: ObservableObject {
         partial = text
     }
 
+    /// Puts a recognized piece into the draft: at the owner's cursor when one is set, else at the end; spaces kept.
+    private func insert(_ piece: String) {
+        let piece = piece.trimmingCharacters(in: .whitespaces)
+        guard !piece.isEmpty else { return }
+        let text = pending as NSString
+        guard let c = cursor, c >= 0, c <= text.length else {
+            pending = pending.isEmpty ? piece : pending + " " + piece
+            return
+        }
+        let before = text.substring(to: c), after = text.substring(from: c)
+        let lead = before.isEmpty || before.hasSuffix(" ") ? "" : " "
+        let trail = after.isEmpty || after.hasPrefix(" ") ? "" : " "
+        let added = lead + piece + trail
+        pending = before + added + after
+        cursor = c + (added as NSString).length
+    }
+
     /// A whole phrase (the main thread): added to what is pending; a stop word at its end sends it.
     private func phrase(_ text: String) {
         guard active else { return }
         partial = ""
-        corrected = nil
-        let all = pending.isEmpty ? text : pending + " " + text
-        let cut = StopWords.split(text) != nil ? StopWords.split(all) : nil
+        beforeCorrection = nil
+        let cut = StopWords.split(text)
         Log.info("conversation", "phrase", ["chars": text.count, "stop_word": cut != nil, "after_it_chars": cut?.rest.count ?? 0])
-        guard let cut else { pending = all; return }
-        pending = cut.send
+        insert(cut?.send ?? text)
+        guard let cut else { return }
         send()
-        pending = cut.rest
+        if !cut.rest.isEmpty { insert(cut.rest) }
     }
 }
