@@ -3,9 +3,9 @@ import AVFoundation
 import Foundation
 
 /// A message of the conversation shown above the floating button (and later in the Chats window).
-struct Message: Identifiable, Equatable {
-    enum Who { case me, clodex, tool }
-    let id = UUID()
+struct Message: Identifiable, Equatable, Codable {
+    enum Who: String, Codable { case me, clodex, tool }
+    var id = UUID()
     let who: Who
     let text: String
 }
@@ -29,7 +29,7 @@ final class Conversation: ObservableObject {
     @Published private(set) var partial = ""        // the phrase still being said
     @Published private(set) var corrected: String?  // the corrector's version of `pending`, shown instead of it
     @Published private(set) var reply = ""          // what Clodex says now (subtitles while speaking)
-    @Published private(set) var history: [Message] = []
+    @Published private(set) var history: [Message] = Conversation.loadHistory()
     @Published private(set) var problem: String?
     /// A line the bubble shows outside a conversation: the speech model downloading, a missing permission.
     @Published private(set) var notice: String?
@@ -219,6 +219,19 @@ final class Conversation: ObservableObject {
     private func add(_ m: Message) {
         history.append(m)
         if history.count > Self.HISTORY { history.removeFirst(history.count - Self.HISTORY) }
+        save()
+    }
+
+    /// The last messages outlive the app (owner 27.11.2026: outside a conversation the previous one shows):
+    /// Application Support/Clodex/history.json.
+    private static var historyFile: URL { Paths.root.appendingPathComponent("history.json") }
+    private func save() {
+        let copy = history
+        work.async { try? JSONEncoder().encode(copy).write(to: Self.historyFile, options: .atomic) }
+    }
+    private static func loadHistory() -> [Message] {
+        guard let data = try? Data(contentsOf: historyFile) else { return [] }
+        return (try? JSONDecoder().decode([Message].self, from: data)) ?? []
     }
 
     // MARK: speech
