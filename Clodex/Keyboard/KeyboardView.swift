@@ -20,17 +20,14 @@ struct KeyboardView: View {
             Section("Fn") {
                 Toggle("Switch the layout with a Fn tap", isOn: $settings.fnSwitch)
                     .onChange(of: settings.fnSwitch) { _, on in if on && !keyboard.trusted { keyboard.requestAccess() } }
-                Text("Tap Fn (🌐) alone: the Mac switches to your other keyboard layout at once — faster than macOS's own, which waits to see whether Fn is held.")
+                Text("Fast layout switching: tap Fn (🌐) alone and the Mac is in your other keyboard layout at once. macOS's own setting («Press 🌐 key to» → Change Input Source) is slower: it waits to see whether Fn is held for a shortcut. With this on, Clodex sets macOS's own to Do Nothing, so the two don't both switch, and puts it back when you turn this off.")
                     .font(.caption).foregroundStyle(.secondary)
+                Link("macOS's own Fn setting: System Settings → Keyboard → «Press 🌐 key to»",
+                     destination: URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension")!)
+                    .font(.caption)
                 if settings.fnSwitch && KeyboardSwitch.systemFnUsage != 0 {
-                    HStack {
-                        Label("macOS also acts on Fn (\(KeyboardSwitch.systemFnName)). Set System Settings → Keyboard → «Press 🌐 key to» → Do Nothing.",
-                              systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
-                        Spacer()
-                        Button("Open…") {
-                            if let url = URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension") { NSWorkspace.shared.open(url) }
-                        }
-                    }
+                    Label("macOS also acts on Fn now (\(KeyboardSwitch.systemFnName)): set «Press 🌐 key to» to Do Nothing at the link above.",
+                          systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
                 }
             }
             Section("Status") {
