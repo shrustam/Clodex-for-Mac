@@ -135,6 +135,7 @@ final class Conversation: ObservableObject {
         Speaker.shared.speak(text) { [weak self] in
             guard let self else { return }
             self.greeting = false
+            self.spokeAt = Date()
             if self.state == .speaking && self.reply == text { self.state = .listening }
             if !downloading { self.start() }
         }
@@ -411,6 +412,7 @@ final class Conversation: ObservableObject {
         Speaker.shared.speak(text) { [weak self] in
             guard let self else { return }
             self.work.async { self.muteUntil = Date().timeIntervalSince1970 + 0.3 }
+            self.spokeAt = Date()
             if self.state == .speaking && self.reply == text { self.state = .listening }
         }
     }
@@ -525,8 +527,10 @@ final class Conversation: ObservableObject {
     private func partialHeard(_ text: String) {
         guard active else { return }
         partial = text
-        // the user talks over Clodex (possible with the echo cancelled): he stops at once; two words, not a noise
-        if Speaker.shared.speaking && Speaker.shared.echoCancelled && text.split(separator: " ").count >= 2 {
+        // the user talks over Clodex (possible with the echo cancelled): he stops at once; two words, not a noise, and
+        // not his own words coming back (28.11.2026: the canceller let «Теперь вижу» of his answer's start through, and
+        // it stopped him)
+        if Speaker.shared.speaking && Speaker.shared.echoCancelled && text.split(separator: " ").count >= 2 && !echo(text) {
             Log.info("conversation", "talked over", ["chars": text.count])
             Speaker.shared.stop()
             if state == .speaking { state = .listening }
@@ -553,8 +557,27 @@ final class Conversation: ObservableObject {
     }
 
     /// A whole phrase (the main thread): added to what is pending; a stop word at its end sends it.
+    /// When Clodex last spoke (an answer's words heard right after it ended are its echo too).
+    private var spokeAt = Date.distantPast
+
+    /// Words of what Clodex is saying (or just said) heard back: every heard word is one of his.
+    private func echo(_ text: String) -> Bool {
+        guard Speaker.shared.speaking || Date().timeIntervalSince(spokeAt) < 1.5 else { return false }
+        func words(_ s: String) -> [String] {
+            s.lowercased().replacingOccurrences(of: "ё", with: "е")
+                .components(separatedBy: CharacterSet.letters.union(.decimalDigits).inverted).filter { !$0.isEmpty }
+        }
+        let said = Set(words(reply)), heard = words(text)
+        return !heard.isEmpty && heard.allSatisfy { said.contains($0) }
+    }
+
     private func phrase(_ text: String) {
         guard active else { return }
+        if echo(text) {
+            partial = ""
+            Log.info("conversation", "echo dropped", ["chars": text.count])
+            return
+        }
         partial = ""
         beforeCorrection = nil
         let cut = StopWords.split(text)

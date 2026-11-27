@@ -15,11 +15,18 @@ DEST=/Applications
 [[ -w $DEST ]] || DEST=~/Applications
 mkdir -p "$DEST"
 # a quiet moment (owner 27.11.2026): while the running Clodex speaks, thinks, hears or corrects, its busy file holds its
-# pid and why; wait for it to go, at most 5 minutes
+# pid and why; wait until it has been gone 3 seconds in a row (a reply begins right after the thinking ends; 28.11.2026
+# a restart came in such a gap), at most 5 minutes
 BUSY="$HOME/Library/Application Support/Clodex/busy"
+quiet=0
 for i in {1..300}; do
-  [[ -f "$BUSY" ]] && kill -0 "$(head -1 "$BUSY")" 2>/dev/null || break
-  (( i == 1 )) && echo "Clodex is busy ($(sed -n 2p "$BUSY")): waiting for a quiet moment…"
+  if [[ -f "$BUSY" ]] && kill -0 "$(head -1 "$BUSY")" 2>/dev/null; then
+    [[ -n "$said" ]] || echo "Clodex is busy ($(sed -n 2p "$BUSY")): waiting for a quiet moment…"
+    said=1
+    quiet=0
+  else
+    (( ++quiet >= 3 )) && break
+  fi
   sleep 1
 done
 osascript -e 'tell application "Clodex" to quit' >/dev/null 2>&1 || true
