@@ -14,6 +14,14 @@ APP=build/Build/Products/Release/Clodex.app
 DEST=/Applications
 [[ -w $DEST ]] || DEST=~/Applications
 mkdir -p "$DEST"
+# a quiet moment (owner 27.11.2026): while the running Clodex speaks, thinks, hears or corrects, its busy file holds its
+# pid and why; wait for it to go, at most 5 minutes
+BUSY="$HOME/Library/Application Support/Clodex/busy"
+for i in {1..300}; do
+  [[ -f "$BUSY" ]] && kill -0 "$(head -1 "$BUSY")" 2>/dev/null || break
+  (( i == 1 )) && echo "Clodex is busy ($(sed -n 2p "$BUSY")): waiting for a quiet moment…"
+  sleep 1
+done
 osascript -e 'tell application "Clodex" to quit' >/dev/null 2>&1 || true
 sleep 2
 # the previous app is kept until the next install: tools/update.sh puts it back if the new one does not start
