@@ -58,8 +58,16 @@ enum Executors {
     /// One session by its id, without reading the transcripts (fast: the executors' hand-over).
     static func find(_ id: String) -> AgentSession? { (claude(scan: false) + codex(scan: false)).first { $0.id == id } }
 
-    /// The sessions without reading the transcripts, the newest first (the Executors tab's choice).
-    static func quickList() -> [AgentSession] { (claude(scan: false) + codex(scan: false)).sorted { $0.updated > $1.updated } }
+    /// The sessions without reading the transcripts, the newest first (the Executors tab's choice); kept 30 s, so
+    /// switching tabs does not read them again.
+    static func quickList() -> [AgentSession] {
+        if let (at, list) = quickLock.withLock({ quick }), Date().timeIntervalSince(at) < 30 { return list }
+        let list = (claude(scan: false) + codex(scan: false)).sorted { $0.updated > $1.updated }
+        quickLock.withLock { quick = (Date(), list) }
+        return list
+    }
+    private static let quickLock = NSLock()
+    nonisolated(unsafe) private static var quick: (Date, [AgentSession])?
 
     /// The chosen session, found without reading the transcripts (it runs on the main thread when a fix is offered).
     static var chosen: AgentSession? {
@@ -141,7 +149,10 @@ enum Executors {
         let files = rollouts(Set(latest.keys))
         return latest.compactMap { id, value in
             guard let file = files[id] else { return nil }
-            let head = (try? String(contentsOf: file, encoding: .utf8).prefix(300_000)).map(String.init) ?? ""
+            // the start only: a rollout can be tens of MB (28.11.2026: reading them whole slowed the settings)
+            let handle = try? FileHandle(forReadingFrom: file)
+            let head = String(decoding: (try? handle?.read(upToCount: 300_000)) ?? Data(), as: UTF8.self)
+            try? handle?.close()
             var cwd = "", model = ""
             for line in head.split(separator: "\n") {
                 guard let row = JSON.object(Data(line.utf8)), let payload = row["payload"] as? [String: Any] else { continue }

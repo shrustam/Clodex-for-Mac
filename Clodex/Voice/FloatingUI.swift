@@ -376,14 +376,21 @@ final class FloatingUI {
         unpeek?.cancel()
         if dragging { return }
         if hoverButton || hoverBubble { if !peek { peek = true; layout() }; return }
+        // being edited it hides too (owner 28.11.2026), only later: 3 s after the pointer left and the last key;
+        // the draft and its pictures stay for the next time
+        let editing = bubble?.isKeyWindow ?? false
         let item = DispatchWorkItem { [weak self] in
-            guard let self, self.peek, !(self.bubble?.isKeyWindow ?? false) else { return }
+            guard let self, self.peek || editing else { return }
+            if let bubble = self.bubble, bubble.isKeyWindow { bubble.makeFirstResponder(nil); bubble.resignKey() }
             self.peek = false
             self.layout()
         }
         unpeek = item
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: item)
+        DispatchQueue.main.asyncAfter(deadline: .now() + (editing ? 3 : 0.4), execute: item)
     }
+
+    /// A key typed in the draft: its hiding waits again.
+    func typed() { if !hoverButton && !hoverBubble { hoverChanged() } }
 
     // MARK: the hint
 
@@ -923,6 +930,7 @@ final class DraftTextView: NSTextView {
     }
 
     override func keyDown(with event: NSEvent) {
+        FloatingUI.shared.typed()
         if !edit(event, via: "key down") { super.keyDown(with: event) }
     }
 

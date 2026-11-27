@@ -168,6 +168,13 @@ enum Cli {
             do { let queued = try Executors.send(text, to: s); say((queued ? "queued for " : "sent to ") + s.title) } catch { say("not sent: \(error)"); exit(1) }
             exit(0)
         }
+        if args.contains("--sessions") {
+            // how fast the settings' session choice loads (Executors.quickList)
+            let t = Date()
+            let all = Executors.quickList()
+            say("\(all.count) sessions in \(Int(Date().timeIntervalSince(t) * 1000)) ms (claude \(all.filter { $0.kind == .claude }.count), codex \(all.filter { $0.kind == .codex }.count))")
+            exit(0)
+        }
         if args.contains("--executors") {
             for s in Executors.list().prefix(15) {
                 say("\(s.score)\t\(s.kind.rawValue)\t\(s.strong ? "strong" : "weak")\t\(s.open ? "open" : "closed")\t\(s.title) · \(s.model) · \(s.reason)")
