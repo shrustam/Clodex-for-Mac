@@ -72,6 +72,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
         Extensions.all.forEach { $0.start() }
         FloatingUI.shared.apply()
         Brain.shared.attach()
+        Updater.shared.start()
         Uninstall.watchTrash()
         Dictation.shared.apply()
         AppLog.write("launched, open window: \(Self.openOnLaunch)")
@@ -121,6 +122,7 @@ struct MenuView: View {
             ForEach(Array(Extensions.all.enumerated()), id: \.offset) { _, e in
                 if let status = e.menuStatus { Divider(); status }
             }
+            if !Updater.shared.status.isEmpty { Text(Updater.shared.status).font(.caption).foregroundStyle(.secondary) }
             Divider()
             if !settings.floatingButton { Button("Show the floating button") { settings.floatingButton = true } }
             HStack {
@@ -232,6 +234,9 @@ struct GeneralView: View {
                 Text("Right click: start or stop a conversation. Left click: menu. Drag it anywhere.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            Section("Updates") {
+                UpdatesRow()
+            }
             Section("Mac") {
                 Toggle("Start at login", isOn: $startAtLogin)
                     .onChange(of: startAtLogin) { _, on in
@@ -261,5 +266,23 @@ enum AppLog {
         let line = ISO8601DateFormatter().string(from: Date()) + " " + text + "\n"
         if let h = try? FileHandle(forWritingTo: url) { h.seekToEndOfFile(); h.write(Data(line.utf8)); try? h.close() }
         else { try? line.write(to: url, atomically: true, encoding: .utf8) }
+    }
+}
+
+/// General → Updates: the version, automatic updates from GitHub releases (Updater.swift), a check now.
+struct UpdatesRow: View {
+    @ObservedObject private var updater = Updater.shared
+
+    var body: some View {
+        Toggle("Install updates automatically", isOn: $updater.auto)
+        HStack {
+            Text("Clodex \(Updater.version)")
+            Spacer()
+            Button("Check now") { updater.check(install: true) }
+        }
+        if !updater.status.isEmpty { Text(updater.status).font(.caption).foregroundStyle(.secondary) }
+        if Updater.source == nil {
+            Text("This copy was not built from a git checkout: update it by hand.").font(.caption).foregroundStyle(.secondary)
+        }
     }
 }

@@ -57,11 +57,19 @@ check it. Requirements: **macOS 15 or later on Apple silicon** (M1 or newer), ab
 5. **Codex tasks** need the Codex CLI: the ChatGPT app for Mac brings it, or install `codex` so that it is on the
    PATH (`/opt/homebrew/bin` or `/usr/local/bin`).
 
-### Update
+### Updates
+
+Clodex updates itself from GitHub releases: every 6 hours it checks the latest release and, when it is newer,
+rebuilds itself from the folder it was installed from (`tools/update.sh`: the release tag into the checkout,
+`./run.sh`; a failed build leaves the old app running and the checkout as it was). Settings → General → Updates
+switches it off or checks now; the log is `~/Library/Logs/Clodex/update.log`. Keep the install folder and do not
+edit tracked files there (your `Local.xcconfig` and `Private/` are not tracked and stay). By hand:
 
 ```sh
 cd ~/Developer/Clodex-for-Mac && git pull && ./run.sh
 ```
+
+Maintainers publish a release with `tools/release.sh X.Y.Z "what changed"`.
 
 ### Remove
 

@@ -16,7 +16,10 @@ DEST=/Applications
 mkdir -p "$DEST"
 osascript -e 'tell application "Clodex" to quit' >/dev/null 2>&1 || true
 sleep 2
-rm -rf "$DEST/Clodex.app"
+# the previous app is kept until the next install: tools/update.sh puts it back if the new one does not start
+PREVIOUS="${TMPDIR:-/tmp}/Clodex-previous.app"
+rm -rf "$PREVIOUS"
+[[ -d "$DEST/Clodex.app" ]] && mv "$DEST/Clodex.app" "$PREVIOUS"
 cp -R "$APP" "$DEST/"
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$DEST/Clodex.app"
 open "$DEST/Clodex.app"
