@@ -1,3 +1,4 @@
+import SwiftUI
 import AppKit
 import ApplicationServices
 import Carbon
@@ -634,12 +635,13 @@ enum OwnField {
     }
 }
 
-/// A small spinner by the mouse pointer while the corrector works (owner 28.11.2026, as Caramba Switcher had it): on a
-/// dark rounded pad with a light rim, so it shows on white and on dark; it follows the pointer; it takes no clicks.
+/// A small spinner by the mouse pointer while the corrector works (owner 28.11.2026, as Caramba Switcher had it):
+/// Clodex's icon turning in a circle with an orange rim, so it shows on white and on dark; it follows the pointer; it
+/// takes no clicks.
 enum CaretSpinner {
     private static var panel: NSPanel?
     private static var follow: Timer?
-    static let SIDE: CGFloat = 26
+    static let SIDE: CGFloat = 22
 
     static func show(at caret: NSRect?) {
         let p = panel ?? {
@@ -651,24 +653,12 @@ enum CaretSpinner {
             p.hasShadow = true
             p.ignoresMouseEvents = true
             p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-            let pad = NSView(frame: NSRect(x: 0, y: 0, width: SIDE, height: SIDE))
-            pad.wantsLayer = true
-            pad.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.78).cgColor
-            pad.layer?.cornerRadius = 8
-            pad.layer?.borderWidth = 1
-            pad.layer?.borderColor = NSColor.white.withAlphaComponent(0.35).cgColor
-            let spinner = NSProgressIndicator(frame: NSRect(x: 5, y: 5, width: SIDE - 10, height: SIDE - 10))
-            spinner.style = .spinning
-            spinner.controlSize = .small
-            spinner.isDisplayedWhenStopped = false
-            spinner.appearance = NSAppearance(named: .darkAqua)   // a light spinner on the dark pad
-            pad.addSubview(spinner)
-            p.contentView = pad
+            // owner 28.11.2026: Clodex's icon turning, as the dictation's badge by the pointer
+            p.contentView = NSHostingView(rootView: ClodexIcon(side: SIDE, spinning: true))
             panel = p
             return p
         }()
         place(p)
-        (p.contentView?.subviews.first as? NSProgressIndicator)?.startAnimation(nil)
         p.orderFrontRegardless()
         follow?.invalidate()
         follow = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { _ in place(p) }
@@ -683,7 +673,6 @@ enum CaretSpinner {
     static func hide() {
         follow?.invalidate()
         follow = nil
-        (panel?.contentView?.subviews.first as? NSProgressIndicator)?.stopAnimation(nil)
         panel?.orderOut(nil)
     }
 }

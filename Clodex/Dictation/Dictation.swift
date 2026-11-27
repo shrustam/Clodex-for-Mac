@@ -436,7 +436,7 @@ enum DictationBadge {
             p.hasShadow = true
             p.ignoresMouseEvents = true
             p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-            p.contentView = NSHostingView(rootView: Badge())
+            p.contentView = NSHostingView(rootView: ClodexIcon(side: SIDE))
             panel = p
             return p
         }()
@@ -457,17 +457,26 @@ enum DictationBadge {
         let mouse = NSEvent.mouseLocation
         p.setFrameOrigin(NSPoint(x: mouse.x + 9, y: mouse.y - SIDE - 14))
     }
+}
 
-    private struct Badge: View {
-        var body: some View {
+/// Clodex's icon in a small circle with the user's orange rim, by the pointer: still while dictating, turning while
+/// the corrector works (owner 28.11.2026).
+struct ClodexIcon: View {
+    let side: CGFloat
+    var spinning = false
+
+    var body: some View {
+        TimelineView(.animation(paused: !spinning)) { time in
+            let turn = spinning ? time.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.2) / 1.2 * 360 : 0
             ZStack {
                 Circle().fill(Color.black)
                 if let icon = NSApp.applicationIconImage {
-                    Image(nsImage: icon).resizable().scaledToFill().frame(width: SIDE + 6, height: SIDE + 6)
+                    Image(nsImage: icon).resizable().scaledToFill().frame(width: side + 6, height: side + 6)
                 }
             }
-            .frame(width: SIDE, height: SIDE)
+            .frame(width: side, height: side)
             .clipShape(Circle())
+            .rotationEffect(.degrees(turn))
             .overlay(Circle().stroke(BubbleColor.user, lineWidth: 1.5))
         }
     }
