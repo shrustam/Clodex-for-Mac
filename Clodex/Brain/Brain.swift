@@ -170,8 +170,8 @@ final class Brain {
     @MainActor static func giveTask(key: String, task: String, details: String) -> String {
         let list = ExecutorMap.load()
         guard let e = list.first(where: { $0.key == key }) ?? list.first(where: { $0.key == ExecutorMap.GENERAL }) else {
-            Highlight.shared.show("fixes")
-            return "No executor for it: the user chooses one in Settings → Executors («Everything else»). Tell him."
+            Highlight.shared.show("tasks")
+            return "No session for the user's tasks: Settings are open at Executors → «Your tasks»; ask him to choose one there."
         }
         guard let session = Executors.find(e.session) else {
             return "\(e.title)'s session (\(e.agent)) is not among this Mac's sessions of the last 30 days: the user should choose another in Settings → Executors."
@@ -335,7 +335,7 @@ final class Brain {
         let settings = Settings.shared
         guard settings.executorEnabled, let session = Executors.chosen, session.strong else {
             Highlight.shared.show("fixes")
-            return "No agent session with Opus or stronger is chosen: Settings are open at «Fixes by your AI agent». Ask the owner to choose one there."
+            return "No agent session with Opus or stronger is chosen: Settings are open at Executors → «Clodex fixes». Ask the owner to choose one there."
         }
         do {
             let queued = try Executors.send(Executors.fixTask(problem: problem, details: details), to: session)

@@ -171,6 +171,7 @@ final class Dictation: ObservableObject {
                 s.onPhrase = { [weak self] phrase in DispatchQueue.main.async { DictationSubtitle.hide() }; self?.phrase(phrase) }
                 // the phrase being said, by the pointer, as macOS's dictation shows it (owner 28.11.2026); the final
                 // phrase is pasted as before
+                s.partialEvery = 0.3   // owner 28.11.2026: the words as they come, not once a second
                 s.onPartial = { [weak self] text in DispatchQueue.main.async { if self?.recording == true { DictationSubtitle.show(text) } } }
                 speech = s
                 speechId = model.id

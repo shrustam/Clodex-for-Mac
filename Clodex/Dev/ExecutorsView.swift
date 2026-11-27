@@ -11,11 +11,29 @@ struct ExecutorsView: View {
 
     var body: some View {
         Form {
-            Section {
-                Text("An executor is an agent session (a Claude Desktop chat or a Codex thread) that leads the work in its folders. Every new Claude and Codex session gets this list at its start, so a task in an executor's folder goes to that executor instead of being done on the side. A folder belongs to the executor with the longest matching path.")
-                    .font(.caption).foregroundStyle(.secondary)
+            // owner 28.11.2026: two agents every user needs, first — one for his tasks, one for Clodex's fixes
+            Section("Your tasks") {
+                Picker("Agent session", selection: Binding(get: { list.first { $0.key == ExecutorMap.GENERAL }?.session ?? "" },
+                                                           set: { setGeneral($0) })) {
+                    Text("Choose a session…").tag("")
+                    if let g = list.first(where: { $0.key == ExecutorMap.GENERAL }), !sessions.contains(where: { $0.id == g.session }) {
+                        Text(g.session).tag(g.session)
+                    }
+                    ForEach(sessions) { s in Text("\(s.title) · \(s.kind == .claude ? "Claude" : "Codex")").tag(s.id) }
+                }
+                if list.contains(where: { $0.key == ExecutorMap.GENERAL }) {
+                    Text("Clodex gives this Claude chat or Codex thread what you ask it to do — a question to look into, a script, a letter — unless a project's executor below leads it.")
+                        .font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Text("Choose the session that does your tasks: until then Clodex cannot pass them on. Open a chat in Claude Desktop or a thread in Codex for it.")
+                        .font(.caption).foregroundStyle(.orange)
+                }
             }
-            Section("Executors") {
+            .highlighted("tasks")
+            FixesSection()
+            Section("Project executors") {
+                Text("A session that leads one project's folders: tasks about that project go to it, not to «Your tasks». A folder belongs to the executor with the longest matching path.")
+                    .font(.caption).foregroundStyle(.secondary)
                 if list.isEmpty {
                     Text("None yet.").foregroundStyle(.secondary)
                 }
@@ -38,19 +56,6 @@ struct ExecutorsView: View {
                 Button("Add an executor…") {
                     editing = Executor(key: "", title: "", about: "", paths: [], agent: "claude", session: "")
                 }
-            }
-            // owner 28.11.2026: everything else — the user's own choice of a Claude or a Codex session
-            Section("Everything else") {
-                Picker("Agent session", selection: Binding(get: { list.first { $0.key == ExecutorMap.GENERAL }?.session ?? "" },
-                                                           set: { setGeneral($0) })) {
-                    Text("None").tag("")
-                    if let g = list.first(where: { $0.key == ExecutorMap.GENERAL }), !sessions.contains(where: { $0.id == g.session }) {
-                        Text(g.session).tag(g.session)
-                    }
-                    ForEach(sessions) { s in Text("\(s.title) · \(s.kind == .claude ? "Claude" : "Codex")").tag(s.id) }
-                }
-                Text("Clodex gives this session the tasks you ask for that no executor above leads — a question to look into, a script, a letter. Claude or Codex, as you prefer.")
-                    .font(.caption).foregroundStyle(.secondary)
             }
             Section("Tell agent sessions") {
                 Toggle("Add the executors' hook to Claude and Codex", isOn: $settings.executorsHook)

@@ -272,7 +272,6 @@ struct GeneralView: View {
                 if let section = e.generalSection { section }
             }
             AssistantPromptSection()
-            FixesSection()
             Section("Floating button") {
                 Toggle("Show the button on the desktop", isOn: $settings.floatingButton)
                 Text("Right click: start or stop a conversation. Left click: menu. Drag it anywhere.")
