@@ -11,6 +11,7 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --session-start-hook claude|codex   the agents' SessionStart hook (ExecutorMap)
 ///   Clodex.app/Contents/MacOS/Clodex --send-to <session id> "task"       a task into that Claude chat or Codex thread
 ///   Clodex.app/Contents/MacOS/Clodex --correct "text"                    the corrector's answer (or its error)
+///   Clodex.app/Contents/MacOS/Clodex --fix-task "problem"                the task a fix is handed over with
 ///   Clodex.app/Contents/MacOS/Clodex --keyboard-test     the double/triple Shift's gesture rules and layout mirror
 /// --transcribe prints the phrases Silero VAD + the model hear in the file (OnnxSpeech, as the dictation), the load and recognition
 /// times and the memory; --whole also the model on the whole file at once.
@@ -38,6 +39,7 @@ enum Cli {
             do { try Executors.send(args[i + 2], to: s); say("sent to \(s.title)") } catch { say("not sent: \(error)"); exit(1) }
             exit(0)
         }
+        if let problem = value("--fix-task") { say(Executors.fixTask(problem: problem, details: "(a check)")); exit(0) }
         if let text = value("--correct") {
             // the corrector on a text, as the Correct button and triple Shift use it
             var finished = false, code: Int32 = 0
