@@ -70,11 +70,13 @@ struct DictationView: View {
                 }
             }
             VoiceSection()
-            Section("Licenses") {
-                Text("GigaAM v3 by SberDevices (MIT); the models' ONNX builds by the sherpa-onnx project (k2-fsa, Apache-2.0), "
-                     + "other models — their authors' licenses, listed in each row; ONNX Runtime by Microsoft (MIT); Silero VAD (MIT). "
-                     + "macOS dictation is part of macOS.")
-                    .font(.caption).foregroundStyle(.secondary)
+            // owner 27.11.2026: the licenses only while a downloaded model recognizes (macOS's own needs none here)
+            if !chosen.builtIn && (dictation.enabled || Conversation.systemRecognizer == nil) {
+                Section("Licenses") {
+                    Text("\(chosen.name): \(chosen.license); its ONNX build by the sherpa-onnx project (k2-fsa, Apache-2.0); "
+                         + "ONNX Runtime by Microsoft (MIT); Silero VAD (MIT).")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
         }
         .formStyle(.grouped)
