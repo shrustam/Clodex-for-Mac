@@ -604,13 +604,36 @@ final class Conversation: ObservableObject {
                 .components(separatedBy: CharacterSet.letters.union(.decimalDigits).inverted).filter { !$0.isEmpty }
         }
         let said = Set(words(reply)), heard = words(text)
-        // a word of his, or a piece of one («ис» of «Исполнитель»: 28.11.2026 such a scrap stopped him)
-        return !heard.isEmpty && heard.allSatisfy { w in said.contains(w) || said.contains { $0.hasPrefix(w) || w.hasPrefix($0) } }
+        // a word of his, a piece of one («ис» of «Исполнитель»), or one that sounds like one («витать» of «передать»:
+        // the echo comes back garbled, 28.11.2026)
+        return !heard.isEmpty && heard.allSatisfy { w in
+            said.contains(w) || said.contains { $0.hasPrefix(w) || w.hasPrefix($0) || Self.alike(w, $0) }
+        }
+    }
+
+    /// Two words alike: the same last three letters and a similar length, or at most a third of the letters different.
+    static func alike(_ a: String, _ b: String) -> Bool {
+        let x = Array(a), y = Array(b)
+        guard x.count >= 3, y.count >= 3 else { return false }
+        if x.suffix(3) == y.suffix(3) && abs(x.count - y.count) <= 3 { return true }
+        var row = Array(0...y.count)
+        for i in 1...x.count {
+            var prev = row[0]
+            row[0] = i
+            for j in 1...y.count {
+                let keep = row[j]
+                row[j] = min(row[j] + 1, row[j - 1] + 1, prev + (x[i - 1] == y[j - 1] ? 0 : 1))
+                prev = keep
+            }
+        }
+        return Double(row[y.count]) <= Double(max(x.count, y.count)) / 3
     }
 
     private func phrase(_ text: String) {
         guard active else { return }
-        if echo(text) || (Speaker.shared.speaking && !settled && text.count <= 3) {   // a scrap at his speech's start too
+        // while he speaks (or just spoke), what does not talk over him is his own echo too («Витать», 28.11.2026)
+        let duringHim = Speaker.shared.speaking || Date().timeIntervalSince(spokeAt) < 1.5
+        if echo(text) || (Speaker.shared.speaking && !settled && text.count <= 3) || (duringHim && !overHim(text)) {
             partial = ""
             Log.info("conversation", "echo dropped", ["chars": text.count])
             return
