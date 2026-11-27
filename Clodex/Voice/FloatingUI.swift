@@ -99,6 +99,8 @@ final class FloatingUI {
     func layout() {
         let talk = Conversation.shared
         buttonView?.updateConversation(active: talk.active, state: talk.state)
+        buttonView?.emoji.show(ButtonMood.emoji(active: talk.active, state: talk.state, notice: talk.notice != nil,
+                                                failed: talk.problem != nil && talk.notice != nil))
         guard let c = circle, Settings.shared.floatingButton, talk.active || talk.state == .speaking || talk.notice != nil else {
             bubble?.orderOut(nil); conversation?.orderOut(nil); return
         }
@@ -222,6 +224,8 @@ final class ButtonView: NSView {
     private var downAt: NSPoint?
     private var moved = false
     private let close = CloseDot()
+    /// The situation's animated emoji over the icon (ButtonEmoji.swift)
+    let emoji = EmojiLayerView(frame: NSRect(x: 8, y: 8, width: FloatingUI.SIZE, height: FloatingUI.SIZE))
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -231,6 +235,7 @@ final class ButtonView: NSView {
         accessibilityObserver = NSWorkspace.shared.notificationCenter.publisher(
             for: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification
         ).sink { [weak self] _ in self?.refreshHalo() }
+        addSubview(emoji)
         // owner 27.11.2026: a Mac window's close button — a black × on red, top left, only while the pointer is near
         close.frame = NSRect(x: 6, y: frame.height - 22, width: 16, height: 16)
         close.onClick = { [weak self] in self?.onClose?() }

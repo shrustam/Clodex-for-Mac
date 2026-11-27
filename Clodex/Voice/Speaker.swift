@@ -42,6 +42,11 @@ final class Speaker: ObservableObject {
 
     /// What is missing comes by itself: the voice and its language's files.
     func prepare() {
+        // a download that failed (a timeout, 27.11.2026) leaves nothing running: prepare again
+        if preparing, let pack = chosen, ![ModelDownloads.key(pack), RuStress.KEY].contains(where: ModelDownloads.shared.busy),
+           !G2pPacks.needed([pack.language]).contains(where: { ModelDownloads.shared.busy(G2pPacks.key($0)) }) {
+            preparing = false
+        }
         guard !preparing, let pack = chosen else { return }
         guard canSpeak else {
             if status.isEmpty { Log.info("voice", "no pronunciation pack in this build: macOS's voice speaks") }
