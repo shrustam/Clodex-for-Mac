@@ -77,6 +77,13 @@ final class Conversation: ObservableObject {
     }
 
     func detach(_ index: Int) { if images.indices.contains(index) { images.remove(at: index) } }
+
+    /// The bubble's Clear (owner 27.11.2026): the draft's text and pictures go.
+    func clearDraft() {
+        if correcting { correct() }   // a running correction is cancelled, its answer dropped
+        pending = ""; images = []; beforeCorrection = nil; selection = nil
+        Log.info("conversation", "draft cleared")
+    }
     /// The corrector. Without one the Correct button is off.
     var corrector: ((String, @escaping (String?) -> Void) -> Void)?
 

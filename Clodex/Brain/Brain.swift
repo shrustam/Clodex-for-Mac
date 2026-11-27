@@ -41,7 +41,7 @@ final class Brain {
         reaches you) with the conversation above, drag — move, the × that appears on a resting pointer hides it \
         (Settings → General brings it back). The bubble next to it holds the draft: editable, new speech goes in at \
         the cursor, a stop word ("over" by default, Settings → Speech) or Send sends it, Correct fixes it, Cancel \
-        stops a request while you think; a picture pasted into it (⌘V) comes to you with the request. Hovering the button shows the last bubble.
+        stops a request while you think; a picture pasted into it (⌘V) comes to you with the request, × clears it. Hovering the button shows the last bubble.
         - Settings → General: the provider (ChatGPT or Claude subscription), the strength template (economy, \
         standard, premium — a ceiling), fixes by the user's AI agent, the floating button, updates, start at login.
         - Settings → Speech: stop words, the metronome while you think, Use Custom Recognizer (a local speech model \
@@ -50,7 +50,8 @@ final class Brain {
         - Settings → Keyboard: a double Shift retypes the selected text, or the last word before the cursor, in the \
         other keyboard layout (the one used before) and switches to it — on by default, needs macOS's Accessibility \
         access, which the Keyboard tab asks for; a triple Shift (on by default) has the corrector fix the selection \
-        or the line before the cursor. While the old keyboard_switcher.py runs, Clodex's double Shift waits.
+        or the line before the cursor; a Fn tap (off by default, the Keyboard tab) switches the layout at once. While \
+        the old keyboard_switcher.py runs, Clodex's double Shift waits.
         - Tools: Codex tasks, the clipboard, messages from other sessions, self-updates from GitHub releases.
         """
 

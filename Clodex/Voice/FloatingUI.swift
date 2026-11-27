@@ -743,6 +743,9 @@ struct BubbleView: View {
                 }
             }
             if listening {
+                if !talk.pending.isEmpty || !talk.images.isEmpty {
+                    IconButton(symbol: "xmark", title: "Clear the draft", enabled: true, primary: false) { talk.clearDraft() }
+                }
                 // owner 27.11.2026: a spinner while the corrector works (pressed — cancels; the pointer on it shows ×),
                 // then the button gives the draft back
                 IconButton(symbol: talk.beforeCorrection == nil ? "wand.and.stars" : "arrow.uturn.backward",
