@@ -8,3 +8,5 @@ Third-party components used at run time (downloaded or bundled):
 - Silero VAD (silero_vad.onnx), MIT License.
 - Speech models from the catalog Resources/shared/asr_catalog.json: each under its own license, listed in the
   catalog and on the app's Dictation → Licenses tab.
+- Animated emoji on the floating button: Google's Noto Emoji animations (googlefonts/noto-emoji-animation),
+  CC BY 4.0, fetched from fonts.gstatic.com when first shown.
