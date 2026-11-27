@@ -61,9 +61,10 @@ enum Executors {
     /// The sessions without reading the transcripts, the newest first (the Executors tab's choice).
     static func quickList() -> [AgentSession] { (claude(scan: false) + codex(scan: false)).sorted { $0.updated > $1.updated } }
 
+    /// The chosen session, found without reading the transcripts (it runs on the main thread when a fix is offered).
     static var chosen: AgentSession? {
         let id = Settings.shared.executorId
-        return id.isEmpty ? nil : list().first { $0.id == id }
+        return id.isEmpty ? nil : find(id)
     }
 
     // MARK: Claude Desktop
