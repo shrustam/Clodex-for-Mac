@@ -13,14 +13,35 @@ What works today:
   mistakes), tasks for the Codex agent, reading what you copied (text or a picture);
 - dictation: the 🎤 key types what you say into any app.
 
-Not yet: Claude as Clodex's own model (only the ChatGPT subscription for now), the Chats and Tasks windows. The voice
-(Piper) works only when the pronunciation packs are available: until they are published, the public build shows its
-replies as text.
+Not yet: Claude as Clodex's own model (only the ChatGPT subscription for now), the Chats and Tasks windows. Clodex's
+own Piper voice needs the pronunciation packs, not yet published: until then it speaks with macOS's own voice.
 
 ## Install
 
 These steps are written so that an AI agent (Claude Code, Codex) can follow them for its user. Each step says how to
-check it. Requirements: **macOS 15 or later on Apple silicon** (M1 or newer), about 2 GB of free disk space.
+check it. Requirements: **macOS 15 or later on Apple silicon** (M1 or newer).
+
+There are two ways. **Without Xcode** — the ready app from the latest release: quick, but it does not update itself
+yet and macOS may ask again for the microphone and Accessibility after each update. **From the source** — needs Xcode
+(several GB from the App Store), but updates itself and keeps the permissions when signed with your Apple team.
+
+### Without Xcode: the ready app
+
+```sh
+cd /tmp && rm -rf clodex-install && mkdir clodex-install && cd clodex-install
+gh release download --repo shrustam/Clodex-for-Mac --pattern 'Clodex-*-macOS-arm64.zip'   # or curl -LO <the asset's URL>
+shasum -a 256 Clodex-*-macOS-arm64.zip    # must equal the SHA-256 in the release notes
+osascript -e 'tell application "Clodex" to quit' 2>/dev/null; rm -rf /Applications/Clodex.app
+ditto -x -k Clodex-*-macOS-arm64.zip /Applications
+xattr -dr com.apple.quarantine /Applications/Clodex.app 2>/dev/null   # only needed if a browser downloaded it
+open /Applications/Clodex.app
+```
+
+Check: the Clodex icon appears in the menu bar and the round button in the bottom left corner. The app is signed to
+run locally (ad hoc), not notarized: downloaded with `gh` or `curl` it opens directly; a browser's download needs the
+`xattr` line. Then do the «First run» steps below.
+
+### From the source (with Xcode)
 
 1. **Xcode.** `xcodebuild -version` must print Xcode 16 or later. If it fails: install Xcode from the App Store
    (the user does it: it needs their Apple ID), then run `sudo xcode-select -s /Applications/Xcode.app` and
