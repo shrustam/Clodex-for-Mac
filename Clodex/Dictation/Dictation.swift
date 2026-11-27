@@ -2,7 +2,7 @@ import AppKit
 import ApplicationServices
 import AVFoundation
 
-/// Dictation by Clodex (owner 27.11.2026: «выбор между системной диктовкой и моделью GigaAM, чтобы работала локально»).
+/// Dictation by Clodex (owner 27.11.2026: a choice between macOS dictation and a local model on this Mac).
 /// Off, or on with «macOS dictation» chosen: Clodex catches nothing, keeps no model, the system's dictation works.
 /// On with a downloaded model (GigaAM v3…): the 🎤 key (F5, keyCode 176) is caught by an event tap on its own thread
 /// and swallowed; a press starts the microphone at once (16 kHz mono) while the model loads, the iPhone's OnnxSpeech

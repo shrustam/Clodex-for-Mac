@@ -27,6 +27,9 @@ jobs:
         run: |
           cp Local.xcconfig.example Local.xcconfig
           [ -f Vendor/onnxruntime/lib/libonnxruntime.1.dylib ] || python3 -B Shared/Speech/onnxruntime.py --mac Vendor/onnxruntime
+          # Microsoft's timestamped signature on the library made the re-signing ask a timestamp server ("timestamps
+          # differ by 181 seconds" on the runner); the app signs it anew anyway
+          codesign --remove-signature Vendor/onnxruntime/lib/libonnxruntime.1.dylib
           xcodebuild -version
           xcodegen generate --quiet
           xcodebuild -project Clodex.xcodeproj -scheme Clodex -configuration Release -derivedDataPath build -quiet build

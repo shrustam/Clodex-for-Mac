@@ -2,11 +2,12 @@ import Foundation
 
 /// Clodex's stop words (owner 27.11.2026): a word said at the end of a phrase that sends what was said to the model —
 /// Fenix's trigger words (its Voice/Prompts.swift TriggerWords, Rory's TriggerWord) under Clodex's name, compared the
-/// same way: whole words, without case, punctuation and «ё»/«е». The list is the setting stop_words («a; b»); the
-/// first one shows in the bubble's hint. «over» comes first by default; a Russian model hears it as «овер».
+/// same way: whole words, without case and punctuation (a few letters folded, as the shared trigger words do). The
+/// list is the setting stop_words ("a; b"); the first one shows in the bubble's hint. "over" by default; add the way
+/// your speech model spells it in your language.
 enum StopWords {
     static let KEY = "stop_words"
-    static let DEFAULT = "over; овер; отправь"
+    static let DEFAULT = "over"
 
     static func tokens(_ text: String) -> [String] {
         text.lowercased().replacingOccurrences(of: "ё", with: "е")
@@ -29,7 +30,7 @@ enum StopWords {
     }
 
     /// Split at the last stop word said anywhere in the text: what goes to the model and what stays (said right after,
-    /// with no pause the speech model would cut at: «…сразу. Овер, а это уже другое» sends «…сразу»), or nil.
+    /// with no pause the speech model would cut at: "…right away. Over, and another thing" sends "…right away"), or nil.
     static func split(_ text: String) -> (send: String, rest: String)? {
         let folded = text.replacingOccurrences(of: "ё", with: "е").replacingOccurrences(of: "Ё", with: "Е")
         var best: Range<String.Index>?
@@ -47,7 +48,7 @@ enum StopWords {
         return (head.trimmingCharacters(in: .whitespaces), tail.trimmingCharacters(in: .whitespaces))
     }
 
-    /// The phrase without its trailing stop word, punctuation before it dropped («Сделай так, over.» → «Сделай так»).
+    /// The phrase without its trailing stop word, punctuation before it dropped ("Do it so, over." → "Do it so").
     static func strip(_ text: String) -> String {
         let folded = text.replacingOccurrences(of: "ё", with: "е").replacingOccurrences(of: "Ё", with: "Е")
         for v in variants.sorted(by: { $0.count > $1.count }) {

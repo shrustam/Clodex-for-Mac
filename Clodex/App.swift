@@ -31,8 +31,8 @@ struct ClodexApp: App {
 }
 
 /// The menu bar picture (the owner's icon, 26.11.2026; a red microphone while the dictation records). This view lives as
-/// long as the app, so it also opens the window on launch and when the app is opened again (owner: «открывать окно при
-/// запуске программы»).
+/// long as the app, so it also opens the window on launch and when the app is opened again (owner: open the window when the
+/// app is started).
 struct MenuLabel: View {
     @Environment(\.openWindow) private var openWindow
     @ObservedObject private var dictation = Dictation.shared
@@ -281,8 +281,8 @@ struct UpdatesRow: View {
             Button("Check now") { updater.check(install: true) }
         }
         if !updater.status.isEmpty { Text(updater.status).font(.caption).foregroundStyle(.secondary) }
-        if Updater.source == nil {
-            Text("This copy was not built from a git checkout: update it by hand.").font(.caption).foregroundStyle(.secondary)
-        }
+        Text(Updater.source == nil ? "A ready-made app: updates come as the release's ready app."
+             : "Built from \(Updater.source ?? ""): updates rebuild it from the release's tag.")
+            .font(.caption).foregroundStyle(.secondary)
     }
 }

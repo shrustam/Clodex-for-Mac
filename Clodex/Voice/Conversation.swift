@@ -31,6 +31,9 @@ final class Conversation: ObservableObject {
     @Published private(set) var reply = ""          // what Clodex says now (subtitles while speaking)
     @Published private(set) var history: [Message] = []
     @Published private(set) var problem: String?
+    /// A line the bubble shows outside a conversation: the speech model downloading, a missing permission.
+    @Published private(set) var notice: String?
+    private var downloadWatch: NSObjectProtocol?
     @Published var metronome = true
 
     /// The brain (Clodex's model turn). Without one a request only shows in the history.
@@ -58,23 +61,21 @@ final class Conversation: ObservableObject {
 
     func start() {
         guard !active else { return }
-        guard let model else {
-            problem = "Choose a downloaded speech model in Settings → Speech: the conversation needs it."
-            Log.warn("conversation", "no downloaded model")
-            Cues.shared.taken()
-            return
-        }
+        // the microphone first: macOS asks once (27.11.2026: on a new Mac the click only beeped, nothing was asked)
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
         case .authorized: break
         case .notDetermined:
-            AVCaptureDevice.requestAccess(for: .audio) { ok in DispatchQueue.main.async { if ok { self.start() } } }
+            Log.info("conversation", "asking for the microphone")
+            NSApp.activate()
+            AVCaptureDevice.requestAccess(for: .audio) { ok in DispatchQueue.main.async { if ok { self.start() } else { self.denied() } } }
             return
         default:
-            problem = "Allow Clodex to use the microphone: System Settings → Privacy & Security → Microphone."
-            Log.warn("conversation", "no microphone access")
-            Cues.shared.taken()
+            denied()
             return
         }
+        // then the speech model: the first time it downloads by itself, the bubble shows how far
+        guard let model else { downloadModel(); return }
+        notice = nil
         unload?.cancel()
         let engine = AVAudioEngine()
         let input = engine.inputNode
@@ -97,6 +98,49 @@ final class Conversation: ObservableObject {
         work.async { self.muteUntil = quiet }
         load(model)
         Log.info("conversation", "start", ["model": model.id, "input": "\(Int(format.sampleRate)) Hz"])
+    }
+
+    private func denied() {
+        problem = "Allow Clodex to use the microphone: System Settings → Privacy & Security → Microphone."
+        show(problem!)
+        Log.warn("conversation", "no microphone access")
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!)
+    }
+
+    /// A notice in the bubble for a while (or until replaced).
+    private func show(_ text: String, seconds: Double = 8) {
+        notice = text
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in if self?.notice == text { self?.notice = nil } }
+    }
+
+    /// No speech model yet: the system language's default one downloads, its progress in the bubble; listening
+    /// starts when it is there.
+    private func downloadModel() {
+        let id = Defaults.speechModel
+        guard let entry = SpeechStore.catalog.first(where: { $0.id == id }), let json = Cli.catalogJson(id) else {
+            show("Download a speech model in Settings → Speech first."); return
+        }
+        let key = ModelDownloads.key(entry)
+        guard !ModelDownloads.shared.busy(key) else { return }
+        notice = "Downloading the speech model \(entry.name) — once, then Clodex listens…"
+        Log.info("conversation", "downloading the default speech model", ["model": id])
+        downloadWatch = NotificationCenter.default.addObserver(forName: ModelDownloads.changed, object: nil, queue: .main) { [weak self] _ in
+            if let p = ModelDownloads.shared.progress[key], !p.finished { self?.notice = "Speech model: " + p.text }
+        }
+        ModelDownloads.shared.install(entry, json: json) { [weak self] got in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if let o = self.downloadWatch { NotificationCenter.default.removeObserver(o); self.downloadWatch = nil }
+                if let got {
+                    SpeechStore.choose(got.id)
+                    self.notice = nil
+                    Log.info("conversation", "speech model ready", ["model": got.id])
+                    self.start()
+                } else {
+                    self.show("The speech model did not download: try again, or choose one in Settings → Speech.")
+                }
+            }
+        }
     }
 
     func stop(_ reason: String) {

@@ -8,8 +8,7 @@ import Foundation
 /// Clodex speaks (Conversation mutes it), so he does not hear himself.
 final class Speaker: ObservableObject {
     static let shared = Speaker()
-    static let KEY = "voice_ru"
-    static let DEFAULT = "piper-ru-dmitri"
+    static let KEY = "voice"
     static let UNLOAD_S = 600.0
 
     @Published private(set) var status = ""
@@ -32,14 +31,14 @@ final class Speaker: ObservableObject {
 
     private init() { engine.attach(player) }
 
-    var chosenId: String { UserDefaults.standard.string(forKey: Self.KEY) ?? Self.DEFAULT }
+    var chosenId: String { UserDefaults.standard.string(forKey: Self.KEY) ?? Defaults.voice }
     var chosen: VoicePack? { VoiceStore.find(chosenId) ?? VoiceStore.catalog.first { $0.id == chosenId } }
     var installed: Bool { VoiceStore.find(chosenId) != nil }
     /// A Piper voice speaks only a language with a pronunciation pack (G2pPacks): a build without the packs' catalog
     /// (the public one, until the packs have a public home), or while they download, speaks with macOS's own voice
-    /// (owner 27.11.2026: «там наверное будут дефолтные голоса macOS»).
-    var canSpeak: Bool { G2pPacks.supported(chosen?.language ?? "ru") }
-    var ready: Bool { canSpeak && installed && PiperVoice.languageFilesMissing(chosen?.language ?? "ru").isEmpty }
+    /// (owner 27.11.2026: macOS's default voices until then).
+    var canSpeak: Bool { G2pPacks.supported(chosen?.language ?? Defaults.language) }
+    var ready: Bool { canSpeak && installed && PiperVoice.languageFilesMissing(chosen?.language ?? Defaults.language).isEmpty }
 
     /// What is missing comes by itself: the voice and its language's files.
     func prepare() {
@@ -88,7 +87,7 @@ final class Speaker: ObservableObject {
             stop()
             speaking = true
             finish = done
-            system.say(text, language: chosen?.language ?? "ru") { [weak self] in
+            system.say(text, language: chosen?.language ?? Defaults.language) { [weak self] in
                 guard let self, self.speaking else { return }
                 self.speaking = false
                 let done = self.finish
@@ -200,7 +199,7 @@ final class SystemVoice: NSObject, AVSpeechSynthesizerDelegate {
     func say(_ text: String, language: String, done: @escaping () -> Void) {
         self.done = done
         let utterance = AVSpeechUtterance(string: text)
-        utterance.voice = AVSpeechSynthesisVoice(language: language == "ru" ? "ru-RU" : language)
+        utterance.voice = AVSpeechSynthesisVoice(language: language)
         synth.speak(utterance)
         Log.info("voice", "macOS voice", ["chars": text.count, "voice": utterance.voice?.identifier ?? "default"])
     }

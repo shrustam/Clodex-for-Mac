@@ -20,7 +20,7 @@ struct DictationView: View {
     private let downloads = NotificationCenter.default.publisher(for: ModelDownloads.changed)
     private let trust = DistributedNotificationCenter.default().publisher(for: .init("com.apple.accessibility.api"))
     private let active = NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
-    static let DEFAULT = "gigaam-v3-ru"   // offered first (owner 27.11.2026)
+    static var DEFAULT: String { Defaults.speechModel }   // offered first: the system language's model (Defaults)
 
     var body: some View {
         let _ = tick

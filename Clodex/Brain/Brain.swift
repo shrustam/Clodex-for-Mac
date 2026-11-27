@@ -68,7 +68,7 @@ final class Brain {
             await MainActor.run { if !text.isEmpty { Conversation.shared.answer(text) } }
         } catch {
             Log.warn("brain", "turn failed", ["error": "\(error)"])
-            await MainActor.run { Conversation.shared.answer("Не получилось: \(error)".prefix(300).description) }
+            await MainActor.run { Conversation.shared.answer("Something went wrong: \(error)".prefix(300).description) }
         }
         if input.count > Self.KEEP_ITEMS { input.removeFirst(input.count - Self.KEEP_ITEMS) }
         await MainActor.run {
@@ -171,8 +171,7 @@ enum Corrector {
     static let DEFAULT = """
         Fix the speech recognizer's mistakes, spelling and punctuation in the owner's phrase. Keep its meaning, words \
         and order; change only what was misheard or misspelt. Reply with the fixed phrase only.
-        Names: Claude (Клод), Codex (Кодекс), Clodex (Клодекс), Феникс, Rory (Рори).
-        «колода», «колоде» → «Клода», «Клоду» when it is about the AI.
+        Names the owner uses: Claude, Codex, Clodex. Write them so even when the recognizer heard similar words.
         """
 
     static var url: URL { Paths.root.appendingPathComponent("corrector.md") }

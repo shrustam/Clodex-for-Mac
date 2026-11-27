@@ -62,8 +62,8 @@ final class CodexJobs {
     func stopAll() { running.values.forEach { $0.terminate() } }
 }
 
-/// Messages to Clodex from other sessions and tools on this Mac (owner 27.11.2026: «должна быть возможность отправить
-/// Clodex сообщение»): `Clodex.app/Contents/MacOS/Clodex --message "<from>" "<text>"` posts a distributed notification
+/// Messages to Clodex from other sessions and tools on this Mac (owner 27.11.2026: other sessions must be able to send
+/// Clodex a message): `Clodex.app/Contents/MacOS/Clodex --message "<from>" "<text>"` posts a distributed notification
 /// the running app receives; the brain passes the message on to the owner or acts on it.
 final class Inbox {
     static let shared = Inbox()
