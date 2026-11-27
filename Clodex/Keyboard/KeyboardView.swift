@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Settings → Keyboard: the double and triple Shift (KeyboardSwitch), the access they need and why they may wait.
+/// Settings → Keyboard: the right and left Shift twice (KeyboardSwitch), the access they need and why they may wait.
 struct KeyboardView: View {
     @ObservedObject private var settings = Settings.shared
     @ObservedObject private var keyboard = KeyboardSwitch.shared
@@ -8,13 +8,13 @@ struct KeyboardView: View {
     var body: some View {
         Form {
             Section("Shift") {
-                Toggle("Switch the layout with a double Shift", isOn: $settings.doubleShift)
+                Toggle("Switch the layout with the right Shift twice", isOn: $settings.doubleShift)
                     .onChange(of: settings.doubleShift) { _, on in if on && !keyboard.trusted { keyboard.requestAccess() } }
-                Text("Typed in the wrong layout? Tap Shift twice: the selected text, or the last word before the cursor, is retyped in your other keyboard layout (the one you used before this one), and the Mac switches to it. Tap twice again to undo.")
+                Text("Typed in the wrong layout? Tap the right Shift twice: the selected text, or the last word before the cursor, is retyped in your other keyboard layout (the one you used before this one), and the Mac switches to it. Tap twice again to undo.")
                     .font(.caption).foregroundStyle(.secondary)
-                Toggle("Fix mistakes with a triple Shift", isOn: $settings.tripleShift)
+                Toggle("Fix mistakes with the left Shift twice", isOn: $settings.tripleShift)
                     .onChange(of: settings.tripleShift) { _, on in if on && !keyboard.trusted { keyboard.requestAccess() } }
-                Text("Tap Shift three times: the corrector (its prompt and model on the Corrector tab, the provider on the General tab) fixes the selected text, or the line before the cursor. The text goes to that provider, so don't use it on passwords and secrets.")
+                Text("Tap the left Shift twice: the corrector (its prompt and model on the Corrector tab, the provider on the General tab) fixes the selected text, or the line before the cursor. The text goes to that provider, so don't use it on passwords and secrets. A spinner by the cursor shows while it works.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Fn") {

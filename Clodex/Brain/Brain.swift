@@ -47,11 +47,11 @@ final class Brain {
         - Settings → Speech: stop words, the metronome while you think, Use Custom Recognizer (a local speech model \
         for conversations and the 🎤 dictation key), Use Custom Synthesis (your Piper voice; off — macOS's voice).
         - Settings → Corrector: correct every request before sending, the corrector's model, its prompt.
-        - Settings → Keyboard: a double Shift retypes the selected text, or the last word before the cursor, in the \
+        - Settings → Keyboard: the right Shift twice retypes the selected text, or the last word before the cursor, in the \
         other keyboard layout (the one used before) and switches to it — on by default, needs macOS's Accessibility \
-        access, which the Keyboard tab asks for; a triple Shift (on by default) has the corrector fix the selection \
-        or the line before the cursor; a Fn tap (off by default, the Keyboard tab) switches the layout at once. While \
-        the old keyboard_switcher.py runs, Clodex's double Shift waits.
+        access, which the Keyboard tab asks for; the left Shift twice (on by default) has the corrector fix the \
+        selection or the line before the cursor, a spinner by the cursor meanwhile; a Fn tap (off by default, the Keyboard tab) switches the layout at once. While \
+        the old keyboard_switcher.py runs, Clodex's Shift gestures wait.
         - Tools: Codex tasks, the clipboard, messages from other sessions, self-updates from GitHub releases, and the \
         tools of the user's MCP servers (Settings → MCP): for fresh facts use web_search, for a page web_fetch. A messenger \
         server may give you an account of your own and the user's: write from your own (the server's default) unless the \
@@ -324,12 +324,32 @@ enum Corrector {
         return DEFAULT
     }
 
+    /// The least reasoning first (owner 28.11.2026: the corrector as fast as the model allows); the one a model accepts is
+    /// kept for it, a refused one (400 about the effort) gives way to the next.
+    static let EFFORTS = ["none", "minimal", "low"]
+
     static func correct(_ text: String) async throws -> String {
-        let profile = try await Models.profile(for: .corrector)
-        // a list of messages, not a lone string: the subscription's backend answers 400 «Input must be a list» (27.11.2026)
-        let response = try await ModelApi.responses(["instructions": prompt, "input": [["role": "user", "content": text]]],
-                                                    profile: profile, source: "corrector", timeout: 30)
-        return ModelApi.outputText(response).trimmingCharacters(in: .whitespacesAndNewlines)
+        let base = try await Models.profile(for: .corrector)
+        let kept = "corrector_effort." + base.model
+        let first = EFFORTS.firstIndex(of: UserDefaults.standard.string(forKey: kept) ?? "") ?? 0
+        var last: Error?
+        for effort in EFFORTS[first...] {
+            let profile = AiProfile(provider: base.provider, model: base.model, effort: effort, base: base.base, key: base.key)
+            do {
+                // a list of messages, not a lone string: the subscription's backend answers 400 «Input must be a list» (27.11.2026)
+                let response = try await ModelApi.responses(["instructions": prompt, "input": [["role": "user", "content": text]]],
+                                                            profile: profile, source: "corrector", timeout: 30)
+                if UserDefaults.standard.string(forKey: kept) != effort {
+                    UserDefaults.standard.set(effort, forKey: kept)
+                    Log.info("corrector", "effort", ["model": base.model, "effort": effort])
+                }
+                return ModelApi.outputText(response).trimmingCharacters(in: .whitespacesAndNewlines)
+            } catch let error as ModelApi.ServiceError where error.code == 400 && (error.body.contains("effort") || error.body.contains("reasoning")) {
+                Log.info("corrector", "effort refused", ["model": base.model, "effort": effort])
+                last = error
+            }
+        }
+        throw last ?? ModelApi.ServiceError(description: "No reasoning effort accepted", body: "", code: 400)
     }
 }
 
