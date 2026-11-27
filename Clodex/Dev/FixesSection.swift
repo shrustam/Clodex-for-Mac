@@ -5,6 +5,7 @@ import SwiftUI
 struct FixesSection: View {
     @ObservedObject private var settings = Settings.shared
     @State private var sessions: [AgentSession] = []
+    @State private var loading = false
 
     var body: some View {
         Section("Fixes by your AI agent") {
@@ -24,15 +25,31 @@ struct FixesSection: View {
                         Spacer()
                         Button("Use it") { settings.executorId = best.id }
                     }
+                } else if loading {
+                    Text("Looking for this Mac's agent sessions…").font(.caption).foregroundStyle(.secondary)
                 } else {
                     Text("No session with Opus or a stronger model yet: open one in Claude Desktop or Codex, then Refresh.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                Button("Refresh") { sessions = Executors.list() }
+                HStack {
+                    Button("Refresh") { refresh() }
+                    if loading { ProgressView().controlSize(.small) }
+                }
             }
         }
         .highlighted("fixes")
-        .onAppear { sessions = Executors.list() }
+        .onAppear { refresh() }
+    }
+
+    /// The sessions are found off the main thread: reading the transcripts takes seconds (27.11.2026: 18 s at every
+    /// launch, the window and double Shift stalled meanwhile).
+    private func refresh() {
+        guard !loading else { return }
+        loading = true
+        DispatchQueue.global(qos: .userInitiated).async {
+            let all = Executors.list()
+            DispatchQueue.main.async { sessions = all; loading = false }
+        }
     }
 
     private func note(_ s: AgentSession) -> String {
