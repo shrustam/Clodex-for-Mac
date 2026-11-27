@@ -570,12 +570,16 @@ final class CloseDot: NSView {
     override func mouseUp(with event: NSEvent) { onClick?() }
 }
 
-/// Clodex's own bubbles (owner 27.11.2026: white ones merged with the white windows of macOS): a light indigo, the
-/// family of the user's indigo requests, with a thin indigo edge; a little deeper while Clodex speaks.
+/// The dialog's colors, from the app's icon (owner 27.11.2026: white bubbles merged with macOS's white windows; «in
+/// the style of the logo»): Clodex is the icon's cyan figure on its deep blue-green, the user its orange one. Clodex's
+/// bubbles are deep teal with a cyan edge (a little lighter while it speaks), the user's requests and the main button
+/// orange.
 enum BubbleColor {
-    static let clodex = Color(red: 0.87, green: 0.89, blue: 1)
-    static let speaking = Color(red: 0.80, green: 0.84, blue: 1)
-    static let edge = Color.indigo.opacity(0.3)
+    static let clodex = Color(red: 0.05, green: 0.15, blue: 0.20)
+    static let speaking = Color(red: 0.07, green: 0.21, blue: 0.28)
+    static let cyan = Color(red: 0.25, green: 0.85, blue: 0.95)
+    static let edge = cyan.opacity(0.55)
+    static let user = Color(red: 1, green: 0.55, blue: 0.2)
 }
 
 /// The subtitles bubble: the draft (editable, owner 27.11.2026), what Clodex says, or a notice.
@@ -598,7 +602,7 @@ struct BubbleView: View {
             .shadow(color: .black.opacity(0.35), radius: 8, y: 3))
         .padding(.vertical, 10)
         .fixedSize(horizontal: true, vertical: false)
-        .environment(\.colorScheme, .light)
+        .environment(\.colorScheme, .dark)
     }
 
     /// The text part's width: the text's own width on one line, between 160 and 560 pt (two lines then).
@@ -610,7 +614,6 @@ struct BubbleView: View {
     @ViewBuilder private var talkBody: some View {
         let listening = talk.state == .listening
         HStack(spacing: 8) {
-            Circle().fill(dot).frame(width: 8, height: 8)
             VStack(alignment: .leading, spacing: 2) {
                 switch talk.state {
                 case .listening:
@@ -629,9 +632,11 @@ struct BubbleView: View {
                 }
             }
             if listening {
+                // owner 27.11.2026: a spinner while the corrector works, then the button gives the draft back
                 IconButton(symbol: talk.beforeCorrection == nil ? "wand.and.stars" : "arrow.uturn.backward",
-                           title: talk.beforeCorrection == nil ? "Correct" : "Undo",
-                           enabled: talk.canCorrect || talk.beforeCorrection != nil, primary: false) { talk.correct() }
+                           title: talk.correcting ? "Correcting…" : talk.beforeCorrection == nil ? "Correct" : "Undo the correction",
+                           enabled: !talk.correcting && (talk.canCorrect || talk.beforeCorrection != nil), primary: false,
+                           busy: talk.correcting) { talk.correct() }
                 IconButton(symbol: "arrow.right", title: "Send", enabled: !talk.pending.isEmpty, primary: true) { talk.send() }
             } else if talk.state == .thinking {
                 // owner 27.11.2026: Cancel instead of the metronome's button (the metronome is a setting now)
@@ -645,15 +650,8 @@ struct BubbleView: View {
             .shadow(color: .black.opacity(0.35), radius: 8, y: 3))
         .padding(.vertical, 10)
         .fixedSize(horizontal: true, vertical: false)
-        .environment(\.colorScheme, .light)
+        .environment(\.colorScheme, .dark)
         .onHover { FloatingUI.shared.bubbleHover($0) }
-    }
-
-    private var dot: Color {
-        switch talk.state {
-        case .listening: return talk.active ? (talk.beforeCorrection == nil ? .green : .gray) : .gray
-        case .thinking, .speaking: return .indigo
-        }
     }
 }
 
@@ -670,8 +668,8 @@ struct DraftEditor: NSViewRepresentable {
         scroll.borderType = .noBorder
         let text = NSTextView()
         text.font = .systemFont(ofSize: 14)
-        text.textColor = .black
-        text.insertionPointColor = .black
+        text.textColor = .white
+        text.insertionPointColor = NSColor(BubbleColor.cyan)
         text.drawsBackground = false
         text.isRichText = false
         text.allowsUndo = true
@@ -726,23 +724,28 @@ struct IconButton: View {
     let title: String
     let enabled: Bool
     let primary: Bool
+    var busy = false
     let action: () -> Void
     @State private var hover = false
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 5) {
-                Image(systemName: symbol).font(.system(size: 12, weight: .semibold))
+                if busy {
+                    ProgressView().controlSize(.small).scaleEffect(0.7).frame(width: 14, height: 14).tint(BubbleColor.cyan)
+                } else {
+                    Image(systemName: symbol).font(.system(size: 12, weight: .semibold))
+                }
                 if hover { Text(title).font(.system(size: 11.5)) }
             }
             .padding(.horizontal, 7).frame(height: 26)
-            .foregroundStyle(primary ? .white : Color(white: 0.25))
-            .background(Capsule().fill(primary ? Color.indigo : .white))
-            .overlay(Capsule().stroke(primary ? Color.indigo : Color(white: 0.83)))
+            .foregroundStyle(primary ? .white : BubbleColor.cyan)
+            .background(Capsule().fill(primary ? BubbleColor.user : BubbleColor.cyan.opacity(0.12)))
+            .overlay(Capsule().stroke(primary ? BubbleColor.user : BubbleColor.edge))
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
-        .opacity(enabled ? 1 : 0.45)
+        .opacity(enabled || busy ? 1 : 0.45)
         .onHover { h in withAnimation(.easeOut(duration: 0.15)) { hover = h } }
         .help(title)
     }
@@ -760,9 +763,10 @@ struct HistoryView: View {
                     Text(m.text)
                         .font(.system(size: m.who == .tool ? 11.5 : 13))
                         .padding(.horizontal, m.who == .tool ? 9 : 12).padding(.vertical, m.who == .tool ? 3 : 8)
-                        .foregroundStyle(m.who == .me ? .white : (m.who == .tool ? Color(white: 0.9) : .black))
+                        .foregroundStyle(m.who == .tool ? Color(white: 0.9) : .white)
                         .background(RoundedRectangle(cornerRadius: m.who == .tool ? 10 : 14)
-                            .fill(m.who == .me ? Color.indigo : (m.who == .tool ? Color.black.opacity(0.55) : BubbleColor.clodex)))
+                            .fill(m.who == .me ? BubbleColor.user : (m.who == .tool ? Color.black.opacity(0.55) : BubbleColor.clodex)))
+                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(m.who == .clodex ? BubbleColor.edge : .clear))
                         .textSelection(.enabled)
                     if m.who != .me { Spacer(minLength: 40) }
                 }
@@ -771,7 +775,7 @@ struct HistoryView: View {
         .padding(8)
         .frame(width: 400)
         .fixedSize(horizontal: false, vertical: true)
-        .environment(\.colorScheme, .light)
+        .environment(\.colorScheme, .dark)
     }
 }
 

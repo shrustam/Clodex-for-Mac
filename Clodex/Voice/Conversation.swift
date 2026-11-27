@@ -65,6 +65,8 @@ final class Conversation: ObservableObject {
 
     var model: SpeechModel? { let m = SpeechStore.chosen(); return m.builtIn ? nil : m }
     var canCorrect: Bool { corrector != nil && !pending.isEmpty }
+    /// The corrector works on the draft (the Correct button spins).
+    @Published private(set) var correcting = false
 
     func toggle() {
         if active { stop("click"); return }
@@ -326,10 +328,12 @@ final class Conversation: ObservableObject {
     /// The Correct button: the corrector's version, or — pressed again — the draft as it was (owner 27.11.2026).
     func correct() {
         if let before = beforeCorrection { pending = before; beforeCorrection = nil; return }
-        guard let corrector, !pending.isEmpty else { return }
+        guard let corrector, !pending.isEmpty, !correcting else { return }
         let asked = StopWords.strip(pending)
+        correcting = true
         corrector(asked) { [weak self] text in
             DispatchQueue.main.async {
+                self?.correcting = false
                 guard let self, let text, !text.isEmpty, StopWords.strip(self.pending) == asked else { return }
                 self.beforeCorrection = self.pending
                 self.pending = text
