@@ -6,7 +6,7 @@ import Foundation
 /// keeping the files the model names; the model appears in asr/<id>/ only when all is there. The same for the assistant's own
 /// voices (tts/<id>/), their pronunciation packs and RUAccent's files (files(): a set into a folder with the "ok"
 /// mark). Downloads run side by side, each reports its progress by key, Cancel stops one. Shared with Clodex for the
-/// Mac (Clodex for Mac's project.yml): the voices' parts are the iPhone's only (#if os(iOS)).
+/// Mac (Clodex for Mac's project.yml), the voices' parts too since 27.11.2026.
 final class ModelDownloads: NSObject, URLSessionDownloadDelegate {
     static let shared = ModelDownloads()
     struct Progress { let key: String; let text: String; let done: Int64; let total: Int64; let failed: Bool; let finished: Bool }
@@ -23,9 +23,7 @@ final class ModelDownloads: NSObject, URLSessionDownloadDelegate {
     private let lock = NSLock()
 
     static func key(_ model: SpeechModel) -> String { "model:" + model.id }
-#if os(iOS)
     static func key(_ voice: VoicePack) -> String { "voice:" + voice.id }
-#endif
     func busy(_ key: String) -> Bool { lock.withLock { tasks[key] != nil } }
 
     func cancel(_ key: String) {
@@ -54,7 +52,6 @@ final class ModelDownloads: NSObject, URLSessionDownloadDelegate {
 
     struct Failure: Error, CustomStringConvertible { let description: String; init(_ d: String) { description = d } }
 
-#if os(iOS)
     /// A set of files into dir, keeping their folders (RUAccent's files, a G2P language pack), with the "ok" mark
     /// holding the set's mark; done(true) when ready.
     func files(_ key: String, _ title: String, dir: URL, set: FileSet, done: @escaping (Bool) -> Void) {
@@ -84,7 +81,6 @@ final class ModelDownloads: NSObject, URLSessionDownloadDelegate {
             return voice
         } done: { done($0) }
     }
-#endif
 
     private func start<T>(_ key: String, _ title: String, work: @escaping () async throws -> T,
                           done: @escaping (T?) -> Void) {
@@ -106,9 +102,7 @@ final class ModelDownloads: NSObject, URLSessionDownloadDelegate {
             lock.withLock { tasks[key] = nil }
             let result = got
             SpeechStore.forget()
-            #if os(iOS)
             VoiceStore.forget()
-            #endif
             await MainActor.run {
                 done(result)
                 NotificationCenter.default.post(name: SpeechStore.changed, object: nil)
@@ -167,7 +161,6 @@ final class ModelDownloads: NSObject, URLSessionDownloadDelegate {
         guard free >= need else { throw Failure("Not enough free space: \(SpeechStore.mb(need)) needed, \(SpeechStore.mb(free)) free.") }
     }
 
-    #if os(iOS)
     private func fetchSet(_ set: FileSet, into dir: URL, key: String, title: String) async throws {
         let fm = FileManager.default
         try roomFor(set.files.map(\.file))
@@ -223,7 +216,6 @@ final class ModelDownloads: NSObject, URLSessionDownloadDelegate {
         try fm.moveItem(at: staging, to: target)
         Log.info("voice", "voice installed", ["voice": pack.id])
     }
-    #endif
 
     /// One file, from its address or its mirror; checked by size and sha256.
     private func fetch(_ file: SpeechModel.File, key: String, title: String, before: Int64, total: Int64) async throws -> URL {
