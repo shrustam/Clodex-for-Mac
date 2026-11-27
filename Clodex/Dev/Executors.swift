@@ -195,37 +195,43 @@ enum Executors {
     }
 
     /// The task a fix is handed over with.
+    /// Short (owner 27.11.2026: the first tasks carried 30 log lines of model loads and cache prints): the request,
+    /// the user's last words, only the warnings and errors among the recent log lines, and the way to work.
     static func fixTask(problem: String, details: String, conversation: [Message] = Conversation.shared.history) -> String {
         let home = NSHomeDirectory()
-        // the owner's own words with it (27.11.2026: the model wrote «the details are not in the context» for a
+        // the user's own words with it (27.11.2026: the model wrote «the details are not in the context» for a
         // request it had just heard): the conversation's last lines, without the tool chips
-        let said = conversation.filter { $0.who != .tool }.suffix(8)
+        let said = conversation.filter { $0.who != .tool }.suffix(6)
             .map { ($0.who == .me ? "User: " : "Clodex: ") + $0.text.replacingOccurrences(of: "\n", with: " ") }
             .joined(separator: "\n")
-        let log = tail(AppLog.url, bytes: 6000).split(separator: "\n").suffix(30).joined(separator: "\n")
-            .replacingOccurrences(of: home, with: "~")
-        return """
-            Clodex for Mac needs a fix. Clodex sends this at its user's request.
+        // only the last 10 minutes' warnings and errors, each cut to 200 characters
+        let iso = ISO8601DateFormatter(), since = Date().addingTimeInterval(-600)
+        let warnings = tail(AppLog.url, bytes: 20_000).split(separator: "\n").suffix(200)
+            .filter { line in
+                guard line.contains("Z W ") || line.contains("Z E "),
+                      let when = line.split(separator: " ").first.flatMap({ iso.date(from: String($0)) }) else { return false }
+                return when > since
+            }
+            .suffix(8).map { String($0.prefix(200)).replacingOccurrences(of: home, with: "~") }
+        var text = """
+            Clodex for Mac: a change its user asked for.
 
-            Problem: \(problem)
+            What: \(problem)
             Details: \(details)
-            The conversation it came from:
-            \(said.isEmpty ? "(none)" : said)
-            Clodex \(Updater.version), macOS \(ProcessInfo.processInfo.operatingSystemVersionString).
-            Its last log lines (no personal data):
-            \(log)
+            """
+        if !said.isEmpty { text += "\n\nThe user's words:\n" + said }
+        if !warnings.isEmpty { text += "\n\nRecent warnings and errors in its log:\n" + warnings.joined(separator: "\n") }
+        text += """
 
-            Please:
-            1. Read the README of https://github.com/shrustam/Clodex-for-Mac («For AI agents») and work in your clone of it \
-            (clone it if you have none).
-            2. Reproduce the problem, find the cause, fix it in the code.
-            3. Check the fix: build it if Xcode is installed; otherwise open the pull request as a draft, wait for its CI \
-            build and try that app (`gh run download <run id> -n Clodex-macOS-arm64`).
-            4. Ask your user before opening or updating the pull request. Never put their personal data in it.
-            5. Tell Clodex how it went, in a sentence or two: \
+
+            Clodex \(Updater.version), macOS \(ProcessInfo.processInfo.operatingSystemVersionString). Work in your clone of \
+            https://github.com/shrustam/Clodex-for-Mac (README «For AI agents»): change, build and check; ask your user \
+            before a pull request, without their personal data. Then tell Clodex in a sentence: \
             /Applications/Clodex.app/Contents/MacOS/Clodex --message "<your session's name>" "<what you did>"
             """
+        return text
     }
+
 }
 
 /// Claude Desktop's local message channel (owner 27.11.2026: the same for every user — a task appears in the open
