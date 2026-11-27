@@ -10,6 +10,7 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --snapshot dictation.png     the Dictation tab drawn off screen
 ///   Clodex.app/Contents/MacOS/Clodex --session-start-hook claude|codex   the agents' SessionStart hook (ExecutorMap)
 ///   Clodex.app/Contents/MacOS/Clodex --send-to <session id> "task"       a task into that Claude chat or Codex thread
+///   Clodex.app/Contents/MacOS/Clodex --correct "text"                    the corrector's answer (or its error)
 ///   Clodex.app/Contents/MacOS/Clodex --keyboard-test     the double/triple Shift's gesture rules and layout mirror
 /// --transcribe prints the phrases Silero VAD + the model hear in the file (OnnxSpeech, as the dictation), the load and recognition
 /// times and the memory; --whole also the model on the whole file at once.
@@ -36,6 +37,16 @@ enum Cli {
             guard let s = Executors.find(args[i + 1]) else { say("no agent session \(args[i + 1]) on this Mac"); exit(2) }
             do { try Executors.send(args[i + 2], to: s); say("sent to \(s.title)") } catch { say("not sent: \(error)"); exit(1) }
             exit(0)
+        }
+        if let text = value("--correct") {
+            // the corrector on a text, as the Correct button and triple Shift use it
+            var finished = false, code: Int32 = 0
+            Task {
+                do { say(try await Corrector.correct(text)) } catch { say("failed: \(error) \((error as? ModelApi.ServiceError)?.body ?? "")"); code = 1 }
+                finished = true
+            }
+            wait(60) { finished }
+            exit(code)
         }
         if let id = value("--download") { exit(download(id)) }
         if let path = value("--snapshot") { exit(snapshot(path)) }
