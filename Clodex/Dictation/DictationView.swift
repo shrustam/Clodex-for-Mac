@@ -50,7 +50,11 @@ struct DictationView: View {
                     if models.isEmpty { Text("No model on this Mac yet: download one below.").font(.callout).foregroundStyle(.secondary) }
                     ForEach(models, id: \.id) { model in engineRow(model, selected: model.id == chosen.id) }
                     DisclosureGroup(isExpanded: Binding(get: { more || models.isEmpty }, set: { more = $0 })) { moreModels() }
-                        label: { Text("More models").font(.callout) }
+                        label: {
+                            // the whole row opens it, not only the small arrow (owner 27.11.2026)
+                            Text("More models").font(.callout).frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle()).onTapGesture { withAnimation { more.toggle() } }
+                        }
                 }
                 Section("Permissions") {
                     permission("Microphone", ok: microphone == .authorized,
