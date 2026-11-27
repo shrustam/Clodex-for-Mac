@@ -70,19 +70,44 @@ final class Brain {
          "parameters": ["type": "object", "additionalProperties": false, "properties": [String: Any]()]],
     ]
 
-    /// Wires the brain to the conversation (the app's launch).
-    func attach() {
-        ModelApi.app = "clodex"
-        // the conversation outlives a restart (owner 27.11.2026: after a build's restart Clodex said «I have not passed
-        // anything on in this conversation»): the model's context starts from the kept history, as it was shown
-        input = Conversation.shared.history.suffix(30).map { m -> [String: Any] in
+    static var contextFile: URL { Paths.root.appendingPathComponent("brain.json") }
+
+    /// The model's context from the shown history: the user's lines, Clodex's, and what Clodex did.
+    private static func fromHistory() -> [[String: Any]] {
+        Conversation.shared.history.suffix(30).map { m -> [String: Any] in
             switch m.who {
             case .me: return ["role": "user", "content": m.text]
             case .clodex: return ["role": "assistant", "content": m.text]
             case .tool: return ["role": "developer", "content": "Clodex did: " + m.text]
             }
         }
-        if !input.isEmpty { Log.info("brain", "context from the history", ["items": input.count]) }
+    }
+
+    /// The model's context to disk after every turn (owner 27.11.2026: «the cache must stay»).
+    private func keep() {
+        let copy = input
+        DispatchQueue.global(qos: .utility).async {
+            if copy.isEmpty { try? FileManager.default.removeItem(at: Self.contextFile); return }
+            guard JSONSerialization.isValidJSONObject(copy), let data = try? JSONSerialization.data(withJSONObject: copy) else { return }
+            try? data.write(to: Self.contextFile, options: .atomic)
+        }
+    }
+
+    /// Wires the brain to the conversation (the app's launch).
+    func attach() {
+        ModelApi.app = "clodex"
+        // the conversation outlives a restart (owner 27.11.2026: after a build's restart Clodex said «I have not passed
+        // anything on in this conversation»): the model's exact context is kept on disk, so the first request after a
+        // restart starts as the last one before it and the subscription's cache still holds it; without that file it
+        // starts from the kept history
+        if !Conversation.shared.history.isEmpty, let data = try? Data(contentsOf: Self.contextFile),
+           let kept = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]], !kept.isEmpty {
+            input = kept
+            Log.info("brain", "context kept", ["items": input.count])
+        } else {
+            input = Self.fromHistory()
+            if !input.isEmpty { Log.info("brain", "context from the history", ["items": input.count]) }
+        }
         Conversation.shared.onRequest = { [weak self] text, pictures in
             if pictures.isEmpty { self?.ask(["role": "user", "content": text]); return }
             // pictures pasted into the draft go as images of the same message
@@ -126,6 +151,7 @@ final class Brain {
     func newConversation() {
         cancel()
         input = []
+        keep()
         waiting = []
         Log.info("brain", "new conversation")
     }
@@ -143,6 +169,7 @@ final class Brain {
         }
         guard g == generation else { return }
         if input.count > Self.KEEP_ITEMS { input.removeFirst(input.count - Self.KEEP_ITEMS) }
+        keep()
         await MainActor.run {
             if self.waiting.isEmpty { self.busy = false; return }
             let next = self.waiting
