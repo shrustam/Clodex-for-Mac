@@ -225,7 +225,10 @@ struct VoiceSection: View {
                         .font(.caption).foregroundStyle(.secondary)
                     Spacer()
                     if !speaker.ready { Button("Download") { speaker.prepare() } }
-                    Button("▶ Listen") { speaker.speak(Self.sample(settings.voice)) {} }
+                    // owner 27.11.2026: pressed again, it stops the sample
+                    Button(speaker.speaking ? "■ Stop" : "▶ Listen") {
+                        if speaker.speaking { speaker.stop() } else { speaker.speak(Self.sample(settings.voice)) {} }
+                    }
                 }
                 HStack {
                     TextField("Add by link", text: $link, prompt: Text("https://… model.json"))
@@ -258,7 +261,8 @@ struct VoiceSection: View {
                     Text("More voices: System Settings → Accessibility → Spoken Content → System voice → Manage Voices.")
                         .font(.caption).foregroundStyle(.secondary)
                     Spacer()
-                    Button("▶ Listen") {
+                    Button(speaker.speaking ? "■ Stop" : "▶ Listen") {
+                        if speaker.speaking { speaker.stop(); return }
                         let voice = AVSpeechSynthesisVoice(identifier: settings.systemVoice)
                         speaker.speak(Greeting.text(for: voice?.language ?? Defaults.language)) {}
                     }
