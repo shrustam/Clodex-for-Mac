@@ -15,8 +15,8 @@ What works today:
   own dictation does;
 - executors: which AI agent session leads the work in which folders; every new Claude and Codex session is told;
 - the keyboard: a double Shift retypes the selected text, or the last word before the cursor, in your other keyboard
-  layout and switches to it (any pair of layouts: macOS says what each key types); a triple Shift (off by default)
-  has the corrector fix the selection or the line before the cursor.
+  layout and switches to it (any pair of layouts: macOS says what each key types); a triple Shift has the
+  corrector fix the selection or the line before the cursor.
 
 Not yet: Claude as Clodex's own model (only the ChatGPT subscription for now), the Chats and Tasks windows. Clodex's
 own Piper voice needs the pronunciation packs, not yet published: until then it speaks with macOS's own voice.
