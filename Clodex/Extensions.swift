@@ -75,6 +75,8 @@ final class Settings: ObservableObject {
     @Published var doubleShift: Bool { didSet { defaults.set(doubleShift, forKey: "double_shift"); KeyboardSwitch.shared.apply() } }
     /// A triple Shift has the corrector fix the selection or the line before the cursor; on by default (owner 27.11.2026).
     @Published var tripleShift: Bool { didSet { defaults.set(tripleShift, forKey: "triple_shift"); KeyboardSwitch.shared.apply() } }
+    /// A Fn tap switches to the other keyboard layout (Keyboard tab; owner 27.11.2026).
+    @Published var fnSwitch: Bool { didSet { defaults.set(fnSwitch, forKey: "fn_switch"); KeyboardSwitch.shared.apply() } }
 
     init() {
         provider = defaults.string(forKey: "provider") ?? "claude_subscription"
@@ -92,5 +94,6 @@ final class Settings: ObservableObject {
         executorsHook = defaults.bool(forKey: "executors_hook")
         doubleShift = defaults.object(forKey: "double_shift") as? Bool ?? true
         tripleShift = defaults.object(forKey: "triple_shift") as? Bool ?? true
+        fnSwitch = defaults.bool(forKey: "fn_switch")
     }
 }

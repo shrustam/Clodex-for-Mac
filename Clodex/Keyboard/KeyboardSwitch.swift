@@ -31,8 +31,13 @@ final class KeyboardSwitch: ObservableObject {
     private var busyUntil = 0.0
     private var doubleOn = true
     private var pair: (Layout, Layout)?
+    // the Fn tap (owner 27.11.2026): pressed and released within FN_MAX with nothing else between switches the layout
+    private var fnOn = false
+    private var fnDownAt: Double?
+    private var fnDirty = false
+    static let FN_MAX = 0.4
 
-    private var on: Bool { Settings.shared.doubleShift || Settings.shared.tripleShift }
+    private var on: Bool { Settings.shared.doubleShift || Settings.shared.tripleShift || Settings.shared.fnSwitch }
 
     /// Settings changed or the app started.
     func apply() {
@@ -43,8 +48,8 @@ final class KeyboardSwitch: ObservableObject {
                 forName: NSNotification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String), object: nil, queue: .main
             ) { [weak self] _ in self?.readPair() }
         }
-        let triple = Settings.shared.tripleShift, double = Settings.shared.doubleShift
-        state.async { self.gesture.triple = triple; self.doubleOn = double }
+        let triple = Settings.shared.tripleShift, double = Settings.shared.doubleShift, fn = Settings.shared.fnSwitch
+        state.async { self.gesture.triple = triple; self.doubleOn = double; self.fnOn = fn }
         refresh()
         poll?.invalidate()
         poll = nil
@@ -144,6 +149,12 @@ final class KeyboardSwitch: ObservableObject {
         state.async { self.gesture.reset() }
     }
 
+    /// macOS's own use of the Fn (🌐) key: 0 nothing, 1 the input source, 2 Emoji & Symbols, 3 dictation.
+    static var systemFnUsage: Int { UserDefaults(suiteName: "com.apple.HIToolbox")?.integer(forKey: "AppleFnUsageType") ?? 0 }
+    static var systemFnName: String {
+        ["it does nothing", "changes the input source", "shows Emoji & Symbols", "starts dictation"][min(max(systemFnUsage, 0), 3)]
+    }
+
     /// The source user data of the keys Clodex itself posts (⌘C, ⌘V, arrows): the tap skips them.
     static let OWN: Int64 = 0x436C_6F64
     private static let SHIFTS: [Int64: UInt64] = [56: 0x02, 60: 0x04]   // left, right: their device bits
@@ -172,7 +183,11 @@ final class KeyboardSwitch: ObservableObject {
         case .keyUp: input = .keyUp(Int(code))
         default: input = .mouse
         }
+        let fnKey = type == .flagsChanged && code == 63
+        let fnDown = event.flags.contains(.maskSecondaryFn)
+        let fnOthers = !event.flags.intersection([.maskCommand, .maskAlternate, .maskControl, .maskShift]).isEmpty
         state.async {
+            if fnKey { self.fnTap(down: fnDown, others: fnOthers, at: now) } else { self.fnDirty = true }
             if let action = self.gesture.feed(input, at: now) { self.fire(action, at: now) }
         }
     }
@@ -194,6 +209,15 @@ final class KeyboardSwitch: ObservableObject {
                 self.fix()
             }
         }
+    }
+
+    /// On the state queue: a clean Fn tap selects the other layout of the pair (read ahead, so it is instant).
+    private func fnTap(down: Bool, others: Bool, at t: Double) {
+        if down { fnDownAt = t; fnDirty = others; return }
+        defer { fnDownAt = nil }
+        guard fnOn, let at = fnDownAt, !fnDirty, !others, t - at <= Self.FN_MAX, let pair else { return }
+        DispatchQueue.main.async { Layouts.select(pair.1) }
+        Log.info("keyboard", "fn switched", ["to": pair.1.id])
     }
 
     /// The double just retyped (its pair and tap), for a third tap to undo; on the work queue.
