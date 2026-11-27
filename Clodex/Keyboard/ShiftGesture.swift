@@ -3,8 +3,9 @@ import Foundation
 /// Double and triple Shift from raw key events, by keyboard app's rules of a "clean" tap (so capitals, Shift+click
 /// and Shift+hotkeys never fire it): held no longer than TAP_MAX; nothing else held when Shift goes down; no other key
 /// pressed or released and no mouse click or scroll while it is down. Taps count when each starts within GAP of the
-/// previous one's release. With the triple on, two taps wait GAP for a third; a key pressed meanwhile fires the double
-/// at once, a click cancels it (it moved the caret). Pure: times come with the events, so the checks run on a fake clock.
+/// previous one's release. The double fires at the second tap at once (owner 27.11.2026: as fast as possible); with the
+/// triple on, a third tap within GAP fires the triple too (KeyboardSwitch undoes the double first). Pure: times come
+/// with the events, so the checks run on a fake clock.
 struct ShiftGesture {
     static let TAP_MAX = 0.3, GAP = 0.4, STUCK = 10.0
 
@@ -41,19 +42,18 @@ struct ShiftGesture {
             defer { shiftAt = nil }
             guard let down = shiftAt, clean, t - down <= Self.TAP_MAX else { taps = []; break }
             taps.append(t)
+            // owner 27.11.2026: the double at once, not after waiting for a third tap; a third undoes it (KeyboardSwitch)
             if taps.count == 3 { taps = []; fired = .triple }
-            else if taps.count == 2 && !triple { taps = []; fired = .double }
+            else if taps.count == 2 { fired = .double; if !triple { taps = [] } }
         case .keyDown(let code):
             held[code] = t
             if shiftAt != nil { clean = false }
-            if armed { fired = .double }
             taps = []
         case .keyUp(let code):
             held[code] = nil
             if shiftAt != nil { clean = false }
         case .modifier:
             if shiftAt != nil { clean = false }
-            if armed { fired = .double }
             taps = []
         case .mouse:
             if shiftAt != nil { clean = false }
@@ -62,11 +62,10 @@ struct ShiftGesture {
         return fired
     }
 
-    /// The double whose window for a third tap is over (a timer calls this GAP after the second tap).
+    /// The window for a third tap is over: the taps go (the double fired already, at the second tap).
     mutating func expire(at t: Double) -> Action? {
-        guard armed, let last = taps.last, t - last > Self.GAP, shiftAt == nil else { return nil }
-        taps = []
-        return .double
+        if armed, let last = taps.last, t - last > Self.GAP, shiftAt == nil { taps = [] }
+        return nil
     }
 
     mutating func reset() { self = ShiftGesture(triple: triple) }
@@ -95,12 +94,12 @@ extension ShiftGesture {
         check("shift+click", run([(.shiftDown(othersHeld: false), 0), (.mouse, 0.05), (.shiftUp, 0.1)] + tap(0.2)), [])
         check("typing between", run(tap(0) + [(.keyDown(0), 0.12), (.keyUp(0), 0.15)] + tap(0.2)), [])
         check("stuck key heals", run([(.keyDown(5), 0)] + tap(11) + tap(11.2)), [.double])
-        check("triple", run(tap(0) + tap(0.2) + tap(0.4), triple: true), [.triple])
-        check("double waits for a third", run(tap(0) + tap(0.2), triple: true), [])
-        check("double after the wait", run(tap(0) + tap(0.2), triple: true, end: 0.75), [.double])
-        check("a key fires the double", run(tap(0) + tap(0.2) + [(.keyDown(0), 0.35)], triple: true), [.double])
-        check("a click cancels it", run(tap(0) + tap(0.2) + [(.mouse, 0.35)], triple: true, end: 1), [])
-        check("four taps: one triple", run(tap(0) + tap(0.2) + tap(0.4) + tap(0.6), triple: true, end: 1.2), [.triple])
+        check("triple: the double at once, then the triple", run(tap(0) + tap(0.2) + tap(0.4), triple: true), [.double, .triple])
+        check("double at once with the triple on", run(tap(0) + tap(0.2), triple: true), [.double])
+        check("double, the wait over", run(tap(0) + tap(0.2), triple: true, end: 0.75), [.double])
+        check("a key after the double", run(tap(0) + tap(0.2) + [(.keyDown(0), 0.35)] + tap(0.5), triple: true), [.double])
+        check("a click after the double", run(tap(0) + tap(0.2) + [(.mouse, 0.35)] + tap(0.5), triple: true, end: 1), [.double])
+        check("four taps: one triple", run(tap(0) + tap(0.2) + tap(0.4) + tap(0.6), triple: true, end: 1.2), [.double, .triple])
         return failed
     }
 }
