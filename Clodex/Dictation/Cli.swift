@@ -14,6 +14,7 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --fix-task "problem"                the task a fix is handed over with
 ///   Clodex.app/Contents/MacOS/Clodex --echo-test                          the microphone with echo cancellation, 2 s
 ///   Clodex.app/Contents/MacOS/Clodex --fragments "text"                   the subtitle pieces an answer is said in
+///   Clodex.app/Contents/MacOS/Clodex --compact-check                      the saved context compacted (not kept)
 ///   MCP_KEY=… Clodex.app/Contents/MacOS/Clodex --mcp-tools URL [--call NAME JSON]   an MCP server's tools, one call
 ///   MCP_KEY=… Clodex.app/Contents/MacOS/Clodex --mcp-add ID URL           an MCP server into the app's list
 ///   Clodex.app/Contents/MacOS/Clodex --mcp-check                          the MCP tools the model gets
@@ -28,6 +29,19 @@ enum Cli {
             return args[i + 1]
         }
         if let agent = value(HookInstaller.FLAG) { exit(ExecutorMap.runHook(agent: agent)) }
+        if args.contains("--compact-check") {
+            // the saved context compacted as at the limit, shown, not kept
+            var finished = false
+            Task {
+                let items = (try? Data(contentsOf: Brain.contextFile)).flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [[String: Any]] } ?? []
+                let out = await Brain.shared.compacted(items)
+                say("items \(items.count) → \(out.count)")
+                say((out.first?["content"] as? String) ?? "")
+                finished = true
+            }
+            wait(120) { finished }
+            exit(0)
+        }
         if let text = value("--fragments") { Speaker.fragments(text).forEach { say("· " + $0) }; exit(0) }
         if args.contains("--stopwords-test") {
             let failed = StopWords.selfTest()
