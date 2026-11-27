@@ -699,6 +699,8 @@ struct BubbleView: View {
         .environment(\.colorScheme, .light)
     }
 
+    private var placeholder: String { talk.active ? "Speak — I'm listening…" : "Type a request here…" }
+
     /// The text part's width: the text's own width on one line, between 160 and 560 pt (two lines then).
     private func width(_ text: String) -> CGFloat {
         let w = (text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 14)]).width + 24
@@ -711,7 +713,15 @@ struct BubbleView: View {
             VStack(alignment: .leading, spacing: 2) {
                 switch talk.state {
                 case .listening:
-                    DraftEditor(talk: talk).frame(width: width(talk.pending + talk.partial), height: 36)
+                    // an empty draft shows a hint in a paler color (owner 27.11.2026: an empty bubble said nothing)
+                    let empty = talk.pending.isEmpty && talk.partial.isEmpty
+                    DraftEditor(talk: talk).frame(width: width(empty ? placeholder : talk.pending + talk.partial), height: 36)
+                        .overlay(alignment: .topLeading) {
+                            if empty {
+                                Text(placeholder).font(.system(size: 14)).foregroundStyle(BubbleColor.accent.opacity(0.7))
+                                    .lineLimit(1).allowsHitTesting(false)
+                            }
+                        }
                     Text(talk.active ? "say «\(StopWords.first)» to send" : "a draft · click the button to talk")
                         .font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
                         .frame(width: width(talk.pending + talk.partial), alignment: .leading)
