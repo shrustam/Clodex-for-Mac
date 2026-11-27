@@ -81,7 +81,7 @@ final class Settings: ObservableObject {
         template = defaults.string(forKey: "template") ?? "standard"
         floatingButton = defaults.object(forKey: "floating_button") as? Bool ?? true
         stopWords = defaults.string(forKey: StopWords.KEY) ?? StopWords.DEFAULT
-        autoCorrect = defaults.bool(forKey: "auto_correct")
+        autoCorrect = defaults.object(forKey: "auto_correct") as? Bool ?? true   // owner 27.11.2026: on by default
         correctorModel = defaults.string(forKey: "corrector_model") ?? ""
         metronome = defaults.object(forKey: "metronome") as? Bool ?? true
         customSynthesis = defaults.object(forKey: "custom_synthesis") as? Bool ?? true

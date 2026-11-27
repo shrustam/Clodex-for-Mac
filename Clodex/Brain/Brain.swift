@@ -273,7 +273,9 @@ enum Corrector {
 
     static func correct(_ text: String) async throws -> String {
         let profile = try await Models.profile(for: .corrector)
-        let response = try await ModelApi.responses(["instructions": prompt, "input": text], profile: profile, source: "corrector", timeout: 30)
+        // a list of messages, not a lone string: the subscription's backend answers 400 «Input must be a list» (27.11.2026)
+        let response = try await ModelApi.responses(["instructions": prompt, "input": [["role": "user", "content": text]]],
+                                                    profile: profile, source: "corrector", timeout: 30)
         return ModelApi.outputText(response).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
