@@ -61,10 +61,10 @@ final class Brain {
             "task": ["type": "string", "description": "The complete task for Codex."],
             "folder": ["type": "string", "description": "The project folder, e.g. ~/Projects/Clodex-for-Mac."]]]],
         ["type": "function", "name": "hand_fix_to_agent",
-         "description": "Hand a fix of Clodex itself to the user's AI agent session (it fixes the code and, asking the user, sends a pull request). Only after the user said yes.",
+         "description": "Hand a fix or a change of Clodex itself to the user's AI agent session (it changes the code and, asking the user, sends a pull request). Only after the user said yes. The conversation's last lines go with it.",
          "parameters": ["type": "object", "additionalProperties": false, "required": ["problem", "details"], "properties": [
-            "problem": ["type": "string", "description": "What does not work, in a sentence."],
-            "details": ["type": "string", "description": "What was done, what happened, error texts."]]]],
+            "problem": ["type": "string", "description": "What does not work or what the user wants changed, concretely, in a sentence."],
+            "details": ["type": "string", "description": "Everything the user said about it and what you saw: how it should look or work, steps, error texts."]]]],
         ["type": "function", "name": "read_clipboard", "description": "Read what the owner copied (text or an image).",
          "parameters": ["type": "object", "additionalProperties": false, "properties": [String: Any]()]],
     ]

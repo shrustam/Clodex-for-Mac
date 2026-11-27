@@ -195,8 +195,13 @@ enum Executors {
     }
 
     /// The task a fix is handed over with.
-    static func fixTask(problem: String, details: String) -> String {
+    static func fixTask(problem: String, details: String, conversation: [Message] = Conversation.shared.history) -> String {
         let home = NSHomeDirectory()
+        // the owner's own words with it (27.11.2026: the model wrote «the details are not in the context» for a
+        // request it had just heard): the conversation's last lines, without the tool chips
+        let said = conversation.filter { $0.who != .tool }.suffix(8)
+            .map { ($0.who == .me ? "User: " : "Clodex: ") + $0.text.replacingOccurrences(of: "\n", with: " ") }
+            .joined(separator: "\n")
         let log = tail(AppLog.url, bytes: 6000).split(separator: "\n").suffix(30).joined(separator: "\n")
             .replacingOccurrences(of: home, with: "~")
         return """
@@ -204,6 +209,8 @@ enum Executors {
 
             Problem: \(problem)
             Details: \(details)
+            The conversation it came from:
+            \(said.isEmpty ? "(none)" : said)
             Clodex \(Updater.version), macOS \(ProcessInfo.processInfo.operatingSystemVersionString).
             Its last log lines (no personal data):
             \(log)
