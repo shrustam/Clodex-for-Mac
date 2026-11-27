@@ -156,8 +156,7 @@ final class FloatingUI {
         if bubbleVisible, let bubble, let host = bubbleHost {
             let width = min(780, max(140, host.fittingSize.width))
             let size = NSSize(width: width, height: Self.SIZE + 20)   // 10 pt of room for the shadow above and below
-            // owner 28.11.2026: a little further from the button
-            let x = onRightHalf ? c.minX - 18 - width : c.maxX + 18
+            let x = onRightHalf ? c.minX - Self.SIDE_GAP - width : c.maxX + Self.SIDE_GAP
             bubble.setFrame(NSRect(origin: NSPoint(x: x, y: c.minY - 10), size: size), display: true)
             bubble.orderFrontRegardless()
         }
@@ -219,6 +218,8 @@ final class FloatingUI {
     // seconds close it.
 
     static let MENU_SIZE: CGFloat = 44, MENU_GAP: CGFloat = 10
+    /// From the button to what stands beside it: the bubble and the menu's first button alike (owner 28.11.2026).
+    static let SIDE_GAP: CGFloat = 16
 
     /// Whether the conversation stays shown after the menu closes.
     private var shownHistory: Bool { Conversation.shared.active ? showsHistory : historyOpen }
@@ -328,7 +329,7 @@ final class FloatingUI {
         guard let c = circle, !menu.isEmpty else { return }
         for (i, p) in menu.enumerated() {
             let side = p.frame.width
-            let offset = 8 + CGFloat(i) * (Self.MENU_SIZE + Self.MENU_GAP) + Self.MENU_SIZE / 2
+            let offset = Self.SIDE_GAP + CGFloat(i) * (Self.MENU_SIZE + Self.MENU_GAP) + Self.MENU_SIZE / 2
             let x = onRightHalf ? c.minX - offset : c.maxX + offset
             p.setFrameOrigin(NSPoint(x: x - side / 2, y: c.midY - side / 2))
         }

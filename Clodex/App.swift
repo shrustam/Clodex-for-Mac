@@ -173,7 +173,8 @@ struct MenuView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Clodex").font(.headline)
-            Text("AI: \(Settings.providers.first { $0.0 == settings.provider }?.1 ?? settings.provider) · \(settings.template)")
+            // who answers in truth (owner 28.11.2026): ChatGPT for now
+            Text(ChatGptSignIn.shared.account != nil ? "Answers through the ChatGPT subscription" : "Sign in to ChatGPT in Settings → AI")
                 .font(.callout)
             ForEach(Array(Extensions.all.enumerated()), id: \.offset) { _, e in
                 if let status = e.menuStatus { Divider(); status }
@@ -213,7 +214,7 @@ struct MainView: View {
     }
 }
 
-/// Settings → AI (owner 28.11.2026): the provider with its account and strength, the Assistant Prompt, the MCP servers.
+/// Settings → AI (owner 28.11.2026): the subscriptions with their accounts, the Assistant Prompt, the MCP servers.
 struct AIView: View {
     @EnvironmentObject var settings: Settings
     @EnvironmentObject var claude: ClaudeSignIn
@@ -225,78 +226,75 @@ struct AIView: View {
 
     var body: some View {
         Form {
-            // owner 28.11.2026: the provider and its account in one section
+            // owner 28.11.2026: a row per subscription, ✓ on the one that answers; Strength is gone while Clodex
+            // answers with the light model only
             Section("Provider") {
-                Picker("AI", selection: $settings.provider) {
-                    ForEach(Settings.providers, id: \.0) { Text($0.1).tag($0.0) }
-                }
-                .pickerStyle(.segmented)
-                if settings.provider == "claude_subscription" {
-                    Group {
-                        if claude.signedIn && !claude.running {
-                            HStack { Text("Signed in (long-lived token)"); Spacer(); Button("Sign out") { claude.signOut(); apply() } }
-                        } else if claude.running {
-                            Text("Finish signing in in the browser. If Claude shows a code, paste it here.").font(.callout)
-                            HStack {
-                                TextField("Code", text: $code)
-                                Button("Send") { claude.send(code: code); code = "" }
-                                Button("Cancel") { claude.cancel() }
-                            }
-                            ScrollView { Text(claude.output).font(.system(.caption, design: .monospaced)).frame(maxWidth: .infinity, alignment: .leading) }
-                                .frame(height: 110)
-                        } else {
-                            HStack {
-                                Button("Sign in to Claude…") { claude.start { _ in apply() } }
-                                if let f = claude.failure { Text(f).foregroundStyle(.red).lineLimit(3) }
-                            }
-                        }
-                        if !claude.signedIn {
-                            // owner 27.11.2026: the field looked broken — a label above, the field alone, Save only with text
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text("Or paste the token that `claude setup-token` printed in Terminal:").font(.callout)
-                                HStack {
-                                    SecureField("", text: $pastedToken, prompt: Text("sk-ant-oat01-…"))
-                                        .labelsHidden().textFieldStyle(.roundedBorder)
-                                        .onChange(of: pastedToken) { _, _ in tokenError = nil }
-                                    Button("Save") { tokenError = claude.save(token: pastedToken); pastedToken = ""; apply() }
-                                        .disabled(pastedToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                                }
-                                if let e = tokenError { Text(e).foregroundStyle(.red).font(.caption) }
-                            }
-                        }
+                HStack(alignment: .firstTextBaseline) {
+                    Image(systemName: chatgptAccount != nil ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(chatgptAccount != nil ? Color.green : Color.secondary)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("ChatGPT subscription")
+                        Text(chatgptAccount.map { "\($0) · answers now" } ?? "Sign in so Clodex can answer")
+                            .font(.caption).foregroundStyle(.secondary)
+                        if let e = chatgptError { Text(e).font(.caption).foregroundStyle(.red).lineLimit(2) }
                     }
-                } else {
-                    Group {
-                        if let account = chatgptAccount {
-                            HStack { Text(account); Spacer()
-                                Button("Sign out") { ChatGptSignIn.shared.signOut(); chatgptAccount = nil; apply() } }
-                        } else {
-                            HStack {
-                                Button("Sign in to ChatGPT…") {
-                                    ChatGptSignIn.shared.start(from: NSApp.keyWindow) { reason in
-                                        chatgptError = reason
-                                        chatgptAccount = ChatGptSignIn.shared.account
-                                        apply()
-                                    }
-                                }
-                                if let e = chatgptError { Text(e).foregroundStyle(.red).lineLimit(2) }
+                    Spacer()
+                    if chatgptAccount != nil {
+                        Button("Sign out") { ChatGptSignIn.shared.signOut(); chatgptAccount = nil; apply() }
+                    } else {
+                        Button("Sign in…") {
+                            ChatGptSignIn.shared.start(from: NSApp.keyWindow) { reason in
+                                chatgptError = reason
+                                chatgptAccount = ChatGptSignIn.shared.account
+                                apply()
                             }
                         }
                     }
                 }
-                Picker("Strength", selection: $settings.template) {
-                    ForEach(Settings.templates, id: \.0) { Text($0.1).tag($0.0) }
+                HStack(alignment: .firstTextBaseline) {
+                    Image(systemName: "circle").foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Claude subscription")
+                        Text(claude.signedIn ? "Signed in · not wired yet: Clodex answers through ChatGPT" : "Not wired yet: Clodex answers through ChatGPT")
+                            .font(.caption).foregroundStyle(.secondary)
+                        if let f = claude.failure { Text(f).font(.caption).foregroundStyle(.red).lineLimit(3) }
+                    }
+                    Spacer()
+                    if claude.signedIn && !claude.running {
+                        Button("Sign out") { claude.signOut(); apply() }
+                    } else if !claude.running {
+                        Button("Sign in…") { claude.start { _ in apply() } }
+                    }
                 }
-                .pickerStyle(.segmented)
-                Text("The template is a ceiling: Clodex picks the model and its effort for each job, up to it.")
-                    .font(.caption).foregroundStyle(.secondary)
+                if claude.running {
+                    Text("Finish signing in in the browser. If Claude shows a code, paste it here.").font(.callout)
+                    HStack {
+                        TextField("Code", text: $code)
+                        Button("Send") { claude.send(code: code); code = "" }
+                        Button("Cancel") { claude.cancel() }
+                    }
+                    ScrollView { Text(claude.output).font(.system(.caption, design: .monospaced)).frame(maxWidth: .infinity, alignment: .leading) }
+                        .frame(height: 110)
+                }
+                if !claude.signedIn && !claude.running {
+                    // owner 27.11.2026: a label above, the field alone, Save only with text
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Or paste the token that `claude setup-token` printed in Terminal:").font(.caption).foregroundStyle(.secondary)
+                        HStack {
+                            SecureField("", text: $pastedToken, prompt: Text("sk-ant-oat01-…"))
+                                .labelsHidden().textFieldStyle(.roundedBorder)
+                                .onChange(of: pastedToken) { _, _ in tokenError = nil }
+                            Button("Save") { tokenError = claude.save(token: pastedToken); pastedToken = ""; apply() }
+                                .disabled(pastedToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        }
+                        if let e = tokenError { Text(e).foregroundStyle(.red).font(.caption) }
+                    }
+                }
             }
             AssistantPromptSection()
             McpSections()
         }
         .formStyle(.grouped)
-        .onChange(of: settings.provider) { _, _ in apply() }
-        .onChange(of: settings.template) { _, _ in apply() }
     }
 
     private func apply() { Extensions.settingsChanged() }
@@ -360,8 +358,9 @@ struct UpdatesRow: View {
             Button("Check now") { updater.check(install: true) }
         }
         if !updater.status.isEmpty { Text(updater.status).font(.caption).foregroundStyle(.secondary) }
-        Text(Updater.source == nil ? "A ready-made app: updates come as the release's ready app."
-             : "Built from \(Updater.source ?? ""): updates rebuild it from the release's tag.")
-            .font(.caption).foregroundStyle(.secondary)
+        // owner 28.11.2026: no build path here
+        if Updater.source != nil {
+            Text("Built from source: updates rebuild it from the release's tag.").font(.caption).foregroundStyle(.secondary)
+        }
     }
 }

@@ -46,8 +46,8 @@ final class Brain {
         the cursor, a stop word ("over" by default, Settings → Speech) or Send sends it, Correct fixes it, Cancel \
         stops a request while you think; a picture pasted into it (⌘V) comes to you with the request, × clears it. Hovering the button shows the last bubble.
         - Settings → General: the floating button, updates, start at login.
-        - Settings → AI: the provider (ChatGPT or Claude subscription) with its sign-in, the strength template \
-        (economy, standard, premium — a ceiling), your Assistant Prompt, the user's MCP servers.
+        - Settings → AI: the subscriptions with their sign-in (you answer through ChatGPT; Claude is not wired yet), \
+        your Assistant Prompt, the user's MCP servers.
         - Settings → Speech: stop words, the metronome while you think, Use Custom Recognizer (a local speech model \
         for conversations and the 🎤 dictation key), Use Custom Synthesis (your Piper voice; off — macOS's voice).
         - Settings → Corrector: correct every request before sending, the corrector's prompt (its model is always \
