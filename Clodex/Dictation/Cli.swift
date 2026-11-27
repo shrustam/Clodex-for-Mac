@@ -18,6 +18,7 @@ enum Cli {
         }
         if let id = value("--download") { exit(download(id)) }
         if let path = value("--snapshot") { exit(snapshot(path)) }
+        if let path = value("--converse") { exit(converse(path)) }
         if let path = value("--transcribe") { exit(transcribe(path, model: value("--model"), whole: args.contains("--whole"))) }
         return false
     }
@@ -88,6 +89,24 @@ enum Cli {
             return buffer
         }
         return Array(UnsafeBufferPointer(start: out.floatChannelData![0], count: Int(out.frameLength)))
+    }
+
+    /// A conversation fed from a file: the phrases, partial texts, stop words and requests as Conversation sees them.
+    private static func converse(_ path: String) -> Int32 {
+        guard let model = SpeechStore.downloaded().first else { say("no downloaded model"); return 2 }
+        do {
+            let audio = try samples(path)
+            let talk = Conversation.shared
+            var lastHistory = 0, lastPending = "", lastAt = Date()
+            talk.simulate(audio, model: model)
+            wait(120) {
+                if talk.pending != lastPending { say("pending: \(talk.pending)"); lastPending = talk.pending; lastAt = Date() }
+                while talk.history.count > lastHistory { let m = talk.history[lastHistory]; say("\(m.who): \(m.text)"); lastHistory += 1; lastAt = Date() }
+                return Date().timeIntervalSince(lastAt) > 8
+            }
+            say("stop words: \(StopWords.words.joined(separator: "; ")) · pending at the end: «\(talk.pending)»")
+            return 0
+        } catch { say("failed: \(error)"); return 1 }
     }
 
     private static func transcribe(_ path: String, model id: String?, whole: Bool) -> Int32 {

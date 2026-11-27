@@ -8,6 +8,8 @@ import SwiftUI
 /// the devices (OnnxSpeech.END_SILENCE_S, owner 27.11.2026).
 struct DictationView: View {
     @ObservedObject private var dictation = Dictation.shared
+    @ObservedObject private var settings = Settings.shared
+    @ObservedObject private var talk = Conversation.shared
     @State private var tick = 0
     @State private var link = ""
     @State private var askDelete: SpeechModel?
@@ -34,6 +36,12 @@ struct DictationView: View {
                     if let p = dictation.problem { Text(p).font(.callout).foregroundStyle(.red) }
                     else { Text(state(chosen)).font(.callout) }
                 }
+            }
+            Section("Conversation") {
+                TextField("Stop words", text: $settings.stopWords, prompt: Text(StopWords.DEFAULT))
+                Text("Said at the end of a phrase, a stop word sends what you said to Clodex. Variants separated by «;»; the first one shows in the bubble.")
+                    .font(.caption).foregroundStyle(.secondary)
+                if let p = talk.problem { Text(p).font(.callout).foregroundStyle(.red) }
             }
             // owner 27.11.2026: the model's choice only while the switch is on (off is macOS dictation)
             if dictation.enabled {

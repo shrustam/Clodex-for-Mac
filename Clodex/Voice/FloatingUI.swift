@@ -1,0 +1,385 @@
+import AppKit
+import Combine
+import SwiftUI
+
+/// The floating button, the subtitles bubble, the conversation above the button and the menu bubbles (owner 27.11.2026,
+/// as the assistant's on the iPhone: Resources/ui/menu.md, screen.md). Each is a small borderless panel over all windows and on
+/// every desktop, never taking the focus from the app the owner works in.
+/// - Button: the app's icon. Right click — start or stop a conversation; left click — the menu bubbles; drag — move it
+///   (the place is kept); the small × hides it (Settings → General or the menu bar brings it back).
+/// - Bubble: level with the button and exactly its height, it grows only sideways; two lines at most, the end of what
+///   is said (subtitles). A hint names the first stop word; Correct and Send are icons that show their names on hover.
+/// - Conversation: the last messages above the button while a conversation is on (the menu's chat bubble hides it).
+final class FloatingUI {
+    static let shared = FloatingUI()
+    static let SIZE: CGFloat = 64
+    static let ORIGIN = "floating_button_origin"
+
+    private var button: NSPanel?
+    private var buttonView: ButtonView?
+    private var bubble: NSPanel?
+    private var bubbleHost: NSHostingView<AnyView>?
+    private var conversation: NSPanel?
+    private var conversationHost: NSHostingView<AnyView>?
+    private var menu: [NSPanel] = []
+    private var menuClose: DispatchWorkItem?
+    private var watching: Set<AnyCancellable> = []
+    private(set) var showsHistory = true
+
+    /// Shows or hides everything by the setting; called on launch and when the setting changes.
+    func apply() {
+        if watching.isEmpty {
+            Conversation.shared.objectWillChange.sink { [weak self] _ in DispatchQueue.main.async { self?.layout() } }.store(in: &watching)
+            Settings.shared.$floatingButton.dropFirst().sink { [weak self] _ in DispatchQueue.main.async { self?.apply() } }.store(in: &watching)
+        }
+        if Settings.shared.floatingButton {
+            if button == nil { makeButton() }
+            button?.orderFrontRegardless()
+        } else {
+            Conversation.shared.stop("button hidden")
+            closeMenu()
+            button?.orderOut(nil)
+        }
+        layout()
+    }
+
+    // MARK: panels
+
+    private static func panel(_ size: NSSize) -> NSPanel {
+        let p = NSPanel(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel],
+                        backing: .buffered, defer: false)
+        p.level = .floating
+        p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        p.isOpaque = false
+        p.backgroundColor = .clear
+        p.hasShadow = false
+        p.hidesOnDeactivate = false
+        p.isReleasedWhenClosed = false
+        p.becomesKeyOnlyIfNeeded = true
+        return p
+    }
+
+    private func makeButton() {
+        let side = Self.SIZE + 16   // room for the × and the shadow
+        let p = Self.panel(NSSize(width: side, height: side))
+        let view = ButtonView(frame: NSRect(x: 0, y: 0, width: side, height: side))
+        view.onLeft = { [weak self] in self?.toggleMenu() }
+        view.onRight = { Conversation.shared.toggle() }
+        view.onClose = { Settings.shared.floatingButton = false; Log.info("floating", "button hidden by its ×") }
+        view.onMoved = { [weak self] in
+            guard let self, let frame = self.button?.frame else { return }
+            UserDefaults.standard.set(NSStringFromPoint(frame.origin), forKey: Self.ORIGIN)
+            self.closeMenu()
+            self.layout()
+        }
+        p.contentView = view
+        let saved = UserDefaults.standard.string(forKey: Self.ORIGIN).map(NSPointFromString)
+        let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        p.setFrameOrigin(saved ?? NSPoint(x: screen.minX + 16, y: screen.minY + 16))
+        button = p
+        buttonView = view
+    }
+
+    /// The round button's frame on the screen (the panel has a margin around it).
+    private var circle: NSRect? {
+        guard let f = button?.frame else { return nil }
+        return NSRect(x: f.minX + 8, y: f.minY + 8, width: Self.SIZE, height: Self.SIZE)
+    }
+
+    private var onRightHalf: Bool {
+        guard let c = circle, let screen = button?.screen ?? NSScreen.main else { return false }
+        return c.midX > screen.visibleFrame.midX
+    }
+
+    /// Places and sizes the bubble and the conversation by the button; called on every change.
+    func layout() {
+        let talk = Conversation.shared
+        buttonView?.active = talk.active
+        guard let c = circle, Settings.shared.floatingButton, talk.active else {
+            bubble?.orderOut(nil); conversation?.orderOut(nil); return
+        }
+        // the bubble: level with the button, its height, growing sideways
+        if bubble == nil {
+            let p = Self.panel(NSSize(width: 200, height: Self.SIZE + 20))
+            let host = NSHostingView(rootView: AnyView(BubbleView().environmentObject(talk)))
+            p.contentView = host
+            bubble = p; bubbleHost = host
+        }
+        if let bubble, let host = bubbleHost {
+            let width = min(780, max(140, host.fittingSize.width))
+            let size = NSSize(width: width, height: Self.SIZE + 20)   // 10 pt of room for the shadow above and below
+            let x = onRightHalf ? c.minX - 8 - width : c.maxX + 8
+            bubble.setFrame(NSRect(origin: NSPoint(x: x, y: c.minY - 10), size: size), display: true)
+            bubble.orderFrontRegardless()
+        }
+        // the conversation above the button
+        if showsHistory && menu.isEmpty && !talk.history.isEmpty {
+            if conversation == nil {
+                let p = Self.panel(NSSize(width: 400, height: 200))
+                let host = NSHostingView(rootView: AnyView(HistoryView().environmentObject(talk)))
+                p.contentView = host
+                conversation = p; conversationHost = host
+            }
+            if let conversation, let host = conversationHost {
+                let size = NSSize(width: 400, height: min(520, host.fittingSize.height))
+                let x = onRightHalf ? c.maxX - size.width : c.minX
+                conversation.setFrame(NSRect(origin: NSPoint(x: x, y: c.maxY + 8), size: size), display: true)
+                conversation.orderFrontRegardless()
+            }
+        } else {
+            conversation?.orderOut(nil)
+        }
+    }
+
+    // MARK: menu bubbles (the assistant's places, points from the button's centre: x right, y up; mirrored on the right half)
+
+    private func toggleMenu() { menu.isEmpty ? openMenu() : closeMenu() }
+
+    private func openMenu() {
+        guard let c = circle else { return }
+        let items: [(String, String, CGFloat, CGFloat, () -> Void)] = [
+            ("gearshape", "Settings", 10, 70, { Delegate.showMain() }),
+            (showsHistory ? "bubble.left.and.bubble.right.fill" : "bubble.left.and.bubble.right",
+             showsHistory ? "Hide the conversation" : "Show the conversation", 66, 46,
+             { [weak self] in self?.showsHistory.toggle(); self?.layout() }),
+        ]
+        for (symbol, title, dx, dy, action) in items {
+            let side: CGFloat = 48 + 12
+            let p = Self.panel(NSSize(width: side, height: side))
+            let host = NSHostingView(rootView: MenuBubble(symbol: symbol, title: title) { [weak self] in
+                self?.closeMenu(); action()
+            })
+            p.contentView = host
+            let x = onRightHalf ? c.midX - dx : c.midX + dx
+            p.setFrameOrigin(NSPoint(x: x - side / 2, y: c.midY + dy - side / 2))
+            p.orderFrontRegardless()
+            menu.append(p)
+        }
+        layout()
+        // the assistant's menu closes by itself after five seconds
+        let item = DispatchWorkItem { [weak self] in self?.closeMenu() }
+        menuClose = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: item)
+    }
+
+    private func closeMenu() {
+        menuClose?.cancel()
+        menu.forEach { $0.orderOut(nil) }
+        menu = []
+        layout()
+    }
+}
+
+/// The round button: the app's icon, a green ring while a conversation is on, a small × at its corner.
+final class ButtonView: NSView {
+    var onLeft: (() -> Void)?
+    var onRight: (() -> Void)?
+    var onClose: (() -> Void)?
+    var onMoved: (() -> Void)?
+    var active = false { didSet { if active != oldValue { needsDisplay = true } } }
+    private var downAt: NSPoint?
+    private var moved = false
+    private let close = NSButton()
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        close.frame = NSRect(x: frame.width - 26, y: frame.height - 26, width: 20, height: 20)
+        close.isBordered = false
+        close.image = NSImage(systemSymbolName: "xmark.circle.fill", accessibilityDescription: "Hide the button")
+        close.contentTintColor = .darkGray
+        close.toolTip = "Hide the button (Settings → General brings it back)"
+        close.target = self
+        close.action = #selector(closeClicked)
+        close.isHidden = true   // owner 27.11.2026: the × shows only while the pointer is near it
+        addSubview(close)
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                       owner: self, userInfo: nil))
+        toolTip = "Clodex — right click: conversation, left click: menu, drag: move"
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    @objc private func closeClicked() { onClose?() }
+
+    override func mouseEntered(with event: NSEvent) { close.isHidden = false }
+    override func mouseExited(with event: NSEvent) { close.isHidden = true }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let r = NSRect(x: 8, y: 8, width: FloatingUI.SIZE, height: FloatingUI.SIZE)
+        NSGraphicsContext.saveGraphicsState()
+        let shadow = NSShadow()
+        shadow.shadowBlurRadius = 6
+        shadow.shadowOffset = NSSize(width: 0, height: -2)
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.45)
+        shadow.set()
+        NSColor.black.setFill()
+        NSBezierPath(ovalIn: r).fill()
+        NSGraphicsContext.restoreGraphicsState()
+        NSGraphicsContext.saveGraphicsState()
+        NSBezierPath(ovalIn: r).addClip()
+        NSApp.applicationIconImage?.draw(in: r.insetBy(dx: -4, dy: -4))
+        NSGraphicsContext.restoreGraphicsState()
+        if active {
+            NSColor.systemGreen.setStroke()
+            let ring = NSBezierPath(ovalIn: r.insetBy(dx: 1.5, dy: 1.5))
+            ring.lineWidth = 3
+            ring.stroke()
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        downAt = NSEvent.mouseLocation
+        moved = false
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let start = downAt, let window else { return }
+        let now = NSEvent.mouseLocation
+        let dx = now.x - start.x, dy = now.y - start.y
+        if !moved && abs(dx) + abs(dy) < 4 { return }
+        moved = true
+        window.setFrameOrigin(NSPoint(x: window.frame.minX + dx, y: window.frame.minY + dy))
+        downAt = now
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        if moved { onMoved?() } else { onLeft?() }
+        downAt = nil
+        moved = false
+    }
+
+    override func rightMouseDown(with event: NSEvent) { onRight?() }
+}
+
+/// The subtitles bubble.
+struct BubbleView: View {
+    @EnvironmentObject var talk: Conversation
+
+    var body: some View {
+        let shown = talk.shown
+        let listening = talk.state == .listening
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 7) {
+                    Circle().fill(dot).frame(width: 8, height: 8)
+                    line(shown.text, shown.tail)
+                        .font(.system(size: 14)).lineLimit(2).truncationMode(.head)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if listening {
+                    Text("say «\(StopWords.first)» to send").font(.system(size: 10.5)).foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: 640, alignment: .leading)
+            if listening {
+                IconButton(symbol: talk.corrected == nil ? "wand.and.stars" : "arrow.uturn.backward",
+                           title: talk.corrected == nil ? "Correct" : "Undo", enabled: talk.canCorrect || talk.corrected != nil,
+                           primary: false) { talk.correct() }
+                IconButton(symbol: "arrow.right", title: "Send", enabled: !talk.pending.isEmpty, primary: true) { talk.send() }
+            } else if talk.state == .thinking {
+                IconButton(symbol: talk.metronome ? "metronome.fill" : "metronome", title: talk.metronome ? "Sound on" : "Sound off",
+                           enabled: true, primary: false) { talk.metronome.toggle() }
+            }
+        }
+        .padding(.horizontal, 12)
+        .frame(height: FloatingUI.SIZE)
+        .background(RoundedRectangle(cornerRadius: 14).fill(talk.state == .speaking ? Color(red: 0.93, green: 0.94, blue: 1) : .white)
+            .shadow(color: .black.opacity(0.35), radius: 8, y: 3))
+        .padding(.vertical, 10)
+        .fixedSize(horizontal: true, vertical: false)
+        .environment(\.colorScheme, .light)
+    }
+
+    private var dot: Color {
+        switch talk.state {
+        case .listening: return talk.corrected == nil ? .green : .gray
+        case .thinking, .speaking: return .indigo
+        }
+    }
+
+    private func line(_ text: String, _ tail: String) -> Text {
+        switch talk.state {
+        case .speaking: return Text(talk.reply)
+        case .thinking: return Text(talk.history.last { $0.who == .me }?.text ?? "")
+        case .listening:
+            if text.isEmpty && tail.isEmpty { return Text("Listening…").foregroundColor(.secondary) }
+            return Text(text) + Text(tail).foregroundColor(.secondary)
+        }
+    }
+}
+
+/// An icon that shows its name while the pointer is over it (owner 27.11.2026).
+struct IconButton: View {
+    let symbol: String
+    let title: String
+    let enabled: Bool
+    let primary: Bool
+    let action: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: symbol).font(.system(size: 12, weight: .semibold))
+                if hover { Text(title).font(.system(size: 11.5)) }
+            }
+            .padding(.horizontal, 7).frame(height: 26)
+            .foregroundStyle(primary ? .white : Color(white: 0.25))
+            .background(Capsule().fill(primary ? Color.indigo : .white))
+            .overlay(Capsule().stroke(primary ? Color.indigo : Color(white: 0.83)))
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.45)
+        .onHover { h in withAnimation(.easeOut(duration: 0.15)) { hover = h } }
+        .help(title)
+    }
+}
+
+/// The last messages, the newest at the bottom: requests on the right, Clodex on the left, tool lines as chips.
+struct HistoryView: View {
+    @EnvironmentObject var talk: Conversation
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(talk.history.suffix(6)) { m in
+                HStack {
+                    if m.who == .me { Spacer(minLength: 40) }
+                    Text(m.text)
+                        .font(.system(size: m.who == .tool ? 11.5 : 13))
+                        .padding(.horizontal, m.who == .tool ? 9 : 12).padding(.vertical, m.who == .tool ? 3 : 8)
+                        .foregroundStyle(m.who == .me ? .white : (m.who == .tool ? Color(white: 0.9) : .black))
+                        .background(RoundedRectangle(cornerRadius: m.who == .tool ? 10 : 14)
+                            .fill(m.who == .me ? Color.indigo : (m.who == .tool ? Color.black.opacity(0.55) : .white)))
+                        .textSelection(.enabled)
+                    if m.who != .me { Spacer(minLength: 40) }
+                }
+            }
+        }
+        .padding(8)
+        .frame(width: 400)
+        .fixedSize(horizontal: false, vertical: true)
+        .environment(\.colorScheme, .light)
+    }
+}
+
+/// A round menu bubble.
+struct MenuBubble: View {
+    let symbol: String
+    let title: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 19, weight: .medium)).foregroundStyle(Color.indigo)
+                .frame(width: 48, height: 48)
+                .background(Circle().fill(.white).shadow(color: .black.opacity(0.35), radius: 5, y: 2))
+        }
+        .buttonStyle(.plain)
+        .help(title)
+        .padding(6)
+        .environment(\.colorScheme, .light)
+    }
+}
