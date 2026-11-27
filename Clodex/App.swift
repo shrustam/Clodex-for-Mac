@@ -310,7 +310,7 @@ struct GeneralView: View {
             // Speech), Updates last
             Section("Mac") {
                 Toggle("Show the floating button on the desktop", isOn: $settings.floatingButton)
-                Text("Right click: start or stop a conversation. Left click: menu. Drag it anywhere.")
+                Text("Click: start or stop a conversation. Right click: menu. Drag it anywhere.")
                     .font(.caption).foregroundStyle(.secondary)
                 Toggle("Start at login", isOn: $startAtLogin)
                     .onChange(of: startAtLogin) { _, on in

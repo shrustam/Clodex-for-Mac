@@ -6,7 +6,7 @@ or two.
 
 What works today:
 
-- a floating button over all windows: right click — start or stop a conversation, click — menu, drag — move;
+- a floating button over all windows: click — start or stop a conversation, right click — menu, drag — move;
 - live subtitles of what you say, recognized on the Mac by macOS or by a local speech model (GigaAM, Parakeet and
   others); a stop word at the end of a phrase («over» by default, or press Send) sends it to Clodex;
 - talking over Clodex: macOS's echo cancellation lets you interrupt him; his own voice is never taken for yours;
@@ -82,7 +82,7 @@ run locally (ad hoc), not notarized: downloaded with `gh` or `curl` it opens dir
 
 1. **Sign in to ChatGPT:** Clodex window → AI → Provider → ChatGPT subscription → Sign in… (a browser window).
    Clodex's replies and the corrector use this subscription; the ✓ shows which subscription answers.
-2. **The first conversation:** right click the round button. Clodex greets you in your system's language and says what it
+2. **The first conversation:** click the round button. Clodex greets you in your system's language and says what it
    can do; then it asks for the microphone (nothing is asked before that) and listens with macOS's own speech recognizer; where
    macOS has none for your language it downloads a speech model
    for the system's language (Parakeet TDT 0.6B v3 for 25 European languages unless the catalog has one made for
@@ -91,7 +91,7 @@ run locally (ad hoc), not notarized: downloaded with `gh` or `curl` it opens dir
 3. **Permissions:** the microphone is asked at the first conversation. For the 🎤 dictation key and the double
    Shift, allow Clodex in System Settings → Privacy & Security → Accessibility (Settings → General → Permissions and the Keyboard tab show the
    state; their buttons ask macOS and open the pane). Nothing is asked at launch.
-4. **Try it:** right click the round button, say something, then «over». The bubble shows the subtitles; Clodex answers.
+4. **Try it:** click the round button, say something, then «over». The bubble shows the subtitles; Clodex answers.
 5. **Your agents:** Settings → Executors has «Your tasks» — the Claude or Codex session Clodex gives your tasks to — and «Clodex fixes», which suggests an AI agent session for fixes
    of Clodex itself — first the one that installed it. When something of Clodex does not work, Clodex offers to hand
    the fix to that session; it fixes the code and, asking you, sends a pull request. Only sessions running Opus or a
