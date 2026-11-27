@@ -49,7 +49,7 @@ final class Brain {
         - Settings → Corrector: correct every request before sending, the corrector's model, its prompt.
         - Settings → Keyboard: a double Shift retypes the selected text, or the last word before the cursor, in the \
         other keyboard layout (the one used before) and switches to it — on by default, needs macOS's Accessibility \
-        access, which the Keyboard tab asks for; a triple Shift (off by default) has the corrector fix the selection \
+        access, which the Keyboard tab asks for; a triple Shift (on by default) has the corrector fix the selection \
         or the line before the cursor. While the old keyboard_app.py runs, Clodex's double Shift waits.
         - Tools: Codex tasks, the clipboard, messages from other sessions, self-updates from GitHub releases.
         """
