@@ -173,7 +173,11 @@ final class FloatingUI {
             if let conversation, let host = conversationHost {
                 let size = NSSize(width: 400, height: min(520, host.fittingSize.height))
                 let x = onRightHalf ? c.maxX - size.width : c.minX
-                conversation.setFrame(NSRect(origin: NSPoint(x: x, y: c.maxY + 8), size: size), display: true)
+                // above the bubble too, not only the button (owner 28.11.2026: they overlapped); the bubble's panel has
+                // 10 pt of shadow room above its bubble
+                var bottom = c.maxY + 8
+                if let bubble, bubble.isVisible { bottom = max(bottom, bubble.frame.maxY - 10 + 6) }
+                conversation.setFrame(NSRect(origin: NSPoint(x: x, y: bottom), size: size), display: true)
                 conversation.orderFrontRegardless()
             }
         } else {

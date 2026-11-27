@@ -174,29 +174,36 @@ final class Conversation: ObservableObject {
         if recognizer == nil && model == nil { downloadModel(); return }
         notice = nil
         unload?.cancel()
-        // the microphone on the speaking engine with macOS's echo cancellation (owner 27.11.2026): Clodex's voice is
-        // taken out of what is heard, so the user can talk over him
-        let format: AVAudioFormat
-        do { format = try Speaker.shared.startListening { [weak self] buffer in self?.heard(buffer) } } catch {
-            Log.warn("conversation", "microphone did not start", ["error": "\(error)"])
-            Cues.shared.taken()
-            return
-        }
+        // the button answers at once (owner 28.11.2026: «faster start and end»): the state, the cue and the model's
+        // loading first; the microphone — Voice Processing takes 0.8 s, 1.8 s the first time — on the next turn of the
+        // main loop, so the button and the bubble are already shown
+        let began = Date()
         active = true
         state = .listening
         problem = nil
         partial = ""; reply = ""
-        startedAt = Date()
+        startedAt = began
         let quiet = Date().timeIntervalSince1970 + Cues.shared.listening() + 0.05
         work.async { self.muteUntil = quiet }
         if let recognizer {
             system = recognizer
             newSystemRequest()
-            Log.info("conversation", "start", ["recognizer": "macOS " + recognizer.locale.identifier, "input": "\(Int(format.sampleRate)) Hz"])
         } else if let model {
             system = nil
             load(model)
-            Log.info("conversation", "start", ["model": model.id, "input": "\(Int(format.sampleRate)) Hz"])
+        }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.active, self.startedAt == began else { return }
+            // the microphone on the speaking engine with macOS's echo cancellation (owner 27.11.2026): Clodex's voice
+            // is taken out of what is heard, so the user can talk over him
+            do {
+                let format = try Speaker.shared.startListening { [weak self] buffer in self?.heard(buffer) }
+                Log.info("conversation", "start", ["recognizer": recognizer.map { "macOS " + $0.locale.identifier } ?? model?.id ?? "",
+                                                   "input": "\(Int(format.sampleRate)) Hz", "ms": Int(Date().timeIntervalSince(began) * 1000)])
+            } catch {
+                Log.warn("conversation", "microphone did not start", ["error": "\(error)"])
+                self.stop("no microphone")
+            }
         }
     }
 
@@ -577,6 +584,13 @@ final class Conversation: ObservableObject {
             partial = ""
             Log.info("conversation", "echo dropped", ["chars": text.count])
             return
+        }
+        // a whole phrase said over Clodex stops him too (28.11.2026: «Да, передай» said again and again ended before
+        // a partial result came, so only the partials' check never fired); his own words were dropped just above
+        if Speaker.shared.speaking && Speaker.shared.echoCancelled {
+            Log.info("conversation", "talked over", ["chars": text.count, "by": "phrase"])
+            Speaker.shared.stop()
+            if state == .speaking { state = .listening }
         }
         partial = ""
         beforeCorrection = nil
