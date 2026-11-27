@@ -16,6 +16,35 @@ final class Speaker: ObservableObject {
     @Published private(set) var speaking = false
     /// When the current speech's first sound played: its first moments come back loudest before the canceller adapts.
     private(set) var soundAt = Date.distantPast
+    /// The piece being said now — the bubble's subtitle (owner 28.11.2026: a short fragment, not the whole answer).
+    @Published private(set) var subtitle = ""
+    private var pieces: [String] = []
+    private var playing: [Int] = []   // the piece of each scheduled buffer, in order
+
+    /// The text in subtitle-sized pieces said one after another: sentences, a long one cut at its commas.
+    static func fragments(_ text: String) -> [String] {
+        let ns = text as NSString
+        var sentences: [String] = []
+        var start = 0
+        let re = try! NSRegularExpression(pattern: "[.!?…]+[»\")]*\\s+")
+        for m in re.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+            sentences.append(ns.substring(with: NSRange(location: start, length: NSMaxRange(m.range) - start)))
+            start = NSMaxRange(m.range)
+        }
+        if start < ns.length { sentences.append(ns.substring(from: start)) }
+        var out: [String] = []
+        for s in sentences.map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) }) where !s.isEmpty {
+            guard s.count > 110 else { out.append(s); continue }
+            var piece = ""
+            for part in s.split(separator: " ", omittingEmptySubsequences: false) {
+                piece += (piece.isEmpty ? "" : " ") + part
+                if piece.count >= 45, let last = part.last, ",;:—–".contains(last) { out.append(piece); piece = "" }
+                else if piece.count >= 100 { out.append(piece); piece = "" }
+            }
+            if !piece.isEmpty { out.append(piece) }
+        }
+        return out.isEmpty ? [text] : out
+    }
 
     private let work = DispatchQueue(label: "clodex.voice", qos: .userInitiated)
     private var voice: PiperVoice?
@@ -224,19 +253,20 @@ final class Speaker: ObservableObject {
                 synthDone = false
                 finish = done
                 speaking = true
-                system.render(text, language: chosen?.language ?? Defaults.language) { [weak self] buffer in
-                    DispatchQueue.main.async {
-                        guard let self, self.generation == g else { return }
-                        if let buffer { self.play(buffer, g) } else { self.synthDone = true; self.ended(g) }
-                    }
-                }
+                pieces = Self.fragments(text)
+                renderPiece(0, g)
                 return
             }
             stop()
             speaking = true
             finish = done
-            system.say(text, language: chosen?.language ?? Defaults.language) { [weak self] in
+            pieces = Self.fragments(text)
+            system.say(pieces, language: chosen?.language ?? Defaults.language, started: { [weak self] i in
+                guard let self, self.speaking, self.pieces.indices.contains(i) else { return }
+                self.subtitle = self.pieces[i]
+            }) { [weak self] in
                 guard let self, self.speaking else { return }
+                self.subtitle = ""
                 self.speaking = false
                 let done = self.finish
                 self.finish = nil
@@ -251,6 +281,8 @@ final class Speaker: ObservableObject {
         synthDone = false
         finish = done
         speaking = true
+        pieces = Self.fragments(text)
+        let parts = pieces
         unload?.cancel()
         let started = Date()
         work.async { [self] in
@@ -263,13 +295,16 @@ final class Speaker: ObservableObject {
                 }
                 guard let voice else { throw ModelDownloads.Failure("no voice") }
                 var first = true
-                voice.synthesize(text, alive: { [weak self] in self?.generation == g }) { buffer in
-                    let late = first
-                    first = false
-                    DispatchQueue.main.async {
-                        guard self.generation == g else { return }
-                        if late { Log.info("voice", "first sound", ["ms": Int(Date().timeIntervalSince(started) * 1000)]) }
-                        self.play(buffer, g)
+                // piece by piece, so the bubble shows the one being said
+                for (i, part) in parts.enumerated() where generation == g {
+                    _ = voice.synthesize(part, first: i == 0, alive: { [weak self] in self?.generation == g }) { buffer in
+                        let late = first
+                        first = false
+                        DispatchQueue.main.async {
+                            guard self.generation == g else { return }
+                            if late { Log.info("voice", "first sound", ["ms": Int(Date().timeIntervalSince(started) * 1000)]) }
+                            self.play(buffer, g, piece: i)
+                        }
                     }
                 }
             } catch {
@@ -283,7 +318,19 @@ final class Speaker: ObservableObject {
         }
     }
 
-    private func play(_ buffer: AVAudioPCMBuffer, _ g: Int) {
+    /// macOS's voice into the engine piece by piece (the echo cancellation hears it; the bubble shows the piece).
+    private func renderPiece(_ i: Int, _ g: Int) {
+        guard generation == g else { return }
+        guard pieces.indices.contains(i) else { synthDone = true; ended(g); return }
+        system.render(pieces[i], language: chosen?.language ?? Defaults.language) { [weak self] buffer in
+            DispatchQueue.main.async {
+                guard let self, self.generation == g else { return }
+                if let buffer { self.play(buffer, g, piece: i) } else { self.renderPiece(i + 1, g) }
+            }
+        }
+    }
+
+    private func play(_ buffer: AVAudioPCMBuffer, _ g: Int, piece: Int? = nil) {
         // outside a conversation Voice Processing goes off before playing: with it on the engine opens the microphone
         if !listening && engine.inputNode.isVoiceProcessingEnabled {
             engine.stop()
@@ -297,10 +344,14 @@ final class Speaker: ObservableObject {
         }
         if !engine.isRunning { do { try engine.start() } catch { Log.warn("voice", "audio did not start", ["error": "\(error)"]); return } }
         pending += 1
+        playing.append(piece ?? -1)
+        if playing.count == 1, let piece, pieces.indices.contains(piece) { subtitle = pieces[piece] }
         player.scheduleBuffer(buffer) { [weak self] in
             DispatchQueue.main.async {
                 guard let self, self.generation == g else { return }
                 self.pending -= 1
+                if !self.playing.isEmpty { self.playing.removeFirst() }
+                if let next = self.playing.first, self.pieces.indices.contains(next) { self.subtitle = self.pieces[next] }
                 self.ended(g)
             }
         }
@@ -310,6 +361,7 @@ final class Speaker: ObservableObject {
     private func ended(_ g: Int) {
         guard generation == g, synthDone, pending <= 0 else { return }
         speaking = false
+        subtitle = ""
         let done = finish
         finish = nil
         armUnload()
@@ -319,6 +371,8 @@ final class Speaker: ObservableObject {
     /// Stops what is being said (a new answer, the conversation's end).
     func stop() {
         generation += 1
+        playing = []
+        subtitle = ""
         player.stop()
         system.stop()
         pending = 0
@@ -350,13 +404,23 @@ final class SystemVoice: NSObject, AVSpeechSynthesizerDelegate {
         synth.delegate = self
     }
 
-    func say(_ text: String, language: String, done: @escaping () -> Void) {
+    private var started: ((Int) -> Void)?
+    private var said: [AVSpeechUtterance] = []
+
+    /// The pieces one after another; started(i) as each begins, done() after the last.
+    func say(_ pieces: [String], language: String, started: @escaping (Int) -> Void, done: @escaping () -> Void) {
         self.done = done
-        let utterance = AVSpeechUtterance(string: text)
+        self.started = started
         let chosen = Settings.shared.systemVoice
-        utterance.voice = (chosen.isEmpty ? nil : AVSpeechSynthesisVoice(identifier: chosen)) ?? AVSpeechSynthesisVoice(language: language)
-        synth.speak(utterance)
-        Log.info("voice", "macOS voice", ["chars": text.count, "voice": utterance.voice?.identifier ?? "default"])
+        let voice = (chosen.isEmpty ? nil : AVSpeechSynthesisVoice(identifier: chosen)) ?? AVSpeechSynthesisVoice(language: language)
+        said = pieces.map { let u = AVSpeechUtterance(string: $0); u.voice = voice; return u }
+        said.forEach(synth.speak)
+        Log.info("voice", "macOS voice", ["chars": pieces.reduce(0) { $0 + $1.count }, "pieces": pieces.count, "voice": voice?.identifier ?? "default"])
+    }
+
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didStart utterance: AVSpeechUtterance) {
+        guard let i = said.firstIndex(where: { $0 === utterance }) else { return }
+        DispatchQueue.main.async { self.started?(i) }
     }
 
     func stop() {
@@ -379,6 +443,7 @@ final class SystemVoice: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        guard said.last === utterance else { return }   // the last piece ends the speech
         DispatchQueue.main.async { let d = self.done; self.done = nil; d?() }
     }
 

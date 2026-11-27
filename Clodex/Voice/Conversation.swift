@@ -104,6 +104,18 @@ final class Conversation: ObservableObject {
     /// The request being sent: the bubble shows it while Clodex thinks, from the stop word on (owner 28.11.2026: the
     /// previous request showed while auto-correct ran, then changed).
     @Published private(set) var asked = ""
+    /// The last recognized piece and whether the draft is being edited: unedited, the bubble shows only that piece and
+    /// the one being said, as subtitles (owner 28.11.2026); a click opens the whole draft.
+    @Published private(set) var lastPiece = ""
+    @Published var editing = false
+
+    /// What the bubble shows of the draft while it is not edited: the last piece (or the last sentence after an edit).
+    var draftTail: String {
+        if !lastPiece.isEmpty && pending.hasSuffix(lastPiece) { return lastPiece }
+        let ns = pending as NSString
+        let end = ns.range(of: "[.!?…]\\s+[^.!?…]*$", options: .regularExpression)
+        return end.location == NSNotFound ? pending : ns.substring(from: end.location + 1).trimmingCharacters(in: .whitespaces)
+    }
     private var correction = 0      // a cancelled correction's answer is dropped
 
     /// The greeting is being said: clicks wait for it (owner 27.11.2026: a second click cut it off unheard).
@@ -552,6 +564,7 @@ final class Conversation: ObservableObject {
         guard !piece.isEmpty else { return }
         let text = pending as NSString
         guard let r = selection, r.location >= 0, NSMaxRange(r) <= text.length else {
+            lastPiece = piece
             pending = pending.isEmpty ? piece : pending + " " + piece
             return
         }
@@ -560,14 +573,25 @@ final class Conversation: ObservableObject {
         let lead = before.isEmpty || before.hasSuffix(" ") ? "" : " "
         let trail = after.isEmpty || after.hasPrefix(" ") ? "" : " "
         let added = lead + piece + trail
+        lastPiece = piece
         pending = before + added + after
         selection = NSRange(location: c + (added as NSString).length, length: 0)
     }
 
     /// A whole phrase (the main thread): added to what is pending; a stop word at its end sends it.
-    /// Talking over him counts from 1.2 s into his speech: its first moments come back loudest while the echo canceller
+    /// Talking over him counts from 2 s into his speech: its first moments come back loudest while the echo canceller
     /// adapts (28.11.2026: a 2-character scrap 1 s after his first sound stopped him).
-    private var settled: Bool { Date().timeIntervalSince(Speaker.shared.soundAt) > 1.2 }
+    private var settled: Bool { Date().timeIntervalSince(Speaker.shared.soundAt) > 2.0 }
+
+    /// One word that stops him alone; anything else needs two words (28.11.2026 21:41: a garbled 5-character echo
+    /// matched none of his words and stopped him).
+    static let STOPPERS: Set<String> = ["да", "нет", "стоп", "хватит", "подожди", "погоди", "тихо", "yes", "no", "stop", "wait", "enough"]
+
+    private func overHim(_ text: String) -> Bool {
+        let words = text.lowercased().replacingOccurrences(of: "ё", with: "е")
+            .components(separatedBy: CharacterSet.letters.union(.decimalDigits).inverted).filter { !$0.isEmpty }
+        return words.count >= 2 || (words.count == 1 && Self.STOPPERS.contains(words[0]))
+    }
 
     /// When Clodex last spoke (an answer's words heard right after it ended are its echo too).
     private var spokeAt = Date.distantPast
@@ -593,7 +617,7 @@ final class Conversation: ObservableObject {
         }
         // a whole phrase said over Clodex stops him too (28.11.2026: «Да, передай» said again and again ended before
         // a partial result came, so only the partials' check never fired); his own words were dropped just above
-        if Speaker.shared.speaking && Speaker.shared.echoCancelled && settled {
+        if Speaker.shared.speaking && Speaker.shared.echoCancelled && settled && overHim(text) {
             Log.info("conversation", "talked over", ["chars": text.count, "by": "phrase"])
             Speaker.shared.stop()
             if state == .speaking { state = .listening }

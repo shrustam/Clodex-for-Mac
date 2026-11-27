@@ -13,6 +13,7 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --correct "text"                    the corrector's answer (or its error)
 ///   Clodex.app/Contents/MacOS/Clodex --fix-task "problem"                the task a fix is handed over with
 ///   Clodex.app/Contents/MacOS/Clodex --echo-test                          the microphone with echo cancellation, 2 s
+///   Clodex.app/Contents/MacOS/Clodex --fragments "text"                   the subtitle pieces an answer is said in
 ///   MCP_KEY=… Clodex.app/Contents/MacOS/Clodex --mcp-tools URL [--call NAME JSON]   an MCP server's tools, one call
 ///   MCP_KEY=… Clodex.app/Contents/MacOS/Clodex --mcp-add ID URL           an MCP server into the app's list
 ///   Clodex.app/Contents/MacOS/Clodex --mcp-check                          the MCP tools the model gets
@@ -27,6 +28,7 @@ enum Cli {
             return args[i + 1]
         }
         if let agent = value(HookInstaller.FLAG) { exit(ExecutorMap.runHook(agent: agent)) }
+        if let text = value("--fragments") { Speaker.fragments(text).forEach { say("· " + $0) }; exit(0) }
         if args.contains("--stopwords-test") {
             let failed = StopWords.selfTest()
             failed.forEach { say("FAIL \($0)") }
