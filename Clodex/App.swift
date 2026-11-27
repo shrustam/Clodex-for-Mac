@@ -71,6 +71,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         Extensions.all.forEach { $0.start() }
         FloatingUI.shared.apply()
+        Brain.shared.attach()
         Uninstall.watchTrash()
         Dictation.shared.apply()
         AppLog.write("launched, open window: \(Self.openOnLaunch)")
@@ -103,6 +104,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         Dictation.shared.quit()
         Conversation.shared.stop("quit")
+        Brain.shared.codex.stopAll()
         Extensions.all.forEach { $0.stop() }
     }
 }

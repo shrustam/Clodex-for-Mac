@@ -1,0 +1,207 @@
+import AppKit
+import Foundation
+
+/// Clodex's brain, first version (owner 27.11.2026: Swift, on Fenix's shared ModelApi): the conversation's model turns
+/// with tools, as Fenix's Voice/Turn.swift — while the model calls tools (at most ROUNDS) each call's output goes back
+/// with the model's own items (reasoning kept encrypted, store=false). Replies are short: they are said and shown in the
+/// bubble; executors (Codex, Claude sessions) do the work. A request said while a turn runs waits and joins the next.
+/// Events (a Codex job finished, a message from another session) come in as developer messages and start a turn too.
+final class Brain {
+    static let shared = Brain()
+    static let ROUNDS = 8
+    static let KEEP_ITEMS = 120   // the session's input items kept (older ones go; the cache keeps the stable start)
+
+    private var input: [[String: Any]] = []
+    private var busy = false
+    private var waiting: [[String: Any]] = []
+    let codex = CodexJobs()
+
+    static let INSTRUCTIONS = """
+        You are Clodex, a voice secretary on the owner's Mac. The owner talks to you by voice (his words are \
+        recognized speech, possibly with mistakes) or by text. Everything you say is shown as subtitles and spoken: \
+        answer in the owner's language, one or two short sentences, no lists, no markdown.
+        You do not do development work yourself. You pass tasks to executors and report their results briefly:
+        - ask_codex starts the Codex agent on a task in a project folder. Write the task complete and self-contained: \
+        what to do, where, how to check it, what to report. Codex works for minutes; tell the owner you passed it.
+        - When a developer message says a Codex job finished, tell the owner in one or two sentences what was done \
+        and whether anything needs his decision.
+        - read_clipboard gives what the owner copied: text, or an image attached right after the call.
+        Messages from other sessions come as developer messages: pass them on to the owner in a sentence or two, or \
+        act on them when they ask you to.
+        """
+
+    static let TOOLS: [[String: Any]] = [
+        ["type": "function", "name": "ask_codex",
+         "description": "Start the Codex agent on a development task in a project folder (it edits files there).",
+         "parameters": ["type": "object", "additionalProperties": false, "required": ["task", "folder"], "properties": [
+            "task": ["type": "string", "description": "The complete task for Codex."],
+            "folder": ["type": "string", "description": "The project folder, e.g. ~/Projects/Clodex-for-Mac."]]]],
+        ["type": "function", "name": "read_clipboard", "description": "Read what the owner copied (text or an image).",
+         "parameters": ["type": "object", "additionalProperties": false, "properties": [String: Any]()]],
+    ]
+
+    /// Wires the brain to the conversation (the app's launch).
+    func attach() {
+        ModelApi.app = "clodex"
+        Conversation.shared.onRequest = { [weak self] text in self?.ask(["role": "user", "content": text]) }
+        Conversation.shared.corrector = { text, done in
+            Task { done(try? await Corrector.correct(text)) }
+        }
+        Inbox.shared.start { [weak self] from, text in
+            self?.ask(["role": "developer", "content": "A message from the session «\(from)»:\n\(text)"])
+        }
+    }
+
+    /// A user or developer message: a turn now, or after the running one.
+    func ask(_ item: [String: Any]) {
+        DispatchQueue.main.async {
+            if self.busy { self.waiting.append(item); return }
+            self.busy = true
+            Task { await self.run([item]) }
+        }
+    }
+
+    private func run(_ items: [[String: Any]]) async {
+        input += items
+        do {
+            let text = try await turn()
+            await MainActor.run { if !text.isEmpty { Conversation.shared.answer(text) } }
+        } catch {
+            Log.warn("brain", "turn failed", ["error": "\(error)"])
+            await MainActor.run { Conversation.shared.answer("Не получилось: \(error)".prefix(300).description) }
+        }
+        if input.count > Self.KEEP_ITEMS { input.removeFirst(input.count - Self.KEEP_ITEMS) }
+        await MainActor.run {
+            if self.waiting.isEmpty { self.busy = false; return }
+            let next = self.waiting
+            self.waiting = []
+            Task { await self.run(next) }
+        }
+    }
+
+    private func turn() async throws -> String {
+        let profile = try await Models.profile(for: .dialog)
+        Cues.shared.thinkStart()
+        defer { Cues.shared.thinkStop() }
+        for _ in 0..<Self.ROUNDS {
+            let payload: [String: Any] = ["instructions": Self.INSTRUCTIONS, "input": input, "tools": Self.TOOLS,
+                                          "include": ["reasoning.encrypted_content"]]
+            let started = Date()
+            let response = try await ModelApi.responses(payload, profile: profile, source: "clodex")
+            let output = response["output"] as? [[String: Any]] ?? []
+            let calls = output.filter { $0["type"] as? String == "function_call" }
+            input += output.map { var copy = $0; copy.removeValue(forKey: "status"); return copy }
+            Log.info("brain", "round", ["model": profile.model, "ms": Int(Date().timeIntervalSince(started) * 1000), "calls": calls.count])
+            if calls.isEmpty { return ModelApi.outputText(response).trimmingCharacters(in: .whitespacesAndNewlines) }
+            var attachments: [[String: Any]] = []
+            for call in calls {
+                let name = (call["name"] as? String ?? "").replacingOccurrences(of: "clodex.", with: "")
+                let args = (call["arguments"] as? String).flatMap { JSON.object(Data($0.utf8)) } ?? [:]
+                let (result, attachment) = await self.call(name, args)
+                input.append(["type": "function_call_output", "call_id": call["call_id"] as? String ?? "", "output": result])
+                if let attachment { attachments.append(attachment) }
+            }
+            input += attachments
+        }
+        return ""
+    }
+
+    private func call(_ name: String, _ args: [String: Any]) async -> (String, [String: Any]?) {
+        Log.info("brain", "tool", ["name": name])
+        switch name {
+        case "ask_codex":
+            let task = args["task"] as? String ?? "", folder = args["folder"] as? String ?? "~/Projects/Clodex-for-Mac"
+            guard !task.isEmpty else { return ("No task given.", nil) }
+            let job = codex.start(task: task, folder: folder) { [weak self] job, ok, last in
+                self?.ask(["role": "developer", "content": "Codex job \(job) \(ok ? "finished" : "failed"). Its last message:\n\(last)"])
+            }
+            await MainActor.run { Conversation.shared.note("→ Codex · \((folder as NSString).lastPathComponent) · job \(job)") }
+            return ("Started Codex job \(job) in \(folder).", nil)
+        case "read_clipboard":
+            let board = NSPasteboard.general
+            if let text = board.string(forType: .string), !text.isEmpty {
+                await MainActor.run { Conversation.shared.note("📋 clipboard · text, \(text.count) characters") }
+                return (String(text.prefix(20_000)), nil)
+            }
+            if let image = NSImage(pasteboard: board), let png = Clipboard.png(image, maxSide: 1600) {
+                await MainActor.run { Conversation.shared.note("📋 clipboard · picture \(Int(image.size.width))×\(Int(image.size.height))") }
+                let url = "data:image/png;base64," + png.base64EncodedString()
+                return ("The clipboard holds an image; it is attached below.",
+                        ["role": "user", "content": [["type": "input_image", "image_url": url]]])
+            }
+            return ("The clipboard is empty.", nil)
+        default:
+            return ("Unknown tool \(name).", nil)
+        }
+    }
+}
+
+/// The models Clodex takes by the provider and the strength template (owner 27.11.2026: the template is a ceiling;
+/// Clodex's own short replies and the corrector take the light end). First version: the ChatGPT subscription.
+enum Models {
+    enum Job { case dialog, corrector }
+
+    static let CEILING: [String: [String: String]] = [
+        "chatgpt_subscription": ["economy": "gpt-6.1-terra", "standard": "gpt-6.2-sol", "premium": "gpt-6.2-astra"],
+        "claude_subscription": ["economy": "claude-sonnet-5-5", "standard": "claude-opus-5-5", "premium": "claude-fable-5-2"],
+    ]
+
+    static func profile(for job: Job) async throws -> AiProfile {
+        // Claude through the claude CLI is the next step; until then Clodex's own replies go through the ChatGPT
+        // subscription when it is signed in, whatever the provider chosen
+        let provider = Settings.shared.provider == "claude_subscription" && ChatGptSignIn.shared.account != nil
+            ? "chatgpt_subscription" : Settings.shared.provider
+        if provider != Settings.shared.provider { Log.info("brain", "Claude is not wired yet: ChatGPT answers") }
+        switch provider {
+        case "chatgpt_subscription":
+            let token = try await ChatGptSignIn.shared.token()
+            // the light end for the voice: fast and enough for short replies and routing
+            return AiProfile(provider: .chatgpt_subscription, model: "gpt-6.1-terra", effort: job == .corrector ? "low" : "low",
+                             base: ChatGptSignIn.RESOURCE, key: token)
+        default:
+            throw ModelApi.ServiceError(description: "Clodex talks through the ChatGPT subscription for now: sign in to ChatGPT in Settings → General.",
+                                        body: "", code: 400)
+        }
+    }
+}
+
+/// The corrector (owner 27.11.2026): a small model fixes the speech model's mistakes, spelling and punctuation by its
+/// own prompt — a note the owner and Clodex edit (Application Support/Clodex/corrector.md), read anew for every phrase.
+enum Corrector {
+    static let DEFAULT = """
+        Fix the speech recognizer's mistakes, spelling and punctuation in the owner's phrase. Keep its meaning, words \
+        and order; change only what was misheard or misspelt. Reply with the fixed phrase only.
+        Names: Claude (Клод), Codex (Кодекс), Clodex (Клодекс), Феникс, Rory (Рори).
+        «колода», «колоде» → «Клода», «Клоду» when it is about the AI.
+        """
+
+    static var url: URL { Paths.root.appendingPathComponent("corrector.md") }
+
+    static var prompt: String {
+        if let text = try? String(contentsOf: url, encoding: .utf8), !text.isEmpty { return text }
+        try? DEFAULT.write(to: url, atomically: true, encoding: .utf8)
+        return DEFAULT
+    }
+
+    static func correct(_ text: String) async throws -> String {
+        let profile = try await Models.profile(for: .corrector)
+        let response = try await ModelApi.responses(["instructions": prompt, "input": text], profile: profile, source: "corrector", timeout: 30)
+        return ModelApi.outputText(response).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+enum Clipboard {
+    /// A picture as PNG, its longer side at most maxSide.
+    static func png(_ image: NSImage, maxSide: CGFloat) -> Data? {
+        let scale = min(1, maxSide / max(image.size.width, image.size.height, 1))
+        let size = NSSize(width: (image.size.width * scale).rounded(), height: (image.size.height * scale).rounded())
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width), pixelsHigh: Int(size.height),
+                                         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        image.draw(in: NSRect(origin: .zero, size: size))
+        NSGraphicsContext.restoreGraphicsState()
+        return rep.representation(using: .png, properties: [:])
+    }
+}
