@@ -19,7 +19,7 @@ struct ExecutorsView: View {
                 if list.isEmpty {
                     Text("None yet.").foregroundStyle(.secondary)
                 }
-                ForEach(list) { e in
+                ForEach(list.filter { $0.key != ExecutorMap.GENERAL }) { e in
                     HStack(alignment: .top) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(e.title).bold()
@@ -38,6 +38,19 @@ struct ExecutorsView: View {
                 Button("Add an executor…") {
                     editing = Executor(key: "", title: "", about: "", paths: [], agent: "claude", session: "")
                 }
+            }
+            // owner 28.11.2026: everything else — the user's own choice of a Claude or a Codex session
+            Section("Everything else") {
+                Picker("Agent session", selection: Binding(get: { list.first { $0.key == ExecutorMap.GENERAL }?.session ?? "" },
+                                                           set: { setGeneral($0) })) {
+                    Text("None").tag("")
+                    if let g = list.first(where: { $0.key == ExecutorMap.GENERAL }), !sessions.contains(where: { $0.id == g.session }) {
+                        Text(g.session).tag(g.session)
+                    }
+                    ForEach(sessions) { s in Text("\(s.title) · \(s.kind == .claude ? "Claude" : "Codex")").tag(s.id) }
+                }
+                Text("Clodex gives this session the tasks you ask for that no executor above leads — a question to look into, a script, a letter. Claude or Codex, as you prefer.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Section("Tell agent sessions") {
                 Toggle("Add the executors' hook to Claude and Codex", isOn: $settings.executorsHook)
@@ -64,6 +77,16 @@ struct ExecutorsView: View {
                 editing = nil
             } cancel: { editing = nil }
         }
+    }
+
+    private func setGeneral(_ id: String) {
+        list.removeAll { $0.key == ExecutorMap.GENERAL }
+        if let s = sessions.first(where: { $0.id == id }) {
+            list.append(Executor(key: ExecutorMap.GENERAL, title: "Everything else", about: "any task no other executor leads",
+                                 paths: ["~"], agent: s.kind.rawValue, session: s.id))
+        }
+        ExecutorMap.save(list)
+        list = ExecutorMap.load()
     }
 
     private func refresh() {

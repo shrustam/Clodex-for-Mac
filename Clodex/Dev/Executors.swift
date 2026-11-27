@@ -173,8 +173,8 @@ enum Executors {
     /// resume`). Throws with a reason the owner can act on.
     /// true: the Claude chat was busy and the task waits in its queue.
     @discardableResult
-    static func send(_ task: String, to s: AgentSession) throws -> Bool {
-        guard s.strong else { throw Failure(description: "\(s.title) runs \(short(s.model)): fixes need Opus or stronger.") }
+    static func send(_ task: String, to s: AgentSession, strongOnly: Bool = true) throws -> Bool {
+        guard s.strong || !strongOnly else { throw Failure(description: "\(s.title) runs \(short(s.model)): fixes need Opus or stronger.") }
         switch s.kind {
         case .claude:
             let queued = try ClaudeDesktop.send(cli: s.cli, message: task, from: "Clodex for Mac")
@@ -200,6 +200,18 @@ enum Executors {
     }
 
     /// The task a fix is handed over with.
+    /// A task from the user for an executor (give_task): what, the details, his last words, how to report.
+    static func userTask(task: String, details: String, conversation: [Message] = Conversation.shared.history) -> String {
+        let said = conversation.filter { $0.who != .tool }.suffix(6)
+            .map { ($0.who == .me ? "User: " : "Clodex: ") + $0.text.replacingOccurrences(of: "\n", with: " ") }
+            .joined(separator: "\n")
+        var text = "A task from your user, passed on by Clodex (his voice secretary).\n\nTask: \(task)"
+        if !details.isEmpty { text += "\nDetails: \(details)" }
+        if !said.isEmpty { text += "\n\nThe user's words:\n" + said }
+        text += "\n\nDo it as your user would want. Then tell Clodex in a sentence or two: /Applications/Clodex.app/Contents/MacOS/Clodex --message \"<your session's name>\" \"<what you did>\""
+        return text
+    }
+
     /// Short (owner 27.11.2026: the first tasks carried 30 log lines of model loads and cache prints): the request,
     /// the user's last words, only the warnings and errors among the recent log lines, and the way to work.
     static func fixTask(problem: String, details: String, conversation: [Message] = Conversation.shared.history) -> String {

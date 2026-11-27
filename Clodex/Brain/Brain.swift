@@ -72,6 +72,12 @@ final class Brain {
          "parameters": ["type": "object", "additionalProperties": false, "required": ["problem", "details"], "properties": [
             "problem": ["type": "string", "description": "What does not work or what the user wants changed, concretely, in a sentence."],
             "details": ["type": "string", "description": "Everything the user said about it and what you saw: how it should look or work, steps, error texts."]]]],
+        ["type": "function", "name": "give_task",
+         "description": "Pass a task of the user's on to an executor (an agent session that leads that work, listed in your instructions): a project's task to its executor, anything else to «general». Only after the user agreed. Not for fixes of Clodex itself (hand_fix_to_agent).",
+         "parameters": ["type": "object", "additionalProperties": false, "required": ["executor", "task", "details"], "properties": [
+            "executor": ["type": "string", "description": "The executor's key from the list; «general» for anything else."],
+            "task": ["type": "string", "description": "What to do, concretely, in a sentence."],
+            "details": ["type": "string", "description": "Everything the user said about it."]]]],
         ["type": "function", "name": "read_settings", "description": "Your settings: id, label, current value, whether a change needs the user's yes.",
          "parameters": ["type": "object", "additionalProperties": false, "properties": [String: Any]()]],
         ["type": "function", "name": "change_settings",
@@ -160,6 +166,25 @@ final class Brain {
         }
     }
 
+    /// A task to an executor (give_task): its session (Claude or Codex) gets it now, or in its queue while busy.
+    @MainActor static func giveTask(key: String, task: String, details: String) -> String {
+        let list = ExecutorMap.load()
+        guard let e = list.first(where: { $0.key == key }) ?? list.first(where: { $0.key == ExecutorMap.GENERAL }) else {
+            Highlight.shared.show("fixes")
+            return "No executor for it: the user chooses one in Settings → Executors («Everything else»). Tell him."
+        }
+        guard let session = Executors.find(e.session) else {
+            return "\(e.title)'s session (\(e.agent)) is not among this Mac's sessions of the last 30 days: the user should choose another in Settings → Executors."
+        }
+        do {
+            let queued = try Executors.send(Executors.userTask(task: task, details: details), to: session, strongOnly: false)
+            Conversation.shared.note("→ \(e.title) · task" + (queued ? " · queued" : ""))
+            return queued ? "\(e.title) is busy: the task waits in its queue. Say so." : "Sent to \(e.title)."
+        } catch {
+            return "Not sent: \(error)"
+        }
+    }
+
     /// The turn read text from outside (an MCP server's tool): the Assistant Prompt then changes only after a yes, so a
     /// page cannot rewrite the user's instructions (the assistant's turnReadOutside).
     private var readOutside = false
@@ -174,7 +199,17 @@ final class Brain {
             A lasting wish about how you act or speak («answer shorter», «call me by name»): rewrite your Assistant Prompt \
             whole (change_settings assistant_prompt) — build the wish into a similar line, merge repeats and contradictions, \
             keep it short, in the user's language — and say briefly what you will keep.
-            """ + (mine.isEmpty ? "" : "\n\nYour Assistant Prompt (the user's standing instructions):\n" + mine)
+            """ + executorsLine() + (mine.isEmpty ? "" : "\n\nYour Assistant Prompt (the user's standing instructions):\n" + mine)
+    }
+
+    /// The executors for give_task (Settings → Executors), one line each.
+    static func executorsLine() -> String {
+        let list = ExecutorMap.load().filter { !$0.session.isEmpty }
+        guard !list.isEmpty else { return "\n\nNo executors are set (Settings → Executors): a task for an agent can go only to Codex (ask_codex)." }
+        return "\n\nExecutors (give_task; a project's task to its executor, anything else to general):\n" + list.map { e in
+            "- \(e.key): \(e.title) (\(e.agent))" + (e.about.isEmpty ? "" : " — \(e.about)")
+                + (e.key == ExecutorMap.GENERAL ? "" : "; folders " + e.paths.map(ExecutorMap.tilde).joined(separator: ", "))
+        }.joined(separator: "\n")
     }
 
     /// Wires the brain to the conversation (the app's launch).
@@ -337,6 +372,10 @@ final class Brain {
         case "hand_fix_to_agent":
             let problem = args["problem"] as? String ?? "", details = args["details"] as? String ?? ""
             return (await MainActor.run { Self.handFix(problem: problem, details: details) }, nil)
+        case "give_task":
+            let key = args["executor"] as? String ?? ExecutorMap.GENERAL
+            let task = args["task"] as? String ?? "", details = args["details"] as? String ?? ""
+            return (await MainActor.run { Self.giveTask(key: key, task: task, details: details) }, nil)
         case "read_settings":
             return (await MainActor.run { SelfSettings.read() }, nil)
         case "change_settings":
