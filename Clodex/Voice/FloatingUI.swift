@@ -194,13 +194,21 @@ final class FloatingUI {
         guard copyWatch == nil else { return }
         copyWatch = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.capsLock, .numericPad, .function])
-            guard flags == .command, let window = event.window, window.isKeyWindow,
-                  !(window.firstResponder is DraftTextView) else { return event }
-            switch event.keyCode {
-            case 8: NSApp.sendAction(#selector(NSText.copy(_:)), to: nil, from: nil)
-            case 0: NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil)
-            default: return event
+            guard flags == .command || flags == [.command, .shift], let window = event.window, window.isKeyWindow,
+                  !(window.firstResponder is DraftTextView) else { return event }   // the draft has its own handler
+            // the edit commands by the key's code (any layout) to whatever has the focus: selected text, a text field
+            let editable = (window.firstResponder as? NSTextView)?.isEditable == true
+            let action: Selector?
+            switch (event.keyCode, flags.contains(.shift)) {
+            case (8, false): action = #selector(NSText.copy(_:))
+            case (0, false): action = #selector(NSText.selectAll(_:))
+            case (9, false): action = editable ? #selector(NSText.paste(_:)) : nil
+            case (7, false): action = editable ? #selector(NSText.cut(_:)) : nil
+            case (6, false): action = editable ? Selector(("undo:")) : nil
+            case (6, true): action = editable ? Selector(("redo:")) : nil
+            default: action = nil
             }
+            guard let action, NSApp.sendAction(action, to: nil, from: nil) else { return event }
             return nil
         }
     }
