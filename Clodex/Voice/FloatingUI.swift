@@ -224,6 +224,13 @@ final class FloatingUI {
     /// Whether the conversation stays shown after the menu closes.
     private var shownHistory: Bool { Conversation.shared.active ? showsHistory : historyOpen }
 
+    /// The dialog's × (owner 28.11.2026): it hides, as «Stop keeping the conversation shown» does.
+    func hideHistory() {
+        if Conversation.shared.active { showsHistory = false } else { historyOpen = false }
+        if !menu.isEmpty { closeMenu() }
+        layout()
+    }
+
     private func toggleMenu() { menu.isEmpty ? openMenu() : closeMenu() }
 
     private func openMenu() {
@@ -466,8 +473,9 @@ final class ButtonView: NSView {
             for: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification
         ).sink { [weak self] _ in self?.refreshHalo() }
         addSubview(emoji)
-        // owner 27.11.2026: a Mac window's close button — a black × on red, top left, only while the pointer is near
-        close.frame = NSRect(x: 6, y: frame.height - 22, width: 16, height: 16)
+        // owner 27.11.2026: a Mac window's close button — a black × on red, only while the pointer is near; top right
+        // (owner 28.11.2026), as the dialog's
+        close.frame = NSRect(x: frame.width - 22, y: frame.height - 22, width: 16, height: 16)
         close.onClick = { [weak self] in self?.onClose?() }
         close.alphaValue = 0   // shown by restDot(): the pointer resting on the button
         close.isHidden = true
@@ -1040,6 +1048,7 @@ struct IconButton: View {
 /// The last messages, the newest at the bottom: requests on the right, Clodex on the left, tool lines as chips.
 struct HistoryView: View {
     @EnvironmentObject var talk: Conversation
+    @State private var hover = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -1066,9 +1075,30 @@ struct HistoryView: View {
             }
         }
         .padding(8)
+        .padding(.top, 14)   // room for the ×
         .frame(width: 400)
         .fixedSize(horizontal: false, vertical: true)
+        // owner 28.11.2026: a close button at the dialog's top right, as the floating button's: while the pointer is on it
+        .overlay(alignment: .topTrailing) {
+            if hover {
+                Button { FloatingUI.shared.hideHistory() } label: { CloseDotShape() }
+                    .buttonStyle(.plain).help("Hide the conversation").padding(.trailing, 6).transition(.opacity)
+            }
+        }
+        .onHover { h in withAnimation(.easeInOut(duration: 0.15)) { hover = h } }
         .environment(\.colorScheme, .light)
+    }
+}
+
+/// CloseDot in SwiftUI: a Mac window's close button, a black × on red.
+struct CloseDotShape: View {
+    var body: some View {
+        ZStack {
+            Circle().fill(Color(red: 1, green: 0.37, blue: 0.34))
+            Circle().stroke(Color(red: 0.88, green: 0.24, blue: 0.21), lineWidth: 0.5)
+            Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).foregroundStyle(Color(white: 0.1, opacity: 0.85))
+        }
+        .frame(width: 14, height: 14)
     }
 }
 
