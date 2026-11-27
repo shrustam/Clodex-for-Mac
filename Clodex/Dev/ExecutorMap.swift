@@ -124,8 +124,9 @@ enum ExecutorMap {
     }
 }
 
-/// Clodex puts its SessionStart hook into ~/.claude/settings.json and ~/.codex/hooks.json while it has executors and
-/// takes it out when the list is empty or the app goes to the Trash. Only an installed app (in Applications) does it, so a
+/// Clodex puts its SessionStart hook into ~/.claude/settings.json and ~/.codex/hooks.json only when the user has turned
+/// it on in the Executors tab and the list is not empty; it takes it out when switched off, when the list is empty or
+/// when the app goes to the Trash (only its own entry: the other hooks stay). Only an installed app (in Applications) does it, so a
 /// build run from elsewhere never points the agents at itself. Other hooks are left as they are.
 enum HookInstaller {
     static let FLAG = "--session-start-hook"
@@ -138,7 +139,9 @@ enum HookInstaller {
     /// force: the check run `Clodex --sync-hooks` (with CLAUDE_CONFIG_DIR and CODEX_HOME it writes elsewhere).
     static func sync(force: Bool = false) {
         guard installedApp || force else { return }
-        let on = !ExecutorMap.load().filter { !$0.session.isEmpty && !$0.paths.isEmpty }.isEmpty
+        // only with the user's yes (the Executors tab's switch) and while there is something to tell
+        let on = UserDefaults.standard.bool(forKey: "executors_hook")
+            && !ExecutorMap.load().filter { !$0.session.isEmpty && !$0.paths.isEmpty }.isEmpty
         update(Executors.claudeHome.appendingPathComponent("settings.json"), agent: "claude", on: on)
         if FileManager.default.fileExists(atPath: Executors.codexHome.path) {
             update(Executors.codexHome.appendingPathComponent("hooks.json"), agent: "codex", on: on)

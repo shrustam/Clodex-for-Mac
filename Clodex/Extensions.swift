@@ -69,6 +69,8 @@ final class Settings: ObservableObject {
     @Published var executorId: String { didSet { defaults.set(executorId, forKey: "executor_id") } }
     /// Stop words (StopWords.swift), «a; b».
     @Published var stopWords: String { didSet { defaults.set(stopWords, forKey: StopWords.KEY) } }
+    /// The user allowed Clodex's SessionStart hook in Claude's and Codex's settings (Executors tab); off by default.
+    @Published var executorsHook: Bool { didSet { defaults.set(executorsHook, forKey: "executors_hook"); HookInstaller.sync() } }
 
     init() {
         provider = defaults.string(forKey: "provider") ?? "claude_subscription"
@@ -83,5 +85,6 @@ final class Settings: ObservableObject {
         systemVoice = defaults.string(forKey: "system_voice") ?? ""
         executorEnabled = defaults.object(forKey: "executor_enabled") as? Bool ?? true
         executorId = defaults.string(forKey: "executor_id") ?? ""
+        executorsHook = defaults.bool(forKey: "executors_hook")
     }
 }
