@@ -11,26 +11,29 @@ struct ExecutorsView: View {
 
     var body: some View {
         Form {
-            // owner 28.11.2026: two agents every user needs, first — one for his tasks, one for Clodex's fixes
-            Section("Your tasks") {
-                Picker("Agent session", selection: Binding(get: { list.first { $0.key == ExecutorMap.GENERAL }?.session ?? "" },
-                                                           set: { setGeneral($0) })) {
+            // owner 28.11.2026: two agents every user needs, first and alike — one for his tasks, one for Clodex's fixes
+            Section("Your agents") {
+                Picker("Your tasks", selection: Binding(get: { list.first { $0.key == ExecutorMap.GENERAL }?.session ?? "" },
+                                                        set: { setGeneral($0) })) {
                     Text("Choose a session…").tag("")
-                    if let g = list.first(where: { $0.key == ExecutorMap.GENERAL }), !sessions.contains(where: { $0.id == g.session }) {
-                        Text(g.session).tag(g.session)
-                    }
-                    ForEach(sessions) { s in Text("\(s.title) · \(s.kind == .claude ? "Claude" : "Codex")").tag(s.id) }
+                    sessionChoices(list.first { $0.key == ExecutorMap.GENERAL }?.session ?? "")
                 }
-                if list.contains(where: { $0.key == ExecutorMap.GENERAL }) {
-                    Text("Clodex gives this Claude chat or Codex thread what you ask it to do — a question to look into, a script, a letter — unless a project's executor below leads it.")
-                        .font(.caption).foregroundStyle(.secondary)
-                } else {
-                    Text("Choose the session that does your tasks: until then Clodex cannot pass them on. Open a chat in Claude Desktop or a thread in Codex for it.")
-                        .font(.caption).foregroundStyle(.orange)
+                Text(list.contains(where: { $0.key == ExecutorMap.GENERAL })
+                     ? "Gets what you ask Clodex to do — a question to look into, a script, a letter — unless a project's executor below leads it."
+                     : "Choose the Claude chat or Codex thread that does your tasks: until then Clodex cannot pass them on.")
+                    .font(.caption).foregroundStyle(list.contains(where: { $0.key == ExecutorMap.GENERAL }) ? Color.secondary : Color.orange)
+                Picker("Clodex fixes", selection: Binding(get: { settings.executorId },
+                                                          set: { settings.executorId = $0; settings.executorEnabled = !$0.isEmpty })) {
+                    Text("None").tag("")
+                    sessionChoices(settings.executorId)
                 }
+                .highlighted("fixes")
+                Text(settings.executorId.isEmpty
+                     ? "None: Clodex does not offer to fix itself. Choose a session with Opus or a stronger model."
+                     : "When something of Clodex's own does not work, Clodex offers to hand the fix to it: it fixes Clodex's code and, asking you, sends a pull request — so everyone's Clodex gets better. Needs Opus or a stronger model.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             .highlighted("tasks")
-            FixesSection()
             Section("Project executors") {
                 Text("A session that leads one project's folders: tasks about that project go to it, not to «Your tasks». A folder belongs to the executor with the longest matching path.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -81,6 +84,14 @@ struct ExecutorsView: View {
                 list = ExecutorMap.load()
                 editing = nil
             } cancel: { editing = nil }
+        }
+    }
+
+    /// The sessions to choose from, the chosen one kept even when it is not among them.
+    @ViewBuilder private func sessionChoices(_ chosen: String) -> some View {
+        if !chosen.isEmpty && !sessions.contains(where: { $0.id == chosen }) { Text(chosen).tag(chosen) }
+        ForEach(sessions) { s in
+            Text("\(s.title) · \(s.kind == .claude ? "Claude" : "Codex"), \(Executors.short(s.model))").tag(s.id)
         }
     }
 

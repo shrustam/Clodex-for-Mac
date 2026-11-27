@@ -71,6 +71,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         Extensions.all.forEach { $0.start() }
         Busy.shared.start()
+        FloatingUI.watchCopy()   // ⌘C/⌘A in the settings and the bubbles: the app has no Edit menu
         // a conversation that was on before a restart (a build, an update) comes back by itself
         let window = UserDefaults.standard.double(forKey: "resume_window")
         UserDefaults.standard.removeObject(forKey: "resume_window")
@@ -187,6 +188,7 @@ struct MainView: View {
                 tab.view.tabItem { Label(tab.title, systemImage: tab.systemImage) }.tag(tab.title)
             }
         }
+        .textSelection(.enabled)   // owner 28.11.2026: every tab's texts can be selected and copied
         .padding(.top, 6)
     }
 }
