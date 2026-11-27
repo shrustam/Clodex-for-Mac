@@ -271,6 +271,7 @@ struct GeneralView: View {
             ForEach(Array(Extensions.all.enumerated()), id: \.offset) { _, e in
                 if let section = e.generalSection { section }
             }
+            AssistantPromptSection()
             FixesSection()
             Section("Floating button") {
                 Toggle("Show the button on the desktop", isOn: $settings.floatingButton)
