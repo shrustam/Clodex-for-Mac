@@ -752,7 +752,7 @@ struct BubbleView: View {
                 case .listening:
                     // an empty draft shows a hint in a paler color (owner 27.11.2026: an empty bubble said nothing)
                     let empty = talk.pending.isEmpty && talk.partial.isEmpty
-                    DraftEditor(talk: talk).frame(width: width(empty ? placeholder : (talk.editing ? talk.pending : talk.draftTail) + " " + talk.partial), height: 36)
+                    DraftEditor(talk: talk).frame(width: width(empty ? placeholder : talk.pending + talk.partial), height: 36)
                         .overlay(alignment: .topLeading) {
                             if empty {
                                 Text(placeholder).font(.system(size: 14)).foregroundStyle(BubbleColor.accent.opacity(0.7))
@@ -837,7 +837,7 @@ struct DraftEditor: NSViewRepresentable {
         guard let text = scroll.documentView as? NSTextView else { return }
         let c = context.coordinator
         let focused = text.window?.firstResponder === text
-        let shown = (talk.pending + (talk.editing ? "" : "\u{1}"), talk.partial, focused ? talk.selection : nil)
+        let shown = (talk.pending, talk.partial, focused ? talk.selection : nil)
         guard c.last.map({ $0 != shown }) ?? true else { return }
         c.last = shown
         c.rendering = true
@@ -845,18 +845,7 @@ struct DraftEditor: NSViewRepresentable {
         let pending = talk.pending as NSString
         let font = NSFont.systemFont(ofSize: 14)
         let plain: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor(BubbleColor.text)]
-        // not edited: subtitles — the last recognized piece and the one being said (owner 28.11.2026)
-        if !talk.editing {
-            let tail = talk.draftTail
-            let shownText = NSMutableAttributedString(string: (tail.count < talk.pending.count ? "…" : "") + tail, attributes: plain)
-            if !talk.partial.isEmpty {
-                shownText.append(NSAttributedString(string: (tail.isEmpty ? "" : " ") + talk.partial,
-                                                    attributes: [.font: font, .foregroundColor: NSColor(BubbleColor.accent)]))
-            }
-            text.textStorage?.setAttributedString(shownText)
-            text.scrollToEndOfDocument(nil)
-            return
-        }
+
         if talk.partial.isEmpty {
             if text.string != talk.pending || text.textStorage?.length != pending.length {
                 text.textStorage?.setAttributedString(NSAttributedString(string: talk.pending, attributes: plain))
@@ -889,13 +878,13 @@ struct DraftEditor: NSViewRepresentable {
         var rendering = false
         init(_ talk: Conversation) { self.talk = talk }
         func textDidChange(_ note: Notification) {
-            guard !rendering, talk.editing, talk.partial.isEmpty, let text = note.object as? NSTextView else { return }
+            guard !rendering, talk.partial.isEmpty, let text = note.object as? NSTextView else { return }
             talk.pending = text.string
             talk.selection = text.selectedRange()
             last = (talk.pending, "", talk.selection)
         }
         func textViewDidChangeSelection(_ note: Notification) {
-            guard !rendering, talk.editing, talk.partial.isEmpty, let text = note.object as? NSTextView, text.window?.firstResponder === text else { return }
+            guard !rendering, talk.partial.isEmpty, let text = note.object as? NSTextView, text.window?.firstResponder === text else { return }
             talk.selection = text.selectedRange()
             last = (talk.pending, "", talk.selection)
         }
@@ -915,23 +904,6 @@ struct DraftEditor: NSViewRepresentable {
 final class DraftTextView: NSTextView {
     weak var talk: Conversation?
 
-    /// A click into the subtitles opens the whole draft for editing, the cursor at its end; leaving it, subtitles again.
-    override func becomeFirstResponder() -> Bool {
-        let ok = super.becomeFirstResponder()
-        if ok, let talk, !talk.editing {
-            DispatchQueue.main.async {
-                talk.selection = NSRange(location: (talk.pending as NSString).length, length: 0)
-                talk.editing = true
-            }
-        }
-        return ok
-    }
-
-    override func resignFirstResponder() -> Bool {
-        let ok = super.resignFirstResponder()
-        if ok, let talk { DispatchQueue.main.async { talk.editing = false } }
-        return ok
-    }
 
     /// Clodex lives in the menu bar and has no Edit menu, so ⌘V, ⌘C, ⌘X, ⌘A and ⌘Z never reached the draft
     /// (27.11.2026: a pasted picture did nothing): the text view answers them itself.
