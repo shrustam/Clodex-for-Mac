@@ -57,6 +57,9 @@ final class Dictation: ObservableObject {
     /// The key is caught only while on with a downloaded model; else no tap, no model, no recording.
     func apply() {
         let model = enabled ? model : nil
+        // macOS's own dictation shortcut (owner 28.11.2026: Control twice): Clodex's while it recognizes
+        if model != nil { DictationShortcut.take() } else { DictationShortcut.giveBack() }
+        tap.twice = model != nil ? DictationShortcut.modifier.map { CGEventFlags(rawValue: UInt64($0.rawValue)) } : nil
         if let model {
             if !tap.running {
                 if tap.start(key: Self.KEY, onPress: { [weak self] in DispatchQueue.main.async { self?.toggle() } }) {
@@ -291,12 +294,17 @@ final class KeyTap {
     private var onPress: (() -> Void)?
     private var seen = Set<Int64>()   // the special keys and system events logged once each (what 🎤 sends, if not 176)
     private(set) var running = false
+    /// macOS's dictation shortcut «a modifier twice» taken over (DictationShortcut): its flag, and the taps so far.
+    var twice: CGEventFlags?
+    private var downAt: Double?, lastUp = 0.0, taps = 0, clean = true
+    static let TAP_MAX = 0.3, GAP = 0.45
 
     func start(key: Int64, onPress: @escaping () -> Void) -> Bool {
         guard !running else { return true }
         self.key = key
         self.onPress = onPress
         let mask = (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.keyUp.rawValue) | (1 << 14)   // 14: NSSystemDefined
+            | (1 << CGEventType.flagsChanged.rawValue)   // macOS's «modifier twice» dictation shortcut
         guard let port = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
                                            eventsOfInterest: CGEventMask(mask), callback: keyTapCallback,
                                            userInfo: Unmanaged.passUnretained(self).toOpaque()) else { return false }
@@ -334,6 +342,23 @@ final class KeyTap {
             Log.warn("dictation", "key tap turned on again", ["why": type == .tapDisabledByTimeout ? "timeout" : "user input"])
             return Unmanaged.passUnretained(event)
         }
+        if type == .flagsChanged, let twice {
+            // a clean tap of the shortcut's modifier alone; two within GAP start or stop the dictation
+            let now = ProcessInfo.processInfo.systemUptime
+            let mods = event.flags.intersection([.maskControl, .maskAlternate, .maskCommand, .maskShift, .maskSecondaryFn])
+            if mods == twice {
+                if now - lastUp > Self.GAP { taps = 0 }
+                downAt = now; clean = true
+            } else if mods.isEmpty, let down = downAt {
+                downAt = nil
+                if clean && now - down <= Self.TAP_MAX {
+                    taps += 1; lastUp = now
+                    if taps == 2 { taps = 0; Log.info("dictation", "shortcut caught", ["twice": twice.rawValue]); onPress?() }
+                } else { taps = 0 }
+            } else { downAt = nil; taps = 0 }
+            return Unmanaged.passUnretained(event)
+        }
+        if type == .keyDown { clean = false; taps = 0 }
         if type == .keyDown || type == .keyUp {
             let code = event.getIntegerValueField(.keyboardEventKeycode)
             if code == key {
