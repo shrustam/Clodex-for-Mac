@@ -4,6 +4,7 @@ import SwiftUI
 /// The Executors tab (owner 27.11.2026): which agent session leads the work in which folders. Clodex tells every new
 /// Claude and Codex session this list (ExecutorMap), so a task in an executor's folder goes to that executor.
 struct ExecutorsView: View {
+    @ObservedObject private var settings = Settings.shared
     @State private var list = ExecutorMap.load()
     @State private var sessions: [AgentSession] = []
     @State private var editing: Executor?
@@ -16,7 +17,7 @@ struct ExecutorsView: View {
             }
             Section("Executors") {
                 if list.isEmpty {
-                    Text("None yet: with none, Clodex adds no hook to Claude or Codex.").foregroundStyle(.secondary)
+                    Text("None yet.").foregroundStyle(.secondary)
                 }
                 ForEach(list) { e in
                     HStack(alignment: .top) {
@@ -38,11 +39,14 @@ struct ExecutorsView: View {
                     editing = Executor(key: "", title: "", about: "", paths: [], agent: "claude", session: "")
                 }
             }
-            Section {
-                Text(HookInstaller.installedApp
-                     ? "The list is kept in ~/Library/Application Support/Clodex/executors.json; the hook is in ~/.claude/settings.json and ~/.codex/hooks.json (Codex runs it once its hooks are on and you trust this one)."
-                     : "This copy of Clodex is not in Applications, so it does not change the agents' hooks.")
+            Section("Tell agent sessions") {
+                Toggle("Add the executors' hook to Claude and Codex", isOn: $settings.executorsHook)
+                Text("With this on, Clodex adds one SessionStart hook to ~/.claude/settings.json and ~/.codex/hooks.json: at every session's start, resume, /clear and compaction it gives the session the list above. Your other hooks stay as they are; switching this off, an empty list or moving Clodex to the Trash takes out only Clodex's own entry. Codex runs it once its hooks are on and you trust this one. The list is kept in ~/Library/Application Support/Clodex/executors.json.")
                     .font(.caption).foregroundStyle(.secondary)
+                if !HookInstaller.installedApp {
+                    Text("This copy of Clodex is not in Applications, so it does not change the agents' settings.")
+                        .font(.caption).foregroundStyle(.orange)
+                }
             }
         }
         .formStyle(.grouped)

@@ -88,13 +88,14 @@ run locally (ad hoc), not notarized: downloaded with `gh` or `curl` it opens dir
    task while it is open (Clodex writes into it, as you would; not in Bypass permissions); a Codex thread is
    continued with `codex exec resume`.
 6. **Executors:** Settings → Executors lists agent sessions (a Claude Desktop chat or a Codex thread) with the folders
-   each leads. While the list is not empty, Clodex adds a SessionStart hook to `~/.claude/settings.json` and
+   each leads. Only when you switch on «Add the executors' hook to Claude and Codex» there (and the list is not empty),
+   Clodex adds a SessionStart hook to `~/.claude/settings.json` and
    `~/.codex/hooks.json` (`Clodex --session-start-hook claude|codex`, other hooks are left as they are): every new,
    resumed, cleared or compacted session gets the list, the rule «a folder belongs to the executor with the longest
    matching path; a task in another executor's folder goes to that executor» and, for an executor, its own area.
    Claude sessions hand a task over with SendMessage, Codex ones with `Clodex --send-to <session id> "<task>"`. Codex
    runs the hook once its hooks are on and you trust it. The list is `~/Library/Application Support/Clodex/executors.json`;
-   an empty list or the app in the Trash takes the hook out.
+   switching it off, an empty list or the app in the Trash takes out only Clodex's own entry.
 7. **Codex tasks** need the Codex CLI: the ChatGPT app for Mac brings it, or install `codex` so that it is on the
    PATH (`/opt/homebrew/bin` or `/usr/local/bin`).
 
