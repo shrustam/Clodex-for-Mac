@@ -17,6 +17,11 @@ final class Dictation: ObservableObject {
     @Published var enabled: Bool {
         didSet { UserDefaults.standard.set(enabled, forKey: "dictation_enabled"); Log.info("dictation", enabled ? "on" : "off"); apply() }
     }
+    /// The custom recognizer replaces macOS's dictation too (owner 28.11.2026: an explicit setting, offered only with
+    /// Use Custom Recognizer on): Clodex takes 🎤 and macOS's dictation shortcut; off — they stay macOS's.
+    @Published var replaceSystem: Bool {
+        didSet { UserDefaults.standard.set(replaceSystem, forKey: "dictation_replace_system"); Log.info("dictation", "replace macOS dictation", ["on": replaceSystem]); apply() }
+    }
     @Published private(set) var recording = false
     @Published private(set) var loaded = false
     @Published private(set) var loading = false
@@ -43,6 +48,7 @@ final class Dictation: ObservableObject {
 
     private init() {
         enabled = UserDefaults.standard.bool(forKey: "dictation_enabled")
+        replaceSystem = UserDefaults.standard.bool(forKey: "dictation_replace_system")
         // Accessibility given or taken (System Settings posts it): the key's tap again, no polling
         DistributedNotificationCenter.default().addObserver(forName: .init("com.apple.accessibility.api"), object: nil,
                                                             queue: .main) { [weak self] _ in
@@ -56,8 +62,8 @@ final class Dictation: ObservableObject {
 
     /// The key is caught only while on with a downloaded model; else no tap, no model, no recording.
     func apply() {
-        let model = enabled ? model : nil
-        // macOS's own dictation shortcut (owner 28.11.2026: Control twice): Clodex's while it recognizes
+        let model = enabled && replaceSystem ? model : nil   // the keys only while it replaces macOS's dictation
+        // macOS's own dictation shortcut (owner 28.11.2026: Control twice): Clodex's while it replaces macOS's
         if model != nil { DictationShortcut.take() } else { DictationShortcut.giveBack() }
         tap.twice = model != nil ? DictationShortcut.modifier.map { CGEventFlags(rawValue: UInt64($0.rawValue)) } : nil
         if let model {
@@ -72,7 +78,7 @@ final class Dictation: ObservableObject {
         } else {
             if tap.running { tap.stop(); Log.info("dictation", "key tap off") }
             if recording { stop("off") }
-            unloadModel(enabled ? "macOS dictation chosen" : "off")
+            unloadModel(enabled ? "macOS dictation kept" : "off")
         }
         keyCaught = tap.running
         problem = model != nil && !tap.running ? "Allow Clodex in Accessibility: until then 🎤 starts macOS dictation." : nil
