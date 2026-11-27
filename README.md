@@ -71,10 +71,11 @@ run locally (ad hoc), not notarized: downloaded with `gh` or `curl` it opens dir
 1. **Sign in to ChatGPT:** Clodex window → General → Provider: ChatGPT subscription → Sign in to ChatGPT… (a browser
    window). Clodex's replies and the corrector use this subscription.
 2. **The first conversation:** click the round button. Clodex greets you in your system's language and says what it
-   can do; then it asks for the microphone (nothing is asked before that), downloads a speech model
+   can do; then it asks for the microphone (nothing is asked before that) and listens with macOS's own speech recognizer; where
+   macOS has none for your language it downloads a speech model
    for the system's language (Parakeet TDT 0.6B v3 for 25 European languages unless the catalog has one made for
-   it) — the bubble shows the progress — and starts listening. Other models: Speech tab → «Dictation by Clodex» →
-   More models.
+   it) — the bubble shows the progress — and starts listening. Other models: Speech tab → «Use Custom Recognizer»
+   → More models.
 3. **Permissions:** the microphone is asked at the first conversation. For the 🎤 dictation key, allow Clodex in
    System Settings → Privacy & Security → Accessibility (the Speech tab shows the state and opens the pane).
 4. **Try it:** click the round button, say something, then «over». The bubble shows the subtitles; Clodex answers.
