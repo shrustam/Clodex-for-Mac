@@ -157,6 +157,10 @@ enum TextNorm {
                                     "сентябр+я", "октябр+я", "ноябр+я", "декабр+я"]
     private static let RU_MONEY = ["₽": ["р+убль", "рубл+я", "рубл+ей"], "$": ["д+оллар", "д+оллара", "д+олларов"],
                                    "€": ["+евро", "+евро", "+евро"], "%": ["проц+ент", "проц+ента", "проц+ентов"]]
+    /// Money with a fraction of up to two digits is said in its small coins, as $1.05 in English: 1062,5 рубля ->
+    /// т+ысяча шестьдес+ят дв+а рубл+я пятьдес+ят коп+еек; forms after 1, 2, 5 and whether the number is feminine.
+    private static let RU_MONEY_CENTS: [String: ([String], Bool)] = ["₽": (["коп+ейка", "коп+ейки", "коп+еек"], true),
+        "$": (["ц+ент", "ц+ента", "ц+ентов"], false), "€": (["ц+ент", "ц+ента", "ц+ентов"], false)]
     private static let RU_ABBREV: [(String, String)] = [("т.е.", "то +есть"), ("т.д.", "так д+алее"), ("т.п.", "том+у подобное"),
         ("т.к.", "так как"), ("др.", "друг+ие"), ("тыс.", "т+ысяч"), ("млн", "милли+онов"), ("млрд", "милли+ардов"),
         ("коп.", "коп+еек"), ("ул.", "+улица"), ("д.", "дом"), ("кв.", "кварт+ира"), ("обл.", "+область"), ("им.", "+имени"),
@@ -197,6 +201,7 @@ enum TextNorm {
             ("квт", UnitForms(one: "килов+атт", two: "килов+атта", five: "килов+атт")),
             ("°c", UnitForms(one: "гр+адус Ц+ельсия", two: "гр+адуса Ц+ельсия", five: "гр+адусов Ц+ельсия")),
             ("°", UnitForms(one: "гр+адус", two: "гр+адуса", five: "гр+адусов")),
+            ("коп", UnitForms(one: "коп+ейка", two: "коп+ейки", five: "коп+еек", feminine: true)),
         ]
         let table = Dictionary(list, uniquingKeysWith: { a, _ in a })
         for (alias, key) in [("°с", "°c"), ("kb", "кб"), ("mb", "мб"), ("gb", "гб"), ("tb", "тб"), ("ghz", "ггц"), ("mhz", "мгц")] {
@@ -284,8 +289,18 @@ enum TextNorm {
 
     private static func ruMoney(_ num: String, _ unit: String) -> String {
         let u = unit.lowercased()
-        guard let forms = RU_MONEY[u.hasPrefix("р") ? "₽" : u] else { return num + " " + unit }
+        let key = u.hasPrefix("р") ? "₽" : u
+        guard let forms = RU_MONEY[key] else { return num + " " + unit }
         let wholeText = String(num.drop { $0 == "-" }.prefix { $0 != "," && $0 != "." })
+        let parts = splitOnce(num.replacingOccurrences(of: ",", with: "."), ".")
+        let frac = parts.count > 1 ? parts[1] : ""
+        if let (coins, feminine) = RU_MONEY_CENTS[key], !frac.isEmpty, frac.count <= 2 {
+            // 1062,5 рубля -> ... дв+а рубл+я пятьдес+ят коп+еек
+            let whole = long(wholeText), c = long(frac.padding(toLength: 2, withPad: "0", startingAt: 0))
+            var said = whole == 0 && c != 0 ? [] : [ruCardinal(whole) + " " + forms[ruForm(whole)]]
+            if c != 0 { said.append(ruCardinal(c, feminine) + " " + coins[ruForm(c)]) }
+            return (num.hasPrefix("-") ? "м+инус " : "") + said.joined(separator: " ")
+        }
         if let (words, i) = ruAndHalf(num, false) { return "\(words) \(forms[i])" }
         let form = num.contains(",") || num.contains(".") ? forms[1] : forms[ruFormOf(wholeText)]
         return "\(num) \(form)"
@@ -451,12 +466,13 @@ enum TextNorm {
         #"|(?<cur>[$€₽])\s?(?<num2>\d+(?:[,.]\d+)?)"#, true)
     private static let RU_NUM = re(#"(?<sign>(?<![\w-])-)?(?<whole>\d+)(?:[,.](?<frac>\d+))?"# +
         #"(?:-(?<suffix>ого|его|ому|ему|ый|ой|ий|ая|ья|ое|ье|ом|ем|ым|ых|их|ую|ью|го|му|й|я|е|м|х|ю)(?![а-яё]))?"#, true)
-    /// number, unit (the longest first), not inside a word; a dot after it goes when a lowercase word follows (5 мин.
-    /// назад), else it may end the sentence. The keys are letters, / and °: nothing to escape.
+    /// number, unit (the longest first), not inside a word; a dot after it goes when a lowercase word (5 мин. назад)
+    /// or , ; : follows, else it may end the sentence (5 мин. Потом: case-sensitive although the unit is not). The
+    /// keys are letters, / and °: nothing to escape.
     private static func units(_ keys: [String]) -> NSRegularExpression {
         re(#"(?<![\d,.])(?<num>-?\d+(?:[,.]\d+)?)\s?(?<unit>"# +
            longestFirst(keys).map { $0.replacingOccurrences(of: "°", with: #"°\s?"#) }.joined(separator: "|") +
-           #")(?![\w/])(?:\.(?=\s+[a-zа-яё]))?"#, true)
+           #")(?![\w/])(?:\.(?=(?-i:\s+[a-zа-яё])|[,;:]))?"#, true)
     }
     /// Kotlin's sortedByDescending { it.length }: stable, the length in UTF-16 units.
     static func longestFirst(_ keys: [String]) -> [String] {
