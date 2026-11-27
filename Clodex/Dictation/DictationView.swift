@@ -26,22 +26,24 @@ struct DictationView: View {
         let _ = tick
         let chosen = SpeechStore.chosen()
         Form {
+            // owner 27.11.2026: the conversation first, then the recognizer and the voice
+            Section("Conversation") {
+                TextField("Stop words", text: $settings.stopWords, prompt: Text(StopWords.DEFAULT))
+                Text("Said at the end of a phrase, a stop word sends what you said to Clodex. Variants separated by «;»; the first one shows in the bubble.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Toggle("Metronome while Clodex thinks", isOn: $settings.metronome)
+                if let p = talk.problem { Text(p).font(.callout).foregroundStyle(.red) }
+            }
             Section {
-                Toggle("Dictation by Clodex", isOn: $dictation.enabled)
+                Toggle("Use Custom Recognizer", isOn: $dictation.enabled)
                 Text(dictation.enabled
-                     ? "🎤 (F5) starts dictation by the model below, on this Mac. Speak: each phrase is pasted where the cursor is. Press 🎤 again to stop; it stops by itself after \(Int(Dictation.QUIET_STOP_S)) s of silence."
-                     : "Off: 🎤 (F5) starts macOS dictation.")
+                     ? "Speech is recognized on this Mac by the model below — in conversations and when 🎤 (F5) is pressed: each phrase is pasted where the cursor is; 🎤 again stops it, or \(Int(Dictation.QUIET_STOP_S)) s of silence."
+                     : "Off: 🎤 (F5) starts macOS dictation. Conversations still use a downloaded model.")
                     .font(.callout).foregroundStyle(.secondary)
                 if dictation.enabled {
                     if let p = dictation.problem { Text(p).font(.callout).foregroundStyle(.red) }
                     else { Text(state(chosen)).font(.callout) }
                 }
-            }
-            Section("Conversation") {
-                TextField("Stop words", text: $settings.stopWords, prompt: Text(StopWords.DEFAULT))
-                Text("Said at the end of a phrase, a stop word sends what you said to Clodex. Variants separated by «;»; the first one shows in the bubble.")
-                    .font(.caption).foregroundStyle(.secondary)
-                if let p = talk.problem { Text(p).font(.callout).foregroundStyle(.red) }
             }
             // owner 27.11.2026: the model's choice only while the switch is on (off is macOS dictation)
             if dictation.enabled {
@@ -68,6 +70,7 @@ struct DictationView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
+            VoiceSection()
             Section("Licenses") {
                 Text("GigaAM v3 by SberDevices (MIT); the models' ONNX builds by the sherpa-onnx project (k2-fsa, Apache-2.0), "
                      + "other models — their authors' licenses, listed in each row; ONNX Runtime by Microsoft (MIT); Silero VAD (MIT). "
@@ -191,5 +194,42 @@ struct DictationView: View {
                 if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") { NSWorkspace.shared.open(url) }
             }
         }
+    }
+}
+
+/// Speech → Use Custom Synthesis (owner 27.11.2026, as Settings → Speech on the assistant's iPhone): Clodex's own Piper voice,
+/// chosen from the catalog, downloaded with its pronunciation pack and stress files; off — macOS's own voice.
+struct VoiceSection: View {
+    @ObservedObject private var settings = Settings.shared
+    @ObservedObject private var speaker = Speaker.shared
+
+    var body: some View {
+        Section("Voice") {
+            Toggle("Use Custom Synthesis", isOn: $settings.customSynthesis)
+            if settings.customSynthesis {
+                Picker("Voice", selection: $settings.voice) {
+                    ForEach(VoiceStore.catalog, id: \.id) { v in
+                        Text("\(v.name) · \(Locale.current.localizedString(forLanguageCode: v.language) ?? v.language)").tag(v.id)
+                    }
+                }
+                HStack {
+                    Text(speaker.ready ? "Ready on this Mac." : (speaker.status.isEmpty ? "Downloads the first time Clodex speaks." : speaker.status))
+                        .font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    if !speaker.ready { Button("Download") { speaker.prepare() } }
+                    Button("▶ Listen") { speaker.speak(Self.sample(settings.voice)) {} }
+                }
+                Text("Clodex's own voice (Piper), on this Mac. Until it is ready, and wherever a language has no pronunciation pack, macOS's voice speaks.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else {
+                Text("macOS's own voice speaks: System Settings → Accessibility → Spoken Content chooses it.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .onChange(of: settings.voice) { _, _ in speaker.voiceChanged() }
+    }
+
+    static func sample(_ voice: String) -> String {
+        "Clodex: " + (VoiceStore.catalog.first { $0.id == voice }?.name ?? "") + "."
     }
 }

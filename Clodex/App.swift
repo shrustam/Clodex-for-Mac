@@ -141,6 +141,7 @@ struct MainView: View {
         TabView {
             GeneralView().tabItem { Label("General", systemImage: "gearshape") }
             DictationView().tabItem { Label("Speech", systemImage: "mic") }
+            CorrectorView().tabItem { Label("Corrector", systemImage: "wand.and.stars") }
             ForEach(Array(Extensions.tabs.enumerated()), id: \.offset) { _, tab in
                 tab.view.tabItem { Label(tab.title, systemImage: tab.systemImage) }
             }
