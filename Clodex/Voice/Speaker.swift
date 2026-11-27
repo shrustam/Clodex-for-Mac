@@ -68,7 +68,7 @@ final class Speaker: ObservableObject {
         engine.stop()
         let input = engine.inputNode
         do {
-            try input.setVoiceProcessingEnabled(true)
+            if !input.isVoiceProcessingEnabled { try input.setVoiceProcessingEnabled(true) }
             // other apps' sound is not turned down while Clodex listens
             if #available(macOS 14.0, *) {
                 input.voiceProcessingOtherAudioDuckingConfiguration = .init(enableAdvancedDucking: false, duckingLevel: .min)
@@ -116,7 +116,8 @@ final class Speaker: ObservableObject {
         guard listening else { return }
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
-        if echoCancelled { try? engine.inputNode.setVoiceProcessingEnabled(false) }
+        // Voice Processing stays on between conversations: turning it on again took most of a start's 1.4–1.8 s
+        // (owner 28.11.2026: «the button must answer faster»); the engine stops, so the microphone is off
         echoCancelled = false
         listening = false
         connected = nil
@@ -265,6 +266,12 @@ final class Speaker: ObservableObject {
     }
 
     private func play(_ buffer: AVAudioPCMBuffer, _ g: Int) {
+        // outside a conversation Voice Processing goes off before playing: with it on the engine opens the microphone
+        if !listening && engine.inputNode.isVoiceProcessingEnabled {
+            engine.stop()
+            try? engine.inputNode.setVoiceProcessingEnabled(false)
+            connected = nil
+        }
         if connected != buffer.format {
             engine.disconnectNodeOutput(player)
             engine.connect(player, to: engine.mainMixerNode, format: buffer.format)

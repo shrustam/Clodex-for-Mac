@@ -53,10 +53,24 @@ enum Cli {
             // the conversation's microphone with Voice Processing for 2 s, silent: is the echo cancelled, do buffers come
             var count = 0
             do {
+                var t = Date()
                 let f = try Speaker.shared.startListening { _ in count += 1 }
+                let startMs = Int(Date().timeIntervalSince(t) * 1000)
+                t = Date()
+                wait(2) { count > 0 }
+                let firstMs = Int(Date().timeIntervalSince(t) * 1000)
                 wait(2) { false }
-                say("echo cancelled: \(Speaker.shared.echoCancelled), \(Int(f.sampleRate)) Hz, \(f.channelCount) ch, buffers: \(count)")
+                say("echo cancelled: \(Speaker.shared.echoCancelled), \(Int(f.sampleRate)) Hz, \(f.channelCount) ch, buffers: \(count); start \(startMs) ms, first sound \(firstMs) ms after")
+                t = Date()
                 Speaker.shared.stopListening()
+                say("stop \(Int(Date().timeIntervalSince(t) * 1000)) ms")
+                t = Date()
+                _ = try Speaker.shared.startListening { _ in count += 1 }
+                say("start again \(Int(Date().timeIntervalSince(t) * 1000)) ms")
+                wait(1) { false }
+                t = Date()
+                Speaker.shared.stopListening()
+                say("stop again \(Int(Date().timeIntervalSince(t) * 1000)) ms")
             } catch { say("failed: \(error)"); exit(1) }
             exit(0)
         }
