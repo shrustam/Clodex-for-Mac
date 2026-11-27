@@ -14,8 +14,8 @@ What works today:
 - dictation: the 🎤 key types what you say into any app; in the bubble, speech replaces the selected text, as macOS's
   own dictation does;
 - executors: which AI agent session leads the work in which folders; every new Claude and Codex session is told;
-- the keyboard: a double Shift retypes the selected text, or the last word before the cursor, in your other keyboard
-  layout and switches to it (any pair of layouts: macOS says what each key types); a triple Shift has the
+- the keyboard: the right Shift twice retypes the selected text, or the last word before the cursor, in your other keyboard
+  layout and switches to it (any pair of layouts: macOS says what each key types); the left Shift twice has the
   corrector fix the selection or the line before the cursor.
 
 Not yet: Claude as Clodex's own model (only the ChatGPT subscription for now), the Chats and Tasks windows. Clodex's
@@ -158,7 +158,7 @@ Pull requests that fix these install steps for a setup they did not cover are es
 ## Code
 
 - `Clodex/` — the app: the floating button and conversation (`Voice/`), the brain (`Brain/`), dictation, the
-  double and triple Shift (`Keyboard/`, checked by `Clodex --keyboard-test`), settings.
+  right and left Shift twice (`Keyboard/`, checked by `Clodex --keyboard-test`), settings.
 - `Shared/` — code shared with the the assistant assistant apps (speech recognition, Piper voice, model requests, the menu's
   layout). A change there must keep those apps building too.
 - `Resources/shared/` — catalogs of speech models and voices (public sources only, `tools/public_catalog.py`), sounds.

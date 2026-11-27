@@ -27,9 +27,11 @@ final class KeyboardSwitch: ObservableObject {
     /// is kept on this queue: the gesture, the time our own keys end, the switches and the layout pair (TIS wants
     /// the main thread, so the pair is read there when the layout or the settings change).
     private let state = DispatchQueue(label: "clodex.keyboard.gesture", qos: .userInteractive)
-    private var gesture = ShiftGesture()
+    // owner 28.11.2026: the right Shift twice retypes in the other layout, the left Shift twice has the corrector fix the
+    // text — two gestures, each at once (a double that waited for a third tap was slow, one that did not broke the triple)
+    private var right = ShiftGesture(), left = ShiftGesture()
     private var busyUntil = 0.0
-    private var doubleOn = true
+    private var doubleOn = true, fixOn = true
     private var pair: (Layout, Layout)?
     // the Fn tap (owner 27.11.2026): pressed and released within FN_MAX with nothing else between switches the layout
     private var fnOn = false
@@ -51,7 +53,7 @@ final class KeyboardSwitch: ObservableObject {
         let triple = Settings.shared.tripleShift, double = Settings.shared.doubleShift, fn = Settings.shared.fnSwitch
         // at launch too: macOS's own Fn use may have been turned on since (both would switch, back to the same layout)
         if fn && Self.systemFnUsage != 0 { Self.systemFn(off: true) }
-        state.async { self.gesture.triple = triple; self.doubleOn = double; self.fnOn = fn }
+        state.async { self.doubleOn = double; self.fixOn = triple; self.fnOn = fn }
         refresh()
         poll?.invalidate()
         poll = nil
@@ -148,7 +150,7 @@ final class KeyboardSwitch: ObservableObject {
         if let loop { CFRunLoopStop(loop) }
         tap = nil
         loop = nil
-        state.async { self.gesture.reset() }
+        state.async { self.right.reset(); self.left.reset() }
     }
 
     /// macOS's own use of the Fn (🌐) key: 0 nothing, 1 the input source, 2 Emoji & Symbols, 3 dictation.
@@ -178,6 +180,7 @@ final class KeyboardSwitch: ObservableObject {
 
     /// The source user data of the keys Clodex itself posts (⌘C, ⌘V, arrows): the tap skips them.
     static let OWN: Int64 = 0x436C_6F64
+    static let LEFT: Int64 = 56, RIGHT: Int64 = 60
     private static let SHIFTS: [Int64: UInt64] = [56: 0x02, 60: 0x04]   // left, right: their device bits
     private static let OTHERS: CGEventFlags = [.maskCommand, .maskAlternate, .maskControl, .maskSecondaryFn]
 
@@ -190,10 +193,12 @@ final class KeyboardSwitch: ObservableObject {
         let now = ProcessInfo.processInfo.systemUptime
         let code = event.getIntegerValueField(.keyboardEventKeycode)
         let input: ShiftGesture.Event
+        var side: Int64?   // a Shift's own event goes to its side's gesture; the other side hears it as another key
         switch type {
         case .flagsChanged:
             if code == 57 { return }   // Caps Lock
             if let bit = Self.SHIFTS[code] {
+                side = code
                 input = event.flags.rawValue & bit != 0 ? .shiftDown(othersHeld: !event.flags.intersection(Self.OTHERS).isEmpty) : .shiftUp
             } else {
                 input = .modifier
@@ -209,26 +214,26 @@ final class KeyboardSwitch: ObservableObject {
         let fnOthers = !event.flags.intersection([.maskCommand, .maskAlternate, .maskControl, .maskShift]).isEmpty
         state.async {
             if fnKey { self.fnTap(down: fnDown, others: fnOthers, at: now) } else { self.fnDirty = true }
-            if let action = self.gesture.feed(input, at: now) { self.fire(action, at: now) }
+            let toRight = side == nil || side == Self.RIGHT ? input : .modifier
+            let toLeft = side == nil || side == Self.LEFT ? input : .modifier
+            if self.right.feed(toRight, at: now) == .double { self.fire(.double, at: now) }
+            if self.left.feed(toLeft, at: now) == .double { self.fire(.triple, at: now) }
         }
     }
 
     /// On the state queue. The double runs at the second tap; a third tap undoes it (the layouts mirror each other, so
     /// retyping again gives the text back) and has the corrector fix the text. One correction at a time.
+    /// .double — the right Shift twice: retype; .triple here means the left Shift twice: the corrector.
     private func fire(_ action: ShiftGesture.Action, at tapped: Double) {
         switch action {
         case .double:
             guard doubleOn else { return }
             guard let pair else { Log.info("keyboard", "one layout: nothing to retype into"); return }
-            queue.async { self.lastDouble = self.retype(pair, tapped: tapped) ? (pair, tapped) : nil }
+            queue.async { _ = self.retype(pair, tapped: tapped) }
         case .triple:
-            guard ProcessInfo.processInfo.systemUptime >= busyUntil else { return }
+            guard fixOn, ProcessInfo.processInfo.systemUptime >= busyUntil else { return }
             busyUntil = ProcessInfo.processInfo.systemUptime + 40
-            queue.async {
-                if let (pair, at) = self.lastDouble, tapped - at < 1 { _ = self.retype(pair, tapped: tapped, undo: true) }
-                self.lastDouble = nil
-                self.fix()
-            }
+            queue.async { self.fix() }
         }
     }
 
@@ -241,12 +246,10 @@ final class KeyboardSwitch: ObservableObject {
         Log.info("keyboard", "fn switched", ["to": pair.1.id])
     }
 
-    /// The double just retyped (its pair and tap), for a third tap to undo; on the work queue.
-    private var lastDouble: ((Layout, Layout), Double)?
 
     private func done() {
         state.async { self.busyUntil = 0 }
-        DispatchQueue.main.async { self.busyText = "" }
+        DispatchQueue.main.async { self.busyText = ""; CaretSpinner.hide() }
     }
 
     // ---------------------------------------------------------------- double Shift: the other layout
@@ -292,6 +295,7 @@ final class KeyboardSwitch: ObservableObject {
         DispatchQueue.main.async { self.busyText = "Correcting…" }
         Trace.start()
         if let (text, range, view) = OwnField.selectionOrLine() {
+            DispatchQueue.main.async { CaretSpinner.show(at: nil) }
             correct(text) { fixed in
                 if let fixed { OwnField.put(fixed, in: range, of: view, was: text) }
                 self.done()
@@ -300,6 +304,9 @@ final class KeyboardSwitch: ObservableObject {
         }
         let field = Field.focused()
         if field?.secure == true { done(); return }
+        // owner 28.11.2026, as the old Caramba Switcher: a spinner at the caret while the corrector thinks
+        let caret = field?.caretRect()
+        DispatchQueue.main.async { CaretSpinner.show(at: caret) }
         if let field, let (text, apply) = field.selectionOrLine() {
             correct(text) { fixed in
                 // the field took the selection but ignored the text (Qt): paste the answer, not ask the corrector again
@@ -621,5 +628,63 @@ enum OwnField {
             view.didChangeText()
             view.setSelectedRange(NSRange(location: span.location + (fixed as NSString).length, length: 0))
         }
+    }
+}
+
+extension Field {
+    /// The caret's (or the selection's) place on the screen in AppKit's coordinates; nil when the app does not tell.
+    func caretRect() -> NSRect? {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &value) == .success,
+              let range = value else { return nil }
+        var bounds: CFTypeRef?
+        guard AXUIElementCopyParameterizedAttributeValue(element, kAXBoundsForRangeParameterizedAttribute as CFString, range, &bounds) == .success,
+              let b = bounds, CFGetTypeID(b) == AXValueGetTypeID() else { return nil }
+        var rect = CGRect.zero
+        guard AXValueGetValue(b as! AXValue, .cgRect, &rect), rect.height > 0 else { return nil }
+        let top = NSScreen.screens.first?.frame.maxY ?? 0   // Accessibility counts from the top of the main screen
+        return NSRect(x: rect.minX, y: top - rect.maxY, width: rect.width, height: rect.height)
+    }
+}
+
+/// A small spinner beside the caret while the corrector works (owner 28.11.2026, as Caramba Switcher had it): a panel
+/// over all windows that takes no clicks; at the pointer when the app does not tell where its caret is.
+enum CaretSpinner {
+    private static var panel: NSPanel?
+
+    static func show(at caret: NSRect?) {
+        let side: CGFloat = 18
+        let p = panel ?? {
+            let p = NSPanel(contentRect: NSRect(x: 0, y: 0, width: side, height: side), styleMask: [.borderless, .nonactivatingPanel],
+                            backing: .buffered, defer: false)
+            p.level = .popUpMenu
+            p.isOpaque = false
+            p.backgroundColor = .clear
+            p.hasShadow = false
+            p.ignoresMouseEvents = true
+            p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+            let spinner = NSProgressIndicator(frame: NSRect(x: 1, y: 1, width: side - 2, height: side - 2))
+            spinner.style = .spinning
+            spinner.controlSize = .small
+            spinner.isDisplayedWhenStopped = false
+            p.contentView = spinner
+            panel = p
+            return p
+        }()
+        let origin: NSPoint
+        if let caret {
+            origin = NSPoint(x: caret.maxX + 3, y: caret.midY - side / 2)
+        } else {
+            let mouse = NSEvent.mouseLocation
+            origin = NSPoint(x: mouse.x + 12, y: mouse.y - side - 4)
+        }
+        p.setFrameOrigin(origin)
+        (p.contentView as? NSProgressIndicator)?.startAnimation(nil)
+        p.orderFrontRegardless()
+    }
+
+    static func hide() {
+        (panel?.contentView as? NSProgressIndicator)?.stopAnimation(nil)
+        panel?.orderOut(nil)
     }
 }
