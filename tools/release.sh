@@ -15,5 +15,19 @@ sed -i '' -e "s/^\( *CFBundleShortVersionString: \)\"[^\"]*\"/\1\"$VERSION\"/" -
 git commit -q -m "Release v$VERSION" project.yml
 git tag -a "v$VERSION" -m "Clodex for Mac $VERSION"
 git push -q origin main "v$VERSION"
-gh release create "v$VERSION" --title "Clodex for Mac $VERSION" --notes "$NOTES"
+# the ready app for installs without Xcode: built from a clean clone of the tag (no Private/, no local signing),
+# signed to run locally (ad hoc)
+WORK=$(mktemp -d)
+git clone -q --branch "v$VERSION" "$(git remote get-url origin)" "$WORK/src"
+cp Local.xcconfig.example "$WORK/src/Local.xcconfig"
+[[ -d Vendor/onnxruntime ]] && mkdir -p "$WORK/src/Vendor" && cp -R Vendor/onnxruntime "$WORK/src/Vendor/"
+(cd "$WORK/src" && [[ -f Vendor/onnxruntime/lib/libonnxruntime.1.dylib ]] || python3 -B Shared/Speech/onnxruntime.py --mac Vendor/onnxruntime
+ xcodegen generate --quiet
+ xcodebuild -project Clodex.xcodeproj -scheme Clodex -configuration Release -derivedDataPath build -quiet build)
+ZIP="$WORK/Clodex-$VERSION-macOS-arm64.zip"
+ditto -c -k --keepParent "$WORK/src/build/Build/Products/Release/Clodex.app" "$ZIP"
+SUM=$(shasum -a 256 "$ZIP" | cut -d' ' -f1)
+gh release create "v$VERSION" --title "Clodex for Mac $VERSION" "$ZIP" \
+  --notes "$NOTES"$'\n\n'"Ready app (Apple silicon, macOS 15+, ad hoc signed): $(basename $ZIP), SHA-256 $SUM. Install steps: README."
+rm -rf "$WORK"
 echo "released v$VERSION"

@@ -28,13 +28,16 @@ final class Speaker: ObservableObject {
     private var unload: DispatchWorkItem?
     private var preparing = false
 
+    private let system = SystemVoice()
+
     private init() { engine.attach(player) }
 
     var chosenId: String { UserDefaults.standard.string(forKey: Self.KEY) ?? Self.DEFAULT }
     var chosen: VoicePack? { VoiceStore.find(chosenId) ?? VoiceStore.catalog.first { $0.id == chosenId } }
     var installed: Bool { VoiceStore.find(chosenId) != nil }
     /// A Piper voice speaks only a language with a pronunciation pack (G2pPacks): a build without the packs' catalog
-    /// (the public one, until the packs have a public home) stays silent and shows its answers.
+    /// (the public one, until the packs have a public home), or while they download, speaks with macOS's own voice
+    /// (owner 27.11.2026: «там наверное будут дефолтные голоса macOS»).
     var canSpeak: Bool { G2pPacks.supported(chosen?.language ?? "ru") }
     var ready: Bool { canSpeak && installed && PiperVoice.languageFilesMissing(chosen?.language ?? "ru").isEmpty }
 
@@ -42,8 +45,8 @@ final class Speaker: ObservableObject {
     func prepare() {
         guard !preparing, let pack = chosen else { return }
         guard canSpeak else {
-            if status.isEmpty { Log.info("voice", "no pronunciation pack in this build: answers are shown, not said") }
-            status = "No pronunciation pack for this language in this build: answers are shown, not said."
+            if status.isEmpty { Log.info("voice", "no pronunciation pack in this build: macOS's voice speaks") }
+            status = "No pronunciation pack for this language in this build: macOS's own voice speaks."
             return
         }
         let missing = PiperVoice.languageFilesMissing(pack.language)
@@ -78,9 +81,22 @@ final class Speaker: ObservableObject {
         Log.info("voice", "ready", ["voice": chosenId])
     }
 
-    /// Says the text; done() when the last sound has played (at once when the voice is not ready).
+    /// Says the text; done() when the last sound has played. Piper when it is ready, macOS's voice until then.
     func speak(_ text: String, done: @escaping () -> Void) {
-        guard ready, let pack = chosen.flatMap({ VoiceStore.find($0.id) }) else { prepare(); done(); return }
+        guard ready, let pack = chosen.flatMap({ VoiceStore.find($0.id) }) else {
+            prepare()
+            stop()
+            speaking = true
+            finish = done
+            system.say(text, language: chosen?.language ?? "ru") { [weak self] in
+                guard let self, self.speaking else { return }
+                self.speaking = false
+                let done = self.finish
+                self.finish = nil
+                done?()
+            }
+            return
+        }
         stop()
         generation += 1
         let g = generation
@@ -151,6 +167,7 @@ final class Speaker: ObservableObject {
     func stop() {
         generation += 1
         player.stop()
+        system.stop()
         pending = 0
         synthDone = true
         if speaking { speaking = false; let done = finish; finish = nil; done?() }
@@ -166,5 +183,38 @@ final class Speaker: ObservableObject {
         }
         unload = item
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.UNLOAD_S, execute: item)
+    }
+}
+
+/// macOS's own voice (AVSpeechSynthesizer): the language's default voice, or the user's choice for it in System
+/// Settings → Accessibility → Spoken Content.
+final class SystemVoice: NSObject, AVSpeechSynthesizerDelegate {
+    private let synth = AVSpeechSynthesizer()
+    private var done: (() -> Void)?
+
+    override init() {
+        super.init()
+        synth.delegate = self
+    }
+
+    func say(_ text: String, language: String, done: @escaping () -> Void) {
+        self.done = done
+        let utterance = AVSpeechUtterance(string: text)
+        utterance.voice = AVSpeechSynthesisVoice(language: language == "ru" ? "ru-RU" : language)
+        synth.speak(utterance)
+        Log.info("voice", "macOS voice", ["chars": text.count, "voice": utterance.voice?.identifier ?? "default"])
+    }
+
+    func stop() {
+        done = nil
+        if synth.isSpeaking { synth.stopSpeaking(at: .immediate) }
+    }
+
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        DispatchQueue.main.async { let d = self.done; self.done = nil; d?() }
+    }
+
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        DispatchQueue.main.async { self.done = nil }
     }
 }
