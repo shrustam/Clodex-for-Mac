@@ -94,9 +94,13 @@ final class FloatingUI {
         view.onMoved = { [weak self] in
             guard let self, let frame = self.button?.frame else { return }
             UserDefaults.standard.set(NSStringFromPoint(frame.origin), forKey: Self.ORIGIN)
+            self.dragging = false
             self.layout()
+            self.hoverChanged()   // the hide timer starts again only now
         }
         view.onDrag = { [weak self] in
+            // owner 27.11.2026: the bubble moves with the button and no hide timer runs while it is dragged
+            if let self, !self.dragging { self.dragging = true; self.unpeek?.cancel() }
             self?.placeMenu()
             self?.layout()
             // a menu being moved stays open: its five seconds start again
@@ -296,7 +300,7 @@ final class FloatingUI {
     // MARK: the bubble on hover (owner 27.11.2026): the pointer on the button shows the last bubble; it hides when the
     // pointer has left both the button and the bubble (unless its text is being edited)
 
-    private var hoverButton = false, hoverBubble = false
+    private var hoverButton = false, hoverBubble = false, dragging = false
     private var peek = false
     private var unpeek: DispatchWorkItem?
 
@@ -334,6 +338,7 @@ final class FloatingUI {
 
     private func hoverChanged() {
         unpeek?.cancel()
+        if dragging { return }
         if hoverButton || hoverBubble { if !peek { peek = true; layout() }; return }
         let item = DispatchWorkItem { [weak self] in
             guard let self, self.peek, !(self.bubble?.isKeyWindow ?? false) else { return }
