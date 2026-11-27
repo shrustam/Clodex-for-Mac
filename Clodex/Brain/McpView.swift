@@ -24,11 +24,17 @@ struct McpView: View {
                     DisclosureGroup(isExpanded: Binding(get: { open == server.id }, set: { $0 ? expand(server) : (open = nil) })) {
                         panel(server)
                     } label: {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(server.title).bold()
-                            Text(summary(server)).font(.caption)
-                                .foregroundStyle(status[server.id]?.ok == false ? Color.orange : Color.secondary)
+                        // the whole title opens and closes it, not only the chevron (owner 27.11.2026)
+                        Button { open == server.id ? (open = nil) : expand(server) } label: {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(server.title).bold()
+                                Text(summary(server)).font(.caption)
+                                    .foregroundStyle(status[server.id]?.ok == false ? Color.orange : Color.secondary)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
                     }
                 }
                 Button("Add a server…") {
