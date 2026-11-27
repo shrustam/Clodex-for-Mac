@@ -710,6 +710,9 @@ struct BubbleView: View {
     @ViewBuilder private var talkBody: some View {
         let listening = talk.state == .listening
         HStack(spacing: 8) {
+            if listening && !talk.images.isEmpty {
+                ForEach(Array(talk.images.enumerated()), id: \.offset) { i, image in PictureChip(image: image) { talk.detach(i) } }
+            }
             VStack(alignment: .leading, spacing: 2) {
                 switch talk.state {
                 case .listening:
@@ -741,7 +744,7 @@ struct BubbleView: View {
                            title: (talk.correcting ? "Cancel the correction" : talk.beforeCorrection == nil ? "Correct" : "Undo the correction") + "  ⇧↩",
                            enabled: talk.correcting || talk.canCorrect || talk.beforeCorrection != nil, primary: false,
                            busy: talk.correcting) { talk.correct() }
-                IconButton(symbol: "arrow.right", title: "Send  ↩", enabled: !talk.pending.isEmpty, primary: true) { talk.send() }
+                IconButton(symbol: "arrow.right", title: "Send  ↩", enabled: !talk.pending.isEmpty || !talk.images.isEmpty, primary: true) { talk.send() }
             } else if talk.state == .thinking {
                 // owner 27.11.2026: Cancel instead of the metronome's button (the metronome is a setting now)
                 IconButton(symbol: "xmark", title: "Cancel", enabled: true, primary: false) { talk.cancel() }
@@ -769,7 +772,8 @@ struct DraftEditor: NSViewRepresentable {
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = false
         scroll.borderType = .noBorder
-        let text = NSTextView()
+        let text = DraftTextView()
+        text.talk = talk
         text.font = .systemFont(ofSize: 14)
         text.textColor = NSColor(BubbleColor.text)
         text.insertionPointColor = NSColor(BubbleColor.accent)
@@ -852,6 +856,49 @@ struct DraftEditor: NSViewRepresentable {
             if NSEvent.modifierFlags.contains(.shift) { talk.correct() } else { talk.send() }
             return true
         }
+    }
+}
+
+/// The draft's text view: ⌘V of a picture (a screenshot, a copied image) attaches it to the next request instead of
+/// pasting text (owner 27.11.2026).
+final class DraftTextView: NSTextView {
+    weak var talk: Conversation?
+
+    override func paste(_ sender: Any?) {
+        let board = NSPasteboard.general
+        let types = board.types ?? []
+        let hasImage = types.contains(.png) || types.contains(.tiff) || types.contains(.fileURL) && NSImage(pasteboard: board) != nil
+        let text = board.string(forType: .string) ?? ""
+        // a copied file or a picture; a web image comes with its address as text, which is not wanted here
+        if hasImage, let image = NSImage(pasteboard: board), text.isEmpty || text.hasPrefix("http") || text.hasPrefix("file:") {
+            talk?.attach(image)
+            return
+        }
+        super.paste(sender)
+    }
+}
+
+/// A pasted picture in the draft: a thumbnail with × to take it out.
+struct PictureChip: View {
+    let image: NSImage
+    let remove: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
+            .frame(width: 44, height: 44)
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Color.black.opacity(0.15), lineWidth: 0.5))
+            .overlay(alignment: .topTrailing) {
+                if hover {
+                    Button(action: remove) {
+                        Image(systemName: "xmark.circle.fill").font(.system(size: 14)).foregroundStyle(.white, .black.opacity(0.6))
+                    }
+                    .buttonStyle(.plain).offset(x: 5, y: -5)
+                }
+            }
+            .onHover { hover = $0 }
+            .accessibilityLabel("A pasted picture")
     }
 }
 

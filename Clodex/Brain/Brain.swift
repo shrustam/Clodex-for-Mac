@@ -41,7 +41,7 @@ final class Brain {
         reaches you) with the conversation above, drag — move, the × that appears on a resting pointer hides it \
         (Settings → General brings it back). The bubble next to it holds the draft: editable, new speech goes in at \
         the cursor, a stop word ("over" by default, Settings → Speech) or Send sends it, Correct fixes it, Cancel \
-        stops a request while you think. Hovering the button shows the last bubble.
+        stops a request while you think; a picture pasted into it (⌘V) comes to you with the request. Hovering the button shows the last bubble.
         - Settings → General: the provider (ChatGPT or Claude subscription), the strength template (economy, \
         standard, premium — a ceiling), fixes by the user's AI agent, the floating button, updates, start at login.
         - Settings → Speech: stop words, the metronome while you think, Use Custom Recognizer (a local speech model \
@@ -72,7 +72,13 @@ final class Brain {
     /// Wires the brain to the conversation (the app's launch).
     func attach() {
         ModelApi.app = "clodex"
-        Conversation.shared.onRequest = { [weak self] text in self?.ask(["role": "user", "content": text]) }
+        Conversation.shared.onRequest = { [weak self] text, pictures in
+            if pictures.isEmpty { self?.ask(["role": "user", "content": text]); return }
+            // pictures pasted into the draft go as images of the same message
+            var content: [[String: Any]] = text.isEmpty ? [] : [["type": "input_text", "text": text]]
+            content += pictures.map { ["type": "input_image", "image_url": "data:image/png;base64," + $0.base64EncodedString()] }
+            self?.ask(["role": "user", "content": content])
+        }
         Conversation.shared.onCancel = { [weak self] in self?.cancel() }
         Conversation.shared.onNewConversation = { [weak self] in self?.newConversation() }
         Conversation.shared.corrector = { text, done in

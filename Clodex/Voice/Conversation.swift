@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import Combine
 import Foundation
 import Speech
 
@@ -48,7 +49,31 @@ final class Conversation: ObservableObject {
     private var downloadWatch: NSObjectProtocol?
 
     /// The brain (Clodex's model turn). Without one a request only shows in the history.
-    var onRequest: ((String) -> Void)?
+    /// The request and the pictures pasted into the draft (PNG).
+    var onRequest: ((String, [Data]) -> Void)?
+    /// Pictures pasted into the draft (owner 27.11.2026): they go with the next request.
+    @Published private(set) var images: [NSImage] = []
+    private var speakingWatch: AnyCancellable?
+
+    init() {
+        // Clodex never hears himself (27.11.2026: Settings' Listen said the greeting into a running conversation and
+        // it became the user's words): whatever he says — an answer, the greeting, a voice sample — mutes the microphone
+        speakingWatch = Speaker.shared.$speaking.dropFirst().removeDuplicates().sink { [weak self] on in
+            guard let self else { return }
+            let now = Date().timeIntervalSince1970
+            self.work.async {
+                if on { self.muteUntil = .infinity }
+                else { self.muteUntil = self.muteUntil == .infinity ? now + 0.3 : max(self.muteUntil, now + 0.3) }
+            }
+        }
+    }
+
+    func attach(_ image: NSImage) {
+        images.append(image)
+        Log.info("conversation", "picture pasted", ["width": Int(image.size.width), "height": Int(image.size.height)])
+    }
+
+    func detach(_ index: Int) { if images.indices.contains(index) { images.remove(at: index) } }
     /// The corrector. Without one the Correct button is off.
     var corrector: ((String, @escaping (String?) -> Void) -> Void)?
 
@@ -294,7 +319,11 @@ final class Conversation: ObservableObject {
     /// fixes it first, unless the owner corrected or edited it already.
     func send() {
         let text = StopWords.strip(pending).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { pending = ""; return }
+        guard !text.isEmpty else {
+            pending = ""
+            if !images.isEmpty { dispatch("") }   // a picture alone is a request too
+            return
+        }
         if Settings.shared.autoCorrect, beforeCorrection == nil, let corrector {
             state = .thinking
             reply = ""
@@ -309,11 +338,14 @@ final class Conversation: ObservableObject {
     private func dispatch(_ text: String) {
         pending = ""; partial = ""; beforeCorrection = nil; selection = nil
         lastRequest = text
-        add(Message(who: .me, text: text))
-        Log.info("conversation", "request", ["chars": text.count])
+        let pictures = images.compactMap { Clipboard.png($0, maxSide: 1600) }
+        images = []
+        if !pictures.isEmpty { add(Message(who: .tool, text: "🖼 " + (pictures.count == 1 ? "a picture" : "\(pictures.count) pictures"))) }
+        if !text.isEmpty { add(Message(who: .me, text: text)) }
+        Log.info("conversation", "request", ["chars": text.count, "pictures": pictures.count])
         if let onRequest {
             state = .thinking
-            onRequest(text)
+            onRequest(text, pictures)
         } else {
             state = .listening
             add(Message(who: .clodex, text: "The brain is not connected yet: this request only went to the history."))
