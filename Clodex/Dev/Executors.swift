@@ -55,6 +55,12 @@ enum Executors {
         return all.sorted { ($0.score, $0.updated) > ($1.score, $1.updated) }
     }
 
+    /// One session by its id, without reading the transcripts (fast: the executors' hand-over).
+    static func find(_ id: String) -> AgentSession? { (claude(scan: false) + codex(scan: false)).first { $0.id == id } }
+
+    /// The sessions without reading the transcripts, the newest first (the Executors tab's choice).
+    static func quickList() -> [AgentSession] { (claude(scan: false) + codex(scan: false)).sorted { $0.updated > $1.updated } }
+
     static var chosen: AgentSession? {
         let id = Settings.shared.executorId
         return id.isEmpty ? nil : list().first { $0.id == id }
@@ -70,7 +76,7 @@ enum Executors {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Claude/claude-code-sessions")
     }
 
-    private static func claude() -> [AgentSession] {
+    private static func claude(scan: Bool = true) -> [AgentSession] {
         let fm = FileManager.default
         let open = Set(ClaudeDesktop.live().compactMap { $0["hostSessionId"] as? String })
         var out: [AgentSession] = []
@@ -85,7 +91,7 @@ enum Executors {
                     guard updated > since else { continue }
                     out.append(AgentSession(kind: .claude, id: id, cli: cli, title: m["title"] as? String ?? "Claude chat",
                                             cwd: m["cwd"] as? String ?? "", model: m["model"] as? String ?? "",
-                                            updated: updated, open: open.contains(id), installedClodex: transcriptMentions(cli)))
+                                            updated: updated, open: open.contains(id), installedClodex: scan && transcriptMentions(cli)))
                 }
             }
         }
@@ -119,7 +125,7 @@ enum Executors {
             .replacingOccurrences(of: "~", with: NSHomeDirectory()))
     }
 
-    private static func codex() -> [AgentSession] {
+    private static func codex(scan: Bool = true) -> [AgentSession] {
         let index = codexHome.appendingPathComponent("session_index.jsonl")
         guard let text = try? String(contentsOf: index, encoding: .utf8) else { return [] }
         let iso = ISO8601DateFormatter()
@@ -142,7 +148,7 @@ enum Executors {
                 if row["type"] as? String == "turn_context", let m = payload["model"] as? String { model = m }
             }
             return AgentSession(kind: .codex, id: id, cli: id, title: value.0, cwd: cwd, model: model, updated: value.1,
-                                open: true, installedClodex: tail(file).contains(REPO))
+                                open: true, installedClodex: scan && tail(file).contains(REPO))
         }
     }
 
