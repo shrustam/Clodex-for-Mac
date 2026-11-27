@@ -26,7 +26,12 @@ final class FloatingUI {
     private var menu: [NSPanel] = []
     private var menuClose: DispatchWorkItem?
     private var watching: Set<AnyCancellable> = []
-    private(set) var showsHistory = true
+    private(set) var showsHistory = true   // during a conversation: shown unless hidden by the menu
+    private var historyOpen = false         // outside one: shown when the menu opens it (owner 27.11.2026)
+    private var historyVisible: Bool {
+        let talk = Conversation.shared
+        return !talk.history.isEmpty && menu.isEmpty && (talk.active ? showsHistory : historyOpen)
+    }
 
     /// Shows or hides everything by the setting; called on launch and when the setting changes.
     func apply() {
@@ -101,25 +106,25 @@ final class FloatingUI {
         buttonView?.updateConversation(active: talk.active, state: talk.state)
         buttonView?.emoji.show(ButtonMood.emoji(active: talk.active, state: talk.state, notice: talk.notice != nil,
                                                 failed: talk.problem != nil && talk.notice != nil))
-        guard let c = circle, Settings.shared.floatingButton, talk.active || talk.state == .speaking || talk.notice != nil else {
-            bubble?.orderOut(nil); conversation?.orderOut(nil); return
-        }
+        guard let c = circle, Settings.shared.floatingButton else { bubble?.orderOut(nil); conversation?.orderOut(nil); return }
+        let bubbleVisible = talk.active || talk.state == .speaking || talk.notice != nil
+        if !bubbleVisible { bubble?.orderOut(nil) }
         // the bubble: level with the button, its height, growing sideways
-        if bubble == nil {
+        if bubbleVisible && bubble == nil {
             let p = Self.panel(NSSize(width: 200, height: Self.SIZE + 20))
             let host = NSHostingView(rootView: AnyView(BubbleView().environmentObject(talk)))
             p.contentView = host
             bubble = p; bubbleHost = host
         }
-        if let bubble, let host = bubbleHost {
+        if bubbleVisible, let bubble, let host = bubbleHost {
             let width = min(780, max(140, host.fittingSize.width))
             let size = NSSize(width: width, height: Self.SIZE + 20)   // 10 pt of room for the shadow above and below
             let x = onRightHalf ? c.minX - 8 - width : c.maxX + 8
             bubble.setFrame(NSRect(origin: NSPoint(x: x, y: c.minY - 10), size: size), display: true)
             bubble.orderFrontRegardless()
         }
-        // the conversation above the button
-        if showsHistory && menu.isEmpty && !talk.history.isEmpty {
+        // the conversation above the button: during a conversation, or the last one when the menu opens it
+        if historyVisible {
             if conversation == nil {
                 let p = Self.panel(NSSize(width: 400, height: 200))
                 let host = NSHostingView(rootView: AnyView(HistoryView().environmentObject(talk)))
@@ -139,6 +144,9 @@ final class FloatingUI {
 
     // MARK: menu bubbles (the assistant's places, points from the button's centre: x right, y up; mirrored on the right half)
 
+    /// Whether the conversation shows (or would, with the menu closed).
+    private var shownHistory: Bool { Conversation.shared.active ? showsHistory : historyOpen }
+
     private func toggleMenu() { menu.isEmpty ? openMenu() : closeMenu() }
 
     private func openMenu() {
@@ -147,9 +155,13 @@ final class FloatingUI {
         // (66, 46); with the default sizes its layout puts them exactly at these anchors
         let items: [(String, String, CGFloat, CGFloat, CGFloat, () -> Void)] = [
             ("gearshape.fill", "Settings", 52, 10, 70, { Delegate.showMain() }),
-            (showsHistory ? "bubble.left.and.bubble.right.fill" : "bubble.left.and.bubble.right",
-             showsHistory ? "Hide the conversation" : "Show the conversation", 46, 66, 46,
-             { [weak self] in self?.showsHistory.toggle(); self?.layout() }),
+            (shownHistory ? "bubble.left.and.bubble.right.fill" : "bubble.left.and.bubble.right",
+             shownHistory ? "Hide the conversation" : "Show the conversation", 46, 66, 46,
+             { [weak self] in
+                 guard let self else { return }
+                 if Conversation.shared.active { self.showsHistory.toggle() } else { self.historyOpen.toggle() }
+                 self.layout()
+             }),
         ]
         for (symbol, title, size, dx, dy, action) in items {
             let side: CGFloat = size + 24   // room for the shadow
