@@ -219,9 +219,9 @@ final class Brain {
             return "No agent session with Opus or stronger is chosen: Settings are open at «Fixes by your AI agent». Ask the owner to choose one there."
         }
         do {
-            try Executors.send(Executors.fixTask(problem: problem, details: details), to: session)
-            Conversation.shared.note("→ \(session.title) · fix")
-            return "Sent to \(session.title)."
+            let queued = try Executors.send(Executors.fixTask(problem: problem, details: details), to: session)
+            Conversation.shared.note("→ \(session.title) · fix" + (queued ? " · queued" : ""))
+            return queued ? "\(session.title) is busy: the task waits in its queue and it takes it after its current work. Say so." : "Sent to \(session.title)."
         } catch {
             if !session.open && session.kind == .claude { Highlight.shared.show("fixes") }
             return "Not sent: \(error)"

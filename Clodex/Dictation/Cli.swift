@@ -46,7 +46,7 @@ enum Cli {
         if let i = args.firstIndex(of: "--send-to"), i + 2 < args.count {
             // an agent session hands a task to an executor (ExecutorMap): Codex has no SendMessage
             guard let s = Executors.find(args[i + 1]) else { say("no agent session \(args[i + 1]) on this Mac"); exit(2) }
-            do { try Executors.send(args[i + 2], to: s); say("sent to \(s.title)") } catch { say("not sent: \(error)"); exit(1) }
+            do { let queued = try Executors.send(args[i + 2], to: s); say((queued ? "queued for " : "sent to ") + s.title) } catch { say("not sent: \(error)"); exit(1) }
             exit(0)
         }
         if args.contains("--echo-test") {
@@ -135,7 +135,7 @@ enum Cli {
         }
         if let text = value("--send-executor") {
             guard let s = Executors.chosen else { say("no agent session chosen"); exit(2) }
-            do { try Executors.send(text, to: s); say("sent to \(s.title)") } catch { say("not sent: \(error)"); exit(1) }
+            do { let queued = try Executors.send(text, to: s); say((queued ? "queued for " : "sent to ") + s.title) } catch { say("not sent: \(error)"); exit(1) }
             exit(0)
         }
         if args.contains("--executors") {
