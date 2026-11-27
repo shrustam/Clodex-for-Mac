@@ -1,0 +1,164 @@
+import SwiftUI
+import AppKit
+import Foundation
+
+/// Clodex reads and changes his own settings by voice (owner 28.11.2026, «as the assistant»: the assistant's read_settings and
+/// change_settings): a white list, each with its label, its value and how it is set. Changed only on a clear request of
+/// the last phrase; the ones that change macOS or what Clodex may reach (macOS's dictation, the agents' hook, macOS's Fn,
+/// the MCP servers) and, after a turn read outside text, the Assistant Prompt — only with confirmed true after the user's
+/// yes. Sign-ins and keys are never here.
+enum SelfSettings {
+    struct Item {
+        let id: String
+        let label: String
+        let confirm: Bool
+        let get: () -> Any
+        let set: (Any) throws -> Any   // the value as it now is
+    }
+
+    struct Failure: Error, CustomStringConvertible { let description: String }
+
+    static func bool(_ v: Any) throws -> Bool {
+        if let b = v as? Bool { return b }
+        switch "\(v)".lowercased() {
+        case "1", "true", "on", "yes": return true
+        case "0", "false", "off", "no": return false
+        default: throw Failure(description: "expected true or false")
+        }
+    }
+
+    @MainActor static var items: [Item] {
+        let s = Settings.shared, d = Dictation.shared
+        return [
+            Item(id: "stop_words", label: "Stop words, «;» between variants (the first shows in the bubble)", confirm: false,
+                 get: { s.stopWords }, set: { s.stopWords = "\($0)"; return s.stopWords }),
+            Item(id: "metronome", label: "Metronome while thinking", confirm: false,
+                 get: { s.metronome }, set: { s.metronome = try bool($0); return s.metronome }),
+            Item(id: "auto_correct", label: "Correct every request before sending", confirm: false,
+                 get: { s.autoCorrect }, set: { s.autoCorrect = try bool($0); return s.autoCorrect }),
+            Item(id: "corrector_model", label: "The corrector's model (empty: the provider's light one)", confirm: false,
+                 get: { s.correctorModel }, set: { s.correctorModel = "\($0)"; return s.correctorModel }),
+            Item(id: "corrector_prompt", label: "The corrector's prompt, rewritten whole", confirm: false,
+                 get: { Corrector.prompt }, set: { try "\($0)".write(to: Corrector.url, atomically: true, encoding: .utf8); return Corrector.prompt }),
+            Item(id: "strength", label: "Model strength: economy, standard or premium (a ceiling)", confirm: false,
+                 get: { s.template },
+                 set: { v in
+                     let t = "\(v)"
+                     guard Settings.templates.contains(where: { $0.0 == t }) else { throw Failure(description: "strength: economy, standard or premium") }
+                     s.template = t; return t
+                 }),
+            Item(id: "custom_synthesis", label: "Clodex's own Piper voice (off: macOS's voice)", confirm: false,
+                 get: { s.customSynthesis }, set: { s.customSynthesis = try bool($0); return s.customSynthesis }),
+            Item(id: "voice", label: "Piper voice id: " + VoiceStore.catalog.map(\.id).joined(separator: ", "), confirm: false,
+                 get: { s.voice },
+                 set: { v in
+                     let id = "\(v)"
+                     guard VoiceStore.find(id) != nil || VoiceStore.catalog.contains(where: { $0.id == id }) else { throw Failure(description: "no voice \(id)") }
+                     s.voice = id; Speaker.shared.voiceChanged(); return id
+                 }),
+            Item(id: "floating_button", label: "The floating button shown", confirm: false,
+                 get: { s.floatingButton }, set: { s.floatingButton = try bool($0); return s.floatingButton }),
+            Item(id: "right_shift_retype", label: "Right Shift twice retypes in the other layout", confirm: false,
+                 get: { s.doubleShift }, set: { s.doubleShift = try bool($0); return s.doubleShift }),
+            Item(id: "left_shift_fix", label: "Left Shift twice has the corrector fix the text", confirm: false,
+                 get: { s.tripleShift }, set: { s.tripleShift = try bool($0); return s.tripleShift }),
+            Item(id: "use_custom_recognizer", label: "Clodex's own speech model in conversations (off: macOS's recognizer)", confirm: false,
+                 get: { d.enabled }, set: { d.enabled = try bool($0); return d.enabled }),
+            Item(id: "speech_model", label: "Speech model id: " + SpeechStore.downloaded().map(\.id).joined(separator: ", "), confirm: false,
+                 get: { SpeechStore.chosen().id },
+                 set: { v in
+                     let id = "\(v)"
+                     guard SpeechStore.downloaded().contains(where: { $0.id == id }) else { throw Failure(description: "not downloaded: \(id)") }
+                     SpeechStore.choose(id); return id
+                 }),
+            Item(id: "assistant_prompt", label: "Your Assistant Prompt: the user's standing instructions, rewritten whole (up to \(AssistantPrompt.MAX) characters)",
+                 confirm: false, get: { AssistantPrompt.text },
+                 set: { v in try AssistantPrompt.save("\(v)"); return AssistantPrompt.text }),
+            Item(id: "replace_macos_dictation", label: "Replace macOS dictation: Clodex takes the 🎤 key and macOS's dictation shortcut", confirm: true,
+                 get: { d.replaceSystem }, set: { d.replaceSystem = try bool($0); return d.replaceSystem }),
+            Item(id: "fn_switch", label: "A Fn tap switches the layout (macOS's own Fn use goes to Do Nothing)", confirm: true,
+                 get: { s.fnSwitch }, set: { s.fnSwitch = try bool($0); return s.fnSwitch }),
+            Item(id: "executors_hook", label: "The executors' hook in Claude's and Codex's settings", confirm: true,
+                 get: { s.executorsHook }, set: { s.executorsHook = try bool($0); return s.executorsHook }),
+            Item(id: "mcp_servers", label: "MCP servers, the whole list: [{id, url, off: [tool names]}] (a new one without id; keys are entered in Settings)",
+                 confirm: true,
+                 get: { McpServer.all().map { ["id": $0.id, "url": $0.url, "name": $0.name, "off": $0.off] } },
+                 set: { v in
+                     guard let list = v as? [[String: Any]] else { throw Failure(description: "mcp_servers: a list of {id, url, off}") }
+                     let old = McpServer.all()
+                     let new = try list.map { row -> McpServer in
+                         guard let url = row["url"] as? String, url.hasPrefix("https://") else { throw Failure(description: "each server needs an https url") }
+                         let id = row["id"] as? String ?? UUID().uuidString.lowercased().prefix(8).description
+                         var server = old.first { $0.id == id } ?? McpServer(id: id, url: url)
+                         server.url = url
+                         server.off = row["off"] as? [String] ?? server.off
+                         return server
+                     }
+                     for gone in old where !new.contains(where: { $0.id == gone.id }) { Keys.set("mcp:" + gone.id, "") }
+                     McpServer.save(new)
+                     return new.map { ["id": $0.id, "url": $0.url, "off": $0.off] }
+                 }),
+        ]
+    }
+
+    @MainActor static func read() -> String {
+        let rows = items.map { ["id": $0.id, "label": $0.label, "value": $0.get(), "needs_yes": $0.confirm] as [String: Any] }
+        return String(decoding: (try? JSONSerialization.data(withJSONObject: rows, options: [.sortedKeys])) ?? Data(), as: UTF8.self)
+    }
+
+    /// changes: {id: value}; confirmed: the user said yes to exactly these changes. outside: this turn read web or MCP text.
+    @MainActor static func change(_ changes: [String: Any], confirmed: Bool, outside: Bool) -> String {
+        let all = items
+        var done: [String: Any] = [:], errors: [String] = [], waiting: [String] = []
+        for (id, value) in changes {
+            guard let item = all.first(where: { $0.id == id }) else { errors.append("no setting \(id)"); continue }
+            if (item.confirm || (id == "assistant_prompt" && outside)) && !confirmed { waiting.append(id); continue }
+            do { done[id] = try item.set(value) } catch { errors.append("\(id): \(error)") }
+        }
+        if !done.isEmpty { Log.info("settings", "changed by voice", ["ids": done.keys.sorted().joined(separator: ",")]) }
+        var out: [String: Any] = ["changed": done]
+        if !errors.isEmpty { out["errors"] = errors }
+        if !waiting.isEmpty {
+            out["needs_confirmation"] = waiting
+            out["note"] = "Ask the user a clear yes for exactly these, then call again with confirmed true."
+        }
+        return String(decoding: (try? JSONSerialization.data(withJSONObject: out, options: [.sortedKeys])) ?? Data(), as: UTF8.self)
+    }
+}
+
+/// The Assistant Prompt (the assistant's and the phone app's): the user's standing instructions to Clodex's model, kept in
+/// Application Support/Clodex/assistant.md, edited in Settings → General or rewritten whole by the model on request.
+enum AssistantPrompt {
+    static let MAX = 8000
+    static var url: URL { Paths.root.appendingPathComponent("assistant.md") }
+    static var text: String { (try? String(contentsOf: url, encoding: .utf8)) ?? "" }
+
+    static func save(_ text: String) throws {
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard clean.count <= MAX else { throw SelfSettings.Failure(description: "the Assistant Prompt is at most \(MAX) characters: merge and shorten it") }
+        Log.info("settings", "assistant prompt", ["chars_before": self.text.count, "chars": clean.count])
+        try clean.write(to: url, atomically: true, encoding: .utf8)
+    }
+}
+
+
+/// Settings → General → Assistant Prompt (owner 28.11.2026: «I don't see the assistant prompt in the settings»): the
+/// user's standing instructions to Clodex, which Clodex also rewrites on request; saved as typed.
+struct AssistantPromptSection: View {
+    @State private var text = AssistantPrompt.text
+    @State private var error: String?
+
+    var body: some View {
+        Section("Assistant Prompt") {
+            TextEditor(text: $text)
+                .font(.callout)
+                .frame(minHeight: 90)
+                .onChange(of: text) { _, now in
+                    do { try AssistantPrompt.save(now); error = nil } catch { self.error = "\(error)" }
+                }
+            Text(error ?? "Your standing instructions to Clodex: how to speak, what to call you, what to remember. Clodex reads them before every answer and rewrites them itself when you ask for a lasting change («answer shorter»). \(text.count) of \(AssistantPrompt.MAX) characters.")
+                .font(.caption).foregroundStyle(error == nil ? Color.secondary : Color.red)
+        }
+        .onAppear { text = AssistantPrompt.text }
+    }
+}

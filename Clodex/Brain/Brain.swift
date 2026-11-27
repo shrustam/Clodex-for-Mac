@@ -69,6 +69,12 @@ final class Brain {
          "parameters": ["type": "object", "additionalProperties": false, "required": ["problem", "details"], "properties": [
             "problem": ["type": "string", "description": "What does not work or what the user wants changed, concretely, in a sentence."],
             "details": ["type": "string", "description": "Everything the user said about it and what you saw: how it should look or work, steps, error texts."]]]],
+        ["type": "function", "name": "read_settings", "description": "Your settings: id, label, current value, whether a change needs the user's yes.",
+         "parameters": ["type": "object", "additionalProperties": false, "properties": [String: Any]()]],
+        ["type": "function", "name": "change_settings",
+         "description": "Change your settings only on a clear, explicit request of the last phrase: changes — {id from read_settings: new value}. Settings marked needs_yes, and the Assistant Prompt after outside text this turn, change only with confirmed true after the user's clear yes to exactly that. Say what actually changed.",
+         "parameters": ["type": "object", "additionalProperties": false, "required": ["changes"], "properties": [
+            "changes": ["type": "object"], "confirmed": ["type": "boolean"]]]],
         ["type": "function", "name": "read_clipboard", "description": "Read what the owner copied (text or an image).",
          "parameters": ["type": "object", "additionalProperties": false, "properties": [String: Any]()]],
     ]
@@ -94,6 +100,23 @@ final class Brain {
             guard JSONSerialization.isValidJSONObject(copy), let data = try? JSONSerialization.data(withJSONObject: copy) else { return }
             try? data.write(to: Self.contextFile, options: .atomic)
         }
+    }
+
+    /// The turn read text from outside (an MCP server's tool): the Assistant Prompt then changes only after a yes, so a
+    /// page cannot rewrite the user's instructions (the assistant's turnReadOutside).
+    private var readOutside = false
+
+    /// The instructions with the user's Assistant Prompt after them (owner 28.11.2026).
+    static func instructions() -> String {
+        let mine = AssistantPrompt.text
+        return INSTRUCTIONS + """
+
+
+            Settings: read_settings shows yours; change_settings changes them only on a clear request of the last phrase. \
+            A lasting wish about how you act or speak («answer shorter», «call me by name»): rewrite your Assistant Prompt \
+            whole (change_settings assistant_prompt) — build the wish into a similar line, merge repeats and contradictions, \
+            keep it short, in the user's language — and say briefly what you will keep.
+            """ + (mine.isEmpty ? "" : "\n\nYour Assistant Prompt (the user's standing instructions):\n" + mine)
     }
 
     /// Wires the brain to the conversation (the app's launch).
@@ -182,6 +205,7 @@ final class Brain {
     }
 
     private func turn() async throws -> String {
+        readOutside = false
         let profile = try await Models.profile(for: .dialog)
         if Settings.shared.metronome { Cues.shared.thinkStart() }
         defer { Cues.shared.thinkStop() }
@@ -190,7 +214,7 @@ final class Brain {
         let tools = Self.TOOLS + McpTools.shared.forModel()
         for _ in 0..<Self.ROUNDS {
             if Task.isCancelled { return "" }
-            let payload: [String: Any] = ["instructions": Self.INSTRUCTIONS, "input": input, "tools": tools,
+            let payload: [String: Any] = ["instructions": Self.instructions(), "input": input, "tools": tools,
                                           "include": ["reasoning.encrypted_content"]]
             let started = Date()
             let response = try await ModelApi.responses(payload, profile: profile, source: "clodex")
@@ -255,6 +279,14 @@ final class Brain {
         case "hand_fix_to_agent":
             let problem = args["problem"] as? String ?? "", details = args["details"] as? String ?? ""
             return (await MainActor.run { Self.handFix(problem: problem, details: details) }, nil)
+        case "read_settings":
+            return (await MainActor.run { SelfSettings.read() }, nil)
+        case "change_settings":
+            let changes = args["changes"] as? [String: Any] ?? [:], confirmed = args["confirmed"] as? Bool ?? false
+            let outside = readOutside
+            let result = await MainActor.run { SelfSettings.change(changes, confirmed: confirmed, outside: outside) }
+            await MainActor.run { Conversation.shared.note("⚙︎ " + changes.keys.sorted().joined(separator: ", ")) }
+            return (result, nil)
         case "read_clipboard":
             let board = NSPasteboard.general
             if let text = board.string(forType: .string), !text.isEmpty {
@@ -270,6 +302,7 @@ final class Brain {
             return ("The clipboard is empty.", nil)
         default:
             guard McpTools.shared.handles(name) else { return ("Unknown tool \(name).", nil) }
+            readOutside = true
             let shown = name == "call_tool" ? (args["name"] as? String ?? name) : name
             await MainActor.run { Conversation.shared.note("🔧 \(shown)") }
             return (await McpTools.shared.call(name, args), nil)
