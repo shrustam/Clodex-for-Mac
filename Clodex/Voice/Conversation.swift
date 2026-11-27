@@ -533,8 +533,16 @@ final class Conversation: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.UNLOAD_S, execute: item)
     }
 
-    private func partialHeard(_ text: String) {
+    /// Clodex's dictation takes the microphone: what the conversation was hearing goes (owner 28.11.2026: its piece
+    /// stayed in the bubble and came back as a phrase once the dictation stopped).
+    func dictationStarted() {
         guard active else { return }
+        partial = ""
+        work.async { [self] in speech?.drop(); waiting = [] }
+    }
+
+    private func partialHeard(_ text: String) {
+        guard active, !Dictation.shared.recording else { return }
         partial = text
         // the user talks over Clodex (possible with the echo cancelled): he stops at once; two words, not a noise, and
         // not his own words coming back (28.11.2026: the canceller let «Теперь вижу» of his answer's start through, and
@@ -617,7 +625,7 @@ final class Conversation: ObservableObject {
     }
 
     private func phrase(_ text: String) {
-        guard active else { return }
+        guard active, !Dictation.shared.recording else { return }
         // while he speaks (or just spoke), what does not talk over him is his own echo too («Витать», 28.11.2026)
         let duringHim = Speaker.shared.speaking || Date().timeIntervalSince(spokeAt) < 1.5
         if echo(text) || (Speaker.shared.speaking && !settled && text.count <= 3) || (duringHim && !overHim(text)) {

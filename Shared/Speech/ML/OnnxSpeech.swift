@@ -40,6 +40,11 @@ final class OnnxSpeech {
         name = speech.name
     }
 
+    /// The phrase being said is dropped, unsaid (Clodex for the Mac: its dictation took the microphone meanwhile).
+    func drop() {
+        queue.async { [self] in pending = []; preroll = []; phrase = []; speaking = false; silence = 0 }
+    }
+
     /// 16 kHz mono samples of the microphone.
     func feed(_ samples: [Float]) {
         queue.async { [self] in
