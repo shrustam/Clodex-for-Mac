@@ -216,18 +216,14 @@ final class ButtonView: NSView {
     var active = false { didSet { if active != oldValue { needsDisplay = true } } }
     private var downAt: NSPoint?
     private var moved = false
-    private let close = NSButton()
+    private let close = CloseDot()
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        close.frame = NSRect(x: frame.width - 26, y: frame.height - 26, width: 20, height: 20)
-        close.isBordered = false
-        close.image = NSImage(systemSymbolName: "xmark.circle.fill", accessibilityDescription: "Hide the button")
-        close.contentTintColor = .darkGray
-        close.toolTip = "Hide the button (Settings → General brings it back)"
-        close.target = self
-        close.action = #selector(closeClicked)
-        close.isHidden = true   // owner 27.11.2026: the × shows only while the pointer is near it
+        // owner 27.11.2026: a Mac window's close button — a black × on red, top left, only while the pointer is near
+        close.frame = NSRect(x: 6, y: frame.height - 22, width: 16, height: 16)
+        close.onClick = { [weak self] in self?.onClose?() }
+        close.isHidden = true
         addSubview(close)
         addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
                                        owner: self, userInfo: nil))
@@ -236,7 +232,6 @@ final class ButtonView: NSView {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    @objc private func closeClicked() { onClose?() }
 
     override func mouseEntered(with event: NSEvent) { close.isHidden = false; onHover?(true) }
     override func mouseExited(with event: NSEvent) { close.isHidden = true; onHover?(false) }
@@ -289,6 +284,33 @@ final class ButtonView: NSView {
     }
 
     override func rightMouseDown(with event: NSEvent) { onRight?() }
+}
+
+/// The small close button, as a Mac window's: a red dot with a dark ×.
+final class CloseDot: NSView {
+    var onClick: (() -> Void)?
+
+    override func draw(_ dirtyRect: NSRect) {
+        let r = bounds.insetBy(dx: 1, dy: 1)
+        NSColor(red: 1, green: 0.37, blue: 0.34, alpha: 1).setFill()
+        NSBezierPath(ovalIn: r).fill()
+        NSColor(red: 0.88, green: 0.24, blue: 0.21, alpha: 1).setStroke()
+        let rim = NSBezierPath(ovalIn: r.insetBy(dx: 0.25, dy: 0.25))
+        rim.lineWidth = 0.5
+        rim.stroke()
+        let x = NSBezierPath()
+        let a = r.insetBy(dx: r.width * 0.3, dy: r.height * 0.3)
+        x.move(to: NSPoint(x: a.minX, y: a.minY)); x.line(to: NSPoint(x: a.maxX, y: a.maxY))
+        x.move(to: NSPoint(x: a.minX, y: a.maxY)); x.line(to: NSPoint(x: a.maxX, y: a.minY))
+        x.lineWidth = 1.4
+        x.lineCapStyle = .round
+        NSColor(white: 0.1, alpha: 0.85).setStroke()
+        x.stroke()
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) {}
+    override func mouseUp(with event: NSEvent) { onClick?() }
 }
 
 /// The subtitles bubble.
