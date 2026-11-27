@@ -49,6 +49,8 @@ final class KeyboardSwitch: ObservableObject {
             ) { [weak self] _ in self?.readPair() }
         }
         let triple = Settings.shared.tripleShift, double = Settings.shared.doubleShift, fn = Settings.shared.fnSwitch
+        // at launch too: macOS's own Fn use may have been turned on since (both would switch, back to the same layout)
+        if fn && Self.systemFnUsage != 0 { Self.systemFn(off: true) }
         state.async { self.gesture.triple = triple; self.doubleOn = double; self.fnOn = fn }
         refresh()
         poll?.invalidate()
