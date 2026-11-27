@@ -116,6 +116,7 @@ final class Dictation: ObservableObject {
             return
         }
         recording = true
+        Conversation.shared.dictationStarted()
         phrases = 0
         startedAt = Date()
         let cue = Cues.shared.listening()
