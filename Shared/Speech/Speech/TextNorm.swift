@@ -577,6 +577,7 @@ enum TextNorm {
         t = RU_UNIT.replace(t, ruUnit)
         t = RU_FRACTION_NOUN.replace(t, ruFractionNoun)
         t = abbrev(t, RU_ABBREV_RES)
+        t = LATIN_DIGITS.replace(t) { _ in " " }
         t = RU_NUM.replace(t, ruNumber)
         let numbered = t
         t = RU_HOUR.replace(numbered) { ruHour($0, numbered) }
@@ -597,6 +598,7 @@ enum TextNorm {
         t = EN_MONEY_RE.replace(t, enMoney)
         t = EN_UNIT.replace(t, enUnit)
         t = abbrev(t, EN_ABBREV_RES)
+        t = LATIN_DIGITS.replace(t) { _ in " " }
         t = EN_NUM.replace(t, enNumber)
         return symbols(t, EN_SYMBOLS)
     }
@@ -637,6 +639,10 @@ enum TextNorm {
         return out + one(runLang, run)
     }
 
+    /// Latin letters glued to digits go apart after units (64GB stays a unit): 5G -> 5 G, H200 -> H 200, MP3 -> MP 3;
+    /// the letters are then spelled (Spelling), the number said (owner 28.11.2026: "H200" was "Hдв+ести", its H lost).
+    /// English ordinals stay whole (1st). TtsService textnorm.py's _LATIN_DIGITS.
+    private static let LATIN_DIGITS = re(#"(?<=[A-Za-z])(?=\d)|(?<=\d)(?=[A-Za-z])(?!(?:st|nd|rd|th)(?![A-Za-z]))"#)
     private static let SENTENCE_END = re("((?<=[.!?…])\\s+|\\s*\\n\\s*)")
     private static let SCRIPT = ["ru": re("[а-яё]", true), "en": re("[a-z]", true)]
 

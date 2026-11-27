@@ -8,6 +8,8 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --download gigaam-v3-ru     a catalog model through the app's ModelDownloads
 ///   Clodex.app/Contents/MacOS/Clodex --transcribe file.wav [--model id] [--whole]
 ///   Clodex.app/Contents/MacOS/Clodex --snapshot dictation.png     the Dictation tab drawn off screen
+///   Clodex.app/Contents/MacOS/Clodex --tts-golden <TtsService/tests>   TextNorm and G2p against the shared golden files
+///   Clodex.app/Contents/MacOS/Clodex --say-to-file "text" out.wav [--show-phonemes]   the chosen voice into a file
 ///   Clodex.app/Contents/MacOS/Clodex --session-start-hook claude|codex   the agents' SessionStart hook (ExecutorMap)
 ///   Clodex.app/Contents/MacOS/Clodex --send-to <session id> "task"       a task into that Claude chat or Codex thread
 ///   Clodex.app/Contents/MacOS/Clodex --correct "text"                    the corrector's answer (or its error)
@@ -182,6 +184,7 @@ enum Cli {
             exit(0)
         }
         if let i = args.firstIndex(of: "--say-to-file"), i + 2 < args.count { exit(sayToFile(args[i + 1], args[i + 2])) }
+        if let dir = value("--tts-golden") { exit(ttsGolden(dir)) }
         if let i = args.firstIndex(of: "--message"), i + 2 < args.count {
             Inbox.send(from: args[i + 1], text: args[i + 2]); say("sent to the running Clodex"); exit(0)
         }
@@ -276,6 +279,38 @@ enum Cli {
     }
 
     /// Clodex's voice into a WAV file, silently (the voice, its pronunciation pack and RUAccent download first).
+    /// TtsService's shared golden files (tests/textnorm_golden_*.tsv, g2p_golden_*.tsv: text<TAB>expected, \n for a
+    /// line break) against TextNorm and G2p; the G2P ones need the downloaded pronunciation packs.
+    private static func ttsGolden(_ dir: String) -> Int32 {
+        var failed = 0, passed = 0
+        func rows(_ name: String) -> [(String, String)] {
+            guard let text = try? String(contentsOfFile: (dir as NSString).appendingPathComponent(name), encoding: .utf8) else {
+                say("no \(name)"); failed += 1; return []
+            }
+            return text.split(separator: "\n", omittingEmptySubsequences: true).map { line in
+                let parts = line.split(separator: "\t", maxSplits: 1, omittingEmptySubsequences: false).map {
+                    $0.replacingOccurrences(of: "\\n", with: "\n")
+                }
+                return (parts[0], parts.count > 1 ? parts[1] : "")
+            }
+        }
+        func check(_ what: String, _ text: String, _ got: String, _ expected: String) {
+            if got == expected { passed += 1; return }
+            failed += 1
+            say("✗ \(what): \(text)\n   got      \(got)\n   expected \(expected)")
+        }
+        for lang in ["ru", "en"] {
+            for (text, expected) in rows("textnorm_golden_\(lang).tsv") { check("textnorm \(lang)", text, TextNorm.normalize(text, lang), expected) }
+            guard G2pPacks.g2p.available(lang) else { say("no \(lang) pronunciation pack: G2P not checked"); failed += 1; continue }
+            for (text, expected) in rows("g2p_golden_\(lang).tsv") {
+                let got = G2pPacks.g2p.sentences(text, lang).map { $0.joined() }.joined(separator: " | ")
+                check("g2p \(lang)", text, got.precomposedStringWithCanonicalMapping, expected.precomposedStringWithCanonicalMapping)
+            }
+        }
+        say("golden: \(passed) passed, \(failed) failed")
+        return failed == 0 ? 0 : 1
+    }
+
     private static func sayToFile(_ text: String, _ path: String) -> Int32 {
         let voice = Speaker.shared
         if !voice.ready {
@@ -293,6 +328,10 @@ enum Cli {
             say("voice \(pack.id) loaded in \(Int(Date().timeIntervalSince(started) * 1000)) ms · memory \(Memory.residentMB()) MB")
             started = Date()
             let wav = piper.render(text)
+            if CommandLine.arguments.contains("--show-phonemes") {  // what the voice reads: the words, then each sentence's phonemes
+                say(piper.words(text))
+                for sentence in piper.phonemes(text) { say(sentence.joined()) }
+            }
             try wav.write(to: URL(fileURLWithPath: path))
             let seconds = Double(wav.count - 44) / 2 / Double(piper.sampleRate)
             say("\(String(format: "%.1f", seconds)) s of speech in \(Int(Date().timeIntervalSince(started) * 1000)) ms → \(path)")
