@@ -98,7 +98,7 @@ final class FloatingUI {
     func layout() {
         let talk = Conversation.shared
         buttonView?.active = talk.active
-        guard let c = circle, Settings.shared.floatingButton, talk.active else {
+        guard let c = circle, Settings.shared.floatingButton, talk.active || talk.state == .speaking else {
             bubble?.orderOut(nil); conversation?.orderOut(nil); return
         }
         // the bubble: level with the button, its height, growing sideways

@@ -1,0 +1,89 @@
+import Foundation
+
+/// Codex jobs (the brain's ask_codex): `codex exec` on a task in a project folder, its own process, its sandbox
+/// workspace-write (it edits the folder, no network). The whole output goes to Application Support/Clodex/codex/
+/// job-N.log, Codex's last message to job-N.last.md; when the process ends, done(job, ok, last message) runs.
+final class CodexJobs {
+    static let CANDIDATES = ["/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
+                             "/Applications/Codex.app/Contents/Resources/codex", "/opt/homebrew/bin/codex", "/usr/local/bin/codex",
+                             "~/.local/bin/codex"]
+    private var next = 1
+    private var running: [Int: Process] = [:]
+
+    static var binary: String? {
+        CANDIDATES.map { ($0 as NSString).expandingTildeInPath }.first { FileManager.default.isExecutableFile(atPath: $0) }
+    }
+
+    static var dir: URL { Paths.folder("codex") }
+
+    @discardableResult
+    func start(task: String, folder: String, done: @escaping (Int, Bool, String) -> Void) -> Int {
+        let job = next
+        next += 1
+        let path = (folder as NSString).expandingTildeInPath
+        guard let binary = Self.binary else {
+            done(job, false, "Codex is not installed: no codex command found.")
+            return job
+        }
+        let log = Self.dir.appendingPathComponent("job-\(job).log"), last = Self.dir.appendingPathComponent("job-\(job).last.md")
+        FileManager.default.createFile(atPath: log.path, contents: nil)
+        try? FileManager.default.removeItem(at: last)
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: binary)
+        p.arguments = ["exec", "--skip-git-repo-check", "-C", path, "-s", "workspace-write", "-o", last.path, "-"]
+        p.currentDirectoryURL = URL(fileURLWithPath: path)
+        let input = Pipe()
+        p.standardInput = input
+        if let handle = try? FileHandle(forWritingTo: log) { p.standardOutput = handle; p.standardError = handle }
+        let started = Date()
+        p.terminationHandler = { [weak self] proc in
+            let text = (try? String(contentsOf: last, encoding: .utf8)) ?? ""
+            let ok = proc.terminationStatus == 0
+            Log.info("codex", "job ended", ["job": job, "status": proc.terminationStatus, "min": Int(Date().timeIntervalSince(started) / 60),
+                                            "last_chars": text.count])
+            DispatchQueue.main.async {
+                self?.running[job] = nil
+                done(job, ok, text.isEmpty ? "(no last message; see \(log.path))" : String(text.suffix(4000)))
+            }
+        }
+        do {
+            try p.run()
+            input.fileHandleForWriting.write(Data(task.utf8))
+            try? input.fileHandleForWriting.close()
+            running[job] = p
+            Log.info("codex", "job started", ["job": job, "folder": path, "task_chars": task.count, "log": log.path])
+        } catch {
+            Log.warn("codex", "job did not start", ["job": job, "error": "\(error)"])
+            done(job, false, "Codex did not start: \(error)")
+        }
+        return job
+    }
+
+    func stopAll() { running.values.forEach { $0.terminate() } }
+}
+
+/// Messages to Clodex from other sessions and tools on this Mac (owner 27.11.2026: «должна быть возможность отправить
+/// Clodex сообщение»): `Clodex.app/Contents/MacOS/Clodex --message "<from>" "<text>"` posts a distributed notification
+/// the running app receives; the brain passes the message on to the owner or acts on it.
+final class Inbox {
+    static let shared = Inbox()
+    static let NAME = Notification.Name("com.robrogurus.clodex.message")
+    private var observer: NSObjectProtocol?
+
+    func start(_ received: @escaping (String, String) -> Void) {
+        guard observer == nil else { return }
+        observer = DistributedNotificationCenter.default().addObserver(forName: Self.NAME, object: nil, queue: .main) { note in
+            let from = note.userInfo?["from"] as? String ?? "?"
+            let text = note.userInfo?["text"] as? String ?? ""
+            guard !text.isEmpty else { return }
+            Log.info("inbox", "message", ["from": from, "chars": text.count])
+            received(from, text)
+        }
+    }
+
+    /// The sender's side (the CLI).
+    static func send(from: String, text: String) {
+        DistributedNotificationCenter.default().postNotificationName(NAME, object: nil, userInfo: ["from": from, "text": text],
+                                                                     deliverImmediately: true)
+    }
+}

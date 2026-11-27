@@ -155,6 +155,9 @@ final class Conversation: ObservableObject {
 
     func clearHistory() { history = [] }
 
+    /// A tool's line in the history (a chip): what Clodex did.
+    func note(_ text: String) { add(Message(who: .tool, text: text)) }
+
     /// A check without the microphone (Cli --converse): the file's samples go the microphone's way.
     func simulate(_ samples: [Float], model: SpeechModel) {
         active = true

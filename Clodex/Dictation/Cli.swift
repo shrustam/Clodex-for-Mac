@@ -19,6 +19,9 @@ enum Cli {
         if let id = value("--download") { exit(download(id)) }
         if let path = value("--snapshot") { exit(snapshot(path)) }
         if let path = value("--converse") { exit(converse(path)) }
+        if let i = args.firstIndex(of: "--message"), i + 2 < args.count {
+            Inbox.send(from: args[i + 1], text: args[i + 2]); say("sent to the running Clodex"); exit(0)
+        }
         if let path = value("--transcribe") { exit(transcribe(path, model: value("--model"), whole: args.contains("--whole"))) }
         return false
     }
