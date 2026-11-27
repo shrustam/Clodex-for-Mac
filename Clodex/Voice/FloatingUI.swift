@@ -185,7 +185,10 @@ final class FloatingUI {
         for (symbol, title, action) in items {
             let side = Self.MENU_SIZE + 24   // room for the shadow
             let p = Self.panel(NSSize(width: side, height: side))
-            p.contentView = NSHostingView(rootView: MenuBubble(symbol: symbol, title: title, size: Self.MENU_SIZE) { [weak self] in
+            p.contentView = NSHostingView(rootView: MenuBubble(symbol: symbol, title: title, size: Self.MENU_SIZE, onHover: { [weak self, weak p] inside in
+                guard let self, let p else { return }
+                self.menuHover(inside, title: title, over: p)
+            }) { [weak self] in
                 self?.closeMenu(); action()
             })
             p.orderFrontRegardless()
@@ -204,8 +207,42 @@ final class FloatingUI {
         DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: item)
     }
 
+    // MARK: the menu bubbles' tooltips (owner 27.11.2026): the panels never become key, so macOS shows no .help; a dark
+    // label like the button's hint appears above the bubble after half a second, and the menu stays while the pointer is on it
+
+    private var tip: NSPanel?
+    private var tipTimer: DispatchWorkItem?
+
+    private func menuHover(_ inside: Bool, title: String, over bubble: NSPanel) {
+        tipTimer?.cancel()
+        tip?.orderOut(nil)
+        guard inside else { armMenuClose(); return }
+        menuClose?.cancel()
+        let item = DispatchWorkItem { [weak self] in self?.showTip(title, over: bubble) }
+        tipTimer = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: item)
+    }
+
+    private func showTip(_ title: String, over bubble: NSPanel) {
+        guard menu.contains(bubble) else { return }
+        let p = tip ?? Self.panel(NSSize(width: 200, height: 30))
+        p.ignoresMouseEvents = true
+        let view = NSHostingView(rootView: TipView(text: title))
+        p.contentView = view
+        tip = p
+        let size = view.fittingSize
+        let screen = bubble.screen?.visibleFrame ?? .infinite
+        var x = bubble.frame.midX - size.width / 2
+        x = min(max(x, screen.minX + 4), screen.maxX - size.width - 4)
+        // the bubble's panel has 12 pt of room around the circle
+        p.setFrame(NSRect(origin: NSPoint(x: x, y: bubble.frame.maxY - 12 + 2), size: size), display: true)
+        p.orderFrontRegardless()
+    }
+
     private func closeMenu() {
         menuClose?.cancel()
+        tipTimer?.cancel()
+        tip?.orderOut(nil)
         menu.forEach { $0.orderOut(nil) }
         menu = []
         layout()
@@ -533,6 +570,14 @@ final class CloseDot: NSView {
     override func mouseUp(with event: NSEvent) { onClick?() }
 }
 
+/// Clodex's own bubbles (owner 27.11.2026: white ones merged with the white windows of macOS): a light indigo, the
+/// family of the user's indigo requests, with a thin indigo edge; a little deeper while Clodex speaks.
+enum BubbleColor {
+    static let clodex = Color(red: 0.87, green: 0.89, blue: 1)
+    static let speaking = Color(red: 0.80, green: 0.84, blue: 1)
+    static let edge = Color.indigo.opacity(0.3)
+}
+
 /// The subtitles bubble: the draft (editable, owner 27.11.2026), what Clodex says, or a notice.
 struct BubbleView: View {
     @EnvironmentObject var talk: Conversation
@@ -549,7 +594,8 @@ struct BubbleView: View {
         .frame(maxWidth: 520, alignment: .leading)
         .padding(.horizontal, 12)
         .frame(height: FloatingUI.SIZE)
-        .background(RoundedRectangle(cornerRadius: 14).fill(.white).shadow(color: .black.opacity(0.35), radius: 8, y: 3))
+        .background(RoundedRectangle(cornerRadius: 14).fill(BubbleColor.clodex).overlay(RoundedRectangle(cornerRadius: 14).stroke(BubbleColor.edge))
+            .shadow(color: .black.opacity(0.35), radius: 8, y: 3))
         .padding(.vertical, 10)
         .fixedSize(horizontal: true, vertical: false)
         .environment(\.colorScheme, .light)
@@ -594,7 +640,8 @@ struct BubbleView: View {
         }
         .padding(.horizontal, 12)
         .frame(height: FloatingUI.SIZE)
-        .background(RoundedRectangle(cornerRadius: 14).fill(talk.state == .speaking ? Color(red: 0.93, green: 0.94, blue: 1) : .white)
+        .background(RoundedRectangle(cornerRadius: 14).fill(talk.state == .speaking ? BubbleColor.speaking : BubbleColor.clodex)
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(BubbleColor.edge))
             .shadow(color: .black.opacity(0.35), radius: 8, y: 3))
         .padding(.vertical, 10)
         .fixedSize(horizontal: true, vertical: false)
@@ -642,8 +689,9 @@ struct DraftEditor: NSViewRepresentable {
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         guard let text = scroll.documentView as? NSTextView, text.string != talk.pending else { return }
         text.string = talk.pending
-        if let c = talk.cursor, text.window?.firstResponder === text {
-            text.setSelectedRange(NSRange(location: min(c, (talk.pending as NSString).length), length: 0))
+        if let r = talk.selection, text.window?.firstResponder === text {
+            let length = (talk.pending as NSString).length
+            text.setSelectedRange(NSRange(location: min(r.location, length), length: min(r.length, length - min(r.location, length))))
         } else {
             text.scrollToEndOfDocument(nil)
         }
@@ -655,13 +703,13 @@ struct DraftEditor: NSViewRepresentable {
         func textDidChange(_ note: Notification) {
             guard let text = note.object as? NSTextView else { return }
             talk.pending = text.string
-            talk.cursor = text.selectedRange().location
+            talk.selection = text.selectedRange()
         }
         func textViewDidChangeSelection(_ note: Notification) {
             guard let text = note.object as? NSTextView, text.window?.firstResponder === text else { return }
-            talk.cursor = text.selectedRange().location
+            talk.selection = text.selectedRange()
         }
-        func textDidEndEditing(_ note: Notification) { talk.cursor = nil }
+        func textDidEndEditing(_ note: Notification) { talk.selection = nil }
         // Return sends, as Send does; Shift-Return makes a new line
         func textView(_ text: NSTextView, doCommandBy selector: Selector) -> Bool {
             if selector == #selector(NSResponder.insertNewline(_:)) && !NSEvent.modifierFlags.contains(.shift) {
@@ -714,7 +762,7 @@ struct HistoryView: View {
                         .padding(.horizontal, m.who == .tool ? 9 : 12).padding(.vertical, m.who == .tool ? 3 : 8)
                         .foregroundStyle(m.who == .me ? .white : (m.who == .tool ? Color(white: 0.9) : .black))
                         .background(RoundedRectangle(cornerRadius: m.who == .tool ? 10 : 14)
-                            .fill(m.who == .me ? Color.indigo : (m.who == .tool ? Color.black.opacity(0.55) : .white)))
+                            .fill(m.who == .me ? Color.indigo : (m.who == .tool ? Color.black.opacity(0.55) : BubbleColor.clodex)))
                         .textSelection(.enabled)
                     if m.who != .me { Spacer(minLength: 40) }
                 }
@@ -733,6 +781,7 @@ struct MenuBubble: View {
     let symbol: String
     let title: String
     let size: CGFloat
+    var onHover: (Bool) -> Void = { _ in }
     let action: () -> Void
     @State private var shown = false
     @State private var hover = false
@@ -746,11 +795,11 @@ struct MenuBubble: View {
                 .shadow(color: .black.opacity(0.3), radius: 4, y: 2)
         }
         .buttonStyle(.plain)
-        .help(title)
+        .accessibilityLabel(title)
         .scaleEffect(shown ? 1 : 0.3)
         .opacity(shown ? 1 : 0)
         .onAppear { withAnimation(.easeOut(duration: 0.2)) { shown = true } }
-        .onHover { hover = $0 }
+        .onHover { hover = $0; onHover($0) }
         .padding(12)
     }
 }
@@ -769,6 +818,21 @@ struct HintView: View {
         .background(RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.75)))
         .padding(4)
         .fixedSize()
+    }
+}
+
+/// A menu bubble's tooltip, in the hint's dress.
+struct TipView: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 11.5))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 9).padding(.vertical, 5)
+            .background(RoundedRectangle(cornerRadius: 7).fill(Color.black.opacity(0.75)))
+            .padding(3)
+            .fixedSize()
     }
 }
 
