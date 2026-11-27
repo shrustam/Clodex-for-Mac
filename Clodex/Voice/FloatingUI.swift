@@ -236,7 +236,6 @@ final class FloatingUI {
     private func openMenu() {
         let items: [(String, String, () -> Void)] = [
             ("gearshape.fill", "Settings", { Delegate.showMain() }),
-            ("plus.bubble.fill", "New conversation", { Conversation.shared.newConversation() }),
         ]
         for (symbol, title, action) in items {
             let side = Self.MENU_SIZE + 24   // room for the shadow
@@ -1048,6 +1047,8 @@ final class HistoryPin: ObservableObject {
 struct HistoryView: View {
     @EnvironmentObject var talk: Conversation
     @ObservedObject private var pin = HistoryPin.shared
+    @State private var hover = false
+    @State private var hoverLink = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -1074,22 +1075,29 @@ struct HistoryView: View {
             }
         }
         .padding(8)
-        .padding(.top, 22)   // room for the pin
+        .padding(.top, 20)   // room for the pin link
         .frame(width: 400)
         .fixedSize(horizontal: false, vertical: true)
-        // owner 28.11.2026: pin or unpin the dialog at its top right (the menu's item is gone)
+        // owner 28.11.2026 (variant B): a quiet link over the dialog's top right, while the pointer is on the dialog
         .overlay(alignment: .topTrailing) {
-            Button { FloatingUI.shared.toggleHistoryPin() } label: {
-                Image(systemName: pin.pinned ? "pin.slash.fill" : "pin.fill")
-                    .font(.system(size: 10, weight: .semibold)).foregroundStyle(.white)
-                    .frame(width: 22, height: 22)
-                    .background(Circle().fill(Color.black.opacity(0.55)))
-                    .overlay(Circle().stroke(Color.white.opacity(0.35), lineWidth: 0.5))
+            if hover || !pin.pinned {
+                Button { FloatingUI.shared.toggleHistoryPin() } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: pin.pinned ? "pin.slash" : "pin").font(.system(size: 10, weight: .medium))
+                        Text(pin.pinned ? "Unpin" : "Keep shown").font(.system(size: 11, weight: .medium))
+                    }
+                    .foregroundStyle(Color.white.opacity(hoverLink ? 1 : 0.8))
+                    .shadow(color: .black.opacity(0.6), radius: 2)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .onHover { hoverLink = $0 }
+                .help(pin.pinned ? "Show the conversation only from the menu" : "Keep the conversation shown")
+                .padding(.trailing, 10).padding(.top, 4)
+                .transition(.opacity)
             }
-            .buttonStyle(.plain)
-            .help(pin.pinned ? "Unpin: show the conversation only from the menu" : "Pin: keep the conversation shown")
-            .padding(.trailing, 8)
         }
+        .onHover { h in withAnimation(.easeInOut(duration: 0.15)) { hover = h } }
         .environment(\.colorScheme, .light)
     }
 }
