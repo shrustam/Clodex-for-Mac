@@ -19,6 +19,7 @@ enum Cli {
         if let id = value("--download") { exit(download(id)) }
         if let path = value("--snapshot") { exit(snapshot(path)) }
         if let path = value("--converse") { exit(converse(path)) }
+        if let i = args.firstIndex(of: "--say-to-file"), i + 2 < args.count { exit(sayToFile(args[i + 1], args[i + 2])) }
         if let i = args.firstIndex(of: "--message"), i + 2 < args.count {
             Inbox.send(from: args[i + 1], text: args[i + 2]); say("sent to the running Clodex"); exit(0)
         }
@@ -108,6 +109,31 @@ enum Cli {
                 return Date().timeIntervalSince(lastAt) > 8
             }
             say("stop words: \(StopWords.words.joined(separator: "; ")) · pending at the end: «\(talk.pending)»")
+            return 0
+        } catch { say("failed: \(error)"); return 1 }
+    }
+
+    /// Clodex's voice into a WAV file, silently (the voice, its pronunciation pack and RUAccent download first).
+    private static func sayToFile(_ text: String, _ path: String) -> Int32 {
+        let voice = Speaker.shared
+        if !voice.ready {
+            voice.prepare()
+            var last = ""
+            wait(3600) {
+                if voice.status != last { say(voice.status.isEmpty ? "ready" : voice.status); last = voice.status }
+                return voice.ready
+            }
+        }
+        guard voice.ready, let pack = voice.chosen.flatMap({ VoiceStore.find($0.id) }) else { say("the voice is not ready: \(voice.status)"); return 1 }
+        do {
+            var started = Date()
+            let piper = try PiperVoice.load(dir: VoiceStore.dir(pack))
+            say("voice \(pack.id) loaded in \(Int(Date().timeIntervalSince(started) * 1000)) ms · memory \(Memory.residentMB()) MB")
+            started = Date()
+            let wav = piper.render(text)
+            try wav.write(to: URL(fileURLWithPath: path))
+            let seconds = Double(wav.count - 44) / 2 / Double(piper.sampleRate)
+            say("\(String(format: "%.1f", seconds)) s of speech in \(Int(Date().timeIntervalSince(started) * 1000)) ms → \(path)")
             return 0
         } catch { say("failed: \(error)"); return 1 }
     }

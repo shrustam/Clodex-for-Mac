@@ -1,0 +1,453 @@
+{
+ "format": 1,
+ "voices": [
+  {
+   "format": 1,
+   "id": "piper-en-kristin",
+   "name": "Kristin",
+   "language": "en",
+   "region": "US",
+   "quality": "medium",
+   "license": "Public domain",
+   "attribution": "Piper voice kristin by Bryce Beattie, trained from scratch on LibriVox recordings (public domain).",
+   "type": "vits",
+   "files": [
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/kristin/medium/en_US-kristin-medium.onnx",
+     "sha256": "5849957f929cbf720c258f8458692d6103fff2f0e3d3b19c8259474bb06a18d4",
+     "size": 63531379
+    },
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/kristin/medium/en_US-kristin-medium.onnx.json",
+     "sha256": "5681426d4aead22195de70531eeeeddb46493cfaffc5764b2ea3db73428b651c",
+     "size": 4968
+    }
+   ],
+   "sample": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/kristin/medium/samples/speaker_0.mp3",
+    "sha256": "1dae7f1de1230ee75c89225af7a4dad4adb37097ae57c0e3ea8a812cab77f1e8",
+    "size": 98782
+   }
+  },
+  {
+   "format": 1,
+   "id": "piper-en-john",
+   "name": "John",
+   "language": "en",
+   "region": "US",
+   "quality": "medium",
+   "license": "Public domain",
+   "attribution": "Piper voice john by Bryce Beattie on LibriVox recordings (public domain), finetuned from kristin.",
+   "type": "vits",
+   "files": [
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/john/medium/en_US-john-medium.onnx",
+     "sha256": "789c6c875726e627ddee93d51d8727859abe9c091c3d141591f4b83c2072e988",
+     "size": 63531379
+    },
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/john/medium/en_US-john-medium.onnx.json",
+     "sha256": "af60f177b6b550f3d7a302720c0fb89e7f94a82b5dca464775ef63b1c69ba09a",
+     "size": 4965
+    }
+   ],
+   "sample": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/john/medium/samples/speaker_0.mp3",
+    "sha256": "5e81ac34067678c46888a052cf4b2a5aa973f20aa0b012b9f3aa242a11969ecf",
+    "size": 97118
+   }
+  },
+  {
+   "format": 1,
+   "id": "piper-en-norman",
+   "name": "Norman",
+   "language": "en",
+   "region": "US",
+   "quality": "medium",
+   "license": "Public domain",
+   "attribution": "Piper voice norman by Bryce Beattie, trained from scratch on LibriVox recordings (public domain).",
+   "type": "vits",
+   "files": [
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/norman/medium/en_US-norman-medium.onnx",
+     "sha256": "b9739443232a80a59c7d18810dd856899bf16a7964725f5ab81ea49b1351cb71",
+     "size": 63531379
+    },
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/norman/medium/en_US-norman-medium.onnx.json",
+     "sha256": "6c2db7f558a4a8deb9fe822583c1c5105f6c4e834dd0f9de8ad17a888ee9fe1d",
+     "size": 4968
+    }
+   ],
+   "sample": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/norman/medium/samples/speaker_0.mp3",
+    "sha256": "6875560f2e23e73733ecf7a992fbde6056e0a9589d0edac483e4ddd9f20b7ec9",
+    "size": 91296
+   }
+  },
+  {
+   "format": 1,
+   "id": "piper-en-ljspeech",
+   "name": "LJSpeech",
+   "language": "en",
+   "region": "US",
+   "quality": "medium",
+   "license": "Public domain",
+   "attribution": "Piper voice ljspeech by Bryce Beattie, trained from scratch on the LJ Speech dataset (public domain).",
+   "type": "vits",
+   "files": [
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/ljspeech/medium/en_US-ljspeech-medium.onnx",
+     "sha256": "6f52a751e2349abe7a76735eb09dc1875298c77ea2342ffd2fef79ff81b87f22",
+     "size": 63531379
+    },
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/ljspeech/medium/en_US-ljspeech-medium.onnx.json",
+     "sha256": "141d612cc0a95ed7efc1ca936b845c2364967f2e9217c5dbfcf69fc4d6c65860",
+     "size": 4972
+    }
+   ],
+   "sample": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/ljspeech/medium/samples/speaker_0.mp3",
+    "sha256": "082d5adf95158748ace6f08cd013bafad6a01e3a457e9e5c06f92e3732824db5",
+    "size": 103447
+   }
+  },
+  {
+   "format": 1,
+   "id": "piper-en-hifi-tts-92",
+   "name": "Hi-Fi TTS 92",
+   "language": "en",
+   "region": "US",
+   "quality": "medium",
+   "license": "CC-BY-4.0",
+   "attribution": "Piper voice hifi_tts_92: the voice of Cori Samuel (LibriVox), Hi-Fi Multi-Speaker English TTS Dataset by NVIDIA Corporation (reader 92), CC BY 4.0.",
+   "type": "vits",
+   "files": [
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/hifi_tts_92/medium/en_US-hifi_tts_92-medium.onnx",
+     "sha256": "14d19c09e5b08c9416ef856fd669118f91813b0772714e3d989adbd70f05ff91",
+     "size": 63221984
+    },
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/hifi_tts_92/medium/en_US-hifi_tts_92-medium.onnx.json",
+     "sha256": "e593b75cb2795f02e3094831754746d1a9a5abfeb1f05f948c8d1753874e288b",
+     "size": 6409
+    }
+   ],
+   "sample": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/hifi_tts_92/medium/samples/speaker_0.mp3",
+    "sha256": "8f573cf3a7c242c709793bf6728cfbb82e395cd26a6b2297d070c42fe96f7a62",
+    "size": 91137
+   }
+  },
+  {
+   "format": 1,
+   "id": "piper-en-kathleen",
+   "name": "Kathleen",
+   "language": "en",
+   "region": "US",
+   "quality": "medium",
+   "license": "CC-BY-4.0",
+   "attribution": "Piper voice kathleen: dataset OHF-Voice voice-datasets (CC0), finetuned from the Hi-Fi TTS base model hifi_tts_92 (CC BY 4.0, Hi-Fi Multi-Speaker English TTS Dataset by NVIDIA Corporation).",
+   "type": "vits",
+   "files": [
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/kathleen/medium/en_US-kathleen-medium.onnx",
+     "sha256": "173115e17ff8efb7aa895a4957fb0bccf7c6d9048d82f8c5821902a68f959cc3",
+     "size": 63221984
+    },
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/kathleen/medium/en_US-kathleen-medium.onnx.json",
+     "sha256": "9cb87b28715abfe6d73a70df52283fe29849950ecce74d2c36556db91d93c124",
+     "size": 6285
+    }
+   ],
+   "sample": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/kathleen/medium/samples/speaker_0.mp3",
+    "sha256": "37a191e1b432c7b45ccb3d8c9d3936791eb8f737de0a4f8ba75d35d604ac9efc",
+    "size": 83117
+   }
+  },
+  {
+   "format": 1,
+   "id": "piper-en-joe",
+   "name": "Joe",
+   "language": "en",
+   "region": "US",
+   "quality": "medium",
+   "license": "CC0-1.0",
+   "attribution": "Piper voice joe: dataset OHF-Voice voice-datasets (CC0), finetuned from the base model rdh (CC0).",
+   "type": "vits",
+   "files": [
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/joe/medium/en_US-joe-medium.onnx",
+     "sha256": "abf4b998e34045cbd00eaf050de2de620f81ded6eb8b85a24b022a1c2b3f08d2",
+     "size": 63221984
+    },
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/joe/medium/en_US-joe-medium.onnx.json",
+     "sha256": "9b91a652090ffa8a49e36569afa9acc8ead2b3a22a950e8e6ca11914f3e85d56",
+     "size": 6284
+    }
+   ],
+   "sample": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/joe/medium/samples/speaker_0.mp3",
+    "sha256": "36cc405f042314b1656fe7eb5052cbb7ed1206bab8c695197facaab30b998c33",
+    "size": 90241
+   }
+  },
+  {
+   "format": 1,
+   "id": "piper-en-mike",
+   "name": "Mike",
+   "language": "en",
+   "region": "US",
+   "quality": "medium",
+   "license": "CC0-1.0",
+   "attribution": "Piper voice mike: dataset OHF-Voice voice-datasets (CC0), finetuned from the base model rdh (CC0).",
+   "type": "vits",
+   "files": [
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/mike/medium/en_US-mike-medium.onnx",
+     "sha256": "6876866e3dfadc7f044bc5e4fbac16c47b5a1e79eaec04e3bb0c2c6e9da8a857",
+     "size": 63221984
+    },
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/mike/medium/en_US-mike-medium.onnx.json",
+     "sha256": "8c6e040667a91624501e4b30c460ef389ad3c995164788c89dd9522151ecbc4c",
+     "size": 6282
+    }
+   ],
+   "sample": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/mike/medium/samples/speaker_0.mp3",
+    "sha256": "bb961d066c9b9726222df3fa5a043fd0ec79354f5c1d358b7c29539bc810cbca",
+    "size": 83089
+   }
+  },
+  {
+   "format": 1,
+   "id": "piper-en-sam",
+   "name": "Sam",
+   "language": "en",
+   "region": "US",
+   "quality": "medium",
+   "license": "Apache-2.0",
+   "attribution": "Piper voice sam: Sam, the non-binary voice dataset by Accenture (Apache-2.0), finetuned from the base model rdh (CC0).",
+   "type": "vits",
+   "files": [
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/sam/medium/en_US-sam-medium.onnx",
+     "sha256": "c89f55564302e0d0e7e5baa0f45ab21d932018a334cfe6622abe46cc5713ac00",
+     "size": 63221984
+    },
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/sam/medium/en_US-sam-medium.onnx.json",
+     "sha256": "d46b4a474fbb49e74818f90c1439d453e5203e0306ef6ed6d17319bc03b89cac",
+     "size": 6325
+    }
+   ],
+   "sample": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/sam/medium/samples/speaker_0.mp3",
+    "sha256": "3e9966fa9b8dded57281f0b4bcce5fe1d9fbe53fc80834a92ffbad7e8bf0c7c4",
+    "size": 101316
+   }
+  },
+  {
+   "format": 1,
+   "id": "piper-en-libritts",
+   "name": "LibriTTS",
+   "language": "en",
+   "region": "US",
+   "quality": "high",
+   "license": "CC-BY-4.0",
+   "attribution": "Piper voice libritts (speaker 0 of 904), trained from scratch on LibriTTS train-clean-360 by Zen et al. (Google), CC BY 4.0.",
+   "type": "vits",
+   "files": [
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/libritts/high/en_US-libritts-high.onnx",
+     "sha256": "9127a559e11603f10b366d1a20ac7426826081dbc521de4c2420c57728d73f0f",
+     "size": 136673811
+    },
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/libritts/high/en_US-libritts-high.onnx.json",
+     "sha256": "2efdc6d7f954588b8180132cbd9b8001933fdd00932c92bc92fd0d2028a9eb3d",
+     "size": 20163
+    }
+   ],
+   "sample": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/libritts/high/samples/speaker_0.mp3",
+    "sha256": "fa31ed4050f4e50c62f5b4d9903d8c97ffd20fd339259097c246b13b7dc42e16",
+    "size": 86784
+   }
+  },
+  {
+   "format": 1,
+   "id": "piper-en-cori",
+   "name": "Cori",
+   "language": "en",
+   "region": "GB",
+   "quality": "medium",
+   "license": "CC-BY-4.0",
+   "attribution": "Piper voice cori: the voice of Cori Samuel (LibriVox), finetuned from the Hi-Fi TTS base model hifi_tts_92 (CC BY 4.0, Hi-Fi Multi-Speaker English TTS Dataset by NVIDIA Corporation).",
+   "type": "vits",
+   "files": [
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_GB/cori/medium/en_GB-cori-medium.onnx",
+     "sha256": "2e0a55e140de672aa19b182602b407607bd2e6c35fc6020c0b1516053c02e995",
+     "size": 63221984
+    },
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_GB/cori/medium/en_GB-cori-medium.onnx.json",
+     "sha256": "7204f5ead17759278419129290e51ebb414f09f7ac6cd0e567532592956bbbac",
+     "size": 6354
+    }
+   ],
+   "sample": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_GB/cori/medium/samples/speaker_0.mp3",
+    "sha256": "a6aaad8f95bedab7128b47ecf64c37090758c05f6c965bd3c58db40d8565d720",
+    "size": 98887
+   }
+  },
+  {
+   "format": 1,
+   "id": "piper-en-alba",
+   "name": "Alba",
+   "language": "en",
+   "region": "GB",
+   "quality": "medium",
+   "license": "CC-BY-4.0",
+   "attribution": "Piper voice alba: Scottish English dataset by the University of Edinburgh (CC BY 4.0), finetuned from the Hi-Fi TTS base model hifi_tts_92 (CC BY 4.0, Hi-Fi Multi-Speaker English TTS Dataset by NVIDIA Corporation).",
+   "type": "vits",
+   "files": [
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_GB/alba/medium/en_GB-alba-medium.onnx",
+     "sha256": "1f9da809b6da1ef4190bb5dd6cce4f4af803274539e9cf9e0693085150bac3d7",
+     "size": 63221984
+    },
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_GB/alba/medium/en_GB-alba-medium.onnx.json",
+     "sha256": "ed4b1f015a8aae5eb26d4bdeed7b712c660f5698a0dd954aa6df9c8be60b900b",
+     "size": 6295
+    }
+   ],
+   "sample": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_GB/alba/medium/samples/speaker_0.mp3",
+    "sha256": "971cc5c4f8d44544224ea62595d0aec5f5e0cb1fe200cce432b27840b7a9f7f3",
+    "size": 91550
+   }
+  },
+  {
+   "format": 1,
+   "id": "piper-en-aru",
+   "name": "ARU",
+   "language": "en",
+   "region": "GB",
+   "quality": "medium",
+   "license": "CC-BY-4.0",
+   "attribution": "Piper voice aru (speaker 0 of 12): ARU speech corpus by the University of Liverpool (CC BY 4.0), finetuned from the Hi-Fi TTS base model hifi_tts_92 (CC BY 4.0, Hi-Fi Multi-Speaker English TTS Dataset by NVIDIA Corporation).",
+   "type": "vits",
+   "files": [
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_GB/aru/medium/en_GB-aru-medium.onnx",
+     "sha256": "cbdeeec713222dc17fb8f52212b62b30b8ddbaa521a6781022ed86a4a136e5bc",
+     "size": 76774323
+    },
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_GB/aru/medium/en_GB-aru-medium.onnx.json",
+     "sha256": "3575c270d9bc0f8b3fe4e9a0190eef03492a4f35d4dffe5f1cbd0de258b6f3c8",
+     "size": 6385
+    }
+   ],
+   "sample": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_GB/aru/medium/samples/speaker_0.mp3",
+    "sha256": "4216532f37a58a14559628b85f4c8f3e949a7de45de691d0248f5ec90f9fe160",
+    "size": 96504
+   }
+  },
+  {
+   "format": 1,
+   "id": "piper-en-vctk",
+   "name": "VCTK",
+   "language": "en",
+   "region": "GB",
+   "quality": "medium",
+   "license": "CC-BY-4.0",
+   "attribution": "Piper voice vctk (speaker 0 of 109): CSTR VCTK Corpus 0.92 by the University of Edinburgh (CC BY 4.0), finetuned from the Hi-Fi TTS base model hifi_tts_92 (CC BY 4.0, Hi-Fi Multi-Speaker English TTS Dataset by NVIDIA Corporation).",
+   "type": "vits",
+   "files": [
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_GB/vctk/medium/en_GB-vctk-medium.onnx",
+     "sha256": "fc3d92d266b1a6c03af2a38215e0eee430ca7fb360f641d7c3dcb17c7670c0f3",
+     "size": 76972979
+    },
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_GB/vctk/medium/en_GB-vctk-medium.onnx.json",
+     "sha256": "8cc5a7678bf893c35cb6fde5d0812fb7e2b63e1eef54db250afd525277471f2d",
+     "size": 8061
+    }
+   ],
+   "sample": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_GB/vctk/medium/samples/speaker_0.mp3",
+    "sha256": "3456f78f344dc2096086208b96584cf33cfb4e90ae28fc01ed49fdc302d2e83c",
+    "size": 66062
+   }
+  },
+  {
+   "format": 1,
+   "id": "piper-ru-denis",
+   "name": "Denis",
+   "language": "ru",
+   "region": "RU",
+   "quality": "medium",
+   "license": "CC0-1.0",
+   "attribution": "Piper voice denis: dataset OHF-Voice voice-datasets (CC0), finetuned from the base model rdh (CC0).",
+   "type": "vits",
+   "files": [
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/ru/ru_RU/denis/medium/ru_RU-denis-medium.onnx",
+     "sha256": "879bc365cb14d1380e3f5ed6044162ccf54c99f6161871569b7f830aec3ce841",
+     "size": 63221984
+    },
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/ru/ru_RU/denis/medium/ru_RU-denis-medium.onnx.json",
+     "sha256": "5891b94580ae739a8cdc5d17591db6800333f85164d13599aca893883d99b9eb",
+     "size": 6196
+    }
+   ],
+   "sample": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/ru/ru_RU/denis/medium/samples/speaker_0.mp3",
+    "sha256": "e41b492e408aa93958b19f6cbbdd28c5ae592f40861ba8d97d0d6e30432d5095",
+    "size": 75250
+   }
+  },
+  {
+   "format": 1,
+   "id": "piper-ru-dmitri",
+   "name": "Dmitri",
+   "language": "ru",
+   "region": "RU",
+   "quality": "medium",
+   "license": "CC-BY-4.0",
+   "attribution": "Piper voice dmitri: dataset OHF-Voice voice-datasets (CC0), finetuned from the Hi-Fi TTS base model hifi_tts_92 (CC BY 4.0, Hi-Fi Multi-Speaker English TTS Dataset by NVIDIA Corporation).",
+   "type": "vits",
+   "files": [
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/ru/ru_RU/dmitri/medium/ru_RU-dmitri-medium.onnx",
+     "sha256": "9ed9941bac7373f2ec1be36627e0e71a349a59ca5522d4363fd50701db05193a",
+     "size": 63221984
+    },
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/ru/ru_RU/dmitri/medium/ru_RU-dmitri-medium.onnx.json",
+     "sha256": "c3741c9c1558fc38e902fd80d39155c32a7d019d7d17e3a43eac66b7bd3fbe09",
+     "size": 6197
+    }
+   ],
+   "sample": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/ru/ru_RU/dmitri/medium/samples/speaker_0.mp3",
+    "sha256": "9b1c2f9a61b7fe8ab4abce0afb4e80b0f3d8b05b3a0bd05956f775f3713bb7a9",
+    "size": 69781
+   }
+  }
+ ]
+}
