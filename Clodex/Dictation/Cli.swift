@@ -19,6 +19,20 @@ enum Cli {
         if let id = value("--download") { exit(download(id)) }
         if let path = value("--snapshot") { exit(snapshot(path)) }
         if let path = value("--converse") { exit(converse(path)) }
+        if let link = value("--add-voice") {
+            var finished = false, got: VoicePack?
+            ModelDownloads.shared.voice(link: link) { got = $0; finished = true }
+            wait(3600) { finished }
+            guard let got else { say("not added: \(ModelDownloads.shared.progress[ModelDownloads.VOICE_LINK]?.text ?? "")"); exit(1) }
+            say("added \(got.id) (\(got.name), \(got.language)) → \(VoiceStore.dir(got).path)")
+            var left = PiperVoice.languageFilesMissing(got.language)
+            if !left.isEmpty {
+                PiperVoice.downloadLanguageFiles(got.language)
+                wait(3600) { left = PiperVoice.languageFilesMissing(got.language); return left.isEmpty }
+            }
+            say(left.isEmpty ? "language files ready" : "still missing: \(left.joined(separator: ", "))")
+            exit(0)
+        }
         if let text = value("--send-executor") {
             guard let s = Executors.chosen else { say("no agent session chosen"); exit(2) }
             do { try Executors.send(text, to: s); say("sent to \(s.title)") } catch { say("not sent: \(error)"); exit(1) }
