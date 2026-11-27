@@ -537,7 +537,7 @@ final class Conversation: ObservableObject {
         // the user talks over Clodex (possible with the echo cancelled): he stops at once; two words, not a noise, and
         // not his own words coming back (28.11.2026: the canceller let «Теперь вижу» of his answer's start through, and
         // it stopped him)
-        if Speaker.shared.speaking && Speaker.shared.echoCancelled && text.split(separator: " ").count >= 2 && !echo(text) {
+        if Speaker.shared.speaking && Speaker.shared.echoCancelled && settled && text.split(separator: " ").count >= 2 && !echo(text) {
             Log.info("conversation", "talked over", ["chars": text.count])
             Speaker.shared.stop()
             if state == .speaking { state = .listening }
@@ -564,6 +564,10 @@ final class Conversation: ObservableObject {
     }
 
     /// A whole phrase (the main thread): added to what is pending; a stop word at its end sends it.
+    /// Talking over him counts from 1.2 s into his speech: its first moments come back loudest while the echo canceller
+    /// adapts (28.11.2026: a 2-character scrap 1 s after his first sound stopped him).
+    private var settled: Bool { Date().timeIntervalSince(Speaker.shared.soundAt) > 1.2 }
+
     /// When Clodex last spoke (an answer's words heard right after it ended are its echo too).
     private var spokeAt = Date.distantPast
 
@@ -575,19 +579,20 @@ final class Conversation: ObservableObject {
                 .components(separatedBy: CharacterSet.letters.union(.decimalDigits).inverted).filter { !$0.isEmpty }
         }
         let said = Set(words(reply)), heard = words(text)
-        return !heard.isEmpty && heard.allSatisfy { said.contains($0) }
+        // a word of his, or a piece of one («ис» of «Исполнитель»: 28.11.2026 such a scrap stopped him)
+        return !heard.isEmpty && heard.allSatisfy { w in said.contains(w) || said.contains { $0.hasPrefix(w) || w.hasPrefix($0) } }
     }
 
     private func phrase(_ text: String) {
         guard active else { return }
-        if echo(text) {
+        if echo(text) || (Speaker.shared.speaking && !settled && text.count <= 3) {   // a scrap at his speech's start too
             partial = ""
             Log.info("conversation", "echo dropped", ["chars": text.count])
             return
         }
         // a whole phrase said over Clodex stops him too (28.11.2026: «Да, передай» said again and again ended before
         // a partial result came, so only the partials' check never fired); his own words were dropped just above
-        if Speaker.shared.speaking && Speaker.shared.echoCancelled {
+        if Speaker.shared.speaking && Speaker.shared.echoCancelled && settled {
             Log.info("conversation", "talked over", ["chars": text.count, "by": "phrase"])
             Speaker.shared.stop()
             if state == .speaking { state = .listening }

@@ -14,6 +14,8 @@ final class Speaker: ObservableObject {
 
     @Published private(set) var status = ""
     @Published private(set) var speaking = false
+    /// When the current speech's first sound played: its first moments come back loudest before the canceller adapts.
+    private(set) var soundAt = Date.distantPast
 
     private let work = DispatchQueue(label: "clodex.voice", qos: .userInitiated)
     private var voice: PiperVoice?
@@ -286,7 +288,7 @@ final class Speaker: ObservableObject {
                 self.ended(g)
             }
         }
-        if !player.isPlaying { player.play() }
+        if !player.isPlaying { player.play(); soundAt = Date() }
     }
 
     private func ended(_ g: Int) {
