@@ -25,6 +25,8 @@ final class FloatingUI {
     private var conversationHost: NSHostingView<AnyView>?
     private var menu: [NSPanel] = []
     private var menuClose: DispatchWorkItem?
+    private var menuIds: [String] = []
+    private var flipX = false, flipY = false
     private var watching: Set<AnyCancellable> = []
     private(set) var showsHistory = true   // during a conversation: shown unless hidden by the menu
     private var historyOpen = false         // outside one: shown when the menu opens it (owner 27.11.2026)
@@ -78,8 +80,13 @@ final class FloatingUI {
         view.onMoved = { [weak self] in
             guard let self, let frame = self.button?.frame else { return }
             UserDefaults.standard.set(NSStringFromPoint(frame.origin), forKey: Self.ORIGIN)
-            self.closeMenu()
             self.layout()
+        }
+        view.onDrag = { [weak self] in
+            self?.placeMenu()
+            self?.layout()
+            // a menu being moved stays open: its five seconds start again
+            if let self, !self.menu.isEmpty { self.armMenuClose() }
         }
         p.contentView = view
         let saved = UserDefaults.standard.string(forKey: Self.ORIGIN).map(NSPointFromString)
@@ -163,20 +170,28 @@ final class FloatingUI {
                  self.layout()
              }),
         ]
-        for (symbol, title, size, dx, dy, action) in items {
+        _ = c
+        let ids = ["settings", "dialog"]
+        for (i, (symbol, title, _, _, _, action)) in items.enumerated() {
+            let size = CGFloat(MenuLayout.size(ids[i]))
             let side: CGFloat = size + 24   // room for the shadow
             let p = Self.panel(NSSize(width: side, height: side))
             let host = NSHostingView(rootView: MenuBubble(symbol: symbol, title: title, size: size) { [weak self] in
                 self?.closeMenu(); action()
             })
             p.contentView = host
-            let x = onRightHalf ? c.midX - dx : c.midX + dx
-            p.setFrameOrigin(NSPoint(x: x - side / 2, y: c.midY + dy - side / 2))
             p.orderFrontRegardless()
             menu.append(p)
+            menuIds.append(ids[i])
         }
+        placeMenu()
         layout()
-        // the assistant's menu closes by itself after five seconds
+        armMenuClose()
+    }
+
+    /// the assistant's menu closes by itself after five seconds.
+    private func armMenuClose() {
+        menuClose?.cancel()
         let item = DispatchWorkItem { [weak self] in self?.closeMenu() }
         menuClose = item
         DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: item)
@@ -217,7 +232,32 @@ final class FloatingUI {
         menuClose?.cancel()
         menu.forEach { $0.orderOut(nil) }
         menu = []
+        menuIds = []
         layout()
+    }
+
+    /// The bubbles around the button by the assistant's and the phone app's MenuLayout (shared): each keeps its direction from the
+    /// button, the fan mirrored towards the screen's middle (right half: to the left; upper half: downwards, with a
+    /// dead band so it does not flap while dragging), pushed clear of the button and each other, turned 15°–45°
+    /// towards the middle when it would leave the screen. Called on opening and on every step of a drag (owner
+    /// 27.11.2026: the bubbles move with the button and rearrange by its place).
+    private func placeMenu() {
+        guard let c = circle, !menu.isEmpty, let screen = button?.screen ?? NSScreen.main else { return }
+        let area = screen.visibleFrame, top = screen.frame.maxY
+        let centre = (x: Double(c.midX), y: Double(top - c.midY))   // MenuLayout: y down
+        let band = MenuLayout.FLIP_BAND
+        let midX = Double(area.midX), midY = Double(top - area.midY)
+        if centre.x > midX + band { flipX = true } else if centre.x < midX - band { flipX = false }
+        if centre.y < midY - band { flipY = true } else if centre.y > midY + band { flipY = false }
+        let bubbles = menuIds.map { (id: $0, size: MenuLayout.size($0)) }
+        let at = MenuLayout.place(bubbles, centre: centre, buttonSize: Double(Self.SIZE),
+                                  area: (Double(area.minX), Double(top - area.maxY), Double(area.maxX), Double(top - area.minY)),
+                                  flipX: flipX, flipY: flipY)
+        for (i, id) in menuIds.enumerated() {
+            guard let p = at[id] else { continue }
+            let side = menu[i].frame.width
+            menu[i].setFrameOrigin(NSPoint(x: CGFloat(p.x) - side / 2, y: top - CGFloat(p.y) - side / 2))
+        }
     }
 }
 
@@ -228,6 +268,7 @@ final class ButtonView: NSView {
     var onClose: (() -> Void)?
     var onMoved: (() -> Void)?
     var onHover: ((Bool) -> Void)?
+    var onDrag: (() -> Void)?
     private var active = false
     private var conversationState = Conversation.State.listening
     private let halo = CALayer()
@@ -437,6 +478,7 @@ final class ButtonView: NSView {
         moved = true
         window.setFrameOrigin(NSPoint(x: window.frame.minX + dx, y: window.frame.minY + dy))
         downAt = now
+        onDrag?()
     }
 
     override func mouseUp(with event: NSEvent) {
