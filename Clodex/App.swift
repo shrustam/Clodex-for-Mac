@@ -75,6 +75,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
         Updater.shared.start()
         Uninstall.watchTrash()
         HookInstaller.sync()
+        KeyboardSwitch.shared.apply()
         Dictation.shared.apply()
         AppLog.write("launched, open window: \(Self.openOnLaunch)")
         if Self.openOnLaunch {
@@ -143,6 +144,7 @@ struct MainView: View {
             GeneralView().tabItem { Label("General", systemImage: "gearshape") }
             DictationView().tabItem { Label("Speech", systemImage: "mic") }
             CorrectorView().tabItem { Label("Corrector", systemImage: "wand.and.stars") }
+            KeyboardView().tabItem { Label("Keyboard", systemImage: "keyboard") }
             ExecutorsView().tabItem { Label("Executors", systemImage: "person.2") }
             ForEach(Array(Extensions.tabs.enumerated()), id: \.offset) { _, tab in
                 tab.view.tabItem { Label(tab.title, systemImage: tab.systemImage) }

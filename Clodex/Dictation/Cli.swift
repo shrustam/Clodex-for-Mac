@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import AVFoundation
 import Foundation
 import SwiftUI
@@ -9,6 +10,7 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --snapshot dictation.png     the Dictation tab drawn off screen
 ///   Clodex.app/Contents/MacOS/Clodex --session-start-hook claude|codex   the agents' SessionStart hook (ExecutorMap)
 ///   Clodex.app/Contents/MacOS/Clodex --send-to <session id> "task"       a task into that Claude chat or Codex thread
+///   Clodex.app/Contents/MacOS/Clodex --keyboard-test     the double/triple Shift's gesture rules and layout mirror
 /// --transcribe prints the phrases Silero VAD + the model hear in the file (OnnxSpeech, as the dictation), the load and recognition
 /// times and the memory; --whole also the model on the whole file at once.
 enum Cli {
@@ -19,6 +21,15 @@ enum Cli {
             return args[i + 1]
         }
         if let agent = value(HookInstaller.FLAG) { exit(ExecutorMap.runHook(agent: agent)) }
+        if args.contains("--keyboard-test") {
+            // the double and triple Shift without keys pressed: the gesture rules and the layout mirror
+            let failed = ShiftGesture.selfTest() + Layouts.selfTest()
+            failed.forEach { say("FAIL \($0)") }
+            say("accessibility: \(AXIsProcessTrusted() ? "allowed" : "not allowed"), layouts: " +
+                (Layouts.pair().map { "\($0.0.name) ⇄ \($0.1.name)" } ?? "one"))
+            say(failed.isEmpty ? "keyboard: all checks passed" : "keyboard: \(failed.count) failed")
+            exit(failed.isEmpty ? 0 : 1)
+        }
         if args.contains("--sync-hooks") { HookInstaller.sync(force: true); exit(0) }
         if let i = args.firstIndex(of: "--send-to"), i + 2 < args.count {
             // an agent session hands a task to an executor (ExecutorMap): Codex has no SendMessage
