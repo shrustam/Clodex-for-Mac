@@ -122,6 +122,7 @@ final class Dictation: ObservableObject {
             return
         }
         recording = true
+        DictationBadge.show()
         Conversation.shared.dictationStarted()
         phrases = 0
         startedAt = Date()
@@ -137,6 +138,7 @@ final class Dictation: ObservableObject {
         guard recording else { return }
         Speaker.shared.stopListening("dictation")
         DictationSubtitle.hide()
+        DictationBadge.hide()
         recording = false
         quietStop?.cancel()
         // a phrase still going on ends by the pause: silence after it
@@ -417,6 +419,60 @@ enum Memory {
 
 /// The dictation's phrase being said, in a small glass bubble by the mouse pointer that follows it and takes no clicks
 /// (owner 28.11.2026: macOS's own dictation shows the words as they come; ours showed only the final phrase).
+/// The pointer while Clodex dictates (owner 28.11.2026, variant 1 with Clodex's icon): a small round app icon at the
+/// arrow's bottom right, as macOS's copy badge; the pointer itself cannot be changed over other apps' windows.
+enum DictationBadge {
+    private static var panel: NSPanel?
+    private static var follow: Timer?
+    static let SIDE: CGFloat = 20
+
+    static func show() {
+        let p = panel ?? {
+            let p = NSPanel(contentRect: NSRect(x: 0, y: 0, width: SIDE, height: SIDE), styleMask: [.borderless, .nonactivatingPanel],
+                            backing: .buffered, defer: false)
+            p.level = .popUpMenu
+            p.isOpaque = false
+            p.backgroundColor = .clear
+            p.hasShadow = true
+            p.ignoresMouseEvents = true
+            p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+            p.contentView = NSHostingView(rootView: Badge())
+            panel = p
+            return p
+        }()
+        place(p)
+        p.orderFrontRegardless()
+        follow?.invalidate()
+        follow = Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { _ in place(p) }
+    }
+
+    static func hide() {
+        follow?.invalidate()
+        follow = nil
+        panel?.orderOut(nil)
+    }
+
+    /// At the arrow's bottom right, where macOS puts its badges.
+    private static func place(_ p: NSPanel) {
+        let mouse = NSEvent.mouseLocation
+        p.setFrameOrigin(NSPoint(x: mouse.x + 9, y: mouse.y - SIDE - 14))
+    }
+
+    private struct Badge: View {
+        var body: some View {
+            ZStack {
+                Circle().fill(Color.black)
+                if let icon = NSApp.applicationIconImage {
+                    Image(nsImage: icon).resizable().scaledToFill().frame(width: SIDE + 6, height: SIDE + 6)
+                }
+            }
+            .frame(width: SIDE, height: SIDE)
+            .clipShape(Circle())
+            .overlay(Circle().stroke(BubbleColor.user, lineWidth: 1.5))
+        }
+    }
+}
+
 enum DictationSubtitle {
     private static var panel: NSPanel?
     private static var host: NSHostingView<AnyView>?
@@ -452,7 +508,7 @@ enum DictationSubtitle {
     private static func place(_ p: NSPanel) {
         let mouse = NSEvent.mouseLocation
         let area = NSScreen.screens.first { $0.frame.contains(mouse) }?.visibleFrame ?? .infinite
-        let x = min(mouse.x + 14, area.maxX - p.frame.width)
+        let x = min(mouse.x + 14 + DictationBadge.SIDE, area.maxX - p.frame.width)   // right of the badge
         let y = max(mouse.y - p.frame.height - 12, area.minY)
         p.setFrameOrigin(NSPoint(x: x, y: y))
     }
