@@ -80,7 +80,10 @@ final class FloatingUI {
             self?.hideHint()
             // owner 27.11.2026: a click while the menu is open puts the bubble back at once
             if let self, !self.menu.isEmpty { self.closeMenu(); self.showBubbleAfterMenu() }
+            let was = Conversation.shared.active
             Conversation.shared.toggle()
+            // owner 27.11.2026: the end of a conversation hides the bubble at once (the pointer is still on the button)
+            if let self, was, !Conversation.shared.active { self.hideAfterStop() }
         }
         view.onRight = { [weak self] in self?.hideHint(); self?.toggleMenu() }
         view.onHover = { [weak self] inside in
@@ -127,7 +130,10 @@ final class FloatingUI {
         guard let c = circle, Settings.shared.floatingButton else { bubble?.orderOut(nil); conversation?.orderOut(nil); return }
         // the subtitles step aside while the menu is open: its bubbles stand where the subtitles' top edge is
         let editing = bubble?.isKeyWindow ?? false
-        let bubbleVisible = (talk.active || talk.state != .listening || talk.notice != nil || peek || editing) && menu.isEmpty
+        // a start, a notice or a new answer ends the quiet after a stop
+        if talk.active || talk.notice != nil || (talk.state == .speaking && lastState != .speaking) { quiet = false }
+        lastState = talk.state
+        let bubbleVisible = (talk.active || talk.state != .listening || talk.notice != nil || peek || editing) && menu.isEmpty && !quiet
         if !bubbleVisible { bubble?.orderOut(nil) }
         // the bubble: level with the button, its height, growing sideways
         if bubbleVisible && bubble == nil {
@@ -272,7 +278,25 @@ final class FloatingUI {
     private var peek = false
     private var unpeek: DispatchWorkItem?
 
-    func buttonHover(_ inside: Bool) { hoverButton = inside; hoverChanged() }
+    /// After a stop the bubble stays hidden until the pointer leaves the button and comes back, a conversation starts,
+    /// a notice or an answer comes.
+    private var quiet = false, quietLeft = false
+    private var lastState: Conversation.State?
+
+    private func hideAfterStop() {
+        quiet = true; quietLeft = false
+        peek = false
+        unpeek?.cancel()
+        bubble?.makeFirstResponder(nil)
+        bubble?.orderOut(nil)
+        layout()
+    }
+
+    func buttonHover(_ inside: Bool) {
+        if quiet { if !inside { quietLeft = true } else if quietLeft { quiet = false } }
+        hoverButton = inside
+        hoverChanged()
+    }
     func bubbleHover(_ inside: Bool) { hoverBubble = inside; hoverChanged() }
 
     /// A menu button pressed (owner 27.11.2026): the bubble takes the menu's place at once and stays a few seconds,
