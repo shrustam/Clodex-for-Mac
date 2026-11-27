@@ -11,7 +11,7 @@ final class Brain {
     static let ROUNDS = 8
     // the context (owner 28.11.2026): past LIMIT items the older ones become a short summary at its start and the last
     // KEEP stay — rarely, so the request's start (and the subscription's cache) stays the same for many turns
-    static let LIMIT = 150, KEEP = 100
+    static let LIMIT = 150, KEEP = 50
     static let SUMMARY = "Earlier in this conversation (a summary):"
 
     private var input: [[String: Any]] = []
