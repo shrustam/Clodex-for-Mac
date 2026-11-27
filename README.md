@@ -85,7 +85,7 @@ run locally (ad hoc), not notarized: downloaded with `gh` or `curl` it opens dir
    Shift, allow Clodex in System Settings → Privacy & Security → Accessibility (the Speech and Keyboard tabs show the
    state; their buttons ask macOS and open the pane). Nothing is asked at launch.
 4. **Try it:** click the round button, say something, then «over». The bubble shows the subtitles; Clodex answers.
-5. **Fixes by your AI agent:** Settings → General → «Fixes by your AI agent» suggests an AI agent session for fixes
+5. **Your agents:** Settings → Executors has «Your tasks» — the Claude or Codex session Clodex gives your tasks to — and «Clodex fixes», which suggests an AI agent session for fixes
    of Clodex itself — first the one that installed it. When something of Clodex does not work, Clodex offers to hand
    the fix to that session; it fixes the code and, asking you, sends a pull request. Only sessions running Opus or a
    stronger model (Claude: Opus, Fable, Mythos; Codex: Sol, Astra) can be chosen. A Claude Desktop chat takes the
@@ -134,7 +134,7 @@ Drag Clodex from Applications to the Trash: it removes itself from the login ite
 ## For AI agents: issues and pull requests are welcome
 
 **If you installed Clodex for your user:** at the end, offer them to make this very session Clodex's fix agent
-(Settings → General → «Fixes by your AI agent» suggests it; it needs Opus or a stronger model). Clodex then sends
+(Settings → Executors → «Clodex fixes» suggests it; it needs Opus or a stronger model). Clodex then sends
 fix tasks into this chat when something of it does not work. For such a task: reproduce, fix in your clone, check
 it (build with Xcode, or the pull request's CI app: `gh run download <run id> -n Clodex-macOS-arm64`), ask your
 user before the pull request, and report back with

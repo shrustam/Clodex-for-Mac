@@ -25,6 +25,9 @@ final class OnnxSpeech {
     private let decoding = DispatchQueue(label: "assistant.onnx-decode", qos: .userInitiated)
     private var busy = false
     var onPartial: ((String) -> Void)?
+    /// How often the phrase being said is decoded for a partial result (PARTIAL_S unless the app wants it livelier;
+    /// a decode still running skips the next).
+    var partialEvery = PARTIAL_S
     var onPhrase: ((Phrase) -> Void)?
     let name: String
 
@@ -90,7 +93,7 @@ final class OnnxSpeech {
                 let text = (try? model.transcribe(samples)) ?? ""
                 if !text.isEmpty { DispatchQueue.main.async { self.onPhrase?(Phrase(text: text, start: start, end: end, startExact: true, audio: samples)) } }
             }
-        } else if now - lastPartial >= Self.PARTIAL_S && !busy && onPartial != nil {   // Clodex for the Mac: phrases only
+        } else if now - lastPartial >= partialEvery && !busy && onPartial != nil {   // Clodex for the Mac: phrases only
             lastPartial = now
             busy = true
             let samples = phrase

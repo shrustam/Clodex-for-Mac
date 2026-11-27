@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// General → Fixes by your AI agent (owner 27.11.2026): the switch and, while it is on, the agent session that takes
+/// Executors → Clodex fixes (owner 27.11.2026; moved from General 28.11.2026): the switch and, while it is on, the agent session that takes
 /// Clodex's fixes. The wording explains the idea, which is Clodex's own.
 struct FixesSection: View {
     @ObservedObject private var settings = Settings.shared
@@ -8,7 +8,7 @@ struct FixesSection: View {
     @State private var loading = false
 
     var body: some View {
-        Section("Fixes by your AI agent") {
+        Section("Clodex fixes") {
             Toggle("Offer fixes when something goes wrong", isOn: $settings.executorEnabled)
             Text("When Clodex sees that something of its own does not work, it offers to hand the fix to an AI agent session of yours (Claude or Codex). With your yes the agent fixes Clodex's code, checks it and, after asking you, sends a pull request to the project — so everyone's Clodex gets better.")
                 .font(.caption).foregroundStyle(.secondary)
@@ -68,7 +68,7 @@ final class Highlight: ObservableObject {
 
     func show(_ section: String) {
         self.section = section
-        UserDefaults.standard.set("General", forKey: "settings_tab")   // the sections it points at are on General
+        UserDefaults.standard.set("Executors", forKey: "settings_tab")   // its agents are on the Executors tab
         Delegate.showMain()
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in if self?.section == section { self?.section = nil } }
     }

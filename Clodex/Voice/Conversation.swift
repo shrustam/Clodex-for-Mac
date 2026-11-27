@@ -503,6 +503,7 @@ final class Conversation: ObservableObject {
             do {
                 let s = try OnnxSpeech(model)
                 s.onPhrase = { [weak self] phrase in self?.phrase(phrase.text) }
+                s.partialEvery = 0.3
                 s.onPartial = { [weak self] text in self?.partialHeard(text) }
                 speech = s
                 speechId = model.id
@@ -633,11 +634,11 @@ final class Conversation: ObservableObject {
         }
         partial = ""
         beforeCorrection = nil
-        let cut = StopWords.split(text)
-        Log.info("conversation", "phrase", ["chars": text.count, "stop_word": cut != nil, "after_it_chars": cut?.rest.count ?? 0])
-        insert(cut?.send ?? text)
-        guard let cut else { return }
-        send()
-        if !cut.rest.isEmpty { insert(cut.rest) }
+        // the stop word counts only as the phrase's last word, as the assistant's trigger word (owner 28.11.2026: one said in the
+        // middle of a phrase started a turn); send() takes it off the end
+        let stop = StopWords.ends(text)
+        Log.info("conversation", "phrase", ["chars": text.count, "stop_word": stop])
+        insert(text)
+        if stop { send() }
     }
 }

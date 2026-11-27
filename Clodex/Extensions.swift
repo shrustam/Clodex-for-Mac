@@ -63,7 +63,7 @@ final class Settings: ObservableObject {
     @Published var systemVoice: String { didSet { defaults.set(systemVoice, forKey: "system_voice") } }
     /// The Piper voice's id (Speaker); the system language's by default.
     @Published var voice: String { didSet { defaults.set(voice, forKey: "voice") } }
-    /// Clodex offers to hand a fix to the user's AI agent when something goes wrong (General → Fixes).
+    /// Clodex offers to hand a fix to the user's AI agent when something goes wrong (Executors → Clodex fixes).
     @Published var executorEnabled: Bool { didSet { defaults.set(executorEnabled, forKey: "executor_enabled") } }
     /// The chosen agent session (AgentSession.id).
     @Published var executorId: String { didSet { defaults.set(executorId, forKey: "executor_id") } }
