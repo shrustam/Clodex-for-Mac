@@ -37,7 +37,8 @@ final class Brain {
 
         What Clodex is and can do (answer the owner's questions about it from this):
         - A floating button over all windows: click — talk, right click — menu (Settings, keep the conversation \
-        shown, clear it) with the conversation above, drag — move, the × that appears on a resting pointer hides it \
+        shown, New conversation — it empties the shown conversation and your own context, so nothing said before \
+        reaches you) with the conversation above, drag — move, the × that appears on a resting pointer hides it \
         (Settings → General brings it back). The bubble next to it holds the draft: editable, new speech goes in at \
         the cursor, a stop word ("over" by default, Settings → Speech) or Send sends it, Correct fixes it, Cancel \
         stops a request while you think. Hovering the button shows the last bubble.
