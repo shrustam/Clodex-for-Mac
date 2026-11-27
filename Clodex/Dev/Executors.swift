@@ -171,11 +171,15 @@ enum Executors {
 
     /// Sends a task: into the open Claude Desktop chat (its local channel), or to the Codex thread (`codex exec
     /// resume`). Throws with a reason the owner can act on.
-    static func send(_ task: String, to s: AgentSession) throws {
+    /// true: the Claude chat was busy and the task waits in its queue.
+    @discardableResult
+    static func send(_ task: String, to s: AgentSession) throws -> Bool {
         guard s.strong else { throw Failure(description: "\(s.title) runs \(short(s.model)): fixes need Opus or stronger.") }
         switch s.kind {
         case .claude:
-            try ClaudeDesktop.send(cli: s.cli, message: task, from: "Clodex for Mac")
+            let queued = try ClaudeDesktop.send(cli: s.cli, message: task, from: "Clodex for Mac")
+            Log.info("executor", queued ? "task queued: the chat is busy" : "task sent", ["agent": s.kind.rawValue, "session": s.id, "chars": task.count])
+            return queued
         case .codex:
             guard let binary = CodexJobs.binary else { throw Failure(description: "Codex is not installed.") }
             let p = Process()
@@ -192,6 +196,7 @@ enum Executors {
             try? input.fileHandleForWriting.close()
         }
         Log.info("executor", "task sent", ["agent": s.kind.rawValue, "session": s.id, "chars": task.count])
+        return false
     }
 
     /// The task a fix is handed over with.
@@ -252,14 +257,15 @@ enum ClaudeDesktop {
         }
     }
 
-    static func send(cli: String, message: String, from: String) throws {
+    /// Writes the message into the chat; true when the chat was busy or waiting for its user: Claude Desktop queues it
+    /// and the chat takes it after its turn (owner 28.11.2026: «can it be sent even when the executor is busy?»).
+    @discardableResult
+    static func send(cli: String, message: String, from: String) throws -> Bool {
         let rows = live().filter { $0["sessionId"] as? String == cli }
         guard rows.count == 1, let row = rows.first, let pid = row["pid"] as? Int else {
             throw Executors.Failure(description: "Open that chat in Claude Desktop: Clodex can write only into an open chat.")
         }
-        guard row["status"] as? String == "idle", (row["waitingFor"] as? String ?? "").isEmpty else {
-            throw Executors.Failure(description: "That Claude chat is busy or waits for its user; Clodex will try later.")
-        }
+        let queued = row["status"] as? String != "idle" || !(row["waitingFor"] as? String ?? "").isEmpty
         guard row["peerProtocol"] as? Int == 1, let path = row["messagingSocketPath"] as? String, path.hasPrefix("/") else {
             throw Executors.Failure(description: "This Claude Desktop's chat channel is not supported.")
         }
@@ -300,6 +306,7 @@ enum ClaudeDesktop {
         shutdown(fd, SHUT_WR)
         var sink = [UInt8](repeating: 0, count: 4096)
         while read(fd, &sink, sink.count) > 0 {}
+        return queued
     }
 
     /// The chat's permission mode from Claude Desktop's own record of it.

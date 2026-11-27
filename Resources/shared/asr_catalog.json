@@ -9,7 +9,7 @@
    "type": "nemo_transducer",
    "license": "CC-BY-4.0",
    "languages": "Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hungarian, Italian, Latvian, Lithuanian, Maltese, Polish, Portuguese, Romanian, Russian, Slovak, Slovenian, Spanish, Swedish, Ukrainian",
-   "attribution": "Parakeet TDT 0.6B v3 by NVIDIA (nvidia/parakeet-tdt-0.6b-v3), CC-BY-4.0; ONNX by the sherpa-onnx project (k2-fsa); NPU build made for the phone app.",
+   "attribution": "Parakeet TDT 0.6B v3 by NVIDIA (nvidia/parakeet-tdt-0.6b-v3), CC-BY-4.0; ONNX by the sherpa-onnx project (k2-fsa).",
    "cpu": {
     "encoder": "encoder.int8.onnx",
     "decoder": "decoder.int8.onnx",
@@ -30,7 +30,7 @@
    "name": "GigaAM v3",
    "language": "Russian",
    "license": "MIT",
-   "attribution": "GigaAM v3 by SberDevices (salute-developers/GigaAM), MIT; ONNX by the sherpa-onnx project (k2-fsa); NPU build made for the phone app.",
+   "attribution": "GigaAM v3 by SberDevices (salute-developers/GigaAM), MIT; ONNX by the sherpa-onnx project (k2-fsa).",
    "type": "nemo_transducer",
    "cpu": {
     "encoder": "encoder.int8.onnx",

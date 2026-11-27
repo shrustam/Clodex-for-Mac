@@ -1,7 +1,7 @@
 {
  "id": "ruaccent-tiny",
  "license": "MIT",
- "attribution": "RUAccent by Denis Petrov (github.com/Den4ikAI/ruaccent, models ruaccent/accentuator, tiny2.1), MIT, Copyright 2026 Denis Petrov; ported to Kotlin for the phone app.",
+ "attribution": "RUAccent by Denis Petrov (github.com/Den4ikAI/ruaccent, models ruaccent/accentuator, tiny2.1), MIT, Copyright 2026 Denis Petrov.",
  "files": [
   {
    "path": "dictionary/accents_nn.json.gz",
