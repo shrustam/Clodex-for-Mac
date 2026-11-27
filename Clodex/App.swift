@@ -99,6 +99,14 @@ final class Delegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// The window's size and place are kept under one name and come back each time it opens (owner 28.11.2026: «each
+    /// time the settings window opens it comes back as it was»; the tab is kept by MainView).
+    private static func keepFrame(_ window: NSWindow) {
+        guard window.frameAutosaveName != "ClodexSettings" else { return }
+        window.setFrameUsingName("ClodexSettings")
+        window.setFrameAutosaveName("ClodexSettings")
+    }
+
     /// The existing window to the front, or a new one through SwiftUI's openWindow.
     static func showMain() {
         NSApp.activate()
@@ -107,6 +115,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
             // auxiliary windows: bring it to the one in front
             // (a window already shown on another Space moves only after it leaves the screen and comes again)
             window.orderOut(nil)
+            keepFrame(window)
             window.collectionBehavior.formUnion([.moveToActiveSpace, .fullScreenAuxiliary])
             window.deminiaturize(nil)
             window.level = .floating            // over the full-screen app for a moment, then a normal window
@@ -115,6 +124,9 @@ final class Delegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { window.level = .normal }
         } else {
             openMain?()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                if let window = NSApp.windows.first(where: { $0.identifier?.rawValue == "main" }) { keepFrame(window) }
+            }
         }
         AppLog.write("show window: " + NSApp.windows.map { "\($0.identifier?.rawValue ?? "-") visible=\($0.isVisible)" }
             .joined(separator: ", "))
