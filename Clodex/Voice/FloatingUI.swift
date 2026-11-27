@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import QuartzCore
 import SwiftUI
 
 /// The floating button, the subtitles bubble, the conversation above the button and the menu bubbles (owner 27.11.2026,
@@ -97,7 +98,7 @@ final class FloatingUI {
     /// Places and sizes the bubble and the conversation by the button; called on every change.
     func layout() {
         let talk = Conversation.shared
-        buttonView?.active = talk.active
+        buttonView?.updateConversation(active: talk.active, state: talk.state)
         guard let c = circle, Settings.shared.floatingButton, talk.active || talk.state == .speaking else {
             bubble?.orderOut(nil); conversation?.orderOut(nil); return
         }
@@ -206,20 +207,30 @@ final class FloatingUI {
     }
 }
 
-/// The round button: the app's icon, a green ring while a conversation is on, a small × at its corner.
+/// The app's icon with a stateful conversation halo and a small × at its corner.
 final class ButtonView: NSView {
     var onLeft: (() -> Void)?
     var onRight: (() -> Void)?
     var onClose: (() -> Void)?
     var onMoved: (() -> Void)?
     var onHover: ((Bool) -> Void)?
-    var active = false { didSet { if active != oldValue { needsDisplay = true } } }
+    private var active = false
+    private var conversationState = Conversation.State.listening
+    private let halo = CALayer()
+    private var accessibilityObserver: AnyCancellable?
+    private var visibilityObserver: AnyCancellable?
     private var downAt: NSPoint?
     private var moved = false
     private let close = CloseDot()
 
     override init(frame: NSRect) {
         super.init(frame: frame)
+        wantsLayer = true
+        halo.frame = bounds
+        layer?.addSublayer(halo)
+        accessibilityObserver = NSWorkspace.shared.notificationCenter.publisher(
+            for: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification
+        ).sink { [weak self] _ in self?.refreshHalo() }
         // owner 27.11.2026: a Mac window's close button — a black × on red, top left, only while the pointer is near
         close.frame = NSRect(x: 6, y: frame.height - 22, width: 16, height: 16)
         close.onClick = { [weak self] in self?.onClose?() }
@@ -232,6 +243,122 @@ final class ButtonView: NSView {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    func updateConversation(active: Bool, state: Conversation.State) {
+        guard self.active != active || conversationState != state else { return }
+        self.active = active
+        conversationState = state
+        refreshHalo()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        visibilityObserver = window.map { window in
+            NotificationCenter.default.publisher(for: NSWindow.didChangeOcclusionStateNotification, object: window)
+                .sink { [weak self] _ in self?.refreshHalo() }
+        }
+        refreshHalo()
+    }
+
+    /// Core Animation runs the halo without a redraw timer. Hidden/idle buttons retain no animations.
+    private func refreshHalo() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        halo.sublayers?.forEach { $0.removeFromSuperlayer() }
+        halo.removeAllAnimations()
+        defer { CATransaction.commit() }
+        guard active, window?.isVisible == true else { return }
+
+        let reducedMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let color: NSColor
+        switch conversationState {
+        case .listening: color = NSColor(red: 0.25, green: 0.94, blue: 0.77, alpha: 1)
+        case .thinking: color = NSColor(red: 0.72, green: 0.57, blue: 1, alpha: 1)
+        case .speaking: color = NSColor(red: 0.30, green: 0.78, blue: 1, alpha: 1)
+        }
+        let center = CGPoint(x: bounds.midX, y: bounds.midY)
+        let radius = FloatingUI.SIZE / 2 + 2
+
+        func stroke(_ path: CGPath, width: CGFloat, opacity: Float) -> CAShapeLayer {
+            let shape = CAShapeLayer()
+            shape.frame = bounds
+            shape.path = path
+            shape.fillColor = nil
+            shape.strokeColor = color.cgColor
+            shape.lineWidth = width
+            shape.lineCap = .round
+            shape.opacity = opacity
+            shape.shadowColor = color.cgColor
+            shape.shadowOpacity = 0.65
+            shape.shadowRadius = 2
+            shape.shadowOffset = .zero
+            halo.addSublayer(shape)
+            return shape
+        }
+
+        func arc(from start: CGFloat, to end: CGFloat) -> CGPath {
+            let path = CGMutablePath()
+            path.addArc(center: center, radius: radius, startAngle: start, endAngle: end, clockwise: false)
+            return path
+        }
+
+        func animate(_ target: CALayer, key: String, values: [Double], duration: Double, offset: Double = 0) {
+            guard !reducedMotion else { return }
+            let animation = CAKeyframeAnimation(keyPath: key)
+            animation.values = values
+            animation.duration = duration
+            animation.beginTime = CACurrentMediaTime() - offset
+            animation.repeatCount = .infinity
+            animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            target.add(animation, forKey: key)
+        }
+
+        // A quiet continuous track ties all three silhouettes together and separates them from the desktop.
+        let track = stroke(arc(from: 0, to: .pi * 2), width: 1, opacity: 0.22)
+        track.shadowOpacity = 0
+        switch conversationState {
+        case .listening:
+            // Two open crescents breathe slowly, leaving the application icon unobscured.
+            for start in [CGFloat.pi * 0.12, CGFloat.pi * 1.12] {
+                let crescent = stroke(arc(from: start, to: start + .pi * 0.76), width: 2.5, opacity: 0.85)
+                animate(crescent, key: "opacity", values: [0.45, 1, 0.45], duration: 2.4)
+                animate(crescent, key: "transform.scale", values: [0.985, 1.025, 0.985], duration: 2.4)
+            }
+        case .thinking:
+            // A tapered comet, rather than a full spinning ring.
+            let orbit = CALayer()
+            orbit.frame = bounds
+            halo.addSublayer(orbit)
+            for index in 0..<14 {
+                let start = CGFloat(index) * .pi / 24
+                let segment = stroke(arc(from: start, to: start + .pi / 30), width: 2.7,
+                                     opacity: Float(index + 1) / 14)
+                segment.removeFromSuperlayer()
+                orbit.addSublayer(segment)
+            }
+            if !reducedMotion {
+                let turn = CABasicAnimation(keyPath: "transform.rotation.z")
+                turn.fromValue = 0
+                turn.toValue = -Double.pi * 2
+                turn.duration = 1.8
+                turn.repeatCount = .infinity
+                orbit.add(turn, forKey: "orbit")
+            }
+        case .speaking:
+            // A travelling ripple of radial dashes; decorative rhythm, not microphone metering.
+            for index in 0..<40 {
+                let angle = CGFloat(index) * .pi / 20
+                let length: CGFloat = index.isMultiple(of: 2) ? 4 : 2.5
+                let path = CGMutablePath()
+                path.move(to: CGPoint(x: center.x + cos(angle) * (radius - 1),
+                                     y: center.y + sin(angle) * (radius - 1)))
+                path.addLine(to: CGPoint(x: center.x + cos(angle) * (radius - 1 + length),
+                                        y: center.y + sin(angle) * (radius - 1 + length)))
+                let dash = stroke(path, width: 1.8, opacity: 0.85)
+                animate(dash, key: "opacity", values: [0.25, 1, 0.25], duration: 0.9,
+                        offset: Double(index) * 0.055)
+            }
+        }
+    }
 
     override func mouseEntered(with event: NSEvent) { close.isHidden = false; onHover?(true) }
     override func mouseExited(with event: NSEvent) { close.isHidden = true; onHover?(false) }
@@ -253,12 +380,6 @@ final class ButtonView: NSView {
         NSBezierPath(ovalIn: r).addClip()
         NSApp.applicationIconImage?.draw(in: r.insetBy(dx: -4, dy: -4))
         NSGraphicsContext.restoreGraphicsState()
-        if active {
-            NSColor.systemGreen.setStroke()
-            let ring = NSBezierPath(ovalIn: r.insetBy(dx: 1.5, dy: 1.5))
-            ring.lineWidth = 3
-            ring.stroke()
-        }
     }
 
     override func mouseDown(with event: NSEvent) {
