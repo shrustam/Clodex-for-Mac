@@ -151,6 +151,25 @@ final class KeyboardSwitch: ObservableObject {
 
     /// macOS's own use of the Fn (🌐) key: 0 nothing, 1 the input source, 2 Emoji & Symbols, 3 dictation.
     static var systemFnUsage: Int { UserDefaults(suiteName: "com.apple.HIToolbox")?.integer(forKey: "AppleFnUsageType") ?? 0 }
+    /// Clodex's Fn switch on: macOS's own use of Fn goes to Do Nothing (both would switch, back to the same layout),
+    /// the old value kept; off: it comes back (owner 27.11.2026: «can Clodex turn it off itself?»).
+    static func systemFn(off: Bool) {
+        let domain = "com.apple.HIToolbox" as CFString, key = "AppleFnUsageType" as CFString
+        let keep = UserDefaults.standard
+        if off {
+            let now = systemFnUsage
+            guard now != 0 else { return }
+            keep.set(now, forKey: "fn_system_before")
+            CFPreferencesSetValue(key, 0 as CFNumber, domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+        } else {
+            guard let before = keep.object(forKey: "fn_system_before") as? Int, systemFnUsage == 0 else { return }
+            keep.removeObject(forKey: "fn_system_before")
+            CFPreferencesSetValue(key, before as CFNumber, domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+        }
+        CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+        Log.info("keyboard", "macOS's Fn use", ["now": systemFnUsage, "clodex_fn": off])
+    }
+
     static var systemFnName: String {
         ["it does nothing", "changes the input source", "shows Emoji & Symbols", "starts dictation"][min(max(systemFnUsage, 0), 3)]
     }
