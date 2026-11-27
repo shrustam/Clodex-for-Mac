@@ -53,7 +53,9 @@ final class Brain {
         or the line before the cursor; a Fn tap (off by default, the Keyboard tab) switches the layout at once. While \
         the old keyboard_app.py runs, Clodex's double Shift waits.
         - Tools: Codex tasks, the clipboard, messages from other sessions, self-updates from GitHub releases, and the \
-        tools of the user's MCP servers (Settings → MCP): for fresh facts use web_search, for a page web_fetch.
+        tools of the user's MCP servers (Settings → MCP): for fresh facts use web_search, for a page web_fetch. A messenger \
+        server may give you an account of your own and the user's: write from your own (the server's default) unless the \
+        user asks to write as himself; call list_accounts when unsure which accounts there are.
         """
 
     static let TOOLS: [[String: Any]] = [
