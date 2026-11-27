@@ -35,8 +35,9 @@ final class Conversation: ObservableObject {
     @Published private(set) var partial = ""        // the phrase still being said
     /// The draft before the corrector changed it: Correct pressed again gives it back.
     @Published private(set) var beforeCorrection: String?
-    /// Where the owner's cursor stands in the draft (UTF-16 offset) while the bubble's text has the focus.
-    var cursor: Int?
+    /// The owner's selection in the draft (UTF-16; an empty one is the cursor) while the bubble's text has the focus:
+    /// a recognized piece replaces it, as macOS's own dictation does (owner 27.11.2026).
+    var selection: NSRange?
     /// The last request sent: a cancelled one comes back into the draft.
     private var lastRequest = ""
     @Published private(set) var reply = ""          // what Clodex says now (subtitles while speaking)
@@ -295,7 +296,7 @@ final class Conversation: ObservableObject {
     }
 
     private func dispatch(_ text: String) {
-        pending = ""; partial = ""; beforeCorrection = nil; cursor = nil
+        pending = ""; partial = ""; beforeCorrection = nil; selection = nil
         lastRequest = text
         add(Message(who: .me, text: text))
         Log.info("conversation", "request", ["chars": text.count])
@@ -454,21 +455,23 @@ final class Conversation: ObservableObject {
         partial = text
     }
 
-    /// Puts a recognized piece into the draft: at the owner's cursor when one is set, else at the end; spaces kept.
+    /// Puts a recognized piece into the draft: in place of the owner's selection (at the cursor when nothing is
+    /// selected) while the bubble's text has the focus, else at the end; one space on each side, as macOS's dictation.
     private func insert(_ piece: String) {
         let piece = piece.trimmingCharacters(in: .whitespaces)
         guard !piece.isEmpty else { return }
         let text = pending as NSString
-        guard let c = cursor, c >= 0, c <= text.length else {
+        guard let r = selection, r.location >= 0, NSMaxRange(r) <= text.length else {
             pending = pending.isEmpty ? piece : pending + " " + piece
             return
         }
-        let before = text.substring(to: c), after = text.substring(from: c)
+        let c = r.location
+        let before = text.substring(to: c), after = text.substring(from: NSMaxRange(r))
         let lead = before.isEmpty || before.hasSuffix(" ") ? "" : " "
         let trail = after.isEmpty || after.hasPrefix(" ") ? "" : " "
         let added = lead + piece + trail
         pending = before + added + after
-        cursor = c + (added as NSString).length
+        selection = NSRange(location: c + (added as NSString).length, length: 0)
     }
 
     /// A whole phrase (the main thread): added to what is pending; a stop word at its end sends it.
