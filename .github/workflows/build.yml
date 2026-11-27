@@ -1,0 +1,35 @@
+name: build
+# Builds Clodex on every pull request and push to main, so a change can be checked without Xcode on one's own Mac:
+# the ready app (ad hoc signed) is attached to the run — `gh run download <run id> -n Clodex-macOS-arm64`.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  app:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: brew install xcodegen
+      - name: ONNX Runtime (cached by its fetch script)
+        uses: actions/cache@v4
+        with:
+          path: Vendor/onnxruntime
+          key: onnxruntime-${{ hashFiles('Shared/Speech/onnxruntime.py') }}
+      - name: Build
+        run: |
+          cp Local.xcconfig.example Local.xcconfig
+          [ -f Vendor/onnxruntime/lib/libonnxruntime.1.dylib ] || python3 -B Shared/Speech/onnxruntime.py --mac Vendor/onnxruntime
+          xcodebuild -version
+          xcodegen generate --quiet
+          xcodebuild -project Clodex.xcodeproj -scheme Clodex -configuration Release -derivedDataPath build -quiet build
+          ditto -c -k --keepParent build/Build/Products/Release/Clodex.app Clodex-macOS-arm64.zip
+          shasum -a 256 Clodex-macOS-arm64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Clodex-macOS-arm64
+          path: Clodex-macOS-arm64.zip
+          retention-days: 14
