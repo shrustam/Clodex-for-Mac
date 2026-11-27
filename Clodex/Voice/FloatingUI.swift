@@ -130,6 +130,7 @@ final class FloatingUI {
     /// Places and sizes the bubble and the conversation by the button; called on every change.
     func layout() {
         let talk = Conversation.shared
+        if HistoryPin.shared.pinned != shownHistory { HistoryPin.shared.pinned = shownHistory }
         buttonView?.updateConversation(active: talk.active, state: talk.state)
         buttonView?.emoji.show(ButtonMood.emoji(active: talk.active, state: talk.state, notice: talk.notice != nil,
                                                 failed: talk.problem != nil && talk.notice != nil))
@@ -224,10 +225,9 @@ final class FloatingUI {
     /// Whether the conversation stays shown after the menu closes.
     private var shownHistory: Bool { Conversation.shared.active ? showsHistory : historyOpen }
 
-    /// The dialog's × (owner 28.11.2026): it hides, as «Stop keeping the conversation shown» does.
-    func hideHistory() {
-        if Conversation.shared.active { showsHistory = false } else { historyOpen = false }
-        if !menu.isEmpty { closeMenu() }
+    /// The dialog's pin at its top right (owner 28.11.2026, instead of the menu's item): kept shown or not.
+    func toggleHistoryPin() {
+        if Conversation.shared.active { showsHistory.toggle() } else { historyOpen.toggle() }
         layout()
     }
 
@@ -236,13 +236,6 @@ final class FloatingUI {
     private func openMenu() {
         let items: [(String, String, () -> Void)] = [
             ("gearshape.fill", "Settings", { Delegate.showMain() }),
-            (shownHistory ? "pin.slash.fill" : "pin.fill",
-             shownHistory ? "Stop keeping the conversation shown" : "Keep the conversation shown",
-             { [weak self] in
-                 guard let self else { return }
-                 if Conversation.shared.active { self.showsHistory.toggle() } else { self.historyOpen.toggle() }
-                 self.layout()
-             }),
             ("plus.bubble.fill", "New conversation", { Conversation.shared.newConversation() }),
         ]
         for (symbol, title, action) in items {
@@ -1046,9 +1039,15 @@ struct IconButton: View {
 }
 
 /// The last messages, the newest at the bottom: requests on the right, Clodex on the left, tool lines as chips.
+/// Whether the dialog is kept shown (FloatingUI's), for its pin.
+final class HistoryPin: ObservableObject {
+    static let shared = HistoryPin()
+    @Published var pinned = false
+}
+
 struct HistoryView: View {
     @EnvironmentObject var talk: Conversation
-    @State private var hover = false
+    @ObservedObject private var pin = HistoryPin.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -1075,30 +1074,23 @@ struct HistoryView: View {
             }
         }
         .padding(8)
-        .padding(.top, 14)   // room for the ×
+        .padding(.top, 22)   // room for the pin
         .frame(width: 400)
         .fixedSize(horizontal: false, vertical: true)
-        // owner 28.11.2026: a close button at the dialog's top right, as the floating button's: while the pointer is on it
+        // owner 28.11.2026: pin or unpin the dialog at its top right (the menu's item is gone)
         .overlay(alignment: .topTrailing) {
-            if hover {
-                Button { FloatingUI.shared.hideHistory() } label: { CloseDotShape() }
-                    .buttonStyle(.plain).help("Hide the conversation").padding(.trailing, 6).transition(.opacity)
+            Button { FloatingUI.shared.toggleHistoryPin() } label: {
+                Image(systemName: pin.pinned ? "pin.slash.fill" : "pin.fill")
+                    .font(.system(size: 10, weight: .semibold)).foregroundStyle(.white)
+                    .frame(width: 22, height: 22)
+                    .background(Circle().fill(Color.black.opacity(0.55)))
+                    .overlay(Circle().stroke(Color.white.opacity(0.35), lineWidth: 0.5))
             }
+            .buttonStyle(.plain)
+            .help(pin.pinned ? "Unpin: show the conversation only from the menu" : "Pin: keep the conversation shown")
+            .padding(.trailing, 8)
         }
-        .onHover { h in withAnimation(.easeInOut(duration: 0.15)) { hover = h } }
         .environment(\.colorScheme, .light)
-    }
-}
-
-/// CloseDot in SwiftUI: a Mac window's close button, a black × on red.
-struct CloseDotShape: View {
-    var body: some View {
-        ZStack {
-            Circle().fill(Color(red: 1, green: 0.37, blue: 0.34))
-            Circle().stroke(Color(red: 0.88, green: 0.24, blue: 0.21), lineWidth: 0.5)
-            Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).foregroundStyle(Color(white: 0.1, opacity: 0.85))
-        }
-        .frame(width: 14, height: 14)
     }
 }
 
