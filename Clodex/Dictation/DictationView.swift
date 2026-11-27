@@ -202,13 +202,21 @@ struct DictationView: View {
 struct VoiceSection: View {
     @ObservedObject private var settings = Settings.shared
     @ObservedObject private var speaker = Speaker.shared
+    @State private var link = ""
+    @State private var linkNote = ""
+
+    /// The installed voices (the catalog's and ones added by link) and the catalog's others.
+    private var voices: [VoicePack] {
+        let installed = VoiceStore.all()
+        return installed + VoiceStore.catalog.filter { c in !installed.contains { $0.id == c.id } }
+    }
 
     var body: some View {
         Section("Voice") {
             Toggle("Use Custom Synthesis", isOn: $settings.customSynthesis)
             if settings.customSynthesis {
                 Picker("Voice", selection: $settings.voice) {
-                    ForEach(VoiceStore.catalog, id: \.id) { v in
+                    ForEach(voices, id: \.id) { v in
                         Text("\(v.name) · \(Locale.current.localizedString(forLanguageCode: v.language) ?? v.language)").tag(v.id)
                     }
                 }
@@ -219,7 +227,23 @@ struct VoiceSection: View {
                     if !speaker.ready { Button("Download") { speaker.prepare() } }
                     Button("▶ Listen") { speaker.speak(Self.sample(settings.voice)) {} }
                 }
-                Text("Clodex's own voice (Piper), on this Mac. Until it is ready, and wherever a language has no pronunciation pack, macOS's voice speaks.")
+                HStack {
+                    TextField("Add by link", text: $link, prompt: Text("https://… model.json"))
+                    Button("Add") {
+                        linkNote = "Downloading…"
+                        ModelDownloads.shared.voice(link: link.trimmingCharacters(in: .whitespaces)) { got in
+                            if let got {
+                                settings.voice = got.id
+                                PiperVoice.downloadLanguageFiles(got.language)
+                                linkNote = "Added: \(got.name)."
+                                link = ""
+                            } else { linkNote = ModelDownloads.shared.progress[ModelDownloads.VOICE_LINK]?.text ?? "Not added." }
+                        }
+                    }
+                    .disabled(!link.hasPrefix("https://"))
+                }
+                if !linkNote.isEmpty { Text(linkNote).font(.caption).foregroundStyle(.secondary) }
+                Text("Clodex's own voice (Piper), on this Mac. A voice of your own: its model.json link. Until a voice is ready, and wherever a language has no pronunciation pack, macOS's voice speaks.")
                     .font(.caption).foregroundStyle(.secondary)
             } else {
                 // owner 27.11.2026: without Custom Synthesis, a choice of macOS's own voices
