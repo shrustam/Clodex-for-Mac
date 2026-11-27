@@ -161,7 +161,11 @@ final class FloatingUI {
         // the conversation above the button: during a conversation, or the last one when the menu opens it
         if historyVisible {
             if conversation == nil {
-                let p = Self.panel(NSSize(width: 400, height: 200))
+                // a key panel: its texts can be selected and copied (owner 28.11.2026)
+                let p = KeyPanel(contentRect: NSRect(x: 0, y: 0, width: 400, height: 200),
+                                 styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+                Self.dress(p)
+                Self.watchCopy()
                 let host = NSHostingView(rootView: AnyView(HistoryView().environmentObject(talk)))
                 p.contentView = host
                 conversation = p; conversationHost = host
@@ -174,6 +178,24 @@ final class FloatingUI {
             }
         } else {
             conversation?.orderOut(nil)
+        }
+    }
+
+    /// ⌘C and ⌘A in the conversation's panel: with no Edit menu (a menu bar app whose panels never activate it) the
+    /// selected text's own copy: and selectAll: are sent to it directly, by the key's code (any layout).
+    private static var copyWatch: Any?
+    static func watchCopy() {
+        guard copyWatch == nil else { return }
+        copyWatch = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.capsLock, .numericPad, .function])
+            guard flags == .command, let window = event.window, window.isKeyWindow,
+                  !(window.firstResponder is DraftTextView) else { return event }
+            switch event.keyCode {
+            case 8: NSApp.sendAction(#selector(NSText.copy(_:)), to: nil, from: nil)
+            case 0: NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil)
+            default: return event
+            }
+            return nil
         }
     }
 
@@ -992,6 +1014,12 @@ struct HistoryView: View {
                                      bar: m.who == .me ? BubbleColor.user : (m.who == .tool ? .clear : BubbleColor.cyan),
                                      barOnRight: m.who == .me, shadow: m.who != .tool)
                         .textSelection(.enabled)
+                        .contextMenu {
+                            Button("Copy") {
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(m.text, forType: .string)
+                            }
+                        }
                     if m.who != .me { Spacer(minLength: 40) }
                 }
             }
