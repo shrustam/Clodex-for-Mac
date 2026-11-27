@@ -70,6 +70,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Extensions.all.forEach { $0.start() }
+        FloatingUI.shared.apply()
         Uninstall.watchTrash()
         Dictation.shared.apply()
         AppLog.write("launched, open window: \(Self.openOnLaunch)")
@@ -101,6 +102,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
     }
     func applicationWillTerminate(_ notification: Notification) {
         Dictation.shared.quit()
+        Conversation.shared.stop("quit")
         Extensions.all.forEach { $0.stop() }
     }
 }
@@ -118,6 +120,7 @@ struct MenuView: View {
                 if let status = e.menuStatus { Divider(); status }
             }
             Divider()
+            if !settings.floatingButton { Button("Show the floating button") { settings.floatingButton = true } }
             HStack {
                 Button("Open Clodex…") { openWindow(id: "main"); NSApp.activate() }
                 Spacer()
@@ -133,7 +136,7 @@ struct MainView: View {
     var body: some View {
         TabView {
             GeneralView().tabItem { Label("General", systemImage: "gearshape") }
-            DictationView().tabItem { Label("Dictation", systemImage: "mic") }
+            DictationView().tabItem { Label("Speech", systemImage: "mic") }
             ForEach(Array(Extensions.tabs.enumerated()), id: \.offset) { _, tab in
                 tab.view.tabItem { Label(tab.title, systemImage: tab.systemImage) }
             }
@@ -221,6 +224,11 @@ struct GeneralView: View {
             }
             ForEach(Array(Extensions.all.enumerated()), id: \.offset) { _, e in
                 if let section = e.generalSection { section }
+            }
+            Section("Floating button") {
+                Toggle("Show the button on the desktop", isOn: $settings.floatingButton)
+                Text("Right click: start or stop a conversation. Left click: menu. Drag it anywhere.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Section("Mac") {
                 Toggle("Start at login", isOn: $startAtLogin)

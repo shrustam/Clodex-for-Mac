@@ -49,9 +49,15 @@ final class Settings: ObservableObject {
 
     @Published var provider: String { didSet { defaults.set(provider, forKey: "provider") } }
     @Published var template: String { didSet { defaults.set(template, forKey: "template") } }
+    /// The floating button on the desktop (Voice/FloatingUI.swift); its × turns this off.
+    @Published var floatingButton: Bool { didSet { defaults.set(floatingButton, forKey: "floating_button") } }
+    /// Stop words (StopWords.swift), «a; b».
+    @Published var stopWords: String { didSet { defaults.set(stopWords, forKey: StopWords.KEY) } }
 
     init() {
         provider = defaults.string(forKey: "provider") ?? "claude_subscription"
         template = defaults.string(forKey: "template") ?? "standard"
+        floatingButton = defaults.object(forKey: "floating_button") as? Bool ?? true
+        stopWords = defaults.string(forKey: StopWords.KEY) ?? StopWords.DEFAULT
     }
 }
