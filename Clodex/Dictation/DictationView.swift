@@ -70,12 +70,12 @@ struct DictationView: View {
                 }
             }
             VoiceSection()
-            // owner 27.11.2026: the licenses only while a downloaded model recognizes (macOS's own needs none here)
-            if !chosen.builtIn && (dictation.enabled || Conversation.systemRecognizer == nil) {
+            // owner 27.11.2026: the licenses of what is in use only — a downloaded recognizer's model, a Piper voice
+            // (macOS's own recognizer and voices need none here)
+            let licenses = licenseLines(chosen)
+            if !licenses.isEmpty {
                 Section("Licenses") {
-                    Text("\(chosen.name): \(chosen.license); its ONNX build by the sherpa-onnx project (k2-fsa, Apache-2.0); "
-                         + "ONNX Runtime by Microsoft (MIT); Silero VAD (MIT).")
-                        .font(.caption).foregroundStyle(.secondary)
+                    ForEach(licenses, id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
                 }
             }
         }
@@ -91,6 +91,31 @@ struct DictationView: View {
             Alert(title: Text("Delete \(item.model.name)?"), message: Text("Its files are removed from this Mac."),
                   primaryButton: .destructive(Text("Delete")) { SpeechStore.delete(item.model) }, secondaryButton: .cancel())
         }
+    }
+
+    /// A line per thing in use that carries a license: the recognizer's model while it recognizes, the Piper voice while
+    /// Clodex speaks with it (its attribution too: CC BY asks for it).
+    private func licenseLines(_ chosen: SpeechModel) -> [String] {
+        var lines: [String] = []
+        if !chosen.builtIn && (dictation.enabled || Conversation.systemRecognizer == nil) {
+            lines.append("Recognition — \(chosen.name): \(chosen.license); its ONNX build by the sherpa-onnx project (k2-fsa, "
+                         + "Apache-2.0); ONNX Runtime by Microsoft (MIT); Silero VAD (MIT).")
+        }
+        let speaker = Speaker.shared
+        if settings.customSynthesis && speaker.canSpeak, let voice = speaker.chosen {
+            let attribution = voice.attribution.isEmpty ? "" : " " + voice.attribution
+            lines.append("Voice — \(voice.name): \(voice.license.isEmpty ? "its author's license" : voice.license).\(attribution) "
+                         + "Run by Piper (MIT) with ONNX Runtime (MIT).")
+            // the language files it speaks with: pronunciation packs and, for Russian, RUAccent's stress
+            var files = G2pPacks.needed([voice.language]).compactMap { lang in
+                G2pPacks.catalog[lang].map { "Pronunciation (\(lang)): \($0.license). \($0.attribution)" }
+            }
+            if voice.language == "ru" && RuStress.SPEAKS, let stress = FileSet.load("tts_ruaccent").flatMap(FileSet.init) {
+                files.append("Russian stress: \(stress.license). \(stress.attribution)")
+            }
+            lines += files
+        }
+        return lines
     }
 
     /// What the person needs to know now, in plain words.
