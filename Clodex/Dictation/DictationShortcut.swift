@@ -33,6 +33,18 @@ enum DictationShortcut {
         return names.filter { m.contains($0.0) }.map(\.1).joined(separator: "+") + " twice"
     }
 
+    /// The 🎤 key (F5) starts dictation only while the top row works as special keys (not as F1, F2…): then it sends
+    /// 176 and Clodex takes it; as F5 it is left alone.
+    static var micKeyDictates: Bool { !UserDefaults.standard.bool(forKey: "com.apple.keyboard.fnState") }
+
+    /// What Clodex takes from macOS while it recognizes, for the Speech tab (owner 28.11.2026: show which key it replaces).
+    static var taken: [String] {
+        var out: [String] = []
+        if let name { out.append("\(name) — macOS's dictation shortcut, turned off in macOS meanwhile") }
+        if micKeyDictates { out.append("🎤 (F5) — the keyboard's dictation key") }
+        return out
+    }
+
     /// Clodex takes the shortcut: macOS's turns off (its entry kept), so the two do not both start.
     static func take() {
         guard UserDefaults.standard.dictionary(forKey: SAVED) == nil else { return }

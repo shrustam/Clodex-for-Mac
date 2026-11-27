@@ -38,12 +38,17 @@ struct DictationView: View {
             Section("Recognizer") {
                 Toggle("Use Custom Recognizer", isOn: $dictation.enabled)
                 Text(dictation.enabled
-                     ? "Speech is recognized on this Mac by the model below — in conversations and when 🎤 (F5)\(DictationShortcut.name.map { " or your dictation shortcut, \($0)," } ?? "") is pressed: each phrase is pasted where the cursor is; 🎤 again stops it, or \(Int(Dictation.QUIET_STOP_S)) s of silence."
+                     ? "Speech is recognized on this Mac by the model below — in conversations and on the keys below: each phrase is pasted where the cursor is; the same key again stops it, or \(Int(Dictation.QUIET_STOP_S)) s of silence."
                      : "Off: macOS's own recognizer — in conversations, and 🎤 (F5) starts macOS dictation. Where macOS has no on-device recognizer for your language, Clodex downloads a model.")
                     .font(.callout).foregroundStyle(.secondary)
                 if dictation.enabled {
                     if let p = dictation.problem { Text(p).font(.callout).foregroundStyle(.red) }
                     else { Text(state(chosen)).font(.callout) }
+                    let taken = DictationShortcut.taken
+                    if !taken.isEmpty {
+                        Text("Clodex takes from macOS:\n" + taken.map { "• " + $0 }.joined(separator: "\n"))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                     // the model's choice only while the switch is on (off is macOS dictation)
                     let models = SpeechStore.downloaded()
                     if models.isEmpty { Text("No model on this Mac yet: download one below.").font(.callout).foregroundStyle(.secondary) }
@@ -122,7 +127,7 @@ struct DictationView: View {
     private func state(_ chosen: SpeechModel) -> String {
         if chosen.builtIn { return "Download a model below to dictate with it." }
         if dictation.recording { return "● Listening…" }
-        return "Ready: press 🎤 and speak."
+        return "Ready: press a key below and speak."
     }
 
     /// On with macOS dictation still chosen (or the chosen model deleted): the recommended or the first downloaded model.
