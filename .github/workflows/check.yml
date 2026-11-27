@@ -1,0 +1,8 @@
+name: check
+on: [push, pull_request]
+jobs:
+  public:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -B tools/check_public.py --all

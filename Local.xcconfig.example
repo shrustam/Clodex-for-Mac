@@ -1,0 +1,7 @@
+// Your local build settings: run.sh copies this file to Local.xcconfig (not in git) when it is missing.
+// To sign with your Apple team, set DEVELOPMENT_TEAM, CODE_SIGN_STYLE = Automatic and CODE_SIGN_IDENTITY = Apple Development.
+// Keep one bundle identifier: macOS ties the microphone and Accessibility permissions to it.
+DEVELOPMENT_TEAM =
+CODE_SIGN_STYLE = Manual
+CODE_SIGN_IDENTITY = -
+CLODEX_BUNDLE_ID = com.robrogurus.Clodex

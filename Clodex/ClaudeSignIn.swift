@@ -1,0 +1,115 @@
+import AppKit
+import Foundation
+
+/// Sign-in to Claude with the owner's subscription: `claude setup-token` of the CLI the Claude app installed, run in a
+/// pseudo-terminal (it wants one). It opens the browser; if it asks for a code, the window passes the pasted code to it.
+/// The long-lived token it prints goes to the Keychain ("claude_token"); a child process gets it as CLAUDE_CODE_OAUTH_TOKEN.
+final class ClaudeSignIn: ObservableObject {
+    static let shared = ClaudeSignIn()
+    @Published var running = false
+    @Published var output = ""          // what the CLI says, without colours: shown while signing in
+    @Published var failure: String?
+    private var process: Process?
+    private var input: FileHandle?
+
+    var signedIn: Bool { Keys.get("claude_token") != nil }
+
+    static func cli() -> String? {
+        let base = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/Claude/claude-code")
+        let versions = (try? FileManager.default.contentsOfDirectory(atPath: base.path)) ?? []
+        func key(_ v: String) -> [Int] { v.split(separator: ".").compactMap { Int($0) } }
+        for version in versions.sorted(by: { key($0).lexicographicallyPrecedes(key($1)) }).reversed() {
+            let dir = base.appendingPathComponent(version)
+            for build in (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? [] {
+                let path = dir.appendingPathComponent(build).appendingPathComponent("claude.app/Contents/MacOS/claude").path
+                if FileManager.default.isExecutableFile(atPath: path) { return path }
+            }
+        }
+        return nil
+    }
+
+    func start(finished: @escaping (String?) -> Void) {
+        guard let cli = Self.cli() else { finished("Claude Code CLI not found: open the Claude app once."); return }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/script")       // a pseudo-terminal for the CLI
+        p.arguments = ["-q", "/dev/null", cli, "setup-token"]
+        var env = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("CLAUDE") && !$0.key.hasPrefix("ANTHROPIC") }
+        env["TERM"] = "xterm-256color"
+        p.environment = env
+        let out = Pipe(), inp = Pipe()
+        p.standardOutput = out
+        p.standardError = out
+        p.standardInput = inp
+        input = inp.fileHandleForWriting
+        output = ""
+        failure = nil
+        running = true
+        var buffer = ""
+        out.fileHandleForReading.readabilityHandler = { [weak self] h in
+            let chunk = String(decoding: h.availableData, as: UTF8.self)
+            guard !chunk.isEmpty else { return }
+            buffer += chunk
+            let clean = Self.plain(buffer)
+            DispatchQueue.main.async { self?.output = String(clean.suffix(2000)) }
+            if let url = Self.first(#"https://claude\.(ai|com)/\S+"#, in: clean), !clean.contains("Opening") {
+                _ = url   // the CLI opens the browser itself; the window shows the link if it did not
+            }
+            if let token = Self.token(in: clean) {
+                Keys.set("claude_token", token)
+                DispatchQueue.main.async { self?.finish(nil, finished) }
+            }
+        }
+        p.terminationHandler = { [weak self] proc in
+            DispatchQueue.main.async {
+                guard let self, self.running else { return }
+                self.finish(self.signedIn ? nil : "Claude sign-in ended without a token (exit \(proc.terminationStatus)).", finished)
+            }
+        }
+        do { try p.run(); process = p } catch { finish("Could not start Claude sign-in: \(error)", finished) }
+    }
+
+    /// The token the CLI prints, also when its frame wraps it over lines (spaces, line breaks and frame characters out).
+    static func token(in text: String) -> String? {
+        let compact = text.unicodeScalars.filter { !CharacterSet.whitespacesAndNewlines.contains($0) && !"│┃|╭╮╰╯─━".unicodeScalars.contains($0) }
+        return first(#"sk-ant-oat[0-9]{2}-[0-9A-Za-z_\-]{40,}"#, in: String(String.UnicodeScalarView(compact)))
+    }
+
+    /// A token the owner copied from the CLI's output himself (when it was not recognised).
+    func save(token: String) -> String? {
+        guard let t = Self.token(in: token) else { return "This does not look like a Claude token (sk-ant-oat…)." }
+        Keys.set("claude_token", t)
+        if running { cancel() }
+        failure = nil
+        objectWillChange.send()
+        return nil
+    }
+
+    /// The code the browser shows, if the CLI asks for it.
+    func send(code: String) {
+        input?.write(Data((code.trimmingCharacters(in: .whitespacesAndNewlines) + "\r").utf8))
+    }
+
+    func cancel() { process?.terminate(); running = false }
+
+    func signOut() { Keys.set("claude_token", ""); objectWillChange.send() }
+
+    private func finish(_ reason: String?, _ finished: (String?) -> Void) {
+        guard running else { return }
+        running = false
+        failure = reason
+        process?.terminate()
+        process = nil
+        finished(reason)
+    }
+
+    static func plain(_ text: String) -> String {
+        text.replacingOccurrences(of: #"\u{1B}\[[0-9;?]*[ -/]*[@-~]|\u{1B}\][^\u{07}]*\u{07}|\r"#, with: "",
+                                  options: .regularExpression)
+    }
+
+    static func first(_ pattern: String, in text: String) -> String? {
+        guard let range = text.range(of: pattern, options: .regularExpression) else { return nil }
+        return String(text[range])
+    }
+}

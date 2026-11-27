@@ -1,0 +1,8 @@
+.DS_Store
+build/
+Clodex.xcodeproj/
+Vendor/
+Local.xcconfig
+# local extensions, never published
+Private
+Private/

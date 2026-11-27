@@ -1,0 +1,6 @@
+#!/bin/sh
+# The public-repository check (tools/check_public.py), then the clone's own .git/hooks/pre-commit if it has one.
+python3 -B tools/check_public.py || exit 1
+hook="$(git rev-parse --git-dir)/hooks/pre-commit"
+[ -x "$hook" ] && exec "$hook"
+exit 0
