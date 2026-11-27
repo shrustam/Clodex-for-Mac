@@ -21,6 +21,9 @@ struct Executor: Identifiable, Hashable {
 
 enum ExecutorMap {
     static var file: URL { Paths.root.appendingPathComponent("executors.json") }
+    /// The executor of everything else (owner 28.11.2026): the user's chosen Claude or Codex session for tasks no
+    /// other executor leads; its folder is the home folder, so by the longest-path rule it gets what nobody else has.
+    static let GENERAL = "general"
 
     // MARK: the list
 
