@@ -144,6 +144,8 @@ final class KeyboardSwitch: ObservableObject {
         state.async { self.gesture.reset() }
     }
 
+    /// The source user data of the keys Clodex itself posts (⌘C, ⌘V, arrows): the tap skips them.
+    static let OWN: Int64 = 0x436C_6F64
     private static let SHIFTS: [Int64: UInt64] = [56: 0x02, 60: 0x04]   // left, right: their device bits
     private static let OTHERS: CGEventFlags = [.maskCommand, .maskAlternate, .maskControl, .maskSecondaryFn]
 
@@ -152,6 +154,7 @@ final class KeyboardSwitch: ObservableObject {
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
             return
         }
+        if event.getIntegerValueField(.eventSourceUserData) == Self.OWN { return }   // our own ⌘C, ⌘V and arrows
         let now = ProcessInfo.processInfo.systemUptime
         let code = event.getIntegerValueField(.keyboardEventKeycode)
         let input: ShiftGesture.Event
@@ -170,60 +173,72 @@ final class KeyboardSwitch: ObservableObject {
         default: input = .mouse
         }
         state.async {
-            guard now >= self.busyUntil else { return }   // our own ⌘C, ⌘V and arrows
-            if let action = self.gesture.feed(input, at: now) { self.fire(action) }
-            if self.gesture.armed {
-                self.state.asyncAfter(deadline: .now() + ShiftGesture.GAP + 0.02) {
-                    if let action = self.gesture.expire(at: ProcessInfo.processInfo.systemUptime) { self.fire(action) }
-                }
-            }
+            if let action = self.gesture.feed(input, at: now) { self.fire(action, at: now) }
         }
     }
 
-    /// On the state queue.
-    private func fire(_ action: ShiftGesture.Action) {
+    /// On the state queue. The double runs at the second tap; a third tap undoes it (the layouts mirror each other, so
+    /// retyping again gives the text back) and has the corrector fix the text. One correction at a time.
+    private func fire(_ action: ShiftGesture.Action, at tapped: Double) {
         switch action {
         case .double:
             guard doubleOn else { return }
             guard let pair else { Log.info("keyboard", "one layout: nothing to retype into"); return }
-            busy(3)
-            queue.async { self.retype(pair); self.done() }
+            queue.async { self.lastDouble = self.retype(pair, tapped: tapped) ? (pair, tapped) : nil }
         case .triple:
-            busy(40)
-            queue.async { self.fix() }
+            guard ProcessInfo.processInfo.systemUptime >= busyUntil else { return }
+            busyUntil = ProcessInfo.processInfo.systemUptime + 40
+            queue.async {
+                if let (pair, at) = self.lastDouble, tapped - at < 1 { _ = self.retype(pair, tapped: tapped, undo: true) }
+                self.lastDouble = nil
+                self.fix()
+            }
         }
     }
 
-    private func busy(_ seconds: Double) { busyUntil = ProcessInfo.processInfo.systemUptime + seconds }
+    /// The double just retyped (its pair and tap), for a third tap to undo; on the work queue.
+    private var lastDouble: ((Layout, Layout), Double)?
 
     private func done() {
-        state.asyncAfter(deadline: .now() + 0.1) {
-            self.gesture.reset()
-            self.busyUntil = 0
-        }
+        state.async { self.busyUntil = 0 }
         DispatchQueue.main.async { self.busyText = "" }
     }
 
     // ---------------------------------------------------------------- double Shift: the other layout
 
-    private func retype(_ pair: (Layout, Layout)) {
+    /// Whether something was retyped; the journal says how long it took from the second tap.
+    @discardableResult
+    private func retype(_ pair: (Layout, Layout), tapped: Double, undo: Bool = false) -> Bool {
+        let ms = { Int((ProcessInfo.processInfo.systemUptime - tapped) * 1000) }
         let (a, b) = pair
         let convert = { (text: String) in Layouts.mirror(text, a, b) }
         Trace.start()
+        // Clodex's own field: changed directly on the main thread, never through Accessibility
+        switch OwnField.retype(convert) {
+        case .notOurs: break
+        case .done(let to):
+            DispatchQueue.main.async { Layouts.select(to) }
+            Log.info("keyboard", undo ? "retype undone" : "retyped", ["via": "own field", "ms": ms()])
+            return true
+        case .nothing:
+            Log.info("keyboard", "not retyped", ["app": "Clodex", "steps": ["own field: nothing to retype"]])
+            return false
+        }
         let field = Field.focused()
         if field == nil { Trace.note("ax: no element") }
-        if field?.secure == true { return }
+        if field?.secure == true { return false }
         if let field, let to = field.replaceSelectionOrLastWord(convert) {
             DispatchQueue.main.async { Layouts.select(to) }
-            Log.info("keyboard", "retyped", ["via": "ax", "app": Trace.app])
-            return
+            Log.info("keyboard", undo ? "retype undone" : "retyped", ["via": "ax", "app": Trace.app, "ms": ms()])
+            return true
         }
         if let to = Pasting.replaceSelectionOrLastWord(convert) {
             DispatchQueue.main.async { Layouts.select(to) }
-            Log.info("keyboard", "retyped", ["via": "clipboard", "app": Trace.app, "steps": Trace.steps])
-        } else {
-            Log.info("keyboard", "not retyped", ["app": Trace.app, "steps": Trace.steps])
+            Log.info("keyboard", undo ? "retype undone" : "retyped", ["via": "clipboard", "app": Trace.app, "ms": ms(), "steps": Trace.steps])
+            return true
         }
+        Log.info("keyboard", "not retyped", ["app": Trace.app, "steps": Trace.steps])
+        return false
     }
 
     // ---------------------------------------------------------------- triple Shift: the corrector
@@ -231,6 +246,13 @@ final class KeyboardSwitch: ObservableObject {
     private func fix() {
         DispatchQueue.main.async { self.busyText = "Correcting…" }
         Trace.start()
+        if let (text, range, view) = OwnField.selectionOrLine() {
+            correct(text) { fixed in
+                if let fixed { OwnField.put(fixed, in: range, of: view, was: text) }
+                self.done()
+            }
+            return
+        }
         let field = Field.focused()
         if field?.secure == true { done(); return }
         if let field, let (text, apply) = field.selectionOrLine() {
@@ -390,6 +412,7 @@ enum Pasting {
 
     static func key(_ code: CGKeyCode, _ flags: CGEventFlags = []) {
         let source = CGEventSource(stateID: .hidSystemState)
+        source?.userData = KeyboardSwitch.OWN   // the Shift tap skips Clodex's own keys
         for down in [true, false] {
             let e = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down)
             e?.flags = flags
@@ -493,4 +516,65 @@ enum Trace {
     }
 
     static func note(_ step: String) { steps.append(step) }
+}
+
+/// Clodex's own text field (the bubble's draft, a Settings field) has the focus: double and triple Shift change it
+/// directly on the main thread. Through Accessibility AppKit ran the change on the keyboard queue's thread, and the text
+/// view, changed off the main thread, deadlocked with its layout: the app froze (27.11.2026).
+enum OwnField {
+    enum Result<T> { case notOurs, nothing, done(T) }
+
+    /// On the main thread: the focused text view of Clodex's key window.
+    private static func focused() -> NSTextView? {
+        NSApp.windows.first { $0.isKeyWindow }?.firstResponder as? NSTextView
+    }
+
+    /// The selection, or the last word before the cursor, converted; called off the main thread.
+    static func retype<T>(_ convert: @escaping (String) -> (String, T)?) -> Result<T> {
+        DispatchQueue.main.sync {
+            guard let view = focused() else { return .notOurs }
+            let ns = view.string as NSString
+            var span = view.selectedRange()
+            guard NSMaxRange(span) <= ns.length else { return .nothing }
+            let selected = span.length > 0
+            if !selected {
+                guard let word = Field.lastWord(ns.substring(to: span.location)) else { return .nothing }
+                span = NSRange(location: word.location, length: span.location - word.location)
+            }
+            guard let (out, to) = convert(ns.substring(with: span)), view.shouldChangeText(in: span, replacementString: out) else {
+                return .nothing
+            }
+            view.replaceCharacters(in: span, with: out)
+            view.didChangeText()
+            let length = (out as NSString).length
+            view.setSelectedRange(selected ? NSRange(location: span.location, length: length)
+                                           : NSRange(location: span.location + length, length: 0))
+            return .done(to)
+        }
+    }
+
+    /// The selection, or the line the cursor is on, of Clodex's own focused field; nil when it is not ours or empty.
+    static func selectionOrLine() -> (String, NSRange, NSTextView)? {
+        DispatchQueue.main.sync {
+            guard let view = focused() else { return nil }
+            let ns = view.string as NSString
+            let r = view.selectedRange()
+            guard NSMaxRange(r) <= ns.length else { return nil }
+            let span = r.length > 0 ? r : ns.lineRange(for: NSRange(location: r.location, length: 0))
+            let text = ns.substring(with: span)
+            return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : (text, span, view)
+        }
+    }
+
+    /// Puts the corrected text where it was taken from, if that text is still there.
+    static func put(_ fixed: String, in span: NSRange, of view: NSTextView, was: String) {
+        DispatchQueue.main.async {
+            let ns = view.string as NSString
+            guard NSMaxRange(span) <= ns.length, ns.substring(with: span) == was,
+                  view.shouldChangeText(in: span, replacementString: fixed) else { return }
+            view.replaceCharacters(in: span, with: fixed)
+            view.didChangeText()
+            view.setSelectedRange(NSRange(location: span.location + (fixed as NSString).length, length: 0))
+        }
+    }
 }
