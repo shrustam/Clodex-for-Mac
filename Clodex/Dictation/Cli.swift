@@ -27,6 +27,12 @@ enum Cli {
             return args[i + 1]
         }
         if let agent = value(HookInstaller.FLAG) { exit(ExecutorMap.runHook(agent: agent)) }
+        if args.contains("--stopwords-test") {
+            let failed = StopWords.selfTest()
+            failed.forEach { say("FAIL \($0)") }
+            say(failed.isEmpty ? "stop words: all checks passed" : "stop words: \(failed.count) failed")
+            exit(failed.isEmpty ? 0 : 1)
+        }
         if args.contains("--keyboard-test") {
             // the double and triple Shift without keys pressed: the gesture rules and the layout mirror
             let failed = ShiftGesture.selfTest() + Layouts.selfTest()
