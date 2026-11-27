@@ -585,12 +585,54 @@ enum TextNorm {
         return symbols(t, EN_SYMBOLS)
     }
 
+    /// A sentence of the other language is normalized by that language's rules (the reference server textnorm.normalize, hg
+    /// b9835d344614): a bilingual voice may be a Russian one, and "I have 3 apples." must say "three", not «тр+и»
+    /// (owner 27.11.2026). A sentence is of the other language when it has letters of that script and none of the
+    /// voice's own («Открой Telegram на 5 минут» stays Russian); a sentence without letters goes with the one before
+    /// it, else the first known after it. Sentences end at . ! ? … before a space and at a line break; a text of one
+    /// language is normalized whole, as before.
     static func normalize(_ text: String, _ lang: String) -> String {
-        switch lang {
-        case "ru": return normalizeRu(text)
-        case "en": return normalizeEn(text)
-        default: return text
+        guard lang == "ru" || lang == "en" else { return text }
+        // sentence, separator, sentence, … (Python's re.split with a capturing group)
+        var parts: [String] = []
+        var last = text.startIndex
+        for m in SENTENCE_END.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+            guard let r = Range(m.range, in: text) else { continue }
+            parts.append(String(text[last..<r.lowerBound]))
+            parts.append(String(text[r]))
+            last = r.upperBound
         }
+        parts.append(String(text[last...]))
+        let sentences = stride(from: 0, to: parts.count, by: 2).map { parts[$0] }
+        let langs = sentences.map { sentenceLang($0, lang) }
+        let known = langs.compactMap { $0 }
+        if Set(known).count < 2 { return one(known.first ?? lang, text) }
+        var filled: [String] = []
+        for x in langs { filled.append(x ?? filled.last ?? known[0]) }
+        var out = "", run = "", runLang = filled[0]
+        for (i, sentence) in sentences.enumerated() {
+            if filled[i] != runLang {
+                out += one(runLang, run)
+                run = ""
+                runLang = filled[i]
+            }
+            run += sentence + (2 * i + 1 < parts.count ? parts[2 * i + 1] : "")
+        }
+        return out + one(runLang, run)
+    }
+
+    private static let SENTENCE_END = re("((?<=[.!?…])\\s+|\\s*\\n\\s*)")
+    private static let SCRIPT = ["ru": re("[а-яё]", true), "en": re("[a-z]", true)]
+
+    private static func one(_ lang: String, _ text: String) -> String { lang == "ru" ? normalizeRu(text) : normalizeEn(text) }
+
+    private static func sentenceLang(_ sentence: String, _ lang: String) -> String? {
+        let other = lang == "ru" ? "en" : "ru"
+        func has(_ l: String) -> Bool {
+            SCRIPT[l]!.firstMatch(in: sentence, range: NSRange(sentence.startIndex..., in: sentence)) != nil
+        }
+        if has(lang) { return lang }
+        return has(other) ? other : nil
     }
 }
 
