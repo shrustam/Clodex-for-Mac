@@ -72,6 +72,11 @@ final class Delegate: NSObject, NSApplicationDelegate {
         Extensions.all.forEach { $0.start() }
         Busy.shared.start()
         // a conversation that was on before a restart (a build, an update) comes back by itself
+        let window = UserDefaults.standard.double(forKey: "resume_window")
+        UserDefaults.standard.removeObject(forKey: "resume_window")
+        if window > 0, Date().timeIntervalSince1970 - window < 300 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { AppLog.write("settings window back after the restart"); Self.showMain() }
+        }
         let resume = UserDefaults.standard.double(forKey: "resume_conversation")
         UserDefaults.standard.removeObject(forKey: "resume_conversation")
         if resume > 0, Date().timeIntervalSince1970 - resume < 300 {
@@ -116,6 +121,10 @@ final class Delegate: NSObject, NSApplicationDelegate {
     }
     func applicationWillTerminate(_ notification: Notification) {
         if Conversation.shared.active { UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "resume_conversation") }
+        // the settings window open at a restart opens again, on its tab (MainView keeps the tab)
+        if NSApp.windows.contains(where: { $0.identifier?.rawValue == "main" && $0.isVisible }) {
+            UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "resume_window")
+        }
         Busy.shared.clear()
         Dictation.shared.quit()
         Conversation.shared.stop("quit")
@@ -151,16 +160,19 @@ struct MenuView: View {
 
 /// The window: «General» (the AI provider and the Mac), «Dictation» (owner 27.11.2026), then the extensions' tabs.
 struct MainView: View {
+    /// The open tab, kept (owner 28.11.2026: after a restart the window comes back as it was, on the same tab).
+    @AppStorage("settings_tab") private var tab = "General"
+
     var body: some View {
-        TabView {
-            GeneralView().tabItem { Label("General", systemImage: "gearshape") }
-            DictationView().tabItem { Label("Speech", systemImage: "mic") }
-            CorrectorView().tabItem { Label("Corrector", systemImage: "wand.and.stars") }
-            KeyboardView().tabItem { Label("Keyboard", systemImage: "keyboard") }
-            ExecutorsView().tabItem { Label("Executors", systemImage: "person.2") }
-            McpView().tabItem { Label("MCP", systemImage: "puzzlepiece.extension") }
+        TabView(selection: $tab) {
+            GeneralView().tabItem { Label("General", systemImage: "gearshape") }.tag("General")
+            DictationView().tabItem { Label("Speech", systemImage: "mic") }.tag("Speech")
+            CorrectorView().tabItem { Label("Corrector", systemImage: "wand.and.stars") }.tag("Corrector")
+            KeyboardView().tabItem { Label("Keyboard", systemImage: "keyboard") }.tag("Keyboard")
+            ExecutorsView().tabItem { Label("Executors", systemImage: "person.2") }.tag("Executors")
+            McpView().tabItem { Label("MCP", systemImage: "puzzlepiece.extension") }.tag("MCP")
             ForEach(Array(Extensions.tabs.enumerated()), id: \.offset) { _, tab in
-                tab.view.tabItem { Label(tab.title, systemImage: tab.systemImage) }
+                tab.view.tabItem { Label(tab.title, systemImage: tab.systemImage) }.tag(tab.title)
             }
         }
         .padding(.top, 6)

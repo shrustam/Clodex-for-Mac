@@ -296,7 +296,7 @@ final class KeyTap {
     private(set) var running = false
     /// macOS's dictation shortcut «a modifier twice» taken over (DictationShortcut): its flag, and the taps so far.
     var twice: CGEventFlags?
-    private var downAt: Double?, lastUp = 0.0, taps = 0, clean = true
+    private var downAt: Double?, lastUp = 0.0, taps = 0, clean = true, swallowing = false
     static let TAP_MAX = 0.3, GAP = 0.45
 
     func start(key: Int64, onPress: @escaping () -> Void) -> Bool {
@@ -344,18 +344,25 @@ final class KeyTap {
         }
         if type == .flagsChanged, let twice {
             // a clean tap of the shortcut's modifier alone; two within GAP start or stop the dictation
+            // the second press is swallowed, down and up: macOS sees one tap and does not start its own dictation too
+            // (28.11.2026: with its shortcut turned off in the settings it still started, and both pasted)
             let now = ProcessInfo.processInfo.systemUptime
             let mods = event.flags.intersection([.maskControl, .maskAlternate, .maskCommand, .maskShift, .maskSecondaryFn])
             if mods == twice {
                 if now - lastUp > Self.GAP { taps = 0 }
                 downAt = now; clean = true
+                swallowing = taps == 1
+                return swallowing ? nil : Unmanaged.passUnretained(event)
             } else if mods.isEmpty, let down = downAt {
                 downAt = nil
+                let swallowed = swallowing
+                swallowing = false
                 if clean && now - down <= Self.TAP_MAX {
                     taps += 1; lastUp = now
                     if taps == 2 { taps = 0; Log.info("dictation", "shortcut caught", ["twice": twice.rawValue]); onPress?() }
                 } else { taps = 0 }
-            } else { downAt = nil; taps = 0 }
+                return swallowed ? nil : Unmanaged.passUnretained(event)
+            } else { downAt = nil; taps = 0; swallowing = false }
             return Unmanaged.passUnretained(event)
         }
         if type == .keyDown { clean = false; taps = 0 }

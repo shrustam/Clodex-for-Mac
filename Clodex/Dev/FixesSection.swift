@@ -68,6 +68,7 @@ final class Highlight: ObservableObject {
 
     func show(_ section: String) {
         self.section = section
+        UserDefaults.standard.set("General", forKey: "settings_tab")   // the sections it points at are on General
         Delegate.showMain()
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in if self?.section == section { self?.section = nil } }
     }
