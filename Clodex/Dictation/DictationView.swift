@@ -258,7 +258,10 @@ struct VoiceSection: View {
                     Text("More voices: System Settings → Accessibility → Spoken Content → System voice → Manage Voices.")
                         .font(.caption).foregroundStyle(.secondary)
                     Spacer()
-                    Button("▶ Listen") { speaker.speak("Clodex.") {} }
+                    Button("▶ Listen") {
+                        let voice = AVSpeechSynthesisVoice(identifier: settings.systemVoice)
+                        speaker.speak(Greeting.text(for: voice?.language ?? Defaults.language)) {}
+                    }
                 }
             }
         }
@@ -268,7 +271,8 @@ struct VoiceSection: View {
     static let systemVoices = AVSpeechSynthesisVoice.speechVoices()
         .sorted { ($0.language, $0.name) < ($1.language, $1.name) }
 
+    /// The Listen sample: the greeting in the voice's language.
     static func sample(_ voice: String) -> String {
-        "Clodex: " + (VoiceStore.catalog.first { $0.id == voice }?.name ?? "") + "."
+        Greeting.text(for: VoiceStore.catalog.first { $0.id == voice }?.language ?? Defaults.language)
     }
 }

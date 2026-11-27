@@ -69,7 +69,11 @@ final class Conversation: ObservableObject {
     @Published private(set) var correcting = false
     private var correction = 0      // a cancelled correction's answer is dropped
 
+    /// The greeting is being said: clicks wait for it (owner 27.11.2026: a second click cut it off unheard).
+    private(set) var greeting = false
+
     func toggle() {
+        if greeting { Log.info("conversation", "click during the greeting: ignored"); return }
         if active { stop("click"); return }
         if Greeting.due { greet(); return }
         start()
@@ -79,6 +83,9 @@ final class Conversation: ObservableObject {
     /// conversation starts.
     private func greet() {
         Greeting.done()
+        greeting = true
+        // never locked for good: a voice that fails without its done() frees the button after a minute
+        DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in self?.greeting = false }
         // nothing can listen yet (no macOS recognizer for the language, no model): the download starts now and the
         // greeting says so (owner 27.11.2026)
         let downloading = !canListenNow
@@ -90,6 +97,7 @@ final class Conversation: ObservableObject {
         Log.info("conversation", "greeting", ["language": Defaults.language])
         Speaker.shared.speak(text) { [weak self] in
             guard let self else { return }
+            self.greeting = false
             if self.state == .speaking && self.reply == text { self.state = .listening }
             if !downloading { self.start() }
         }
