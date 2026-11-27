@@ -1,0 +1,221 @@
+import Foundation
+
+// MCP servers for Clodex's model (owner 27.11.2026: «as Fenix's»): the same client as Fenix on the iPhone
+// (Fenix/AI/Mcp.swift — to move into Shared/AI with the iPhone's executor), a server list with keys in the Keychain,
+// tools on and off per server, rare tools through call_tool (fenix_tools.tools_for: the input tokens).
+
+/// An MCP tool of a server: its name, description and input schema (JSON Schema) as tools/list gives them.
+struct McpTool: Equatable {
+    let name: String
+    let description: String
+    let schema: [String: Any]
+    static func == (a: McpTool, b: McpTool) -> Bool { a.name == b.name && a.description == b.description }
+}
+
+/// An MCP server: its address, the name it gave (serverInfo), the tools turned off; its key is in the Keychain.
+struct McpServer: Codable, Identifiable, Equatable {
+    var id: String
+    var url: String
+    var name: String = ""
+    var off: [String] = []
+
+    var host: String { URL(string: url)?.host ?? url }
+    var title: String { name.isEmpty ? host : name }
+    var key: String? { Keys.get("mcp:" + id) }
+
+    static let KEY = "mcp_servers"
+
+    static func all() -> [McpServer] {
+        guard let data = UserDefaults.standard.data(forKey: KEY),
+              let list = try? JSONDecoder().decode([McpServer].self, from: data) else { return [] }
+        return list
+    }
+
+    static func save(_ list: [McpServer]) {
+        UserDefaults.standard.set(try? JSONEncoder().encode(list), forKey: KEY)
+        McpTools.shared.invalidate()
+    }
+}
+
+/// An MCP client over Streamable HTTP (the board's llm_tools_mcp.py, Rory's Mcp, Fenix's McpClient): JSON-RPC POSTs to
+/// the server's URL, answered as JSON or as server-sent events; initialize, then tools/list and tools/call.
+final class McpClient {
+    let server: McpServer
+    private var sessionId: String?
+    private var nextId = 1
+    /// A key given directly (the --mcp-tools check), else the server's own from the Keychain.
+    var key: String?
+    private(set) var serverName = ""
+
+    init(_ server: McpServer) { self.server = server }
+
+    struct Failure: Error, CustomStringConvertible { let description: String; let detail: String }
+
+    func connect() async throws {
+        let result = try await call("initialize", ["protocolVersion": "2025-06-18", "capabilities": [String: Any](),
+                                                   "clientInfo": ["name": "Clodex", "version": Updater.version]])
+        let info = result["serverInfo"] as? [String: Any]
+        serverName = (info?["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? info?["name"] as? String ?? ""
+        _ = try? await post(["jsonrpc": "2.0", "method": "notifications/initialized"], expectAnswer: false)
+    }
+
+    func tools() async throws -> [McpTool] {
+        if sessionId == nil { try await connect() }
+        let result = try await call("tools/list", [:])
+        return (result["tools"] as? [[String: Any]] ?? []).compactMap { t in
+            guard let name = t["name"] as? String else { return nil }
+            return McpTool(name: name, description: t["description"] as? String ?? "",
+                           schema: t["inputSchema"] as? [String: Any] ?? ["type": "object"])
+        }
+    }
+
+    /// A tool's text result; a tool's own error (isError) comes back as its text for the model to fix its arguments.
+    func callTool(_ name: String, _ arguments: [String: Any]) async throws -> (text: String, isError: Bool) {
+        if sessionId == nil { try await connect() }
+        let result = try await call("tools/call", ["name": name, "arguments": arguments])
+        let text = (result["content"] as? [[String: Any]] ?? []).compactMap { $0["text"] as? String }.joined(separator: "\n")
+        return (text, result["isError"] as? Bool ?? false)
+    }
+
+    private func call(_ method: String, _ params: [String: Any]) async throws -> [String: Any] {
+        let id = nextId
+        nextId += 1
+        guard let answer = try await post(["jsonrpc": "2.0", "id": id, "method": method, "params": params], expectAnswer: true) else {
+            throw Failure(description: "Server not responding", detail: "no answer to \(method)")
+        }
+        if let error = answer["error"] as? [String: Any] {
+            throw Failure(description: error["message"] as? String ?? "MCP error", detail: String(decoding: JSON.data(error), as: UTF8.self))
+        }
+        return answer["result"] as? [String: Any] ?? [:]
+    }
+
+    private func post(_ body: [String: Any], expectAnswer: Bool) async throws -> [String: Any]? {
+        guard let url = URL(string: server.url), url.scheme == "https" || url.host == "127.0.0.1" else {
+            throw Failure(description: "Server not reachable", detail: "not an https:// address")
+        }
+        var request = URLRequest(url: url, timeoutInterval: 60)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
+        if let key = key ?? server.key, !key.isEmpty { request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
+        if let sessionId { request.setValue(sessionId, forHTTPHeaderField: "Mcp-Session-Id") }
+        // the caller's zone in minutes: MemoryService gives its times in it
+        request.setValue("\(TimeZone.current.secondsFromGMT() / 60)", forHTTPHeaderField: "X-UTC-Offset")
+        request.httpBody = JSON.data(body)
+        let data: Data, response: URLResponse
+        do {
+            (data, response) = try await URLSession.shared.data(for: request)
+        } catch let error as URLError {
+            throw Failure(description: error.code == .timedOut ? "Server not responding" : "Server not reachable", detail: "\(error)")
+        }
+        let http = response as? HTTPURLResponse
+        if let id = http?.value(forHTTPHeaderField: "Mcp-Session-Id") { sessionId = id }
+        let code = http?.statusCode ?? 0
+        let text = String(decoding: data, as: UTF8.self)
+        guard (200..<300).contains(code) else {
+            let reason = [401: "Check the API key", 403: "Check the API key"][code] ?? "HTTP \(code)"
+            throw Failure(description: reason, detail: text)
+        }
+        guard expectAnswer else { return nil }
+        if http?.value(forHTTPHeaderField: "Content-Type")?.contains("text/event-stream") == true {
+            for line in text.components(separatedBy: "\n") where line.hasPrefix("data:") {
+                if let json = JSON.object(Data(line.dropFirst(5).trimmingCharacters(in: .whitespaces).utf8)), json["id"] != nil {
+                    return json
+                }
+            }
+            return nil
+        }
+        return JSON.object(data)
+    }
+}
+
+/// The MCP servers' tools for Clodex's model (Fenix's Tools): listed at most every 15 minutes (the same list keeps the
+/// request's start — and the subscription's cache — the same), web_search and web_fetch sent in full, the rest through
+/// one call_tool with a line each.
+final class McpTools {
+    static let shared = McpTools()
+    static let FREQUENT: Set<String> = ["web_search", "web_fetch"]
+    static let RENAMED = ["search": "web_search", "fetch": "web_fetch"]
+    static let RESULT_CHARS = 30_000
+    static let FRESH_S = 900.0
+
+    private var remote: [String: (McpClient, String, McpTool)] = [:]   // our name → client, its name, tool
+    private var catalog: [[String: Any]] = []
+    private var loadedAt = Date.distantPast
+    private let lock = NSLock()
+
+    func invalidate() { lock.withLock { loadedAt = .distantPast } }
+
+    /// Lists the servers' tools when the list is older than FRESH_S (a server that fails is left out and logged).
+    func refresh(taken: Set<String>) async {
+        guard lock.withLock({ Date().timeIntervalSince(loadedAt) > Self.FRESH_S }) else { return }
+        var found: [String: (McpClient, String, McpTool)] = [:]
+        var list: [[String: Any]] = []
+        for server in McpServer.all() {
+            let client = McpClient(server)
+            do {
+                for tool in try await client.tools() where !server.off.contains(tool.name) {
+                    let name = Self.RENAMED[tool.name] ?? tool.name
+                    guard found[name] == nil, !taken.contains(name), name != "call_tool" else { continue }
+                    found[name] = (client, tool.name, tool)
+                    list.append(["name": name, "description": tool.description, "inputSchema": tool.schema,
+                                 "summary": String(tool.description.split(separator: ".").first ?? Substring(tool.description))])
+                }
+            } catch {
+                Log.warn("mcp", "server unavailable", ["server": server.host, "error": "\(error)"])
+            }
+        }
+        lock.withLock { remote = found; catalog = list; loadedAt = Date() }
+        Log.info("mcp", "tools", ["count": list.count])
+    }
+
+    private func signature(_ tool: [String: Any]) -> String {
+        let schema = tool["inputSchema"] as? [String: Any] ?? [:]
+        let required = Set(schema["required"] as? [String] ?? [])
+        let props = schema["properties"] as? [String: [String: Any]] ?? [:]
+        let args = props.keys.sorted().map { arg -> String in
+            let choices = (props[arg]?["enum"] as? [Any]).map { ": " + $0.map { "\($0)" }.joined(separator: "|") } ?? ""
+            return arg + (required.contains(arg) ? "" : "?") + choices
+        }.joined(separator: ", ")
+        return "\(tool["name"] ?? "")(\(args)) — \(tool["summary"] as? String ?? "")"
+    }
+
+    /// The tools sent to the model as Responses function tools.
+    func forModel() -> [[String: Any]] {
+        let catalog = lock.withLock { self.catalog }
+        let frequent = catalog.filter { Self.FREQUENT.contains($0["name"] as? String ?? "") }
+        let rare = catalog.filter { !Self.FREQUENT.contains($0["name"] as? String ?? "") }
+        var sent = frequent.map { ["type": "function", "name": $0["name"] ?? "", "description": $0["description"] ?? "",
+                                   "parameters": $0["inputSchema"] ?? ["type": "object"], "strict": false] as [String: Any] }
+        if !rare.isEmpty {
+            sent.append(["type": "function", "name": "call_tool", "strict": false,
+                         "description": "Rarer tools of the user's MCP servers: name — the tool, arguments — its parameters. Wrong parameters bring back its description and schema.\n"
+                            + rare.map(signature).joined(separator: "\n"),
+                         "parameters": ["type": "object", "properties": ["name": ["type": "string", "enum": rare.compactMap { $0["name"] }],
+                                                                         "arguments": ["type": "object"]],
+                                        "required": ["name"], "additionalProperties": false]])
+        }
+        return sent
+    }
+
+    /// Whether the model's call is an MCP tool's; its result for the model (cut at RESULT_CHARS).
+    func handles(_ name: String) -> Bool { name == "call_tool" || lock.withLock { remote[name] != nil } }
+
+    func call(_ name: String, _ arguments: [String: Any]) async -> String {
+        var name = name, args = arguments
+        if name == "call_tool" {
+            name = arguments["name"] as? String ?? ""
+            args = arguments["arguments"] as? [String: Any] ?? [:]
+        }
+        guard let (client, theirs, tool) = lock.withLock({ remote[name] }) else { return "Unknown tool \(name)." }
+        do {
+            let (text, isError) = try await client.callTool(theirs, args)
+            if isError {
+                return "Error: \(text.prefix(2000))\nThe tool: \(tool.description)\nIts schema: \(String(decoding: JSON.data(tool.schema), as: UTF8.self))"
+            }
+            return text.count > Self.RESULT_CHARS ? String(text.prefix(Self.RESULT_CHARS)) + "\n[cut]" : text
+        } catch {
+            return "The MCP server \(client.server.title) failed: \(error)"
+        }
+    }
+}
