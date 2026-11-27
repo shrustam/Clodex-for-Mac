@@ -114,7 +114,8 @@ final class FloatingUI {
         buttonView?.emoji.show(ButtonMood.emoji(active: talk.active, state: talk.state, notice: talk.notice != nil,
                                                 failed: talk.problem != nil && talk.notice != nil))
         guard let c = circle, Settings.shared.floatingButton else { bubble?.orderOut(nil); conversation?.orderOut(nil); return }
-        let bubbleVisible = talk.active || talk.state == .speaking || talk.notice != nil
+        // the subtitles step aside while the menu is open: its bubbles stand where the subtitles' top edge is
+        let bubbleVisible = (talk.active || talk.state == .speaking || talk.notice != nil) && menu.isEmpty
         if !bubbleVisible { bubble?.orderOut(nil) }
         // the bubble: level with the button, its height, growing sideways
         if bubbleVisible && bubble == nil {
