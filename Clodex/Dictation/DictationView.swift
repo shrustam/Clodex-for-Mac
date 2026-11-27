@@ -1,0 +1,182 @@
+import ApplicationServices
+import AVFoundation
+import SwiftUI
+
+/// The Dictation tab (owner 27.11.2026: the GigaAM recognition's settings and On/Off in Clodex for Mac): the switch
+/// (off: 🎤 is macOS dictation's), and only while it is on — the model (a downloaded one, the iPhone's Settings → Speech
+/// model card with More models) and the permissions it needs; the licenses. The phrase pause is not set here: one for all
+/// the devices (OnnxSpeech.END_SILENCE_S, owner 27.11.2026).
+struct DictationView: View {
+    @ObservedObject private var dictation = Dictation.shared
+    @State private var tick = 0
+    @State private var link = ""
+    @State private var askDelete: SpeechModel?
+    @State private var more = false
+    @State private var microphone = AVCaptureDevice.authorizationStatus(for: .audio)
+    @State private var accessibility = AXIsProcessTrusted()
+    private let refresh = NotificationCenter.default.publisher(for: SpeechStore.changed)
+    private let downloads = NotificationCenter.default.publisher(for: ModelDownloads.changed)
+    private let trust = DistributedNotificationCenter.default().publisher(for: .init("com.apple.accessibility.api"))
+    private let active = NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
+    static let DEFAULT = "gigaam-v3-ru"   // offered first (owner 27.11.2026)
+
+    var body: some View {
+        let _ = tick
+        let chosen = SpeechStore.chosen()
+        Form {
+            Section {
+                Toggle("Dictation by Clodex", isOn: $dictation.enabled)
+                Text(dictation.enabled
+                     ? "🎤 (F5) starts dictation by the model below, on this Mac. Speak: each phrase is pasted where the cursor is. Press 🎤 again to stop; it stops by itself after \(Int(Dictation.QUIET_STOP_S)) s of silence."
+                     : "Off: 🎤 (F5) starts macOS dictation.")
+                    .font(.callout).foregroundStyle(.secondary)
+                if dictation.enabled {
+                    if let p = dictation.problem { Text(p).font(.callout).foregroundStyle(.red) }
+                    else { Text(state(chosen)).font(.callout) }
+                }
+            }
+            // owner 27.11.2026: the model's choice only while the switch is on (off is macOS dictation)
+            if dictation.enabled {
+                let models = SpeechStore.downloaded()
+                Section("Model") {
+                    if models.isEmpty { Text("No model on this Mac yet: download one below.").font(.callout).foregroundStyle(.secondary) }
+                    ForEach(models, id: \.id) { model in engineRow(model, selected: model.id == chosen.id) }
+                    DisclosureGroup(isExpanded: Binding(get: { more || models.isEmpty }, set: { more = $0 })) { moreModels() }
+                        label: { Text("More models").font(.callout) }
+                }
+                Section("Permissions") {
+                    permission("Microphone", ok: microphone == .authorized,
+                               state: microphone == .authorized ? "allowed" : microphone == .notDetermined ? "not asked yet" : "not allowed",
+                               pane: "Privacy_Microphone",
+                               ask: microphone == .notDetermined ? { AVCaptureDevice.requestAccess(for: .audio) { _ in recheck() } } : nil)
+                    permission("Accessibility", ok: accessibility, state: accessibility ? "allowed" : "not allowed",
+                               pane: "Privacy_Accessibility", ask: nil)
+                    Text("Accessibility lets Clodex catch 🎤 and paste with ⌘V; the microphone is used only while you dictate. "
+                         + "In password fields and with Secure Keyboard Entry (Terminal) macOS hides the keys: 🎤 starts macOS dictation there.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Section("Licenses") {
+                Text("GigaAM v3 by SberDevices (MIT); the models' ONNX builds by the sherpa-onnx project (k2-fsa, Apache-2.0), "
+                     + "other models — their authors' licenses, listed in each row; ONNX Runtime by Microsoft (MIT); Silero VAD (MIT). "
+                     + "macOS dictation is part of macOS.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+        .onReceive(refresh) { _ in tick += 1; pickModel() }
+        .onChange(of: dictation.enabled) { _, _ in pickModel() }
+        .onReceive(downloads) { _ in tick += 1 }
+        .onReceive(trust) { _ in DispatchQueue.main.asyncAfter(deadline: .now() + 1) { recheck() } }
+        .onReceive(active) { _ in recheck() }
+        .onAppear { recheck(); pickModel() }
+        .alert(item: Binding(get: { askDelete.map { Identified(model: $0) } }, set: { askDelete = $0?.model })) { item in
+            Alert(title: Text("Delete \(item.model.name)?"), message: Text("Its files are removed from this Mac."),
+                  primaryButton: .destructive(Text("Delete")) { SpeechStore.delete(item.model) }, secondaryButton: .cancel())
+        }
+    }
+
+    /// What the person needs to know now, in plain words.
+    private func state(_ chosen: SpeechModel) -> String {
+        if chosen.builtIn { return "Download a model below to dictate with it." }
+        if dictation.recording { return "● Listening…" }
+        return "Ready: press 🎤 and speak."
+    }
+
+    /// On with macOS dictation still chosen (or the chosen model deleted): the recommended or the first downloaded model.
+    private func pickModel() {
+        guard dictation.enabled, SpeechStore.chosen().builtIn else { return }
+        let models = SpeechStore.downloaded()
+        if let m = models.first(where: { $0.id == Self.DEFAULT }) ?? models.first { SpeechStore.choose(m.id) }
+    }
+
+    private func recheck() {
+        DispatchQueue.main.async {
+            microphone = AVCaptureDevice.authorizationStatus(for: .audio)
+            accessibility = AXIsProcessTrusted()
+            Dictation.shared.apply()
+        }
+    }
+
+    private struct Identified: Identifiable { let model: SpeechModel; var id: String { model.id } }
+
+    private func engineRow(_ model: SpeechModel, selected: Bool) -> some View {
+        let title = model.name
+        let details = [model.language, "on this Mac", SpeechStore.mb(SpeechStore.size(model)), model.license]
+            .filter { !$0.isEmpty }.joined(separator: " · ")
+        return HStack(alignment: .firstTextBaseline) {
+            Image(systemName: selected ? "largecircle.fill.circle" : "circle").foregroundStyle(selected ? Color.accentColor : .secondary)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                Text(details).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button("Delete") { askDelete = model }.buttonStyle(.link)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { if !selected { SpeechStore.choose(model.id) } }
+    }
+
+    @ViewBuilder private func moreModels() -> some View {
+        let installed = Set(SpeechStore.downloaded().map(\.id))
+        let catalog = SpeechStore.catalog.filter { $0.id == Self.DEFAULT } + SpeechStore.catalog.filter { $0.id != Self.DEFAULT }
+        let offered = catalog.filter { !installed.contains($0.id) }
+        ForEach(offered, id: \.id) { model in catalogRow(model) }
+        if !offered.isEmpty {
+            Text("Open models from GitHub (sherpa-onnx) and Hugging Face. Each file is checked by its SHA-256.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        HStack {
+            TextField("Add by link", text: $link, prompt: Text("https://… model.json"))
+            Button(ModelDownloads.shared.busy(ModelDownloads.LINK) ? "Cancel" : "Download") {
+                if ModelDownloads.shared.busy(ModelDownloads.LINK) { ModelDownloads.shared.cancel(ModelDownloads.LINK); return }
+                ModelDownloads.shared.add(link: link.trimmingCharacters(in: .whitespaces)) { got in
+                    if let got { SpeechStore.choose(got.id); link = "" }
+                }
+            }
+        }
+        progress(ModelDownloads.LINK)
+    }
+
+    private func catalogRow(_ model: SpeechModel) -> some View {
+        let key = ModelDownloads.key(model)
+        let busy = ModelDownloads.shared.busy(key)
+        return VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(model.language + (model.id == Self.DEFAULT ? " — recommended" : "")).bold()
+                    Text("\(model.name) · \(SpeechStore.mb(model.downloadBytes)) · \(model.license)").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button(busy ? "Cancel" : "Download") {
+                    if busy { ModelDownloads.shared.cancel(key); return }
+                    guard let json = Cli.catalogJson(model.id) else { return }
+                    ModelDownloads.shared.install(model, json: json) { got in if let got { SpeechStore.choose(got.id) } }
+                }
+            }
+            progress(key)
+        }
+    }
+
+    @ViewBuilder private func progress(_ key: String) -> some View {
+        if let p = ModelDownloads.shared.progress[key], !(p.finished && !p.failed && p.text.hasSuffix("ready")) || ModelDownloads.shared.busy(key) {
+            VStack(alignment: .leading, spacing: 2) {
+                if ModelDownloads.shared.busy(key) && p.total > 0 { ProgressView(value: Double(p.done), total: Double(max(p.total, 1))) }
+                Text(p.text).font(.caption).foregroundStyle(p.failed ? .red : .secondary)
+            }
+        }
+    }
+
+    private func permission(_ name: String, ok: Bool, state: String, pane: String, ask: (() -> Void)?) -> some View {
+        HStack {
+            Image(systemName: ok ? "checkmark.circle.fill" : "exclamationmark.circle").foregroundStyle(ok ? .green : .orange)
+            Text(name)
+            Text(state).foregroundStyle(.secondary)
+            Spacer()
+            if let ask, !ok { Button("Ask…", action: ask) }
+            Button("Open Settings…") {
+                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") { NSWorkspace.shared.open(url) }
+            }
+        }
+    }
+}

@@ -1,0 +1,254 @@
+import AppKit
+import ServiceManagement
+import SwiftUI
+
+/// The start: a hidden check run of the binary (Cli: --transcribe, --download) or the app.
+@main
+enum Entry {
+    static func main() {
+        if Cli.run() { exit(0) }
+        ClodexApp.main()
+    }
+}
+
+/// Clodex for the Mac: an icon in the menu bar and one window — the AI provider (sign-in to Claude and to ChatGPT, as the
+/// phone apps' Settings → AI) and the dictation, plus the tabs of local extensions (Extensions.swift).
+struct ClodexApp: App {
+    @NSApplicationDelegateAdaptor(Delegate.self) var delegate
+
+    var body: some Scene {
+        MenuBarExtra {
+            MenuView().environmentObject(Settings.shared)
+        } label: {
+            MenuLabel()
+        }
+        .menuBarExtraStyle(.window)
+        Window("Clodex", id: "main") {
+            MainView().environmentObject(Settings.shared)
+                .environmentObject(ClaudeSignIn.shared).frame(minWidth: 560, minHeight: 620)
+        }
+    }
+}
+
+/// The menu bar picture (the owner's icon, 26.11.2026; a red microphone while the dictation records). This view lives as
+/// long as the app, so it also opens the window on launch and when the app is opened again (owner: «открывать окно при
+/// запуске программы»).
+struct MenuLabel: View {
+    @Environment(\.openWindow) private var openWindow
+    @ObservedObject private var dictation = Dictation.shared
+    private static let recording: NSImage = {
+        let image = NSImage(systemSymbolName: "mic.fill", accessibilityDescription: "Recording")!
+            .withSymbolConfiguration(.init(paletteColors: [.systemRed]))!
+        image.isTemplate = false
+        return image
+    }()
+
+    var body: some View {
+        Group { if dictation.recording { Image(nsImage: Self.recording) } else { Image("MenuIcon") } }
+            .onAppear {
+                Delegate.openMain = { openWindow(id: "main"); NSApp.activate() }
+                AppLog.write("menu bar label appeared")
+            }
+    }
+}
+
+final class Delegate: NSObject, NSApplicationDelegate {
+    static var openMain: (() -> Void)?
+    /// A launch by the person opens the window; a launch at login (the login item) stays in the menu bar.
+    static var openOnLaunch = true
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        _ = Extensions.all   // before the first journal line: an extension may move the journal
+        let event = NSAppleEventManager.shared().currentAppleEvent
+        Self.openOnLaunch = event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue != keyAELaunchedAsLogInItem
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        Self.showMain()
+        return true
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        Extensions.all.forEach { $0.start() }
+        Uninstall.watchTrash()
+        Dictation.shared.apply()
+        AppLog.write("launched, open window: \(Self.openOnLaunch)")
+        if Self.openOnLaunch {
+            // the menu bar label may appear later than this; open the window ourselves when it has not appeared
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { Self.showMain() }
+        }
+    }
+
+    /// The existing window to the front, or a new one through SwiftUI's openWindow.
+    static func showMain() {
+        NSApp.activate()
+        if let window = NSApp.windows.first(where: { $0.identifier?.rawValue == "main" }) {
+            // a menu bar app's window may stay on another desktop (Space), and a full-screen app's Space takes only
+            // auxiliary windows: bring it to the one in front
+            // (a window already shown on another Space moves only after it leaves the screen and comes again)
+            window.orderOut(nil)
+            window.collectionBehavior.formUnion([.moveToActiveSpace, .fullScreenAuxiliary])
+            window.deminiaturize(nil)
+            window.level = .floating            // over the full-screen app for a moment, then a normal window
+            window.makeKeyAndOrderFront(nil)
+            window.orderFrontRegardless()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { window.level = .normal }
+        } else {
+            openMain?()
+        }
+        AppLog.write("show window: " + NSApp.windows.map { "\($0.identifier?.rawValue ?? "-") visible=\($0.isVisible)" }
+            .joined(separator: ", "))
+    }
+    func applicationWillTerminate(_ notification: Notification) {
+        Dictation.shared.quit()
+        Extensions.all.forEach { $0.stop() }
+    }
+}
+
+struct MenuView: View {
+    @EnvironmentObject var settings: Settings
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Clodex").font(.headline)
+            Text("AI: \(Settings.providers.first { $0.0 == settings.provider }?.1 ?? settings.provider) · \(settings.template)")
+                .font(.callout)
+            ForEach(Array(Extensions.all.enumerated()), id: \.offset) { _, e in
+                if let status = e.menuStatus { Divider(); status }
+            }
+            Divider()
+            HStack {
+                Button("Open Clodex…") { openWindow(id: "main"); NSApp.activate() }
+                Spacer()
+                Button("Quit") { NSApp.terminate(nil) }
+            }
+        }
+        .padding(12).frame(width: 380)
+    }
+}
+
+/// The window: «General» (the AI provider and the Mac), «Dictation» (owner 27.11.2026), then the extensions' tabs.
+struct MainView: View {
+    var body: some View {
+        TabView {
+            GeneralView().tabItem { Label("General", systemImage: "gearshape") }
+            DictationView().tabItem { Label("Dictation", systemImage: "mic") }
+            ForEach(Array(Extensions.tabs.enumerated()), id: \.offset) { _, tab in
+                tab.view.tabItem { Label(tab.title, systemImage: tab.systemImage) }
+            }
+        }
+        .padding(.top, 6)
+    }
+}
+
+struct GeneralView: View {
+    @EnvironmentObject var settings: Settings
+    @EnvironmentObject var claude: ClaudeSignIn
+    @State private var chatgptAccount = ChatGptSignIn.shared.account
+    @State private var chatgptError: String?
+    @State private var code = ""
+    @State private var pastedToken = ""
+    @State private var tokenError: String?
+    @State private var startAtLogin = SMAppService.mainApp.status == .enabled
+
+    var body: some View {
+        Form {
+            Section("Provider") {
+                Picker("AI", selection: $settings.provider) {
+                    ForEach(Settings.providers, id: \.0) { Text($0.1).tag($0.0) }
+                }
+                .pickerStyle(.segmented)
+                Picker("Strength", selection: $settings.template) {
+                    ForEach(Settings.templates, id: \.0) { Text($0.1).tag($0.0) }
+                }
+                .pickerStyle(.segmented)
+                Text("The template is a ceiling: Clodex picks the model and its effort for each job, up to it.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if settings.provider == "claude_subscription" {
+                Section("Claude") {
+                    if claude.signedIn && !claude.running {
+                        HStack { Text("Signed in (long-lived token)"); Spacer(); Button("Sign out") { claude.signOut(); apply() } }
+                    } else if claude.running {
+                        Text("Finish signing in in the browser. If Claude shows a code, paste it here.").font(.callout)
+                        HStack {
+                            TextField("Code", text: $code)
+                            Button("Send") { claude.send(code: code); code = "" }
+                            Button("Cancel") { claude.cancel() }
+                        }
+                        ScrollView { Text(claude.output).font(.system(.caption, design: .monospaced)).frame(maxWidth: .infinity, alignment: .leading) }
+                            .frame(height: 110)
+                    } else {
+                        HStack {
+                            Button("Sign in to Claude…") { claude.start { _ in apply() } }
+                            if let f = claude.failure { Text(f).foregroundStyle(.red).lineLimit(3) }
+                        }
+                    }
+                    if !claude.signedIn {
+                        // owner 27.11.2026: the field looked broken — a label above, the field alone, Save only with text
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Or paste the token that `claude setup-token` printed in Terminal:").font(.callout)
+                            HStack {
+                                SecureField("", text: $pastedToken, prompt: Text("sk-ant-oat01-…"))
+                                    .labelsHidden().textFieldStyle(.roundedBorder)
+                                    .onChange(of: pastedToken) { _, _ in tokenError = nil }
+                                Button("Save") { tokenError = claude.save(token: pastedToken); pastedToken = ""; apply() }
+                                    .disabled(pastedToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            }
+                            if let e = tokenError { Text(e).foregroundStyle(.red).font(.caption) }
+                        }
+                    }
+                }
+            } else {
+                Section("ChatGPT (Codex)") {
+                    if let account = chatgptAccount {
+                        HStack { Text(account); Spacer()
+                            Button("Sign out") { ChatGptSignIn.shared.signOut(); chatgptAccount = nil; apply() } }
+                    } else {
+                        HStack {
+                            Button("Sign in to ChatGPT…") {
+                                ChatGptSignIn.shared.start(from: NSApp.keyWindow) { reason in
+                                    chatgptError = reason
+                                    chatgptAccount = ChatGptSignIn.shared.account
+                                    apply()
+                                }
+                            }
+                            if let e = chatgptError { Text(e).foregroundStyle(.red).lineLimit(2) }
+                        }
+                    }
+                }
+            }
+            ForEach(Array(Extensions.all.enumerated()), id: \.offset) { _, e in
+                if let section = e.generalSection { section }
+            }
+            Section("Mac") {
+                Toggle("Start at login", isOn: $startAtLogin)
+                    .onChange(of: startAtLogin) { _, on in
+                        do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } }
+                        catch { startAtLogin = SMAppService.mainApp.status == .enabled }
+                    }
+                Text("To remove Clodex, move it from Applications to the Trash: it leaves the login items, signs out of Claude and ChatGPT and quits. Settings and downloaded models in ~/Library/Application Support/Clodex stay.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+        .onChange(of: settings.provider) { _, _ in apply() }
+        .onChange(of: settings.template) { _, _ in apply() }
+    }
+
+    private func apply() { Extensions.settingsChanged() }
+}
+
+/// A short journal of the app itself (launch, window, dictation): ~/Library/Logs/Clodex/app.log; an extension may keep
+/// it elsewhere (set before the first line).
+enum AppLog {
+    static var url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Clodex/app.log")
+
+    static func write(_ text: String) {
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let line = ISO8601DateFormatter().string(from: Date()) + " " + text + "\n"
+        if let h = try? FileHandle(forWritingTo: url) { h.seekToEndOfFile(); h.write(Data(line.utf8)); try? h.close() }
+        else { try? line.write(to: url, atomically: true, encoding: .utf8) }
+    }
+}

@@ -1,0 +1,57 @@
+import AppKit
+import SwiftUI
+
+/// A local extension of Clodex: code compiled in from the optional Private/Sources folder (project.yml, optional: true),
+/// which the public repository does not have. It adds window tabs, a section on the General tab and lines in the menu,
+/// and is started and stopped with the app. The app finds it by an Objective-C class name, so no public code names a
+/// private type, and a build without the folder simply has no extensions.
+protocol ClodexExtension: AnyObject {
+    var tabs: [ExtensionTab] { get }
+    var generalSection: AnyView? { get }
+    var menuStatus: AnyView? { get }
+    func start()
+    func stop()
+    /// The provider, a sign-in or the template changed.
+    func settingsChanged()
+}
+
+struct ExtensionTab {
+    let title: String
+    let systemImage: String
+    let view: AnyView
+}
+
+/// What a Private/Sources folder declares:
+/// `@objc(ClodexPrivateExtensions) final class …: NSObject, ClodexExtensionProvider`.
+protocol ClodexExtensionProvider: NSObject {
+    static func extensions() -> [ClodexExtension]
+}
+
+enum Extensions {
+    static let all: [ClodexExtension] = {
+        guard let provider = NSClassFromString("ClodexPrivateExtensions") as? ClodexExtensionProvider.Type else { return [] }
+        let list = provider.extensions()
+        AppLog.write("extensions: \(list.count)")
+        return list
+    }()
+
+    static var tabs: [ExtensionTab] { all.flatMap(\.tabs) }
+    static func settingsChanged() { all.forEach { $0.settingsChanged() } }
+}
+
+/// The window's choices, kept in UserDefaults: the provider and the strength template (owner 27.11.2026: no model typed
+/// by hand — economy, standard or premium; the template is a ceiling, Clodex picks the model per job under it).
+final class Settings: ObservableObject {
+    static let shared = Settings()
+    static let providers = [("claude_subscription", "Claude subscription"), ("chatgpt_subscription", "ChatGPT subscription")]
+    static let templates = [("economy", "economy"), ("standard", "standard"), ("premium", "premium")]
+    private let defaults = UserDefaults.standard
+
+    @Published var provider: String { didSet { defaults.set(provider, forKey: "provider") } }
+    @Published var template: String { didSet { defaults.set(template, forKey: "template") } }
+
+    init() {
+        provider = defaults.string(forKey: "provider") ?? "claude_subscription"
+        template = defaults.string(forKey: "template") ?? "standard"
+    }
+}

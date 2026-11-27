@@ -1,0 +1,10 @@
+Clodex for Mac
+Copyright 2026 The Clodex Authors
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Third-party components used at run time (downloaded or bundled):
+- ONNX Runtime (Microsoft), MIT License.
+- Silero VAD (silero_vad.onnx), MIT License.
+- Speech models from the catalog Resources/shared/asr_catalog.json: each under its own license, listed in the
+  catalog and on the app's Dictation → Licenses tab.

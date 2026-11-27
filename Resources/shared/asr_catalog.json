@@ -1,0 +1,212 @@
+{
+ "format": 1,
+ "models": [
+  {
+   "format": 1,
+   "id": "parakeet-tdt-0.6b-v3",
+   "name": "Parakeet TDT 0.6B v3",
+   "language": "25 European languages",
+   "type": "nemo_transducer",
+   "license": "CC-BY-4.0",
+   "languages": "Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hungarian, Italian, Latvian, Lithuanian, Maltese, Polish, Portuguese, Romanian, Russian, Slovak, Slovenian, Spanish, Swedish, Ukrainian",
+   "attribution": "Parakeet TDT 0.6B v3 by NVIDIA (nvidia/parakeet-tdt-0.6b-v3), CC-BY-4.0; ONNX by the sherpa-onnx project (k2-fsa); NPU build made for Rory.",
+   "cpu": {
+    "encoder": "encoder.int8.onnx",
+    "decoder": "decoder.int8.onnx",
+    "joiner": "joiner.int8.onnx",
+    "tokens": "tokens.txt",
+    "files": [
+     {
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2",
+      "sha256": "1495e91b59d7fc53ddca91f3431758ec99f8fa253fdb0e1e851be0f72b14b0f9",
+      "size": 487211443
+     }
+    ]
+   }
+  },
+  {
+   "format": 1,
+   "id": "gigaam-v3-ru",
+   "name": "GigaAM v3",
+   "language": "Russian",
+   "license": "MIT",
+   "attribution": "GigaAM v3 by SberDevices (salute-developers/GigaAM), MIT; ONNX by the sherpa-onnx project (k2-fsa); NPU build made for Rory.",
+   "type": "nemo_transducer",
+   "cpu": {
+    "encoder": "encoder.int8.onnx",
+    "decoder": "decoder.onnx",
+    "joiner": "joiner.onnx",
+    "tokens": "tokens.txt",
+    "files": [
+     {
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-transducer-punct-giga-am-v3-russian-2025-12-16.tar.bz2",
+      "sha256": "f9620a0099019c6afcee26525ef9ed3297fa50dd5691c1902af0c948fc1a470b",
+      "size": 170197019
+     }
+    ]
+   }
+  },
+  {
+   "format": 1,
+   "id": "x-asr-zh-en",
+   "name": "X-ASR Zipformer",
+   "language": "Chinese and English",
+   "type": "transducer",
+   "license": "Apache-2.0",
+   "attribution": "X-ASR zh-en (GilgameshWind/X-ASR-zh-en), Apache-2.0; ONNX by the sherpa-onnx project (k2-fsa).",
+   "cpu": {
+    "encoder": "encoder-epoch-99-avg-1.int8.onnx",
+    "decoder": "decoder-epoch-99-avg-1.onnx",
+    "joiner": "joiner-epoch-99-avg-1.int8.onnx",
+    "tokens": "tokens.txt",
+    "files": [
+     {
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-x-asr-zipformer-transducer-zh-en-punct-int8-2026-06-03.tar.bz2",
+      "sha256": "5d02c36d7b44e886b7c8f0d8e051f8713acab96c264bb6ef9e718be39a6a2224",
+      "size": 136396739
+     }
+    ]
+   }
+  },
+  {
+   "format": 1,
+   "id": "fastconformer-de",
+   "name": "FastConformer German",
+   "language": "German",
+   "type": "nemo_transducer",
+   "license": "CC-BY-4.0",
+   "attribution": "STT De FastConformer Hybrid Large by NVIDIA (nvidia/stt_de_fastconformer_hybrid_large_pc), CC-BY-4.0; ONNX by the sherpa-onnx project (k2-fsa).",
+   "cpu": {
+    "encoder": "encoder.int8.onnx",
+    "decoder": "decoder.int8.onnx",
+    "joiner": "joiner.int8.onnx",
+    "tokens": "tokens.txt",
+    "files": [
+     {
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-transducer-stt_de_fastconformer_hybrid_large_pc-int8.tar.bz2",
+      "sha256": "73b3cce9f94a19fc04bc54b55abd576b622e3925a84ddd554a95e5984bc11677",
+      "size": 108124747
+     }
+    ]
+   }
+  },
+  {
+   "format": 1,
+   "id": "reazonspeech-ja",
+   "name": "ReazonSpeech Zipformer",
+   "language": "Japanese",
+   "type": "transducer",
+   "license": "Apache-2.0",
+   "attribution": "ReazonSpeech k2 v2 by Reazon Research (reazon-research/reazonspeech-k2-v2), Apache-2.0.",
+   "cpu": {
+    "encoder": "encoder-epoch-99-avg-1.int8.onnx",
+    "decoder": "decoder-epoch-99-avg-1.onnx",
+    "joiner": "joiner-epoch-99-avg-1.int8.onnx",
+    "tokens": "tokens.txt",
+    "files": [
+     {
+      "url": "https://huggingface.co/reazon-research/reazonspeech-k2-v2/resolve/291488c8151be24d7da4bf7af26e533fad96e407/encoder-epoch-99-avg-1.int8.onnx",
+      "sha256": "2c7bd08a8a99f9ddd0d9e458456577b1f6279214e51426f114f9eced44c54e1d",
+      "size": 154670139
+     },
+     {
+      "url": "https://huggingface.co/reazon-research/reazonspeech-k2-v2/resolve/291488c8151be24d7da4bf7af26e533fad96e407/decoder-epoch-99-avg-1.onnx",
+      "sha256": "58b18211ae06265466bfa17172dab574df94f76c8bcb61a3640c28ba860e4124",
+      "size": 11767836
+     },
+     {
+      "url": "https://huggingface.co/reazon-research/reazonspeech-k2-v2/resolve/291488c8151be24d7da4bf7af26e533fad96e407/joiner-epoch-99-avg-1.int8.onnx",
+      "sha256": "49cc7ea1d3d35a40a27442db5e89996da64bf0e683a903dce76e99e57a12e4de",
+      "size": 2696970
+     },
+     {
+      "url": "https://huggingface.co/reazon-research/reazonspeech-k2-v2/resolve/291488c8151be24d7da4bf7af26e533fad96e407/tokens.txt",
+      "sha256": "2c3ac659818a48a0c04010e0593bbc4d7c8a24a054340b01131499c05fd52def",
+      "size": 45754
+     }
+    ]
+   }
+  },
+  {
+   "format": 1,
+   "id": "zipformer-ko",
+   "name": "Zipformer KsponSpeech",
+   "language": "Korean",
+   "type": "transducer",
+   "license": "Apache-2.0",
+   "attribution": "icefall Zipformer on KsponSpeech (johnBamma/icefall-asr-ksponspeech-zipformer-2024-06-24), Apache-2.0; ONNX by the sherpa-onnx project (k2-fsa).",
+   "cpu": {
+    "encoder": "encoder-epoch-99-avg-1.int8.onnx",
+    "decoder": "decoder-epoch-99-avg-1.onnx",
+    "joiner": "joiner-epoch-99-avg-1.int8.onnx",
+    "tokens": "tokens.txt",
+    "files": [
+     {
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-zipformer-korean-2024-06-24.tar.bz2",
+      "sha256": "24bd409318f389cd2de0e295eb1acf91f4e8dfcc0d650490dd2a01f5b50d2c77",
+      "size": 329740690
+     }
+    ]
+   }
+  },
+  {
+   "format": 1,
+   "id": "zipformer-th",
+   "name": "Zipformer GigaSpeech2",
+   "language": "Thai",
+   "type": "transducer",
+   "license": "Apache-2.0",
+   "attribution": "icefall Zipformer on GigaSpeech2 (yfyeung/icefall-asr-gigaspeech2-th-zipformer-2024-06-20), Apache-2.0.",
+   "cpu": {
+    "encoder": "encoder-epoch-12-avg-5.int8.onnx",
+    "decoder": "decoder-epoch-12-avg-5.onnx",
+    "joiner": "joiner-epoch-12-avg-5.int8.onnx",
+    "tokens": "tokens.txt",
+    "files": [
+     {
+      "url": "https://huggingface.co/yfyeung/icefall-asr-gigaspeech2-th-zipformer-2024-06-20/resolve/e33c75c3e75fd0830acec75bc41f4e5d711bbec9/exp/encoder-epoch-12-avg-5.int8.onnx",
+      "sha256": "9ceb14519103b854bafb41b952ac0aaedc037825c9d5aa991a8849f93d8cfc7d",
+      "size": 154671320
+     },
+     {
+      "url": "https://huggingface.co/yfyeung/icefall-asr-gigaspeech2-th-zipformer-2024-06-20/resolve/e33c75c3e75fd0830acec75bc41f4e5d711bbec9/exp/decoder-epoch-12-avg-5.onnx",
+      "sha256": "21ebb9302e1c72b352a4d14a4ae2cf0364dc741d1007dded5110e720b6e17ef4",
+      "size": 5165084
+     },
+     {
+      "url": "https://huggingface.co/yfyeung/icefall-asr-gigaspeech2-th-zipformer-2024-06-20/resolve/e33c75c3e75fd0830acec75bc41f4e5d711bbec9/exp/joiner-epoch-12-avg-5.int8.onnx",
+      "sha256": "6ee983924b39ed7d5a57a57963daeaaeafcfc2095f0eae5bb0446fbba34842cf",
+      "size": 1033417
+     },
+     {
+      "url": "https://huggingface.co/yfyeung/icefall-asr-gigaspeech2-th-zipformer-2024-06-20/resolve/e33c75c3e75fd0830acec75bc41f4e5d711bbec9/data/lang_bpe_2000/tokens.txt",
+      "sha256": "dd5fc99e7251a7dff28d459d812607c6dd4a3acfd248bdd8d869a5c251fc44f5",
+      "size": 39142
+     }
+    ]
+   }
+  },
+  {
+   "format": 1,
+   "id": "zipformer-vi",
+   "name": "Zipformer Vietnamese",
+   "language": "Vietnamese",
+   "type": "transducer",
+   "license": "Apache-2.0",
+   "attribution": "Zipformer trained on 70k hours (zzasdf/viet_iter3_pseudo_label), Apache-2.0; ONNX by the sherpa-onnx project (k2-fsa).",
+   "cpu": {
+    "encoder": "encoder-epoch-12-avg-8.int8.onnx",
+    "decoder": "decoder-epoch-12-avg-8.onnx",
+    "joiner": "joiner-epoch-12-avg-8.int8.onnx",
+    "tokens": "tokens.txt",
+    "files": [
+     {
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-zipformer-vi-int8-2025-04-20.tar.bz2",
+      "sha256": "48d0fdc9b3515eb9b00c4dfec2883207ee5ebe5c95b1959e7afce87fc3391938",
+      "size": 60181038
+     }
+    ]
+   }
+  }
+ ]
+}

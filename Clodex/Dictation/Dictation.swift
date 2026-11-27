@@ -1,0 +1,402 @@
+import AppKit
+import ApplicationServices
+import AVFoundation
+
+/// Dictation by Clodex (owner 27.11.2026: «выбор между системной диктовкой и моделью GigaAM, чтобы работала локально»).
+/// Off, or on with «macOS dictation» chosen: Clodex catches nothing, keeps no model, the system's dictation works.
+/// On with a downloaded model (GigaAM v3…): the 🎤 key (F5, keyCode 176) is caught by an event tap on its own thread
+/// and swallowed; a press starts the microphone at once (16 kHz mono) while the model loads, the iPhone's OnnxSpeech
+/// cuts phrases at its pause (END_SILENCE_S, one for all the devices) and each phrase is pasted where the cursor is
+/// (the clipboard and ⌘V, the clipboard given back), a space between phrases. Another press or QUIET_STOP_S without a
+/// phrase stops; the model leaves memory after UNLOAD_S unused. Nothing runs in between: no timers, no polling.
+final class Dictation: ObservableObject {
+    static let shared = Dictation()
+    static let KEY: Int64 = 176            // 🎤 (F5) of the Apple silicon keyboards
+    static let QUIET_STOP_S = 30.0, UNLOAD_S = 600.0, TAIL_S = 0.7
+
+    @Published var enabled: Bool {
+        didSet { UserDefaults.standard.set(enabled, forKey: "dictation_enabled"); Log.info("dictation", enabled ? "on" : "off"); apply() }
+    }
+    @Published private(set) var recording = false
+    @Published private(set) var loaded = false
+    @Published private(set) var loading = false
+    @Published private(set) var keyCaught = false
+    @Published private(set) var problem: String?
+
+    private let tap = KeyTap()
+    private var engine: AVAudioEngine?
+    private var converter: AVAudioConverter?   // the audio thread's
+    private let target = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false)!
+    // the work queue's: the model, the samples heard while it loads, the start cue's time not to hear it
+    private let work = DispatchQueue(label: "clodex.dictation", qos: .userInitiated)
+    private var speech: OnnxSpeech?
+    private var speechId = ""
+    private var waiting: [Float] = []
+    private var muteUntil = 0.0
+    // the main thread's
+    private var loadedId = ""   // the model in memory, as the main thread knows it
+    private var phrases = 0
+    private var startedAt = Date()
+    private var quietStop: DispatchWorkItem?
+    private var unload: DispatchWorkItem?
+    private let paste = Paste()
+
+    private init() {
+        enabled = UserDefaults.standard.bool(forKey: "dictation_enabled")
+        // Accessibility given or taken (System Settings posts it): the key's tap again, no polling
+        DistributedNotificationCenter.default().addObserver(forName: .init("com.apple.accessibility.api"), object: nil,
+                                                            queue: .main) { [weak self] _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self?.apply() }
+        }
+        NotificationCenter.default.addObserver(forName: SpeechStore.changed, object: nil, queue: .main) { [weak self] _ in self?.apply() }
+    }
+
+    /// The chosen engine's model when it is a downloaded one.
+    var model: SpeechModel? { let m = SpeechStore.chosen(); return m.builtIn ? nil : m }
+
+    /// The key is caught only while on with a downloaded model; else no tap, no model, no recording.
+    func apply() {
+        let model = enabled ? model : nil
+        if let model {
+            if !tap.running {
+                if tap.start(key: Self.KEY, onPress: { [weak self] in DispatchQueue.main.async { self?.toggle() } }) {
+                    Log.info("dictation", "key tap on", ["key": Self.KEY, "model": model.id])
+                } else if keyCaught || problem == nil {
+                    Log.warn("dictation", "key tap not made: no Accessibility", ["trusted": AXIsProcessTrusted()])
+                }
+            }
+            if !loadedId.isEmpty && loadedId != model.id && !recording { unloadModel("another model chosen") }
+        } else {
+            if tap.running { tap.stop(); Log.info("dictation", "key tap off") }
+            if recording { stop("off") }
+            unloadModel(enabled ? "macOS dictation chosen" : "off")
+        }
+        keyCaught = tap.running
+        problem = model != nil && !tap.running ? "Allow Clodex in Accessibility: until then 🎤 starts macOS dictation." : nil
+    }
+
+    func toggle() { recording ? stop("key") : start() }
+
+    /// The app quits: the microphone and the key's tap go, the setting stays.
+    func quit() {
+        if recording { stop("quit") }
+        if tap.running { tap.stop() }
+    }
+
+    private func start() {
+        guard enabled, let model else { return }
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .authorized: break
+        case .notDetermined:
+            Log.info("dictation", "asking for the microphone")
+            AVCaptureDevice.requestAccess(for: .audio) { ok in DispatchQueue.main.async { if ok { self.start() } } }
+            return
+        default:
+            problem = "Allow Clodex to use the microphone: System Settings → Privacy & Security → Microphone."
+            Log.warn("dictation", "no microphone access")
+            Cues.shared.taken()
+            return
+        }
+        unload?.cancel()
+        let engine = AVAudioEngine()
+        let input = engine.inputNode
+        let format = input.outputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.channelCount > 0 else {
+            Log.warn("dictation", "no microphone input"); Cues.shared.taken(); return
+        }
+        input.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, _ in self?.heard(buffer) }
+        do { try engine.start() } catch {
+            input.removeTap(onBus: 0)
+            Log.warn("dictation", "microphone did not start", ["error": "\(error)"])
+            Cues.shared.taken()
+            return
+        }
+        self.engine = engine
+        recording = true
+        phrases = 0
+        startedAt = Date()
+        let cue = Cues.shared.listening()
+        let quiet = Date().timeIntervalSince1970 + cue + 0.05
+        work.async { self.muteUntil = quiet }
+        load(model)
+        armQuietStop()
+        Log.info("dictation", "start", ["model": model.id, "in memory": loaded, "input": "\(Int(format.sampleRate)) Hz \(format.channelCount) ch"])
+    }
+
+    func stop(_ reason: String) {
+        guard recording else { return }
+        engine?.inputNode.removeTap(onBus: 0)
+        engine?.stop()
+        engine = nil
+        recording = false
+        quietStop?.cancel()
+        // a phrase still going on ends by the pause: silence after it
+        let tail = [Float](repeating: 0, count: Int(Self.TAIL_S * 16000))
+        work.async { if let speech = self.speech { speech.feed(tail) } else { self.waiting += tail } }
+        Cues.shared.taken()
+        armUnload()
+        Log.info("dictation", "stop", ["reason": reason, "s": Int(Date().timeIntervalSince(startedAt)), "phrases": phrases])
+    }
+
+    /// The microphone's buffer (its audio thread) as 16 kHz mono into the model, or kept while it loads.
+    private func heard(_ buffer: AVAudioPCMBuffer) {
+        if converter == nil || converter?.inputFormat != buffer.format { converter = AVAudioConverter(from: buffer.format, to: target) }
+        guard let converter, let out = AVAudioPCMBuffer(pcmFormat: target, frameCapacity:
+            AVAudioFrameCount(Double(buffer.frameLength) * 16000 / buffer.format.sampleRate) + 16) else { return }
+        var given = false
+        converter.convert(to: out, error: nil) { _, status in
+            if given { status.pointee = .noDataNow; return nil }
+            given = true
+            status.pointee = .haveData
+            return buffer
+        }
+        var samples = Array(UnsafeBufferPointer(start: out.floatChannelData![0], count: Int(out.frameLength)))
+        work.async { [self] in
+            if Date().timeIntervalSince1970 < muteUntil { samples = [Float](repeating: 0, count: samples.count) }   // the start cue
+            if let speech { speech.feed(samples) } else if waiting.count < 120 * 16000 { waiting += samples }
+        }
+    }
+
+    /// The model into memory (once; the samples heard meanwhile wait).
+    private func load(_ model: SpeechModel) {
+        work.async { [self] in
+            guard speech == nil || speechId != model.id else { return }
+            speech = nil
+            DispatchQueue.main.async { self.loading = true }
+            let started = Date()
+            do {
+                let s = try OnnxSpeech(model)
+                s.onPhrase = { [weak self] phrase in self?.phrase(phrase) }
+                speech = s
+                speechId = model.id
+                s.feed(waiting)
+                waiting = []
+                let ms = Int(Date().timeIntervalSince(started) * 1000)
+                DispatchQueue.main.async {
+                    self.loading = false; self.loaded = true; self.loadedId = model.id
+                    Log.info("dictation", "model loaded", ["model": model.id, "ms": ms, "rss_mb": Memory.residentMB()])
+                }
+            } catch {
+                waiting = []
+                DispatchQueue.main.async {
+                    self.loading = false
+                    self.problem = "\(model.name) did not load: \(error)"
+                    Log.error("dictation", "model did not load", ["model": model.id, "error": "\(error)"])
+                    self.stop("model failed")
+                }
+            }
+        }
+    }
+
+    private func unloadModel(_ reason: String) {
+        unload?.cancel()
+        work.async { [self] in
+            waiting = []
+            guard speech != nil else { return }
+            speech = nil
+            speechId = ""
+            DispatchQueue.main.async {
+                self.loaded = false
+                self.loadedId = ""
+                Log.info("dictation", "model unloaded", ["reason": reason])
+            }
+        }
+    }
+
+    private func armUnload() {
+        unload?.cancel()
+        let item = DispatchWorkItem { [weak self] in if self?.recording == false { self?.unloadModel("unused \(Int(Self.UNLOAD_S / 60)) min") } }
+        unload = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.UNLOAD_S, execute: item)
+    }
+
+    private func armQuietStop() {
+        quietStop?.cancel()
+        let item = DispatchWorkItem { [weak self] in self?.stop("\(Int(Self.QUIET_STOP_S)) s without speech") }
+        quietStop = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.QUIET_STOP_S, execute: item)
+    }
+
+    /// A phrase recognized (the main thread): pasted, a space before all but the first of a recording.
+    private func phrase(_ phrase: Phrase) {
+        guard enabled else { return }
+        let text = (phrases > 0 ? " " : "") + phrase.text
+        phrases += 1
+        if recording { armQuietStop() }
+        let result = paste.insert(text)
+        Log.info("dictation", "phrase", ["audio_s": String(format: "%.1f", Double(phrase.audio.count) / 16000),
+                                         "after_end_ms": Int((Date().timeIntervalSince1970 - phrase.end) * 1000),
+                                         "chars": text.count, "paste": result])
+    }
+}
+
+/// The text in by the clipboard and ⌘V (keyCode 9: the same key in the Russian layout), not typed letter by letter
+/// (the owner's KeyboardSwitcher watches typed letters). What the clipboard held comes back after RESTORE_S unless
+/// someone changed it meanwhile; phrases close together keep the first one's saved content. Our text is marked
+/// org.nspasteboard.TransientType: clipboard managers skip it.
+final class Paste {
+    static let RESTORE_S = 0.5
+    static let TRANSIENT = NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
+    private var saved: [NSPasteboardItem] = []
+    private var ours = -1
+    private var restore: DispatchWorkItem?
+
+    func insert(_ text: String) -> String {
+        let board = NSPasteboard.general
+        guard CGPreflightPostEventAccess() || AXIsProcessTrusted() else { return "no Accessibility for ⌘V" }
+        if board.changeCount != ours {   // not ours: what the person had
+            saved = (board.pasteboardItems ?? []).map { item in
+                let copy = NSPasteboardItem()
+                for type in item.types { if let data = item.data(forType: type) { copy.setData(data, forType: type) } }
+                return copy
+            }
+        }
+        board.clearContents()
+        let item = NSPasteboardItem()
+        item.setString(text, forType: .string)
+        item.setData(Data(), forType: Self.TRANSIENT)
+        guard board.writeObjects([item]) else { return "clipboard refused" }
+        ours = board.changeCount
+        let source = CGEventSource(stateID: .hidSystemState)
+        for down in [true, false] {
+            let event = CGEvent(keyboardEventSource: source, virtualKey: 9, keyDown: down)
+            event?.flags = .maskCommand
+            event?.post(tap: .cghidEventTap)
+        }
+        restore?.cancel()
+        let item2 = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            if board.changeCount == ours {
+                board.clearContents()
+                if !saved.isEmpty { board.writeObjects(saved) }
+                Log.info("dictation", "clipboard given back", ["items": saved.count])
+            } else {
+                Log.info("dictation", "clipboard changed meanwhile: not given back")
+            }
+            saved = []
+            ours = -1
+        }
+        restore = item2
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.RESTORE_S, execute: item2)
+        return "⌘V sent"
+    }
+}
+
+/// An active event tap for one key, on its own thread and run loop (not the main thread: a busy window must not delay
+/// the keyboard). macOS turns a slow tap off: it is turned on again at once.
+final class KeyTap {
+    private var port: CFMachPort?
+    private var loop: CFRunLoop?
+    private var key: Int64 = 0
+    private var onPress: (() -> Void)?
+    private var seen = Set<Int64>()   // the special keys and system events logged once each (what 🎤 sends, if not 176)
+    private(set) var running = false
+
+    func start(key: Int64, onPress: @escaping () -> Void) -> Bool {
+        guard !running else { return true }
+        self.key = key
+        self.onPress = onPress
+        let mask = (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.keyUp.rawValue) | (1 << 14)   // 14: NSSystemDefined
+        guard let port = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
+                                           eventsOfInterest: CGEventMask(mask), callback: keyTapCallback,
+                                           userInfo: Unmanaged.passUnretained(self).toOpaque()) else { return false }
+        self.port = port
+        let source = CFMachPortCreateRunLoopSource(nil, port, 0)
+        let ready = DispatchSemaphore(value: 0)
+        let thread = Thread { [weak self] in
+            self?.loop = CFRunLoopGetCurrent()
+            CFRunLoopAddSource(CFRunLoopGetCurrent(), source, .commonModes)
+            CGEvent.tapEnable(tap: port, enable: true)
+            ready.signal()
+            CFRunLoopRun()
+        }
+        thread.name = "clodex.key-tap"
+        thread.qualityOfService = .userInteractive
+        thread.start()
+        ready.wait()
+        running = true
+        return true
+    }
+
+    func stop() {
+        guard running, let port else { return }
+        CGEvent.tapEnable(tap: port, enable: false)
+        CFMachPortInvalidate(port)
+        if let loop { CFRunLoopStop(loop) }
+        self.port = nil
+        loop = nil
+        running = false
+    }
+
+    fileprivate func handle(_ type: CGEventType, _ event: CGEvent) -> Unmanaged<CGEvent>? {
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            if let port { CGEvent.tapEnable(tap: port, enable: true) }
+            Log.warn("dictation", "key tap turned on again", ["why": type == .tapDisabledByTimeout ? "timeout" : "user input"])
+            return Unmanaged.passUnretained(event)
+        }
+        if type == .keyDown || type == .keyUp {
+            let code = event.getIntegerValueField(.keyboardEventKeycode)
+            if code == key {
+                if type == .keyDown && event.getIntegerValueField(.keyboardEventAutorepeat) == 0 {
+                    Log.info("dictation", "key caught and swallowed", ["key": code])
+                    onPress?()
+                }
+                return nil
+            }
+            if type == .keyDown && code >= 160 && seen.insert(code).inserted {   // the top row's special keys only
+                Log.info("dictation", "special key seen", ["key": code])
+            }
+        } else if type.rawValue == 14, let ns = NSEvent(cgEvent: event), ns.subtype.rawValue == 8 {
+            let code = Int64((ns.data1 & 0xFFFF0000) >> 16)
+            if seen.insert(1000 + code).inserted { Log.info("dictation", "system key seen", ["code": code]) }
+        }
+        return Unmanaged.passUnretained(event)
+    }
+}
+
+private func keyTapCallback(_ proxy: CGEventTapProxy, _ type: CGEventType, _ event: CGEvent,
+                            _ refcon: UnsafeMutableRawPointer?) -> Unmanaged<CGEvent>? {
+    guard let refcon else { return Unmanaged.passUnretained(event) }
+    return Unmanaged<KeyTap>.fromOpaque(refcon).takeUnretainedValue().handle(type, event)
+}
+
+/// The iPhone's Cues for the Mac: «listen» when the microphone starts, «think» when it stops (Resources/shared, the
+/// board's and Rory's sounds).
+final class Cues {
+    static let shared = Cues()
+    private var listen: AVAudioPlayer?
+    private var think: AVAudioPlayer?
+
+    private static func player(_ name: String) -> AVAudioPlayer? {
+        guard let url = Bundle.main.url(forResource: name, withExtension: "wav", subdirectory: "shared") else { return nil }
+        let player = try? AVAudioPlayer(contentsOf: url)
+        player?.prepareToPlay()
+        return player
+    }
+
+    /// The start sound; its length in seconds (the microphone does not take it as speech).
+    @discardableResult func listening() -> Double {
+        if listen == nil { listen = Self.player("sound_listen") }
+        listen?.currentTime = 0
+        listen?.play()
+        return listen?.duration ?? 0
+    }
+
+    func taken() {
+        if think == nil { think = Self.player("sound_think") }
+        think?.currentTime = 0
+        think?.play()
+    }
+}
+
+/// The process's memory as Activity Monitor shows it (the physical footprint), in MB.
+enum Memory {
+    static func residentMB() -> Int {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let result = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
+        }
+        return result == KERN_SUCCESS ? Int(info.phys_footprint / 1_000_000) : -1
+    }
+}

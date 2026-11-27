@@ -1,0 +1,123 @@
+import AppKit
+import AVFoundation
+import Foundation
+import SwiftUI
+
+/// Hidden runs of the app's binary for checks without the microphone and the window (the app itself is not touched):
+///   Clodex.app/Contents/MacOS/Clodex --download gigaam-v3-ru     a catalog model through the app's ModelDownloads
+///   Clodex.app/Contents/MacOS/Clodex --transcribe file.wav [--model id] [--whole]
+///   Clodex.app/Contents/MacOS/Clodex --snapshot dictation.png     the Dictation tab drawn off screen
+/// --transcribe prints the phrases Silero VAD + the model hear in the file (OnnxSpeech, as the dictation), the load and recognition
+/// times and the memory; --whole also the model on the whole file at once.
+enum Cli {
+    static func run() -> Bool {
+        let args = CommandLine.arguments
+        func value(_ flag: String) -> String? {
+            guard let i = args.firstIndex(of: flag), i + 1 < args.count else { return nil }
+            return args[i + 1]
+        }
+        if let id = value("--download") { exit(download(id)) }
+        if let path = value("--snapshot") { exit(snapshot(path)) }
+        if let path = value("--transcribe") { exit(transcribe(path, model: value("--model"), whole: args.contains("--whole"))) }
+        return false
+    }
+
+    private static func say(_ text: String) { FileHandle.standardOutput.write(Data((text + "\n").utf8)) }
+
+    /// The run loop until done() or the limit.
+    private static func wait(_ limit: Double, _ done: () -> Bool) {
+        let end = Date().addingTimeInterval(limit)
+        while !done() && Date() < end { RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.1)) }
+    }
+
+    static func catalogJson(_ id: String) -> [String: Any]? {
+        guard let url = Bundle.main.url(forResource: "asr_catalog", withExtension: "json", subdirectory: "shared"),
+              let data = try? Data(contentsOf: url), let json = JSON.object(data) else { return nil }
+        return (json["models"] as? [[String: Any]])?.first { $0["id"] as? String == id }
+    }
+
+    private static func download(_ id: String) -> Int32 {
+        guard let model = SpeechStore.catalog.first(where: { $0.id == id }), let json = catalogJson(id) else {
+            say("no model \(id) in the catalog: " + SpeechStore.catalog.map(\.id).joined(separator: ", ")); return 2
+        }
+        var finished = false, got: SpeechModel?
+        let started = Date()
+        ModelDownloads.shared.install(model, json: json) { got = $0; finished = true }
+        var last = Date.distantPast
+        wait(3600) {
+            if Date().timeIntervalSince(last) > 10, let p = ModelDownloads.shared.progress[ModelDownloads.key(model)] {
+                say(p.text); last = Date()
+            }
+            return finished
+        }
+        say((got != nil ? "ready: " : "failed: ") + (ModelDownloads.shared.progress[ModelDownloads.key(model)]?.text ?? "")
+            + " in \(Int(Date().timeIntervalSince(started))) s → \(SpeechStore.dir(model).path)")
+        return got != nil ? 0 : 1
+    }
+
+    /// The Dictation tab in an off-screen window, as a PNG (a look without the owner's screen).
+    private static func snapshot(_ path: String) -> Int32 {
+        _ = NSApplication.shared
+        let view = NSHostingView(rootView: DictationView().frame(width: 600, height: 900))
+        let window = NSWindow(contentRect: NSRect(x: -10000, y: -10000, width: 600, height: 900), styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+        window.contentView = view
+        window.orderFrontRegardless()
+        wait(1.5) { false }
+        guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return 1 }
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        guard let png = bitmap.representation(using: .png, properties: [:]) else { return 1 }
+        do { try png.write(to: URL(fileURLWithPath: path)) } catch { say("\(error)"); return 1 }
+        say("snapshot: \(path)")
+        return 0
+    }
+
+    /// 16 kHz mono samples of a sound file.
+    static func samples(_ path: String) throws -> [Float] {
+        let file = try AVAudioFile(forReading: URL(fileURLWithPath: path))
+        let target = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false)!
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)),
+              let converter = AVAudioConverter(from: file.processingFormat, to: target) else { return [] }
+        try file.read(into: buffer)
+        let out = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: AVAudioFrameCount(Double(buffer.frameLength) * 16000 / file.processingFormat.sampleRate) + 16)!
+        var given = false
+        converter.convert(to: out, error: nil) { _, status in
+            if given { status.pointee = .endOfStream; return nil }
+            given = true
+            status.pointee = .haveData
+            return buffer
+        }
+        return Array(UnsafeBufferPointer(start: out.floatChannelData![0], count: Int(out.frameLength)))
+    }
+
+    private static func transcribe(_ path: String, model id: String?, whole: Bool) -> Int32 {
+        let models = SpeechStore.downloaded()
+        guard let model = models.first(where: { $0.id == (id ?? "gigaam-v3-ru") }) ?? (id == nil ? models.first : nil) else {
+            say("no downloaded model \(id ?? ""): " + models.map(\.id).joined(separator: ", ")); return 2
+        }
+        do {
+            let audio = try samples(path)
+            say("audio: \(String(format: "%.2f", Double(audio.count) / 16000)) s · memory before: \(Memory.residentMB()) MB")
+            var started = Date()
+            let speech = try OnnxSpeech(model)
+            say("model \(model.id) loaded in \(Int(Date().timeIntervalSince(started) * 1000)) ms · memory: \(Memory.residentMB()) MB")
+            var heard: [String] = [], lastAt = Date()
+            speech.onPhrase = { heard.append($0.text); lastAt = Date(); say("phrase (\(String(format: "%.1f", Double($0.audio.count) / 16000)) s): \($0.text)") }
+            started = Date()
+            speech.feed(audio + [Float](repeating: 0, count: Int(Dictation.TAIL_S * 16000)))
+            lastAt = Date()
+            wait(120) { Date().timeIntervalSince(lastAt) > 8 }
+            say("VAD + recognition: \(Int((lastAt.timeIntervalSince(started)) * 1000)) ms for \(heard.count) phrases · memory: \(Memory.residentMB()) MB")
+            say("TEXT: " + heard.joined(separator: " "))
+            if whole {
+                let transducer = try Transducer(dir: SpeechStore.dir(model), names: model.names)
+                started = Date()
+                let text = try transducer.transcribe(audio)
+                say("whole file: \(Int(Date().timeIntervalSince(started) * 1000)) ms: \(text)")
+            }
+            return 0
+        } catch {
+            say("failed: \(error)"); return 1
+        }
+    }
+}
