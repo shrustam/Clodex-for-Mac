@@ -27,6 +27,7 @@ struct ClodexApp: App {
             MainView().environmentObject(Settings.shared)
                 .environmentObject(ClaudeSignIn.shared).frame(minWidth: 560, minHeight: 620)
         }
+        .defaultLaunchBehavior(.suppressed)
     }
 }
 
@@ -54,13 +55,12 @@ struct MenuLabel: View {
 
 final class Delegate: NSObject, NSApplicationDelegate {
     static var openMain: (() -> Void)?
-    /// A launch by the person opens the window; a launch at login (the login item) stays in the menu bar.
-    static var openOnLaunch = true
+    /// A launch shows only the floating button (owner 27.11.2026: «only the menu button, not the settings window»);
+    /// the window opens from the menu, or when the running app is opened again.
+    static var openOnLaunch = false
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         _ = Extensions.all   // before the first journal line: an extension may move the journal
-        let event = NSAppleEventManager.shared().currentAppleEvent
-        Self.openOnLaunch = event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue != keyAELaunchedAsLogInItem
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
