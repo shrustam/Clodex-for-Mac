@@ -73,6 +73,16 @@ final class Brain {
     /// Wires the brain to the conversation (the app's launch).
     func attach() {
         ModelApi.app = "clodex"
+        // the conversation outlives a restart (owner 27.11.2026: after a build's restart Clodex said «I have not passed
+        // anything on in this conversation»): the model's context starts from the kept history, as it was shown
+        input = Conversation.shared.history.suffix(30).map { m -> [String: Any] in
+            switch m.who {
+            case .me: return ["role": "user", "content": m.text]
+            case .clodex: return ["role": "assistant", "content": m.text]
+            case .tool: return ["role": "developer", "content": "Clodex did: " + m.text]
+            }
+        }
+        if !input.isEmpty { Log.info("brain", "context from the history", ["items": input.count]) }
         Conversation.shared.onRequest = { [weak self] text, pictures in
             if pictures.isEmpty { self?.ask(["role": "user", "content": text]); return }
             // pictures pasted into the draft go as images of the same message
