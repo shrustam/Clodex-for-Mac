@@ -46,6 +46,10 @@ final class Brain {
         - Settings → Speech: stop words, the metronome while you think, Use Custom Recognizer (a local speech model \
         for conversations and the 🎤 dictation key), Use Custom Synthesis (your Piper voice; off — macOS's voice).
         - Settings → Corrector: correct every request before sending, the corrector's model, its prompt.
+        - Settings → Keyboard: a double Shift retypes the selected text, or the last word before the cursor, in the \
+        other keyboard layout (the one used before) and switches to it — on by default, needs macOS's Accessibility \
+        access, which the Keyboard tab asks for; a triple Shift (off by default) has the corrector fix the selection \
+        or the line before the cursor. While the old keyboard_app.py runs, Clodex's double Shift waits.
         - Tools: Codex tasks, the clipboard, messages from other sessions, self-updates from GitHub releases.
         """
 

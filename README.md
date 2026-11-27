@@ -13,7 +13,10 @@ What works today:
   mistakes), tasks for the Codex agent, reading what you copied (text or a picture);
 - dictation: the 🎤 key types what you say into any app; in the bubble, speech replaces the selected text, as macOS's
   own dictation does;
-- executors: which AI agent session leads the work in which folders; every new Claude and Codex session is told.
+- executors: which AI agent session leads the work in which folders; every new Claude and Codex session is told;
+- the keyboard: a double Shift retypes the selected text, or the last word before the cursor, in your other keyboard
+  layout and switches to it (any pair of layouts: macOS says what each key types); a triple Shift (off by default)
+  has the corrector fix the selection or the line before the cursor.
 
 Not yet: Claude as Clodex's own model (only the ChatGPT subscription for now), the Chats and Tasks windows. Clodex's
 own Piper voice needs the pronunciation packs, not yet published: until then it speaks with macOS's own voice.
@@ -78,8 +81,9 @@ run locally (ad hoc), not notarized: downloaded with `gh` or `curl` it opens dir
    for the system's language (Parakeet TDT 0.6B v3 for 25 European languages unless the catalog has one made for
    it) — the bubble shows the progress — and starts listening. Other models: Speech tab → «Use Custom Recognizer»
    → More models.
-3. **Permissions:** the microphone is asked at the first conversation. For the 🎤 dictation key, allow Clodex in
-   System Settings → Privacy & Security → Accessibility (the Speech tab shows the state and opens the pane).
+3. **Permissions:** the microphone is asked at the first conversation. For the 🎤 dictation key and the double
+   Shift, allow Clodex in System Settings → Privacy & Security → Accessibility (the Speech and Keyboard tabs show the
+   state; their buttons ask macOS and open the pane). Nothing is asked at launch.
 4. **Try it:** click the round button, say something, then «over». The bubble shows the subtitles; Clodex answers.
 5. **Fixes by your AI agent:** Settings → General → «Fixes by your AI agent» suggests an AI agent session for fixes
    of Clodex itself — first the one that installed it. When something of Clodex does not work, Clodex offers to hand
@@ -153,7 +157,8 @@ Pull requests that fix these install steps for a setup they did not cover are es
 
 ## Code
 
-- `Clodex/` — the app: the floating button and conversation (`Voice/`), the brain (`Brain/`), dictation, settings.
+- `Clodex/` — the app: the floating button and conversation (`Voice/`), the brain (`Brain/`), dictation, the
+  double and triple Shift (`Keyboard/`, checked by `Clodex --keyboard-test`), settings.
 - `Shared/` — code shared with the the assistant assistant apps (speech recognition, Piper voice, model requests, the menu's
   layout). A change there must keep those apps building too.
 - `Resources/shared/` — catalogs of speech models and voices (public sources only, `tools/public_catalog.py`), sounds.

@@ -71,6 +71,10 @@ final class Settings: ObservableObject {
     @Published var stopWords: String { didSet { defaults.set(stopWords, forKey: StopWords.KEY) } }
     /// The user allowed Clodex's SessionStart hook in Claude's and Codex's settings (Executors tab); off by default.
     @Published var executorsHook: Bool { didSet { defaults.set(executorsHook, forKey: "executors_hook"); HookInstaller.sync() } }
+    /// A double Shift retypes the selection or the last word in the other layout (Keyboard tab); on by default.
+    @Published var doubleShift: Bool { didSet { defaults.set(doubleShift, forKey: "double_shift"); KeyboardSwitch.shared.apply() } }
+    /// A triple Shift has the corrector fix the selection or the line before the cursor; off by default.
+    @Published var tripleShift: Bool { didSet { defaults.set(tripleShift, forKey: "triple_shift"); KeyboardSwitch.shared.apply() } }
 
     init() {
         provider = defaults.string(forKey: "provider") ?? "claude_subscription"
@@ -86,5 +90,7 @@ final class Settings: ObservableObject {
         executorEnabled = defaults.object(forKey: "executor_enabled") as? Bool ?? true
         executorId = defaults.string(forKey: "executor_id") ?? ""
         executorsHook = defaults.bool(forKey: "executors_hook")
+        doubleShift = defaults.object(forKey: "double_shift") as? Bool ?? true
+        tripleShift = defaults.bool(forKey: "triple_shift")
     }
 }
