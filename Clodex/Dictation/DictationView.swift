@@ -64,6 +64,7 @@ struct DictationView: View {
             }
         }
         .formStyle(.grouped)
+        .textSelection(.enabled)   // owner 27.11.2026: settings texts can be selected and copied
         .onReceive(refresh) { _ in tick += 1; pickModel() }
         .onChange(of: dictation.enabled) { _, _ in pickModel() }
         .onReceive(downloads) { _ in tick += 1 }

@@ -233,6 +233,7 @@ struct GeneralView: View {
             }
         }
         .formStyle(.grouped)
+        .textSelection(.enabled)   // owner 27.11.2026: settings texts can be selected and copied
         .onChange(of: settings.provider) { _, _ in apply() }
         .onChange(of: settings.template) { _, _ in apply() }
     }
