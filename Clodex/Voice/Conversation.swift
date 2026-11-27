@@ -64,7 +64,27 @@ final class Conversation: ObservableObject {
     var model: SpeechModel? { let m = SpeechStore.chosen(); return m.builtIn ? nil : m }
     var canCorrect: Bool { corrector != nil && !pending.isEmpty }
 
-    func toggle() { active ? stop("right click") : start() }
+    func toggle() {
+        if active { stop("click"); return }
+        if Greeting.due { greet(); return }
+        start()
+    }
+
+    /// The first click after installation: the greeting is said and shown, then the microphone is asked and the
+    /// conversation starts.
+    private func greet() {
+        Greeting.done()
+        let text = Greeting.text
+        add(Message(who: .clodex, text: text))
+        reply = text
+        state = .speaking
+        Log.info("conversation", "greeting", ["language": Defaults.language])
+        Speaker.shared.speak(text) { [weak self] in
+            guard let self else { return }
+            if self.state == .speaking && self.reply == text { self.state = .listening }
+            self.start()
+        }
+    }
 
     func start() {
         guard !active else { return }

@@ -70,7 +70,8 @@ run locally (ad hoc), not notarized: downloaded with `gh` or `curl` it opens dir
 
 1. **Sign in to ChatGPT:** Clodex window → General → Provider: ChatGPT subscription → Sign in to ChatGPT… (a browser
    window). Clodex's replies and the corrector use this subscription.
-2. **The first conversation:** click the round button. Clodex asks for the microphone, then downloads a speech model
+2. **The first conversation:** click the round button. Clodex greets you in your system's language and says what it
+   can do; then it asks for the microphone (nothing is asked before that), downloads a speech model
    for the system's language (Parakeet TDT 0.6B v3 for 25 European languages unless the catalog has one made for
    it) — the bubble shows the progress — and starts listening. Other models: Speech tab → «Dictation by Clodex» →
    More models.

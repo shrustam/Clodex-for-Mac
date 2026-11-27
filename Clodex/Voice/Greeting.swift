@@ -1,0 +1,31 @@
+import Foundation
+
+/// The first words after installation (owner 27.11.2026): the first click on the button starts the first dialog —
+/// Clodex says a prepared greeting in the system's language with what it can do, and only then asks for the
+/// microphone (so the request comes when its reason is clear). Prepared texts, not the model's: no sign-in is needed
+/// yet. {stop} is the first stop word. English for a language without its own text.
+enum Greeting {
+    static let KEY = "greeted"
+
+    static var due: Bool { !UserDefaults.standard.bool(forKey: KEY) }
+    static func done() { UserDefaults.standard.set(true, forKey: KEY) }
+
+    static var text: String {
+        let raw = TEXTS[Defaults.language] ?? TEXTS["en"]!
+        return raw.replacingOccurrences(of: "{stop}", with: StopWords.first)
+    }
+
+    static let TEXTS: [String: String] = [
+        "en": "Hi, I'm Clodex, a voice secretary for your AI agents, Claude and Codex. Talk to me: I'll show what I hear, pass your tasks on and tell you the results in a sentence or two. When you finish a request, say \u{201C}{stop}\u{201D}. Right-click my button for the menu. Now I'll ask for your microphone.",
+        "ru": "Привет, я Clodex, голосовой секретарь для ваших ИИ-агентов, Claude и Codex. Говорите со мной: я покажу, что слышу, передам поручения и коротко расскажу результат. Закончив просьбу, скажите «{stop}». Меню — правой кнопкой по моей кнопке. Сейчас я попрошу доступ к микрофону.",
+        "uk": "Привіт, я Clodex, голосовий секретар для ваших ШІ-агентів, Claude і Codex. Говоріть зі мною: я покажу, що чую, передам доручення і коротко розповім результат. Закінчивши прохання, скажіть «{stop}». Меню — правою кнопкою на моїй кнопці. Зараз я попрошу доступ до мікрофона.",
+        "de": "Hallo, ich bin Clodex, ein Sprachsekretär für Ihre KI-Agenten Claude und Codex. Sprechen Sie mit mir: Ich zeige, was ich höre, gebe Ihre Aufgaben weiter und sage Ihnen die Ergebnisse in ein, zwei Sätzen. Am Ende einer Bitte sagen Sie „{stop}“. Ein Rechtsklick auf meinen Knopf öffnet das Menü. Jetzt bitte ich um Ihr Mikrofon.",
+        "fr": "Bonjour, je suis Clodex, un secrétaire vocal pour vos agents d'IA, Claude et Codex. Parlez-moi : j'affiche ce que j'entends, je transmets vos tâches et je vous résume les résultats en une ou deux phrases. À la fin d'une demande, dites « {stop} ». Un clic droit sur mon bouton ouvre le menu. Je vais maintenant demander l'accès au micro.",
+        "es": "Hola, soy Clodex, un secretario de voz para tus agentes de IA, Claude y Codex. Háblame: mostraré lo que oigo, pasaré tus tareas y te contaré los resultados en una o dos frases. Al terminar una petición, di «{stop}». Haz clic derecho en mi botón para el menú. Ahora te pediré el micrófono.",
+        "it": "Ciao, sono Clodex, un segretario vocale per i tuoi agenti di IA, Claude e Codex. Parlami: mostro ciò che sento, passo i tuoi compiti e ti racconto i risultati in una o due frasi. Quando finisci una richiesta, di' «{stop}». Clic destro sul mio pulsante per il menu. Ora ti chiederò il microfono.",
+        "pt": "Olá, sou o Clodex, um secretário de voz para os seus agentes de IA, Claude e Codex. Fale comigo: mostro o que ouço, passo as suas tarefas e conto os resultados em uma ou duas frases. Ao terminar um pedido, diga “{stop}”. Clique com o botão direito no meu botão para o menu. Agora vou pedir o microfone.",
+        "pl": "Cześć, jestem Clodex, głosowy sekretarz Twoich agentów AI, Claude i Codex. Mów do mnie: pokażę, co słyszę, przekażę zadania i krótko opowiem o wynikach. Kończąc prośbę, powiedz „{stop}”. Prawy przycisk na moim przycisku otwiera menu. Teraz poproszę o dostęp do mikrofonu.",
+        "zh": "你好，我是 Clodex，你的 AI 代理 Claude 和 Codex 的语音秘书。和我说话：我会显示我听到的内容，转交你的任务，并用一两句话告诉你结果。说完请求后，请说“{stop}”。右键点击我的按钮打开菜单。现在我会请求使用麦克风。",
+        "ja": "こんにちは、Clodex です。AI エージェントの Claude と Codex のための音声秘書です。話しかけてください。聞こえた内容を表示し、依頼を渡し、結果を一、二文でお伝えします。依頼の最後に「{stop}」と言ってください。ボタンを右クリックするとメニューが開きます。これからマイクの使用をお願いします。",
+    ]
+}
