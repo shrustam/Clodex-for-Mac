@@ -34,7 +34,8 @@ struct DictationView: View {
                 Toggle("Metronome while Clodex thinks", isOn: $settings.metronome)
                 if let p = talk.problem { Text(p).font(.callout).foregroundStyle(.red) }
             }
-            Section {
+            // owner 27.11.2026: the switch and its model in one section — they are one setting
+            Section("Recognizer") {
                 Toggle("Use Custom Recognizer", isOn: $dictation.enabled)
                 Text(dictation.enabled
                      ? "Speech is recognized on this Mac by the model below — in conversations and when 🎤 (F5) is pressed: each phrase is pasted where the cursor is; 🎤 again stops it, or \(Int(Dictation.QUIET_STOP_S)) s of silence."
@@ -43,12 +44,8 @@ struct DictationView: View {
                 if dictation.enabled {
                     if let p = dictation.problem { Text(p).font(.callout).foregroundStyle(.red) }
                     else { Text(state(chosen)).font(.callout) }
-                }
-            }
-            // owner 27.11.2026: the model's choice only while the switch is on (off is macOS dictation)
-            if dictation.enabled {
-                let models = SpeechStore.downloaded()
-                Section("Model") {
+                    // the model's choice only while the switch is on (off is macOS dictation)
+                    let models = SpeechStore.downloaded()
                     if models.isEmpty { Text("No model on this Mac yet: download one below.").font(.callout).foregroundStyle(.secondary) }
                     ForEach(models, id: \.id) { model in engineRow(model, selected: model.id == chosen.id) }
                     DisclosureGroup(isExpanded: Binding(get: { more || models.isEmpty }, set: { more = $0 })) { moreModels() }
@@ -58,6 +55,8 @@ struct DictationView: View {
                                 .contentShape(Rectangle()).onTapGesture { withAnimation { more.toggle() } }
                         }
                 }
+            }
+            if dictation.enabled {
                 Section("Permissions") {
                     permission("Microphone", ok: microphone == .authorized,
                                state: microphone == .authorized ? "allowed" : microphone == .notDetermined ? "not asked yet" : "not allowed",
