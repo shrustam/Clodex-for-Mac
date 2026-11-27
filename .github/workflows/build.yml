@@ -12,6 +12,10 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Clock
+        # codesign checks the timestamp server against the runner's clock (it was 3 minutes off: «timestamps differ by
+        # 181 seconds»)
+        run: sudo sntp -sS time.apple.com || true
       - name: Tools
         run: brew install xcodegen
       - name: ONNX Runtime (cached by its fetch script)

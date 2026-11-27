@@ -234,9 +234,10 @@ final class ButtonView: NSView {
         // owner 27.11.2026: a Mac window's close button — a black × on red, top left, only while the pointer is near
         close.frame = NSRect(x: 6, y: frame.height - 22, width: 16, height: 16)
         close.onClick = { [weak self] in self?.onClose?() }
+        close.alphaValue = 0   // shown by restDot(): the pointer resting on the button
         close.isHidden = true
         addSubview(close)
-        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
                                        owner: self, userInfo: nil))
         // the hint is FloatingUI's HintView: a tool tip does not show while another app is active
     }
@@ -360,8 +361,31 @@ final class ButtonView: NSView {
         }
     }
 
-    override func mouseEntered(with event: NSEvent) { close.isHidden = false; onHover?(true) }
-    override func mouseExited(with event: NSEvent) { close.isHidden = true; onHover?(false) }
+    // owner 27.11.2026: the × comes in smoothly, after a short pause of the pointer resting on the button, and goes
+    // away smoothly when the pointer leaves
+    static let DOT_REST_S = 0.5
+    private var dotTimer: DispatchWorkItem?
+
+    private func restDot() {
+        dotTimer?.cancel()
+        let item = DispatchWorkItem { [weak self] in self?.fadeDot(in: true) }
+        dotTimer = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.DOT_REST_S, execute: item)
+    }
+
+    private func fadeDot(in show: Bool) {
+        if show { close.isHidden = false }
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = show ? 0.25 : 0.2
+            close.animator().alphaValue = show ? 1 : 0
+        }, completionHandler: { [weak self] in
+            if !show, let self, self.close.alphaValue == 0 { self.close.isHidden = true }
+        })
+    }
+
+    override func mouseEntered(with event: NSEvent) { restDot(); onHover?(true) }
+    override func mouseMoved(with event: NSEvent) { if close.alphaValue == 0 { restDot() } }
+    override func mouseExited(with event: NSEvent) { dotTimer?.cancel(); fadeDot(in: false); onHover?(false) }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
