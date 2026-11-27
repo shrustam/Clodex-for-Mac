@@ -125,6 +125,10 @@ final class G2pPack {
     func wordClass(_ word: String?) -> String {
         guard let word else { return "#" }
         let first = word.replacingOccurrences(of: "+", with: "").unicodeScalars.first.map { String($0).lowercased() } ?? ""
+        if Spelling.spelled(word, lang) {  // by its first letter's sound: an MCP (ˈɛm), в МВД (эм)
+            if lang == "ru" { return first.unicodeScalars.first.map { Spelling.RU_SPELL_VOWEL.contains($0) } == true ? "V" : Self.RU_CLASS[first] ?? "S" }
+            return Self.phonemeClass(Spelling.spell(word, "en"))
+        }
         if lang == "ru" { return Self.RU_CLASS[first] ?? "S" }
         return first.unicodeScalars.first.map { Self.EN_VOWELS.unicodeScalars.contains($0) } == true ? "V" : "C"
     }
@@ -160,7 +164,7 @@ final class G2pPack {
         return out
     }()
     private static let EN_VOWELS = "aeiou"
-    private static let IPA_VOWELS = Set("aeiouæɑɐɒɔəɛɜɪʊʌɚᵻøœɨɯɤyʉ".unicodeScalars)
+    static let IPA_VOWELS = Set("aeiouæɑɐɒɔəɛɜɪʊʌɚᵻøœɨɯɤyʉ".unicodeScalars)
     private static let RU_VOWELS = Set("аеёиоуыэюя".unicodeScalars)
 
     /// An entry's form for a class; an empty form counts as none (Python's `or`).
@@ -276,7 +280,7 @@ final class G2p {
         var words: [String] = []
         var trailing = false  // the last clause's mark is an ellipsis
         for m in Self.TOKEN.all(text) {
-            if let w = m.named("word") { words.append(w.replacingOccurrences(of: "’", with: "'")); continue }
+            if let w = m.named("word") { words += Spelling.splitScripts(w.replacingOccurrences(of: "’", with: "'")); continue }
             var mark = ""
             var end = false
             var ellipsis = false
@@ -311,18 +315,34 @@ final class G2p {
         return out
     }
 
-    /// One word before nxt (a word of the same language or nil). An English hyphenated word is said as espeak says
-    /// it: its parts with no space between (twenty-three -> twˈɛntiθɹˈiː).
-    private func word(_ pack: G2pPack, _ word: String, _ nxt: String?) throws -> String {
-        if pack.lang == "en" && word.contains("-") {
+    /// One word before nxt (a word of the same language or nil); loud: the sentence is shouted. An English hyphenated
+    /// word is said as espeak says it: its parts with no space between (twenty-three -> twˈɛntiθɹˈiː).
+    private func word(_ pack: G2pPack, _ word: String, _ nxt: String?, _ loud: Bool) throws -> String {
+        let lang = pack.lang
+        if Spelling.spelled(word, lang, shouted: loud) { return Spelling.spell(word, lang) }
+        if word.contains("-") && (lang == "en" || word.components(separatedBy: "-").contains { Spelling.spelled($0, lang, shouted: loud) }) {
             let parts = word.components(separatedBy: "-").filter { !$0.isEmpty }
-            return try parts.indices.map { k in try self.word(pack, parts[k], k + 1 < parts.count ? parts[k + 1] : nxt) }.joined()
+            let said = try parts.indices.map { k in try self.word(pack, parts[k], k + 1 < parts.count ? parts[k + 1] : nxt, loud) }
+            return said.joined(separator: lang == "en" ? "" : " ")  // ИИ-агент: by parts
         }
-        let nextPhonemes = try nxt.flatMap { n in pack.hasEndings ? try pack.alone(n.components(separatedBy: "-")[0]) : nil }
+        if lang == "en" && !loud {
+            if let m = Spelling.PLURAL.first(word), let caps = m.named("caps"), Spelling.spelled(caps, lang) {  // APIs, API's
+                return Spelling.spell(caps, lang, plural: true)
+            }
+            if let m = Spelling.CAPITAL_TAIL.first(word), let head = m.named("head"), let caps = m.named("caps"),
+               Spelling.spelled(caps, lang) {  // OpenAI, ChatGPT, macOS; iOS whole
+                let plural = !(m.named("s") ?? "").isEmpty
+                if head.unicodeScalars.count == 1 { return Spelling.spell(head + caps, lang, plural: plural) }
+                return try self.word(pack, head, nil, false) + " " + Spelling.spell(caps, lang, plural: plural)
+            }
+        }
+        let first = nxt?.components(separatedBy: "-")[0] ?? ""
+        let nextPhonemes = first.isEmpty || !pack.hasEndings ? nil
+            : Spelling.spelled(first, lang) ? Spelling.spell(first, lang) : try pack.alone(first)
         return try pack.inContext(word, nxt, nextPhonemes)
     }
 
-    private func phonemes(_ words: [String], _ lang: String) throws -> String {
+    private func phonemes(_ words: [String], _ lang: String, _ loud: Bool) throws -> String {
         let main = pack(lang)
         var said: [String] = []
         var i = 0
@@ -338,7 +358,7 @@ final class G2p {
                 i += 2
                 continue
             }
-            said.append(try word(pack, pack === main ? w : w.replacingOccurrences(of: "+", with: ""), nxt))
+            said.append(try word(pack, pack === main ? w : w.replacingOccurrences(of: "+", with: ""), nxt, loud))
             i += 1
         }
         return said.filter { !$0.isEmpty }.joined(separator: " ")
@@ -355,11 +375,18 @@ final class G2p {
             return AnyIterator {
                 if done { return nil }
                 var current = ""
+                // a sentence's capitals are words when it is shouted (Spelling.shouted): all its words first
+                func shouted() -> Bool {
+                    guard k < clauses.count else { return false }
+                    let last = clauses[k...].firstIndex { $0.end } ?? clauses.count - 1
+                    return Spelling.shouted(clauses[k...last].flatMap(\.words))
+                }
+                var loud = shouted()
                 while k < clauses.count {
                     let clause = clauses[k]
                     k += 1
                     do {
-                        current += try self.phonemes(clause.words, lang) + (clause.mark == "…" ? "," : clause.mark)
+                        current += try self.phonemes(clause.words, lang, loud) + (clause.mark == "…" ? "," : clause.mark)
                     } catch {
                         Log.warn("g2p", "phonemes failed", ["error": "\(error)"])
                         done = true
@@ -367,7 +394,7 @@ final class G2p {
                     }
                     if Self.CLAUSE_MARKS.contains(clause.mark) { current += " " }
                     if clause.end, let sentence = Self.codePoints(current) { return sentence }
-                    if clause.end { current = "" }
+                    if clause.end { current = ""; loud = shouted() }
                 }
                 done = true
                 return Self.codePoints(current)
@@ -405,5 +432,135 @@ final class OrtG2pModel: G2pModel {
             for k in 1..<width where values[t * width + k] > top { top = values[t * width + k]; best = k }
             return best
         }
+    }
+}
+
+/// Abbreviations are said by their letters (owner 28.11.2026: "MCP" was "мэкп", "TTS" "титс", "МГУ" "мгу"), as
+/// the reference server g2p.py (hg a13d4108e21d) and espeak, whose phonemes the voices learned, did: the model reads lower case
+/// words, so a word in capitals lost its sign. A word of two or more capitals (a "+" aside) is spelled when it is
+///   - not in SAID_AS_WORDS (НАТО, ООН, NASA, JSON; short common words written in capitals: НЕ, NOT),
+///   - and of up to four letters, or longer with fewer than two vowels (ГИБДД, HTTPS); longer ones are words (ЮНЕСКО),
+///   - and not in a shouted sentence (ВНИМАНИЕ: НЕ ТРОГАЙ ЭТОТ ФАЙЛ); there only a word without vowels is spelled.
+/// Spelled as espeak: every letter's sound, ˌ on every letter but the last (МВД -> ˌɛmvˌɛdˈɛ); English links its
+/// letters (API -> ˌeɪpˌiːʲˈaɪ, URL -> jˌuːˌɑːɹɹˈɛl). Also APIs, OpenAI, ChatGPT, macOS, iOS, ИИ-агент (G2p.word).
+enum Spelling {
+    static let LETTER_SOUNDS: [String: [Unicode.Scalar: String]] = [
+        "en": ["a": "ˈeɪ", "b": "bˈiː", "c": "sˈiː", "d": "dˈiː", "e": "ˈiː", "f": "ˈɛf", "g": "dʒˈiː", "h": "ˈeɪtʃ",
+               "i": "ˈaɪ", "j": "dʒˈeɪ", "k": "kˈeɪ", "l": "ˈɛl", "m": "ˈɛm", "n": "ˈɛn", "o": "ˈoʊ", "p": "pˈiː",
+               "q": "kjˈuː", "r": "ˈɑːɹ", "s": "ˈɛs", "t": "tˈiː", "u": "jˈuː", "v": "vˈiː", "w": "dˈʌbəljˌuː",
+               "x": "ˈɛks", "y": "wˈaɪ", "z": "zˈiː"],
+        "ru": ["а": "ˈɑ", "б": "bˈɛ", "в": "vˈɛ", "г": "ɡˈɛ", "д": "dˈɛ", "е": "jˈe", "ё": "jˈɵ", "ж": "ʒˈɛ", "з": "zˈɛ",
+               "и": "ˈi", "й": "ˈij", "к": "kˈɑ", "л": "ˈɛɭʲ", "м": "ˈɛm", "н": "ˈɛn", "о": "ˈo", "п": "pˈɛ", "р": "ˈɛr",
+               "с": "ˈɛs", "т": "tˈɛ", "у": "ˈu", "ф": "ˈɛf", "х": "xˈɑ", "ц": "tsˈɛ", "ч": "tʃʲˈe", "ш": "ʃˈɑ",
+               "щ": "ɕˈɑ", "ъ": "", "ы": "ˈy", "ь": "", "э": "ˈɛ", "ю": "ˈju", "я": "ˈja"],
+    ]
+    static let VOWELS: [String: Set<Unicode.Scalar>] = ["en": Set("aeiouy".unicodeScalars), "ru": Set("аеёиоуыэюя".unicodeScalars)]
+    /// Russian letters whose names start with a vowel (эль, эм, эн, эр, эс, эф): the next word's class "V".
+    static let RU_SPELL_VOWEL = Set("аеёиоуыэюяйлмнрсф".unicodeScalars)
+    // abbreviations said as words, then common words a text writes in capitals for emphasis (НЕ, NOT)
+    static let ACRONYM_WORDS: [String: Set<String>] = [
+        "en": words("""
+            NASA NATO NASDAQ UNICEF LASER RADAR SCUBA AIDS GIF JPEG JSON YAML TOML AJAX REST CRUD RAM ROM SIM PIN
+            LAN WAN FIFA UEFA OPEC ISIS SARS MIDI WASM DOS SPAM IKEA LEGO LOL
+            """),
+        "ru": words("ВУЗ МИД ГОСТ ЦУМ ГУМ МХАТ НАТО ТАСС ОМОН ЗАГС СМИ ООН РАН НИИ ЖЭК ВОЗ ГЭС ТЭЦ ОПЕК ВАК НЭП ГАИ СНИЛС"),
+    ]
+    static let COMMON_WORDS: [String: Set<String>] = [
+        "en": words("""
+            NOT YES NO ALL AND THE FOR BUT NEW NOW OLD GET PUT POST HEAD TODO NOTE NULL TRUE STOP GO DO ON OFF IN
+            OUT UP MY YOU WE IS ARE WAS BE OR IF SO TO OF AT BY AN AS HI WOW WHY HOW WHO WHAT WHEN NEXT BACK HOME HELP MENU
+            SAVE OPEN EDIT VIEW FILE SEND DONE MORE LESS MAX MIN SET RUN END KEY BIG HOT TOP BEST FREE SALE LIVE ONLY VERY
+            MUST THIS THAT WITH FROM HAVE WILL CAN FIX BUG LOG TAB APP WEB WARN FAIL PASS
+            """),
+        "ru": words("""
+            НЕ НИ НА НО ДА ОН ОНА ОНО ОНИ МЫ ВЫ ТЫ ЭТО ЭТОТ ЭТА ЭТИ ЧТО КАК ВСЁ ВСЕ ТАК ТУТ ТАМ ГДЕ КТО НЕТ ЕСТЬ
+            БЫЛ БЫЛА ДЛЯ ПРО ПРИ ОТ ДО ИЗ ЗА ПО ОБ ВОТ УЖЕ ЕЩЁ ЕЩЕ САМ ЕГО ЕЁ ИХ МНЕ МОЙ ВАШ НАШ ТОЖЕ ЛИ ЖЕ БЫ ИЛИ ЕСЛИ
+            СТОП ДАЖЕ ВСЕМ ВАС НАС ТЕБЯ МЕНЯ ОЙ АХ ОХ УРА ЖДИ ИДИ
+            """),
+    ]
+    static let SAID_AS_WORDS: [String: Set<String>] = ACRONYM_WORDS.merging(COMMON_WORDS) { $0.union($1) }
+    private static let CAPITALS = ["en": re("^[A-Z]{2,}$"), "ru": re("^[А-ЯЁ]{2,}$")]
+    static let PLURAL = re("^(?<caps>[A-Z]{2,})'?s$")
+    static let CAPITAL_TAIL = re("^(?<head>[a-z]+|(?:[A-Z][a-z]+)+)(?<caps>[A-Z]{2,})(?<s>'?s)?$")
+    private static let SCRIPT_PARTS = re("[A-Za-z]+(?:['-][A-Za-z]+)*|[+А-Яа-яЁё]+(?:['-][+А-Яа-яЁё]+)*")
+    private static let LATIN = re("[A-Za-z]")
+    private static let CYRILLIC = re("[А-Яа-яЁё]")
+
+    private static func words(_ text: String) -> Set<String> {
+        Set(text.split(whereSeparator: { $0 == " " || $0 == "\n" }).map(String.init))
+    }
+
+    private static func plain(_ word: String) -> String { word.replacingOccurrences(of: "+", with: "") }
+
+    private static func vowels(_ word: String, _ lang: String) -> Int {
+        let set = VOWELS[lang] ?? []
+        return word.lowercased().unicodeScalars.filter { set.contains($0) }.count
+    }
+
+    /// A capital word said as a word by its look: five letters or more, two vowels or more (ЮНЕСКО, ВНИМАНИЕ).
+    private static func longWord(_ word: String, _ lang: String) -> Bool {
+        let w = plain(word)
+        return w.unicodeScalars.count >= 5 && vowels(w, lang) >= 2
+    }
+
+    /// Whether a word in capitals is said by its letters.
+    static func spelled(_ word: String, _ lang: String, shouted: Bool = false) -> Bool {
+        let w = plain(word)
+        guard let caps = CAPITALS[lang], caps.has(w) else { return false }
+        if vowels(w, lang) == 0 { return true }  // МВД, HTTPS: no vowel, nothing to say as a word
+        if shouted || SAID_AS_WORDS[lang]?.contains(w) == true { return false }
+        return !longWord(w, lang)
+    }
+
+    private static func langOf(_ word: String) -> String { CYRILLIC.has(word) ? "ru" : "en" }
+
+    /// Python's str.isupper: a cased letter, and no lower case one.
+    private static func isUpper(_ word: String) -> Bool {
+        let cased = word.unicodeScalars.filter { $0.properties.isUppercase || $0.properties.isLowercase }
+        return !cased.isEmpty && cased.allSatisfy { $0.properties.isUppercase }
+    }
+
+    /// A sentence written in capitals (ВНИМАНИЕ: НЕ ТРОГАЙ ЭТОТ ФАЙЛ, КУПИ ХЛЕБ И МОЛОКО): its capital words are
+    /// words. Three or more of its words, over half, are capital words of two letters or more, and one of them is a
+    /// common word, or two are long words, or one is and a one-letter word is a capital too (И, В). A list of
+    /// abbreviations (МВД, США и ЮНЕСКО) and a sentence with a few (В МВД и США сообщили) are not shouted.
+    static func shouted(_ words: [String]) -> Bool {
+        let all = words.map(plain)
+        let caps = all.filter { $0.unicodeScalars.count > 1 && isUpper($0) }
+        if caps.count < 3 || 2 * caps.count <= all.count { return false }
+        if caps.contains(where: { COMMON_WORDS[langOf($0)]?.contains($0) == true }) { return true }
+        let long = caps.filter { longWord($0, langOf($0)) }.count
+        return long >= 2 || long == 1 && all.contains { $0.unicodeScalars.count == 1 && isUpper($0) }
+    }
+
+    /// Letters as espeak spelled them: МВД -> ˌɛmvˌɛdˈɛ; plural: the plural ending after the last letter (APIs).
+    static func spell(_ letters: String, _ lang: String, plural: Bool = false) -> String {
+        let table = LETTER_SOUNDS[lang] ?? [:]
+        let lower = plain(letters).lowercased().unicodeScalars
+        let sounds = lower.compactMap { table[$0] }.filter { !$0.isEmpty }
+        var out = ""
+        for (k, var sound) in sounds.enumerated() {
+            if k < sounds.count - 1 { sound = sound.replacingOccurrences(of: "ˈ", with: "ˌ") }
+            if lang == "en", let first = sound.unicodeScalars.first(where: { $0 != "ˈ" && $0 != "ˌ" }), G2pPack.IPA_VOWELS.contains(first) {
+                if ends(out, "iː") { out += "ʲ" } else if ends(out, "ɑːɹ") { out += "ɹ" }
+            }
+            out += sound
+        }
+        if plural, !sounds.isEmpty, let last = lower.last {
+            out += "sxh".unicodeScalars.contains(last) ? "ᵻz" : last == "f" ? "s" : "z"
+        }
+        return out
+    }
+
+    private static func ends(_ text: String, _ suffix: String) -> Bool {
+        let t = Array(text.unicodeScalars), s = Array(suffix.unicodeScalars)
+        return t.count >= s.count && Array(t.suffix(s.count)) == s
+    }
+
+    /// A word of both scripts goes by parts, each to its own pack: GPT-ч+етыре, iPhone'ы (the Russian pack dropped
+    /// the Latin letters).
+    static func splitScripts(_ word: String) -> [String] {
+        guard LATIN.has(word) && CYRILLIC.has(word) else { return [word] }
+        return SCRIPT_PARTS.all(word).map(\.value)
     }
 }
