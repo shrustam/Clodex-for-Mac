@@ -632,16 +632,48 @@ final class CloseDot: NSView {
     override func mouseUp(with event: NSEvent) { onClick?() }
 }
 
-/// The dialog's colors, from the app's icon (owner 27.11.2026: white bubbles merged with macOS's white windows; «in
-/// the style of the logo»): Clodex is the icon's cyan figure on its deep blue-green, the user its orange one. Clodex's
-/// bubbles are deep teal with a cyan edge (a little lighter while it speaks), the user's requests and the main button
-/// orange.
+/// The dialog's look (owner 27.11.2026, variant A «Glass» of five mock-ups): macOS's frosted glass with a light tint of
+/// the icon's two colors — Clodex's cyan, the user's orange — and a thin bar of that color on the speaker's side, so the
+/// bubbles stand apart from white windows without being dark.
 enum BubbleColor {
-    static let clodex = Color(red: 0.05, green: 0.15, blue: 0.20)
-    static let speaking = Color(red: 0.07, green: 0.21, blue: 0.28)
-    static let cyan = Color(red: 0.25, green: 0.85, blue: 0.95)
-    static let edge = cyan.opacity(0.55)
-    static let user = Color(red: 1, green: 0.55, blue: 0.2)
+    static let cyan = Color(red: 0.18, green: 0.78, blue: 0.88)          // the bar, the edge
+    static let accent = Color(red: 0.04, green: 0.61, blue: 0.71)        // text in cyan: the phrase being heard, Correct
+    static let user = Color(red: 1, green: 0.55, blue: 0.2)               // the user's bar, Send
+    static let text = Color(red: 0.06, green: 0.15, blue: 0.18)
+    static let userText = Color(red: 0.29, green: 0.14, blue: 0.02)
+    static let clodexTint = Color(red: 0.90, green: 0.96, blue: 0.98).opacity(0.55)
+    static let speakingTint = Color(red: 0.84, green: 0.94, blue: 0.97).opacity(0.65)
+    static let userTint = Color(red: 1, green: 0.93, blue: 0.87).opacity(0.7)
+}
+
+/// macOS's frosted glass behind a view: it blurs what is behind the window (the panels are never key, so it stays active).
+struct Glass: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let v = NSVisualEffectView()
+        v.material = .popover
+        v.blendingMode = .behindWindow
+        v.state = .active
+        v.appearance = NSAppearance(named: .aqua)
+        return v
+    }
+    func updateNSView(_ v: NSVisualEffectView, context: Context) {}
+}
+
+extension View {
+    /// A glass bubble: blur, the speaker's tint, a thin bar on the speaker's side, a hairline edge and a soft shadow.
+    func glassBubble(radius: CGFloat = 14, tint: Color, bar: Color, barOnRight: Bool = false, shadow: Bool = true) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        return background(
+            ZStack(alignment: barOnRight ? .trailing : .leading) {
+                Glass()
+                tint
+                bar.frame(width: 3)
+            }
+            .clipShape(shape)
+            .overlay(shape.stroke(Color.black.opacity(0.16), lineWidth: 0.5))
+            .shadow(color: .black.opacity(shadow ? 0.18 : 0), radius: 9, y: 4)
+        )
+    }
 }
 
 /// The subtitles bubble: the draft (editable, owner 27.11.2026), what Clodex says, or a notice.
@@ -660,11 +692,11 @@ struct BubbleView: View {
         .frame(maxWidth: 520, alignment: .leading)
         .padding(.horizontal, 12)
         .frame(height: FloatingUI.SIZE)
-        .background(RoundedRectangle(cornerRadius: 14).fill(BubbleColor.clodex).overlay(RoundedRectangle(cornerRadius: 14).stroke(BubbleColor.edge))
-            .shadow(color: .black.opacity(0.35), radius: 8, y: 3))
+        .foregroundStyle(BubbleColor.text)
+        .glassBubble(tint: BubbleColor.clodexTint, bar: .orange)
         .padding(.vertical, 10)
         .fixedSize(horizontal: true, vertical: false)
-        .environment(\.colorScheme, .dark)
+        .environment(\.colorScheme, .light)
     }
 
     /// The text part's width: the text's own width on one line, between 160 and 560 pt (two lines then).
@@ -696,10 +728,10 @@ struct BubbleView: View {
                 // owner 27.11.2026: a spinner while the corrector works (pressed — cancels; the pointer on it shows ×),
                 // then the button gives the draft back
                 IconButton(symbol: talk.beforeCorrection == nil ? "wand.and.stars" : "arrow.uturn.backward",
-                           title: talk.correcting ? "Cancel the correction" : talk.beforeCorrection == nil ? "Correct" : "Undo the correction",
+                           title: (talk.correcting ? "Cancel the correction" : talk.beforeCorrection == nil ? "Correct" : "Undo the correction") + "  ⇧↩",
                            enabled: talk.correcting || talk.canCorrect || talk.beforeCorrection != nil, primary: false,
                            busy: talk.correcting) { talk.correct() }
-                IconButton(symbol: "arrow.right", title: "Send", enabled: !talk.pending.isEmpty, primary: true) { talk.send() }
+                IconButton(symbol: "arrow.right", title: "Send  ↩", enabled: !talk.pending.isEmpty, primary: true) { talk.send() }
             } else if talk.state == .thinking {
                 // owner 27.11.2026: Cancel instead of the metronome's button (the metronome is a setting now)
                 IconButton(symbol: "xmark", title: "Cancel", enabled: true, primary: false) { talk.cancel() }
@@ -707,12 +739,11 @@ struct BubbleView: View {
         }
         .padding(.horizontal, 12)
         .frame(height: FloatingUI.SIZE)
-        .background(RoundedRectangle(cornerRadius: 14).fill(talk.state == .speaking ? BubbleColor.speaking : BubbleColor.clodex)
-            .overlay(RoundedRectangle(cornerRadius: 14).stroke(BubbleColor.edge))
-            .shadow(color: .black.opacity(0.35), radius: 8, y: 3))
+        .foregroundStyle(BubbleColor.text)
+        .glassBubble(tint: talk.state == .speaking ? BubbleColor.speakingTint : BubbleColor.clodexTint, bar: BubbleColor.cyan)
         .padding(.vertical, 10)
         .fixedSize(horizontal: true, vertical: false)
-        .environment(\.colorScheme, .dark)
+        .environment(\.colorScheme, .light)
         .onHover { FloatingUI.shared.bubbleHover($0) }
     }
 }
@@ -730,8 +761,8 @@ struct DraftEditor: NSViewRepresentable {
         scroll.borderType = .noBorder
         let text = NSTextView()
         text.font = .systemFont(ofSize: 14)
-        text.textColor = .white
-        text.insertionPointColor = NSColor(BubbleColor.cyan)
+        text.textColor = NSColor(BubbleColor.text)
+        text.insertionPointColor = NSColor(BubbleColor.accent)
         text.drawsBackground = false
         text.isRichText = false
         text.allowsUndo = true
@@ -760,7 +791,7 @@ struct DraftEditor: NSViewRepresentable {
         defer { c.rendering = false }
         let pending = talk.pending as NSString
         let font = NSFont.systemFont(ofSize: 14)
-        let plain: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.white]
+        let plain: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor(BubbleColor.text)]
         if talk.partial.isEmpty {
             if text.string != talk.pending || text.textStorage?.length != pending.length {
                 text.textStorage?.setAttributedString(NSAttributedString(string: talk.pending, attributes: plain))
@@ -779,7 +810,7 @@ struct DraftEditor: NSViewRepresentable {
         let lead = before.isEmpty || before.hasSuffix(" ") ? "" : " "
         let trail = after.isEmpty || after.hasPrefix(" ") ? "" : " "
         let heard = NSMutableAttributedString(string: before + lead, attributes: plain)
-        heard.append(NSAttributedString(string: talk.partial, attributes: [.font: font, .foregroundColor: NSColor(BubbleColor.cyan)]))
+        heard.append(NSAttributedString(string: talk.partial, attributes: [.font: font, .foregroundColor: NSColor(BubbleColor.accent)]))
         heard.append(NSAttributedString(string: trail + after, attributes: plain))
         text.textStorage?.setAttributedString(heard)
         let end = (before + lead + talk.partial as NSString).length
@@ -804,12 +835,12 @@ struct DraftEditor: NSViewRepresentable {
             last = (talk.pending, "", talk.selection)
         }
         func textDidEndEditing(_ note: Notification) { talk.selection = nil }
-        // Return sends, as Send does; Shift-Return makes a new line
+        // Return sends, as Send does; Shift-Return is Correct (owner 27.11.2026: again — undo, while it works — cancel);
+        // Option-Return makes a new line
         func textView(_ text: NSTextView, doCommandBy selector: Selector) -> Bool {
-            if selector == #selector(NSResponder.insertNewline(_:)) && !NSEvent.modifierFlags.contains(.shift) {
-                talk.send(); return true
-            }
-            return false
+            guard selector == #selector(NSResponder.insertNewline(_:)) else { return false }
+            if NSEvent.modifierFlags.contains(.shift) { talk.correct() } else { talk.send() }
+            return true
         }
     }
 }
@@ -830,15 +861,14 @@ struct IconButton: View {
                 if busy && hover {
                     Image(systemName: "xmark").font(.system(size: 12, weight: .semibold))
                 } else if busy {
-                    ProgressView().controlSize(.small).scaleEffect(0.7).frame(width: 14, height: 14).tint(BubbleColor.cyan)
+                    ProgressView().controlSize(.small).scaleEffect(0.7).frame(width: 14, height: 14).tint(BubbleColor.accent)
                 } else {
                     Image(systemName: symbol).font(.system(size: 12, weight: .semibold))
                 }
             }
             .frame(width: 30, height: 26)
-            .foregroundStyle(primary ? .white : BubbleColor.cyan)
-            .background(Capsule().fill(primary ? BubbleColor.user : BubbleColor.cyan.opacity(0.12)))
-            .overlay(Capsule().stroke(primary ? BubbleColor.user : BubbleColor.edge))
+            .foregroundStyle(primary ? .white : BubbleColor.accent)
+            .background(Capsule().fill(primary ? BubbleColor.user : BubbleColor.cyan.opacity(0.16)))
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
@@ -861,10 +891,11 @@ struct HistoryView: View {
                     Text(m.text)
                         .font(.system(size: m.who == .tool ? 11.5 : 13))
                         .padding(.horizontal, m.who == .tool ? 9 : 12).padding(.vertical, m.who == .tool ? 3 : 8)
-                        .foregroundStyle(m.who == .tool ? Color(white: 0.9) : .white)
-                        .background(RoundedRectangle(cornerRadius: m.who == .tool ? 10 : 14)
-                            .fill(m.who == .me ? BubbleColor.user : (m.who == .tool ? Color.black.opacity(0.55) : BubbleColor.clodex)))
-                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(m.who == .clodex ? BubbleColor.edge : .clear))
+                        .foregroundStyle(m.who == .me ? BubbleColor.userText : BubbleColor.text)
+                        .glassBubble(radius: m.who == .tool ? 10 : 14,
+                                     tint: m.who == .me ? BubbleColor.userTint : (m.who == .tool ? Color.black.opacity(0.06) : BubbleColor.clodexTint),
+                                     bar: m.who == .me ? BubbleColor.user : (m.who == .tool ? .clear : BubbleColor.cyan),
+                                     barOnRight: m.who == .me, shadow: m.who != .tool)
                         .textSelection(.enabled)
                     if m.who != .me { Spacer(minLength: 40) }
                 }
@@ -873,7 +904,7 @@ struct HistoryView: View {
         .padding(8)
         .frame(width: 400)
         .fixedSize(horizontal: false, vertical: true)
-        .environment(\.colorScheme, .dark)
+        .environment(\.colorScheme, .light)
     }
 }
 

@@ -10,8 +10,12 @@ enum Greeting {
     static var due: Bool { !UserDefaults.standard.bool(forKey: KEY) }
     static func done() { UserDefaults.standard.set(true, forKey: KEY) }
 
-    static var text: String {
-        let raw = TEXTS[Defaults.language] ?? TEXTS["en"]!
+    static var text: String { text(for: Defaults.language) }
+
+    /// The greeting in a language (English without its own text): also the voices' Listen sample (owner 27.11.2026:
+    /// a longer text than «Clodex»).
+    static func text(for language: String) -> String {
+        let raw = TEXTS[String(language.prefix(2)).lowercased()] ?? TEXTS["en"]!
         return raw.replacingOccurrences(of: "{stop}", with: StopWords.first)
     }
 
