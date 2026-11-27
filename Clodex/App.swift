@@ -158,6 +158,7 @@ struct MainView: View {
             CorrectorView().tabItem { Label("Corrector", systemImage: "wand.and.stars") }
             KeyboardView().tabItem { Label("Keyboard", systemImage: "keyboard") }
             ExecutorsView().tabItem { Label("Executors", systemImage: "person.2") }
+            McpView().tabItem { Label("MCP", systemImage: "puzzlepiece.extension") }
             ForEach(Array(Extensions.tabs.enumerated()), id: \.offset) { _, tab in
                 tab.view.tabItem { Label(tab.title, systemImage: tab.systemImage) }
             }

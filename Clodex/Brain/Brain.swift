@@ -52,7 +52,8 @@ final class Brain {
         access, which the Keyboard tab asks for; a triple Shift (on by default) has the corrector fix the selection \
         or the line before the cursor; a Fn tap (off by default, the Keyboard tab) switches the layout at once. While \
         the old keyboard_app.py runs, Clodex's double Shift waits.
-        - Tools: Codex tasks, the clipboard, messages from other sessions, self-updates from GitHub releases.
+        - Tools: Codex tasks, the clipboard, messages from other sessions, self-updates from GitHub releases, and the \
+        tools of the user's MCP servers (Settings → MCP): for fresh facts use web_search, for a page web_fetch.
         """
 
     static let TOOLS: [[String: Any]] = [
@@ -182,9 +183,12 @@ final class Brain {
         let profile = try await Models.profile(for: .dialog)
         if Settings.shared.metronome { Cues.shared.thinkStart() }
         defer { Cues.shared.thinkStop() }
+        // the user's MCP servers (Settings → MCP): web_search and web_fetch instead of paid OpenAI calls (owner 27.11.2026)
+        await McpTools.shared.refresh(taken: Set(Self.TOOLS.compactMap { $0["name"] as? String }))
+        let tools = Self.TOOLS + McpTools.shared.forModel()
         for _ in 0..<Self.ROUNDS {
             if Task.isCancelled { return "" }
-            let payload: [String: Any] = ["instructions": Self.INSTRUCTIONS, "input": input, "tools": Self.TOOLS,
+            let payload: [String: Any] = ["instructions": Self.INSTRUCTIONS, "input": input, "tools": tools,
                                           "include": ["reasoning.encrypted_content"]]
             let started = Date()
             let response = try await ModelApi.responses(payload, profile: profile, source: "clodex")
@@ -263,7 +267,10 @@ final class Brain {
             }
             return ("The clipboard is empty.", nil)
         default:
-            return ("Unknown tool \(name).", nil)
+            guard McpTools.shared.handles(name) else { return ("Unknown tool \(name).", nil) }
+            let shown = name == "call_tool" ? (args["name"] as? String ?? name) : name
+            await MainActor.run { Conversation.shared.note("🔧 \(shown)") }
+            return (await McpTools.shared.call(name, args), nil)
         }
     }
 }

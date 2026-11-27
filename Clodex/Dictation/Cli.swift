@@ -13,6 +13,7 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --correct "text"                    the corrector's answer (or its error)
 ///   Clodex.app/Contents/MacOS/Clodex --fix-task "problem"                the task a fix is handed over with
 ///   Clodex.app/Contents/MacOS/Clodex --echo-test                          the microphone with echo cancellation, 2 s
+///   MCP_KEY=… Clodex.app/Contents/MacOS/Clodex --mcp-tools URL [--call NAME JSON]   an MCP server's tools, one call
 ///   Clodex.app/Contents/MacOS/Clodex --keyboard-test     the double/triple Shift's gesture rules and layout mirror
 /// --transcribe prints the phrases Silero VAD + the model hear in the file (OnnxSpeech, as the dictation), the load and recognition
 /// times and the memory; --whole also the model on the whole file at once.
@@ -50,6 +51,26 @@ enum Cli {
                 Speaker.shared.stopListening()
             } catch { say("failed: \(error)"); exit(1) }
             exit(0)
+        }
+        if let url = value("--mcp-tools") {
+            // an MCP server's tools (key in MCP_KEY), and with --call NAME JSON one call
+            var finished = false, code: Int32 = 0
+            Task {
+                let client = McpClient(McpServer(id: "check", url: url))
+                client.key = ProcessInfo.processInfo.environment["MCP_KEY"]
+                do {
+                    let list = try await client.tools()
+                    say("\(client.serverName): " + list.map(\.name).joined(separator: ", "))
+                    if let name = value("--call") {
+                        let json = args.firstIndex(of: name).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } ?? "{}"
+                        let (text, isError) = try await client.callTool(name, JSON.object(Data(json.utf8)) ?? [:])
+                        say((isError ? "ERROR " : "") + String(text.prefix(600)))
+                    }
+                } catch { say("failed: \(error)"); code = 1 }
+                finished = true
+            }
+            wait(90) { finished }
+            exit(code)
         }
         if let problem = value("--fix-task") { say(Executors.fixTask(problem: problem, details: "(a check)")); exit(0) }
         if let text = value("--correct") {
