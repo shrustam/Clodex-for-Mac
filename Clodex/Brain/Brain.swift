@@ -9,7 +9,10 @@ import Foundation
 final class Brain {
     static let shared = Brain()
     static let ROUNDS = 8
-    static let KEEP_ITEMS = 120   // the session's input items kept (older ones go; the cache keeps the stable start)
+    // the context (owner 28.11.2026): past LIMIT items the older ones become a short summary at its start and the last
+    // KEEP stay — rarely, so the request's start (and the subscription's cache) stays the same for many turns
+    static let LIMIT = 150, KEEP = 100
+    static let SUMMARY = "Earlier in this conversation (a summary):"
 
     private var input: [[String: Any]] = []
     private var busy = false
@@ -99,6 +102,61 @@ final class Brain {
             if copy.isEmpty { try? FileManager.default.removeItem(at: Self.contextFile); return }
             guard JSONSerialization.isValidJSONObject(copy), let data = try? JSONSerialization.data(withJSONObject: copy) else { return }
             try? data.write(to: Self.contextFile, options: .atomic)
+        }
+    }
+
+    /// The older part of the context into a summary at its start, the last KEEP items kept (cut where a user's message
+    /// begins, so no tool call loses its answer); pictures older than the kept part go too. A failed summary keeps the
+    /// old items' text short instead.
+    private func compact() async {
+        var cut = max(0, input.count - Self.KEEP)
+        while cut < input.count, !(input[cut]["role"] as? String == "user" && input[cut]["type"] == nil) { cut += 1 }
+        guard cut > 0, cut < input.count else { return }
+        let old = Array(input[..<cut]), kept = Array(input[cut...])
+        let text = old.compactMap(Self.line).joined(separator: "\n")
+        let started = Date()
+        var summary = ""
+        do {
+            let base = try await Models.profile(for: .corrector)
+            let profile = AiProfile(provider: base.provider, model: base.model,
+                                    effort: UserDefaults.standard.string(forKey: "corrector_effort." + base.model) ?? "low", base: base.base, key: base.key)
+            let response = try await ModelApi.responses([
+                "instructions": "Summarize the earlier part of a voice conversation between the user and Clodex, for Clodex's own memory: facts, the user's wishes and decisions, tasks handed over and their state, names, open questions. Merge in the earlier summary if there is one. At most 1500 characters, in the conversation's language, no introduction.",
+                "input": [["role": "user", "content": String(text.suffix(60_000))]]], profile: profile, source: "compact", timeout: 60)
+            summary = ModelApi.outputText(response).trimmingCharacters(in: .whitespacesAndNewlines)
+        } catch {
+            Log.warn("brain", "summary failed", ["error": "\(error)"])
+            summary = String(text.suffix(1500))
+        }
+        input = [["role": "developer", "content": Self.SUMMARY + "\n" + String(summary.prefix(2000))]] + kept
+        Log.info("brain", "context compacted", ["items_before": old.count + kept.count, "items": input.count,
+                                                "summary_chars": summary.count, "ms": Int(Date().timeIntervalSince(started) * 1000)])
+    }
+
+    /// The check run (Clodex --compact-check): these items compacted as at LIMIT, nothing kept on disk.
+    func compacted(_ items: [[String: Any]]) async -> [[String: Any]] {
+        input = items
+        await compact()
+        return input
+    }
+
+    /// One context item as a line of text for the summary (pictures as «[a picture]», tool results cut).
+    private static func line(_ item: [String: Any]) -> String? {
+        if let role = item["role"] as? String {
+            var text = item["content"] as? String ?? ""
+            if let parts = item["content"] as? [[String: Any]] {
+                text = parts.map { $0["type"] as? String == "input_image" ? "[a picture]" : ($0["text"] as? String ?? "") }.joined(separator: " ")
+            }
+            if text.hasPrefix(SUMMARY) { return text }
+            return "\(role == "assistant" ? "Clodex" : role == "developer" ? "Note" : "User"): \(text)"
+        }
+        switch item["type"] as? String {
+        case "message":
+            let parts = item["content"] as? [[String: Any]] ?? []
+            return "Clodex: " + parts.compactMap { $0["text"] as? String }.joined(separator: " ")
+        case "function_call": return "Clodex used \(item["name"] ?? ""): \(String(String(describing: item["arguments"] ?? "").prefix(300)))"
+        case "function_call_output": return "  → " + String(String(describing: item["output"] ?? "").prefix(300))
+        default: return nil
         }
     }
 
@@ -194,7 +252,7 @@ final class Brain {
             await MainActor.run { Conversation.shared.answer("Something went wrong: \(error)".prefix(300).description) }
         }
         guard g == generation else { return }
-        if input.count > Self.KEEP_ITEMS { input.removeFirst(input.count - Self.KEEP_ITEMS) }
+        if input.count > Self.LIMIT { await compact() }
         keep()
         await MainActor.run {
             if self.waiting.isEmpty { self.busy = false; return }

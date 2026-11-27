@@ -21,7 +21,7 @@ final class Speaker: ObservableObject {
     private var pieces: [String] = []
     private var playing: [Int] = []   // the piece of each scheduled buffer, in order
 
-    /// The text in subtitle-sized pieces said one after another: sentences, a long one cut at its commas.
+    /// The text in subtitle pieces said one after another: its sentences.
     static func fragments(_ text: String) -> [String] {
         let ns = text as NSString
         var sentences: [String] = []
@@ -32,17 +32,8 @@ final class Speaker: ObservableObject {
             start = NSMaxRange(m.range)
         }
         if start < ns.length { sentences.append(ns.substring(from: start)) }
-        var out: [String] = []
-        for s in sentences.map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) }) where !s.isEmpty {
-            guard s.count > 110 else { out.append(s); continue }
-            var piece = ""
-            for part in s.split(separator: " ", omittingEmptySubsequences: false) {
-                piece += (piece.isEmpty ? "" : " ") + part
-                if piece.count >= 45, let last = part.last, ",;:—–".contains(last) { out.append(piece); piece = "" }
-                else if piece.count >= 100 { out.append(piece); piece = "" }
-            }
-            if !piece.isEmpty { out.append(piece) }
-        }
+        // whole sentences only (owner 28.11.2026: cutting at commas spoils the intonation)
+        let out = sentences.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         return out.isEmpty ? [text] : out
     }
 
