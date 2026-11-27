@@ -230,6 +230,7 @@ struct GeneralView: View {
             ForEach(Array(Extensions.all.enumerated()), id: \.offset) { _, e in
                 if let section = e.generalSection { section }
             }
+            FixesSection()
             Section("Floating button") {
                 Toggle("Show the button on the desktop", isOn: $settings.floatingButton)
                 Text("Right click: start or stop a conversation. Left click: menu. Drag it anywhere.")

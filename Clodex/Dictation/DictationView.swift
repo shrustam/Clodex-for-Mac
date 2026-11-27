@@ -222,12 +222,27 @@ struct VoiceSection: View {
                 Text("Clodex's own voice (Piper), on this Mac. Until it is ready, and wherever a language has no pronunciation pack, macOS's voice speaks.")
                     .font(.caption).foregroundStyle(.secondary)
             } else {
-                Text("macOS's own voice speaks: System Settings → Accessibility → Spoken Content chooses it.")
-                    .font(.caption).foregroundStyle(.secondary)
+                // owner 27.11.2026: without Custom Synthesis, a choice of macOS's own voices
+                Picker("macOS voice", selection: $settings.systemVoice) {
+                    Text("The system's default for the language").tag("")
+                    ForEach(Self.systemVoices, id: \.identifier) { v in
+                        Text("\(v.name) · \(Locale.current.localizedString(forIdentifier: v.language) ?? v.language)\(v.quality == .enhanced || v.quality == .premium ? " · enhanced" : "")")
+                            .tag(v.identifier)
+                    }
+                }
+                HStack {
+                    Text("More voices: System Settings → Accessibility → Spoken Content → System voice → Manage Voices.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("▶ Listen") { speaker.speak("Clodex.") {} }
+                }
             }
         }
         .onChange(of: settings.voice) { _, _ in speaker.voiceChanged() }
     }
+
+    static let systemVoices = AVSpeechSynthesisVoice.speechVoices()
+        .sorted { ($0.language, $0.name) < ($1.language, $1.name) }
 
     static func sample(_ voice: String) -> String {
         "Clodex: " + (VoiceStore.catalog.first { $0.id == voice }?.name ?? "") + "."

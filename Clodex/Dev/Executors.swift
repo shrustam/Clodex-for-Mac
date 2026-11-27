@@ -1,0 +1,311 @@
+import AppKit
+import CryptoKit
+import Foundation
+
+/// An AI agent session on this Mac that can take Clodex's fixes (owner 27.11.2026): a Claude Desktop chat or a Codex
+/// thread. Clodex suggests the one that installed it (its transcript names the repository), then ones working in a
+/// Clodex folder or named after it, then the newest. Only a strong model may change Clodex's code: Opus or stronger
+/// (owner: «чтобы не портить код на слабых моделях» — Claude's Opus, Fable, Mythos; Codex's Sol and Astra).
+struct AgentSession: Identifiable, Hashable {
+    enum Kind: String { case claude, codex }
+    let kind: Kind
+    let id: String          // Claude: the Desktop chat's id (local_…); Codex: the thread's id
+    let cli: String         // Claude: the chat's Claude Code session id; Codex: the thread's id
+    let title: String
+    let cwd: String
+    let model: String
+    let updated: Date
+    let open: Bool          // Claude: the chat's window is open in Claude Desktop (it can take a message now)
+    let installedClodex: Bool
+    var score = 0
+    var reason = ""
+
+    var strong: Bool { Executors.strong(model) }
+    var label: String {
+        let agent = kind == .claude ? "Claude" : "Codex"
+        return "\(title) · \(agent), \(Executors.short(model))" + (strong ? "" : " — needs Opus or stronger")
+    }
+}
+
+enum Executors {
+    static let REPO = "Clodex-for-Mac"
+
+    static func strong(_ model: String) -> Bool {
+        let m = model.lowercased()
+        return ["opus", "fable", "mythos", "-sol", "astra"].contains { m.contains($0) }
+    }
+
+    static func short(_ model: String) -> String {
+        model.replacingOccurrences(of: "claude-", with: "").replacingOccurrences(of: "-", with: " ")
+    }
+
+    /// The sessions of the last 30 days, the suggested first.
+    static func list() -> [AgentSession] {
+        var all = claude() + codex()
+        for i in all.indices {
+            var s = all[i], score = 0, reason = ""
+            if s.installedClodex { score += 100; reason = "it installed or worked on Clodex" }
+            if s.cwd.contains(REPO) { score += 50; if reason.isEmpty { reason = "it works in the Clodex folder" } }
+            if s.title.localizedCaseInsensitiveContains("clodex") { score += 30; if reason.isEmpty { reason = "named after Clodex" } }
+            if !s.strong { score -= 1000 }
+            s.score = score
+            s.reason = reason
+            all[i] = s
+        }
+        return all.sorted { ($0.score, $0.updated) > ($1.score, $1.updated) }
+    }
+
+    static var chosen: AgentSession? {
+        let id = Settings.shared.executorId
+        return id.isEmpty ? nil : list().first { $0.id == id }
+    }
+
+    // MARK: Claude Desktop
+
+    static var claudeHome: URL {
+        URL(fileURLWithPath: (ProcessInfo.processInfo.environment["CLAUDE_CONFIG_DIR"] ?? "~/.claude" as String)
+            .replacingOccurrences(of: "~", with: NSHomeDirectory()))
+    }
+    static var claudeMeta: URL {
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Claude/claude-code-sessions")
+    }
+
+    private static func claude() -> [AgentSession] {
+        let fm = FileManager.default
+        let open = Set(ClaudeDesktop.live().compactMap { $0["hostSessionId"] as? String })
+        var out: [AgentSession] = []
+        let since = Date().addingTimeInterval(-30 * 86400)
+        guard let accounts = try? fm.contentsOfDirectory(at: claudeMeta, includingPropertiesForKeys: nil) else { return [] }
+        for account in accounts {
+            for org in (try? fm.contentsOfDirectory(at: account, includingPropertiesForKeys: nil)) ?? [] {
+                for file in (try? fm.contentsOfDirectory(at: org, includingPropertiesForKeys: nil)) ?? [] where file.lastPathComponent.hasPrefix("local_") {
+                    guard let data = try? Data(contentsOf: file), let m = JSON.object(data),
+                          m["isArchived"] as? Bool != true, let id = m["sessionId"] as? String, let cli = m["cliSessionId"] as? String else { continue }
+                    let updated = Date(timeIntervalSince1970: (m["lastActivityAt"] as? Double ?? 0) / 1000)
+                    guard updated > since else { continue }
+                    out.append(AgentSession(kind: .claude, id: id, cli: cli, title: m["title"] as? String ?? "Claude chat",
+                                            cwd: m["cwd"] as? String ?? "", model: m["model"] as? String ?? "",
+                                            updated: updated, open: open.contains(id), installedClodex: transcriptMentions(cli)))
+                }
+            }
+        }
+        return out
+    }
+
+    /// The chat's Claude Code transcript names the repository (the session that installed Clodex).
+    private static func transcriptMentions(_ cli: String) -> Bool {
+        let projects = claudeHome.appendingPathComponent("projects")
+        guard let dirs = try? FileManager.default.contentsOfDirectory(at: projects, includingPropertiesForKeys: nil) else { return false }
+        for dir in dirs {
+            let file = dir.appendingPathComponent(cli + ".jsonl")
+            if FileManager.default.fileExists(atPath: file.path) { return tail(file).contains(REPO) }
+        }
+        return false
+    }
+
+    /// The last 2 MB of a file as text.
+    static func tail(_ file: URL, bytes: Int = 2_000_000) -> String {
+        guard let h = try? FileHandle(forReadingFrom: file) else { return "" }
+        defer { try? h.close() }
+        let size = (try? h.seekToEnd()) ?? 0
+        try? h.seek(toOffset: size > UInt64(bytes) ? size - UInt64(bytes) : 0)
+        return String(decoding: h.readDataToEndOfFile(), as: UTF8.self)
+    }
+
+    // MARK: Codex
+
+    static var codexHome: URL {
+        URL(fileURLWithPath: (ProcessInfo.processInfo.environment["CODEX_HOME"] ?? "~/.codex" as String)
+            .replacingOccurrences(of: "~", with: NSHomeDirectory()))
+    }
+
+    private static func codex() -> [AgentSession] {
+        let index = codexHome.appendingPathComponent("session_index.jsonl")
+        guard let text = try? String(contentsOf: index, encoding: .utf8) else { return [] }
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let since = Date().addingTimeInterval(-30 * 86400)
+        var latest: [String: (String, Date)] = [:]
+        for line in text.split(separator: "\n") {
+            guard let row = JSON.object(Data(line.utf8)), let id = row["id"] as? String else { continue }
+            let date = (row["updated_at"] as? String).flatMap { iso.date(from: $0) } ?? .distantPast
+            if date > since { latest[id] = (row["thread_name"] as? String ?? "Codex thread", date) }
+        }
+        let files = rollouts(Set(latest.keys))
+        return latest.compactMap { id, value in
+            guard let file = files[id] else { return nil }
+            let head = (try? String(contentsOf: file, encoding: .utf8).prefix(300_000)).map(String.init) ?? ""
+            var cwd = "", model = ""
+            for line in head.split(separator: "\n") {
+                guard let row = JSON.object(Data(line.utf8)), let payload = row["payload"] as? [String: Any] else { continue }
+                if cwd.isEmpty, let c = payload["cwd"] as? String { cwd = c }
+                if row["type"] as? String == "turn_context", let m = payload["model"] as? String { model = m }
+            }
+            return AgentSession(kind: .codex, id: id, cli: id, title: value.0, cwd: cwd, model: model, updated: value.1,
+                                open: true, installedClodex: tail(file).contains(REPO))
+        }
+    }
+
+    /// The rollout files of these threads (sessions/YYYY/MM/DD/rollout-…-<id>.jsonl).
+    private static func rollouts(_ ids: Set<String>) -> [String: URL] {
+        var out: [String: URL] = [:]
+        let root = codexHome.appendingPathComponent("sessions")
+        guard let walk = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil) else { return out }
+        for case let url as URL in walk where url.pathExtension == "jsonl" {
+            let name = url.deletingPathExtension().lastPathComponent
+            if let id = ids.first(where: { name.hasSuffix($0) }) { out[id] = url }
+        }
+        return out
+    }
+
+    // MARK: delivery
+
+    struct Failure: Error, CustomStringConvertible { let description: String }
+
+    /// Sends a task: into the open Claude Desktop chat (its local channel), or to the Codex thread (`codex exec
+    /// resume`). Throws with a reason the owner can act on.
+    static func send(_ task: String, to s: AgentSession) throws {
+        guard s.strong else { throw Failure(description: "\(s.title) runs \(short(s.model)): fixes need Opus or stronger.") }
+        switch s.kind {
+        case .claude:
+            try ClaudeDesktop.send(cli: s.cli, message: task, from: "Clodex for Mac")
+        case .codex:
+            guard let binary = CodexJobs.binary else { throw Failure(description: "Codex is not installed.") }
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: binary)
+            p.arguments = ["exec", "resume", "--skip-git-repo-check", s.cli, "-"]
+            if !s.cwd.isEmpty { p.currentDirectoryURL = URL(fileURLWithPath: s.cwd) }
+            let input = Pipe()
+            p.standardInput = input
+            let log = CodexJobs.dir.appendingPathComponent("executor-\(s.cli).log")
+            FileManager.default.createFile(atPath: log.path, contents: nil)
+            if let h = try? FileHandle(forWritingTo: log) { p.standardOutput = h; p.standardError = h }
+            do { try p.run() } catch { throw Failure(description: "Codex did not start: \(error.localizedDescription)") }
+            input.fileHandleForWriting.write(Data(task.utf8))
+            try? input.fileHandleForWriting.close()
+        }
+        Log.info("executor", "task sent", ["agent": s.kind.rawValue, "session": s.id, "chars": task.count])
+    }
+
+    /// The task a fix is handed over with.
+    static func fixTask(problem: String, details: String) -> String {
+        let home = NSHomeDirectory()
+        let log = tail(AppLog.url, bytes: 6000).split(separator: "\n").suffix(30).joined(separator: "\n")
+            .replacingOccurrences(of: home, with: "~")
+        return """
+            Clodex for Mac needs a fix. Clodex sends this at its user's request.
+
+            Problem: \(problem)
+            Details: \(details)
+            Clodex \(Updater.version), macOS \(ProcessInfo.processInfo.operatingSystemVersionString).
+            Its last log lines (no personal data):
+            \(log)
+
+            Please:
+            1. Read the README of https://github.com/shrustam/Clodex-for-Mac («For AI agents») and work in your clone of it \
+            (clone it if you have none).
+            2. Reproduce the problem, find the cause, fix it in the code.
+            3. Check the fix: build it if Xcode is installed; otherwise open the pull request as a draft, wait for its CI \
+            build and try that app (`gh run download <run id> -n Clodex-macOS-arm64`).
+            4. Ask your user before opening or updating the pull request. Never put their personal data in it.
+            5. Tell Clodex how it went, in a sentence or two: \
+            /Applications/Clodex.app/Contents/MacOS/Clodex --message "<your session's name>" "<what you did>"
+            """
+    }
+}
+
+/// Claude Desktop's local message channel (owner 27.11.2026: the same for every user — a task appears in the open
+/// chat at once). Each open chat has a row in ~/.claude/sessions/<pid>.json with its socket; the socket's owner must be
+/// that process (LOCAL_PEERPID), its key file (<pid>.<sha256 of the socket path>.key, the user's own, not readable by
+/// others) gives the token. The chat must be idle and not in Bypass permissions. An undocumented protocol: a change
+/// in Claude Desktop shows here as a clear error, never as a fallback to something else.
+enum ClaudeDesktop {
+    /// The open chats' rows.
+    static func live() -> [[String: Any]] {
+        let dir = Executors.claudeHome.appendingPathComponent("sessions")
+        let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
+        return files.filter { $0.pathExtension == "json" }.compactMap { file in
+            guard let data = try? Data(contentsOf: file), let row = JSON.object(data), let pid = row["pid"] as? Int,
+                  file.deletingPathExtension().lastPathComponent == String(pid), row["entrypoint"] as? String == "claude-desktop",
+                  row["pidDomain"] as? String == "darwin", kill(pid_t(pid), 0) == 0 || errno == EPERM else { return nil }
+            return row
+        }
+    }
+
+    static func send(cli: String, message: String, from: String) throws {
+        let rows = live().filter { $0["sessionId"] as? String == cli }
+        guard rows.count == 1, let row = rows.first, let pid = row["pid"] as? Int else {
+            throw Executors.Failure(description: "Open that chat in Claude Desktop: Clodex can write only into an open chat.")
+        }
+        guard row["status"] as? String == "idle", (row["waitingFor"] as? String ?? "").isEmpty else {
+            throw Executors.Failure(description: "That Claude chat is busy or waits for its user; Clodex will try later.")
+        }
+        guard row["peerProtocol"] as? Int == 1, let path = row["messagingSocketPath"] as? String, path.hasPrefix("/") else {
+            throw Executors.Failure(description: "This Claude Desktop's chat channel is not supported.")
+        }
+        if let host = row["hostSessionId"] as? String, mode(host) == "bypassPermissions" {
+            throw Executors.Failure(description: "That Claude chat runs in Bypass permissions: choose Auto in Claude Desktop to let it take Clodex's tasks.")
+        }
+        let token = try self.token(pid: pid, row: row, path: path)
+        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        guard fd >= 0 else { throw Executors.Failure(description: "No socket.") }
+        defer { close(fd) }
+        var address = sockaddr_un()
+        address.sun_family = sa_family_t(AF_UNIX)
+        let bytes = Array(path.utf8)
+        guard bytes.count < MemoryLayout.size(ofValue: address.sun_path) else { throw Executors.Failure(description: "Socket path too long.") }
+        withUnsafeMutableBytes(of: &address.sun_path) { buffer in
+            for (i, b) in bytes.enumerated() { buffer[i] = b }
+            buffer[bytes.count] = 0
+        }
+        let connected = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+        }
+        guard connected == 0 else { throw Executors.Failure(description: "That Claude chat's channel did not answer.") }
+        var peer: pid_t = 0
+        var size = socklen_t(MemoryLayout<pid_t>.size)
+        guard getsockopt(fd, 0 /* SOL_LOCAL */, 2 /* LOCAL_PEERPID */, &peer, &size) == 0, peer == pid_t(pid) else {
+            throw Executors.Failure(description: "The chat channel's owner changed: nothing was sent.")
+        }
+        let uuid = UUID().uuidString.lowercased()
+        let frame: [String: Any] = ["type": "user", "session_id": cli, "uuid": uuid, "msg_id": uuid, "from": from,
+                                    "message": ["role": "user", "content": message], "priority": "next"]
+        var packet = Data()
+        for item in [["type": "auth", "token": token] as [String: Any], frame] {
+            packet.append(try JSONSerialization.data(withJSONObject: item))
+            packet.append(0x0A)
+        }
+        let written = packet.withUnsafeBytes { write(fd, $0.baseAddress, packet.count) }
+        guard written == packet.count else { throw Executors.Failure(description: "The message was not written.") }
+        shutdown(fd, SHUT_WR)
+        var sink = [UInt8](repeating: 0, count: 4096)
+        while read(fd, &sink, sink.count) > 0 {}
+    }
+
+    /// The chat's permission mode from Claude Desktop's own record of it.
+    private static func mode(_ host: String) -> String? {
+        let fm = FileManager.default
+        for account in (try? fm.contentsOfDirectory(at: Executors.claudeMeta, includingPropertiesForKeys: nil)) ?? [] {
+            for org in (try? fm.contentsOfDirectory(at: account, includingPropertiesForKeys: nil)) ?? [] {
+                let file = org.appendingPathComponent(host + ".json")
+                if let data = try? Data(contentsOf: file), let m = JSON.object(data) { return m["permissionMode"] as? String }
+            }
+        }
+        return nil
+    }
+
+    private static func token(pid: Int, row: [String: Any], path: String) throws -> String {
+        let digest = SHA256.hash(data: Data(path.utf8)).map { String(format: "%02x", $0) }.joined()
+        let file = Executors.claudeHome.appendingPathComponent("sessions/\(pid).\(digest).key")
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: file.path),
+              attributes[.type] as? FileAttributeType == .typeRegular,
+              (attributes[.ownerAccountID] as? NSNumber)?.uint32Value == getuid(),
+              ((attributes[.posixPermissions] as? NSNumber)?.intValue ?? 0o777) & 0o077 == 0,
+              let data = try? Data(contentsOf: file), let key = JSON.object(data), let token = key["peerToken"] as? String,
+              token.range(of: "^[0-9a-f]{32}$", options: .regularExpression) != nil,
+              let started = row["procStart"] as? String, key["procStart"] as? String == started else {
+            throw Executors.Failure(description: "The chat channel's key does not match its Claude process.")
+        }
+        return token
+    }
+}

@@ -145,6 +145,7 @@ final class Conversation: ObservableObject {
                     self.start()
                 } else {
                     self.show("The speech model did not download: try again, or choose one in Settings → Speech.")
+                    Brain.shared.problem("speech model", "the speech model \(id) did not download")
                 }
             }
         }

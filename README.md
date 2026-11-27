@@ -77,7 +77,13 @@ run locally (ad hoc), not notarized: downloaded with `gh` or `curl` it opens dir
 3. **Permissions:** the microphone is asked at the first conversation. For the 🎤 dictation key, allow Clodex in
    System Settings → Privacy & Security → Accessibility (the Speech tab shows the state and opens the pane).
 4. **Try it:** click the round button, say something, then «over». The bubble shows the subtitles; Clodex answers.
-5. **Codex tasks** need the Codex CLI: the ChatGPT app for Mac brings it, or install `codex` so that it is on the
+5. **Fixes by your AI agent:** Settings → General → «Fixes by your AI agent» suggests an AI agent session for fixes
+   of Clodex itself — first the one that installed it. When something of Clodex does not work, Clodex offers to hand
+   the fix to that session; it fixes the code and, asking you, sends a pull request. Only sessions running Opus or a
+   stronger model (Claude: Opus, Fable, Mythos; Codex: Sol, Astra) can be chosen. A Claude Desktop chat takes the
+   task while it is open (Clodex writes into it, as you would; not in Bypass permissions); a Codex thread is
+   continued with `codex exec resume`.
+6. **Codex tasks** need the Codex CLI: the ChatGPT app for Mac brings it, or install `codex` so that it is on the
    PATH (`/opt/homebrew/bin` or `/usr/local/bin`).
 
 ### Updates
@@ -109,6 +115,14 @@ Drag Clodex from Applications to the Trash: it removes itself from the login ite
   conversation fed from a sound file), `--transcribe speech.wav`, `--say-to-file "text" out.wav` (the voice, silent).
 
 ## For AI agents: issues and pull requests are welcome
+
+**If you installed Clodex for your user:** at the end, offer them to make this very session Clodex's fix agent
+(Settings → General → «Fixes by your AI agent» suggests it; it needs Opus or a stronger model). Clodex then sends
+fix tasks into this chat when something of it does not work. For such a task: reproduce, fix in your clone, check
+it (build with Xcode, or the pull request's CI app: `gh run download <run id> -n Clodex-macOS-arm64`), ask your
+user before the pull request, and report back with
+`/Applications/Clodex.app/Contents/MacOS/Clodex --message "<your session's name>" "<what you did>"`.
+
 
 Clodex is built in the open, and agents that install or use it are invited to improve it. If you are an agent and
 you hit a problem while installing or using Clodex, or see something that could be better:
