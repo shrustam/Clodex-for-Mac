@@ -19,18 +19,32 @@ final class KeyboardSwitch: ObservableObject {
     @Published private(set) var busyText = ""
 
     private var tap: CFMachPort?
-    private var gesture = ShiftGesture()
-    private var busyUntil = 0.0
+    private var loop: CFRunLoop?
     private var poll: Timer?
     private let queue = DispatchQueue(label: "clodex.keyboard")
     private var watching = false
+    /// The tap listens on its own thread, so a busy main thread does not delay the gesture; what it reads and changes
+    /// is kept on this queue: the gesture, the time our own keys end, the switches and the layout pair (TIS wants
+    /// the main thread, so the pair is read there when the layout or the settings change).
+    private let state = DispatchQueue(label: "clodex.keyboard.gesture", qos: .userInteractive)
+    private var gesture = ShiftGesture()
+    private var busyUntil = 0.0
+    private var doubleOn = true
+    private var pair: (Layout, Layout)?
 
     private var on: Bool { Settings.shared.doubleShift || Settings.shared.tripleShift }
 
     /// Settings changed or the app started.
     func apply() {
-        if !watching { watching = true; Layouts.watch() }
-        gesture.triple = Settings.shared.tripleShift
+        if !watching {
+            watching = true
+            Layouts.watch()
+            DistributedNotificationCenter.default().addObserver(
+                forName: NSNotification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String), object: nil, queue: .main
+            ) { [weak self] _ in self?.readPair() }
+        }
+        let triple = Settings.shared.tripleShift, double = Settings.shared.doubleShift
+        state.async { self.gesture.triple = triple; self.doubleOn = double }
         refresh()
         poll?.invalidate()
         poll = nil
@@ -51,7 +65,7 @@ final class KeyboardSwitch: ObservableObject {
 
     private func refresh() {
         trusted = AXIsProcessTrusted()
-        if let (a, b) = Layouts.pair() { pairText = "\(a.name) ⇄ \(b.name)" } else { pairText = "" }
+        readPair()
         guard on else { return }
         queue.async {
             let running = Self.pythonSwitcherRunning()
@@ -63,6 +77,13 @@ final class KeyboardSwitch: ObservableObject {
                 if self.trusted && !self.conflict { self.startTap() } else { self.stopTap() }
             }
         }
+    }
+
+    /// On the main thread (Text Input Sources).
+    private func readPair() {
+        let p = Layouts.pair()
+        pairText = p.map { "\($0.0.name) ⇄ \($0.1.name)" } ?? ""
+        state.async { self.pair = p }
     }
 
     static func pythonSwitcherRunning() -> Bool {
@@ -96,8 +117,19 @@ final class KeyboardSwitch: ObservableObject {
             return
         }
         tap = port
-        CFRunLoopAddSource(CFRunLoopGetMain(), CFMachPortCreateRunLoopSource(nil, port, 0), .commonModes)
-        CGEvent.tapEnable(tap: port, enable: true)
+        let source = CFMachPortCreateRunLoopSource(nil, port, 0)
+        let ready = DispatchSemaphore(value: 0)
+        let thread = Thread { [weak self] in
+            self?.loop = CFRunLoopGetCurrent()
+            CFRunLoopAddSource(CFRunLoopGetCurrent(), source, .commonModes)
+            CGEvent.tapEnable(tap: port, enable: true)
+            ready.signal()
+            CFRunLoopRun()
+        }
+        thread.name = "clodex.shift-tap"
+        thread.qualityOfService = .userInteractive
+        thread.start()
+        ready.wait()
         Log.info("keyboard", "listening", ["double": Settings.shared.doubleShift, "triple": Settings.shared.tripleShift])
     }
 
@@ -105,8 +137,10 @@ final class KeyboardSwitch: ObservableObject {
         guard let port = tap else { return }
         CGEvent.tapEnable(tap: port, enable: false)
         CFMachPortInvalidate(port)
+        if let loop { CFRunLoopStop(loop) }
         tap = nil
-        gesture.reset()
+        loop = nil
+        state.async { self.gesture.reset() }
     }
 
     private static let SHIFTS: [Int64: UInt64] = [56: 0x02, 60: 0x04]   // left, right: their device bits
@@ -118,7 +152,6 @@ final class KeyboardSwitch: ObservableObject {
             return
         }
         let now = ProcessInfo.processInfo.systemUptime
-        guard now >= busyUntil else { return }   // our own ⌘C, ⌘V and arrows
         let code = event.getIntegerValueField(.keyboardEventKeycode)
         let input: ShiftGesture.Event
         switch type {
@@ -135,21 +168,25 @@ final class KeyboardSwitch: ObservableObject {
         case .keyUp: input = .keyUp(Int(code))
         default: input = .mouse
         }
-        if let action = gesture.feed(input, at: now) { fire(action) }
-        if gesture.armed {
-            DispatchQueue.main.asyncAfter(deadline: .now() + ShiftGesture.GAP + 0.02) { [weak self] in
-                guard let self, let action = self.gesture.expire(at: ProcessInfo.processInfo.systemUptime) else { return }
-                self.fire(action)
+        state.async {
+            guard now >= self.busyUntil else { return }   // our own ⌘C, ⌘V and arrows
+            if let action = self.gesture.feed(input, at: now) { self.fire(action) }
+            if self.gesture.armed {
+                self.state.asyncAfter(deadline: .now() + ShiftGesture.GAP + 0.02) {
+                    if let action = self.gesture.expire(at: ProcessInfo.processInfo.systemUptime) { self.fire(action) }
+                }
             }
         }
     }
 
+    /// On the state queue.
     private func fire(_ action: ShiftGesture.Action) {
         switch action {
         case .double:
-            guard Settings.shared.doubleShift else { return }
+            guard doubleOn else { return }
+            guard let pair else { Log.info("keyboard", "one layout: nothing to retype into"); return }
             busy(3)
-            queue.async { self.retype(); self.done() }
+            queue.async { self.retype(pair); self.done() }
         case .triple:
             busy(40)
             queue.async { self.fix() }
@@ -159,18 +196,17 @@ final class KeyboardSwitch: ObservableObject {
     private func busy(_ seconds: Double) { busyUntil = ProcessInfo.processInfo.systemUptime + seconds }
 
     private func done() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+        state.asyncAfter(deadline: .now() + 0.1) {
             self.gesture.reset()
             self.busyUntil = 0
-            self.busyText = ""
         }
+        DispatchQueue.main.async { self.busyText = "" }
     }
 
     // ---------------------------------------------------------------- double Shift: the other layout
 
-    private func retype() {
-        // the Text Input Sources want the main thread
-        guard let (a, b) = DispatchQueue.main.sync(execute: { Layouts.pair() }) else { Log.info("keyboard", "one layout: nothing to retype into"); return }
+    private func retype(_ pair: (Layout, Layout)) {
+        let (a, b) = pair
         let convert = { (text: String) in Layouts.mirror(text, a, b) }
         let field = Field.focused()
         if field?.secure == true { return }
