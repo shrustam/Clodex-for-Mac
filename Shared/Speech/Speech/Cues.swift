@@ -43,6 +43,17 @@ final class Cues {
         return listen?.duration ?? 0   // its length: Clodex for Mac keeps it out of the microphone
     }
 
+    private var stop: AVAudioPlayer?
+
+    /// «stop»: listening ends (Clodex for Mac: a conversation or a dictation; owner 27.11.2026: «listen» backwards — the
+    /// same two tones, 1320 then 880 Hz). An app without the file stays silent.
+    func stopped() {
+        if stop == nil { stop = Self.player("sound_stop") }
+        stop?.volume = volume
+        stop?.currentTime = 0
+        stop?.play()
+    }
+
     /// «think»: a quick command is taken.
     func taken() {
         if think == nil { think = Self.player("sound_think") }

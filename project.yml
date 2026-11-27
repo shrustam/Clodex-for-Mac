@@ -34,6 +34,8 @@ targets:
         buildPhase: {copyFiles: {destination: resources, subpath: shared}}
       - path: Resources/shared/sound_think.wav
         buildPhase: {copyFiles: {destination: resources, subpath: shared}}
+      - path: Resources/shared/sound_stop.wav           # «listen» backwards: listening ends (owner 27.11.2026)
+        buildPhase: {copyFiles: {destination: resources, subpath: shared}}
       - path: Resources/shared/metronome.wav
         buildPhase: {copyFiles: {destination: resources, subpath: shared}}
       - path: Resources/shared/prices.json           # the models' prices for model_usage (ModelUsage)

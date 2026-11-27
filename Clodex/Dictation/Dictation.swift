@@ -133,7 +133,7 @@ final class Dictation: ObservableObject {
         // a phrase still going on ends by the pause: silence after it
         let tail = [Float](repeating: 0, count: Int(Self.TAIL_S * 16000))
         work.async { if let speech = self.speech { speech.feed(tail) } else { self.waiting += tail } }
-        Cues.shared.taken()
+        Cues.shared.stopped()
         armUnload()
         Log.info("dictation", "stop", ["reason": reason, "s": Int(Date().timeIntervalSince(startedAt)), "phrases": phrases])
     }
