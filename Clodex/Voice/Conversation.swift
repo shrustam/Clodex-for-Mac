@@ -1,6 +1,7 @@
 import AppKit
 import AVFoundation
 import Foundation
+import Speech
 
 /// A message of the conversation shown above the floating button (and later in the Chats window).
 struct Message: Identifiable, Equatable, Codable {
@@ -74,7 +75,11 @@ final class Conversation: ObservableObject {
     /// conversation starts.
     private func greet() {
         Greeting.done()
-        let text = Greeting.text
+        // nothing can listen yet (no macOS recognizer for the language, no model): the download starts now and the
+        // greeting says so (owner 27.11.2026)
+        let downloading = !canListenNow
+        if downloading { downloadModel() }
+        let text = Greeting.text + (downloading ? " " + Greeting.downloading : "")
         add(Message(who: .clodex, text: text))
         reply = text
         state = .speaking
@@ -82,7 +87,7 @@ final class Conversation: ObservableObject {
         Speaker.shared.speak(text) { [weak self] in
             guard let self else { return }
             if self.state == .speaking && self.reply == text { self.state = .listening }
-            self.start()
+            if !downloading { self.start() }
         }
     }
 
@@ -100,8 +105,23 @@ final class Conversation: ObservableObject {
             denied()
             return
         }
-        // then the speech model: the first time it downloads by itself, the bubble shows how far
-        guard let model else { downloadModel(); return }
+        // then the recognizer (owner 27.11.2026): macOS's own by default; a downloaded model when Use Custom
+        // Recognizer is on, or when macOS has no on-device recognizer for the language (it downloads the first time)
+        var recognizer: SFSpeechRecognizer?
+        if !(Dictation.shared.enabled && model != nil), let r = Self.systemRecognizer {
+            switch SFSpeechRecognizer.authorizationStatus() {
+            case .authorized: recognizer = r
+            case .notDetermined:
+                NSApp.activate()
+                SFSpeechRecognizer.requestAuthorization { status in
+                    DispatchQueue.main.async { if status == .authorized { self.start() } else { self.deniedSpeech() } }
+                }
+                return
+            default: break   // refused: a downloaded model then
+            }
+        }
+        let model = recognizer == nil ? self.model : nil
+        if recognizer == nil && model == nil { downloadModel(); return }
         notice = nil
         unload?.cancel()
         let engine = AVAudioEngine()
@@ -123,8 +143,78 @@ final class Conversation: ObservableObject {
         startedAt = Date()
         let quiet = Date().timeIntervalSince1970 + Cues.shared.listening() + 0.05
         work.async { self.muteUntil = quiet }
-        load(model)
-        Log.info("conversation", "start", ["model": model.id, "input": "\(Int(format.sampleRate)) Hz"])
+        if let recognizer {
+            system = recognizer
+            newSystemRequest()
+            Log.info("conversation", "start", ["recognizer": "macOS " + recognizer.locale.identifier, "input": "\(Int(format.sampleRate)) Hz"])
+        } else if let model {
+            system = nil
+            load(model)
+            Log.info("conversation", "start", ["model": model.id, "input": "\(Int(format.sampleRate)) Hz"])
+        }
+    }
+
+    // MARK: macOS's own recognizer (Speech framework, on this Mac only)
+
+    /// The system language's on-device recognizer, or nil when macOS has none for it.
+    static var systemRecognizer: SFSpeechRecognizer? {
+        let locale = Locale(identifier: Locale.preferredLanguages.first ?? "en-US")
+        guard let r = SFSpeechRecognizer(locale: locale), r.supportsOnDeviceRecognition else { return nil }
+        return r
+    }
+    /// Whether a conversation can listen now without downloading anything.
+    var canListenNow: Bool {
+        (Dictation.shared.enabled && model != nil) || Self.systemRecognizer != nil || model != nil
+    }
+    private var system: SFSpeechRecognizer?
+    private var systemRequest: SFSpeechAudioBufferRecognitionRequest?
+    private var systemTask: SFSpeechRecognitionTask?
+    private var systemText = ""
+    private var phraseEnd: DispatchWorkItem?
+    static let SYSTEM_PAUSE_S = 1.0   // a pause this long ends a phrase (macOS gives one growing transcription)
+
+    private func newSystemRequest() {
+        systemTask?.cancel()
+        systemRequest?.endAudio()
+        guard let system else { return }
+        let request = SFSpeechAudioBufferRecognitionRequest()
+        request.shouldReportPartialResults = true
+        request.requiresOnDeviceRecognition = true
+        request.addsPunctuation = true
+        systemRequest = request
+        systemText = ""
+        systemTask = system.recognitionTask(with: request) { [weak self] result, error in
+            DispatchQueue.main.async {
+                guard let self, self.systemRequest === request else { return }
+                if let result {
+                    self.systemText = result.bestTranscription.formattedString
+                    self.partialHeard(self.systemText)
+                    self.armPhraseEnd()
+                    if result.isFinal { self.endSystemPhrase() }
+                } else if error != nil, self.active {
+                    self.newSystemRequest()   // the recognizer gave up (a long silence): a fresh request
+                }
+            }
+        }
+    }
+
+    private func armPhraseEnd() {
+        phraseEnd?.cancel()
+        let item = DispatchWorkItem { [weak self] in self?.endSystemPhrase() }
+        phraseEnd = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.SYSTEM_PAUSE_S, execute: item)
+    }
+
+    private func endSystemPhrase() {
+        phraseEnd?.cancel()
+        let text = systemText.trimmingCharacters(in: .whitespaces)
+        newSystemRequest()
+        if !text.isEmpty { phrase(text) }
+    }
+
+    private func deniedSpeech() {
+        Log.warn("conversation", "speech recognition refused: a downloaded model instead")
+        start()
     }
 
     private func denied() {
@@ -178,6 +268,10 @@ final class Conversation: ObservableObject {
         engine = nil
         active = false
         partial = ""
+        phraseEnd?.cancel()
+        systemTask?.cancel(); systemTask = nil
+        systemRequest?.endAudio(); systemRequest = nil
+        system = nil
         Speaker.shared.stop()
         Cues.shared.taken()
         armUnload()
@@ -295,6 +389,12 @@ final class Conversation: ObservableObject {
     // MARK: speech
 
     private func heard(_ buffer: AVAudioPCMBuffer) {
+        if system != nil {
+            // macOS's recognizer takes the microphone's own buffers; nothing while Clodex speaks or its cue plays
+            let now = Date().timeIntervalSince1970
+            work.async { [self] in if now >= muteUntil { systemRequest?.append(buffer) } }
+            return
+        }
         if converter == nil || converter?.inputFormat != buffer.format { converter = AVAudioConverter(from: buffer.format, to: target) }
         guard let converter, let out = AVAudioPCMBuffer(pcmFormat: target, frameCapacity:
             AVAudioFrameCount(Double(buffer.frameLength) * 16000 / buffer.format.sampleRate) + 16) else { return }

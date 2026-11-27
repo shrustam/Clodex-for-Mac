@@ -15,6 +15,23 @@ enum Greeting {
         return raw.replacingOccurrences(of: "{stop}", with: StopWords.first)
     }
 
+    /// Added when nothing can listen yet: a speech model is downloading.
+    static var downloading: String { DOWNLOADING[Defaults.language] ?? DOWNLOADING["en"]! }
+
+    static let DOWNLOADING: [String: String] = [
+        "en": "Your Mac has no speech recognizer for this language, so I've started downloading one; I'll listen once it's ready.",
+        "ru": "Для этого языка на вашем маке нет распознавания речи, поэтому я поставил модель на закачку и начну слушать, как только она будет готова.",
+        "uk": "Для цієї мови на вашому маку немає розпізнавання мовлення, тож я поставив модель на завантаження і почну слухати, щойно вона буде готова.",
+        "de": "Ihr Mac hat für diese Sprache keine Spracherkennung, deshalb lade ich ein Modell herunter; ich höre zu, sobald es bereit ist.",
+        "fr": "Votre Mac n'a pas de reconnaissance vocale pour cette langue : je télécharge un modèle et j'écouterai dès qu'il sera prêt.",
+        "es": "Tu Mac no tiene reconocimiento de voz para este idioma, así que he empezado a descargar un modelo; escucharé en cuanto esté listo.",
+        "it": "Il tuo Mac non ha il riconoscimento vocale per questa lingua, quindi sto scaricando un modello; ascolterò appena sarà pronto.",
+        "pt": "O seu Mac não tem reconhecimento de voz para este idioma, por isso comecei a transferir um modelo; vou ouvir assim que estiver pronto.",
+        "pl": "Twój Mac nie ma rozpoznawania mowy dla tego języka, więc pobieram model; zacznę słuchać, gdy będzie gotowy.",
+        "zh": "你的 Mac 没有这种语言的语音识别，所以我开始下载一个模型；准备好后我就开始听。",
+        "ja": "この Mac にはこの言語の音声認識がないため、モデルのダウンロードを始めました。準備ができたら聞き始めます。",
+    ]
+
     static let TEXTS: [String: String] = [
         "en": "Hi, I'm Clodex, a voice secretary for your AI agents, Claude and Codex. Talk to me: I'll show what I hear, pass your tasks on and tell you the results in a sentence or two. When you finish a request, say \u{201C}{stop}\u{201D}. Right-click my button for the menu. Now I'll ask for your microphone.",
         "ru": "Привет, я Clodex, голосовой секретарь для ваших ИИ-агентов, Claude и Codex. Говорите со мной: я покажу, что слышу, передам поручения и коротко расскажу результат. Закончив просьбу, скажите «{stop}». Меню — правой кнопкой по моей кнопке. Сейчас я попрошу доступ к микрофону.",

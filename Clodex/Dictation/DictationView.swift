@@ -38,7 +38,7 @@ struct DictationView: View {
                 Toggle("Use Custom Recognizer", isOn: $dictation.enabled)
                 Text(dictation.enabled
                      ? "Speech is recognized on this Mac by the model below — in conversations and when 🎤 (F5) is pressed: each phrase is pasted where the cursor is; 🎤 again stops it, or \(Int(Dictation.QUIET_STOP_S)) s of silence."
-                     : "Off: 🎤 (F5) starts macOS dictation. Conversations still use a downloaded model.")
+                     : "Off: macOS's own recognizer — in conversations, and 🎤 (F5) starts macOS dictation. Where macOS has no on-device recognizer for your language, Clodex downloads a model.")
                     .font(.callout).foregroundStyle(.secondary)
                 if dictation.enabled {
                     if let p = dictation.problem { Text(p).font(.callout).foregroundStyle(.red) }

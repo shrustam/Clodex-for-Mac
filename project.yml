@@ -61,7 +61,8 @@ targets:
         CFBundleVersion: "7"
         ClodexSource: $(SRCROOT)             # the checkout this app was built from: Updater updates it
         LSUIElement: true                    # only the menu bar icon, no Dock icon
-        NSMicrophoneUsageDescription: Clodex hears you while you dictate (🎤) and turns your speech into text on this Mac.
+        NSMicrophoneUsageDescription: Clodex hears you while you talk to it or dictate (🎤) and turns your speech into text on this Mac.
+        NSSpeechRecognitionUsageDescription: Clodex turns your speech into text with macOS's own recognizer, on this Mac.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(CLODEX_BUNDLE_ID)
