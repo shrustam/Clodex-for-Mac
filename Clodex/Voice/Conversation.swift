@@ -61,8 +61,11 @@ final class Conversation: ObservableObject {
         speakingWatch = Speaker.shared.$speaking.dropFirst().removeDuplicates().sink { [weak self] on in
             guard let self else { return }
             let now = Date().timeIntervalSince1970
+            // with the echo cancelled the microphone stays open: the user may talk over Clodex
+            let cancelled = Speaker.shared.listening && Speaker.shared.echoCancelled
             self.work.async {
-                if on { self.muteUntil = .infinity }
+                if on && !cancelled { self.muteUntil = .infinity }
+                else if on { return }
                 else { self.muteUntil = self.muteUntil == .infinity ? now + 0.3 : max(self.muteUntil, now + 0.3) }
             }
         }
@@ -77,7 +80,6 @@ final class Conversation: ObservableObject {
     /// The corrector. Without one the Correct button is off.
     var corrector: ((String, @escaping (String?) -> Void) -> Void)?
 
-    private var engine: AVAudioEngine?
     private var converter: AVAudioConverter?
     private let target = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false)!
     private let work = DispatchQueue(label: "clodex.conversation", qos: .userInitiated)
@@ -161,18 +163,14 @@ final class Conversation: ObservableObject {
         if recognizer == nil && model == nil { downloadModel(); return }
         notice = nil
         unload?.cancel()
-        let engine = AVAudioEngine()
-        let input = engine.inputNode
-        let format = input.outputFormat(forBus: 0)
-        guard format.sampleRate > 0, format.channelCount > 0 else { Log.warn("conversation", "no microphone input"); Cues.shared.taken(); return }
-        input.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, _ in self?.heard(buffer) }
-        do { try engine.start() } catch {
-            input.removeTap(onBus: 0)
+        // the microphone on the speaking engine with macOS's echo cancellation (owner 27.11.2026): Clodex's voice is
+        // taken out of what is heard, so the user can talk over him
+        let format: AVAudioFormat
+        do { format = try Speaker.shared.startListening { [weak self] buffer in self?.heard(buffer) } } catch {
             Log.warn("conversation", "microphone did not start", ["error": "\(error)"])
             Cues.shared.taken()
             return
         }
-        self.engine = engine
         active = true
         state = .listening
         problem = nil
@@ -300,9 +298,7 @@ final class Conversation: ObservableObject {
 
     func stop(_ reason: String) {
         guard active else { return }
-        engine?.inputNode.removeTap(onBus: 0)
-        engine?.stop()
-        engine = nil
+        Speaker.shared.stopListening()
         active = false
         partial = ""
         phraseEnd?.cancel()
@@ -398,8 +394,8 @@ final class Conversation: ObservableObject {
         add(Message(who: .clodex, text: text))
         reply = text
         state = .speaking
-        // the microphone's speech is not taken while Clodex speaks: he must not hear himself
-        work.async { self.muteUntil = .infinity }
+        // without echo cancellation the microphone's speech is not taken while Clodex speaks: he must not hear himself
+        if !(Speaker.shared.listening && Speaker.shared.echoCancelled) { work.async { self.muteUntil = .infinity } }
         Speaker.shared.speak(text) { [weak self] in
             guard let self else { return }
             self.work.async { self.muteUntil = Date().timeIntervalSince1970 + 0.3 }
@@ -517,6 +513,12 @@ final class Conversation: ObservableObject {
     private func partialHeard(_ text: String) {
         guard active else { return }
         partial = text
+        // the user talks over Clodex (possible with the echo cancelled): he stops at once; two words, not a noise
+        if Speaker.shared.speaking && Speaker.shared.echoCancelled && text.split(separator: " ").count >= 2 {
+            Log.info("conversation", "talked over", ["chars": text.count])
+            Speaker.shared.stop()
+            if state == .speaking { state = .listening }
+        }
     }
 
     /// Puts a recognized piece into the draft: in place of the owner's selection (at the cursor when nothing is
