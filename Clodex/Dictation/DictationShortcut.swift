@@ -1,0 +1,69 @@
+import AppKit
+import Foundation
+
+/// macOS's own dictation shortcut (System Settings → Keyboard → Dictation → Shortcut; owner 28.11.2026: «I start
+/// dictation with Control twice, you caught only F5»): the symbolic hot key 164 of com.apple.symbolichotkeys —
+/// {enabled, value: {type: "modifier", parameters: [flags, …]}} for «press a modifier twice». While Use Custom Recognizer
+/// is on, Clodex takes that shortcut itself and turns macOS's off (else both would start), keeping the old entry; off,
+/// it is put back. A shortcut that is not a modifier twice stays macOS's; Clodex still takes 🎤.
+enum DictationShortcut {
+    static let DOMAIN = "com.apple.symbolichotkeys" as CFString
+    static let KEYS = "AppleSymbolicHotKeys" as CFString
+    static let ID = "164"
+    static let SAVED = "dictation_hotkey_before"
+
+    private static func hotKeys() -> [String: Any] {
+        CFPreferencesCopyValue(KEYS, DOMAIN, kCFPreferencesCurrentUser, kCFPreferencesAnyHost) as? [String: Any] ?? [:]
+    }
+
+    /// The modifier pressed twice to dictate (its device-independent flags), from macOS's entry or the kept one.
+    static var modifier: NSEvent.ModifierFlags? {
+        let entry = (UserDefaults.standard.dictionary(forKey: SAVED)) ?? hotKeys()[ID] as? [String: Any]
+        guard let value = entry?["value"] as? [String: Any], value["type"] as? String == "modifier",
+              let flags = (value["parameters"] as? [NSNumber])?.first?.uintValue else { return nil }
+        let m = NSEvent.ModifierFlags(rawValue: UInt(flags)).intersection([.control, .option, .command, .shift, .function])
+        return m.isEmpty ? nil : m
+    }
+
+    /// «Control twice» and the like, for the Speech tab; nil when macOS's shortcut is not a modifier twice.
+    static var name: String? {
+        guard let m = modifier else { return nil }
+        let names: [(NSEvent.ModifierFlags, String)] = [(.control, "Control"), (.option, "Option"), (.command, "Command"),
+                                                         (.shift, "Shift"), (.function, "Fn")]
+        return names.filter { m.contains($0.0) }.map(\.1).joined(separator: "+") + " twice"
+    }
+
+    /// Clodex takes the shortcut: macOS's turns off (its entry kept), so the two do not both start.
+    static func take() {
+        guard UserDefaults.standard.dictionary(forKey: SAVED) == nil else { return }
+        var keys = hotKeys()
+        guard var entry = keys[ID] as? [String: Any], entry["enabled"] as? Bool ?? (entry["enabled"] as? NSNumber)?.boolValue ?? false,
+              modifier != nil else { return }
+        UserDefaults.standard.set(entry, forKey: SAVED)
+        entry["enabled"] = false
+        keys[ID] = entry
+        write(keys)
+        Log.info("dictation", "macOS's dictation shortcut taken by Clodex")
+    }
+
+    /// macOS's shortcut back as it was.
+    static func giveBack() {
+        guard let saved = UserDefaults.standard.dictionary(forKey: SAVED) else { return }
+        var keys = hotKeys()
+        keys[ID] = saved
+        write(keys)
+        UserDefaults.standard.removeObject(forKey: SAVED)
+        Log.info("dictation", "macOS's dictation shortcut given back")
+    }
+
+    private static func write(_ keys: [String: Any]) {
+        CFPreferencesSetValue(KEYS, keys as CFDictionary, DOMAIN, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+        CFPreferencesSynchronize(DOMAIN, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+        // the hot keys are read anew by macOS after this (as System Settings does)
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings")
+        p.arguments = ["-u"]
+        try? p.run()
+        p.waitUntilExit()
+    }
+}

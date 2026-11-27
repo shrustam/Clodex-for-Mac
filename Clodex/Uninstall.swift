@@ -23,6 +23,8 @@ enum Uninstall {
                 try? SMAppService.mainApp.unregister()
                 for name in ["claude_token", "chatgpt_session", "chatgpt_client", "chatgpt_host"] { Keys.set(name, "") }
                 HookInstaller.remove()
+                DictationShortcut.giveBack()   // macOS's own shortcuts as they were
+                KeyboardSwitch.systemFn(off: false)
             }
             AppLog.write(trashed ? "moved to the Trash: signed out, login item removed" : "bundle gone: quit")
             Extensions.all.forEach { $0.stop() }
