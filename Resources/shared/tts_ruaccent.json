@@ -1,0 +1,67 @@
+{
+ "id": "ruaccent-tiny",
+ "license": "MIT",
+ "attribution": "RUAccent by Denis Petrov (github.com/Den4ikAI/ruaccent, models ruaccent/accentuator, tiny2.1), MIT, Copyright 2026 Denis Petrov; ported to Kotlin for Rory.",
+ "files": [
+  {
+   "path": "dictionary/accents_nn.json.gz",
+   "url": "https://huggingface.co/ruaccent/accentuator/resolve/b78ae5ea1e62beaf138bed1865cd8c3b0b5ca855/dictionary/accents_nn.json.gz",
+   "sha256": "8395664000b80c1afe09bfea3650945b0933482b8e3dee5bb9d429eb18c44935",
+   "size": 845996
+  },
+  {
+   "path": "dictionary/omographs.json.gz",
+   "url": "https://huggingface.co/ruaccent/accentuator/resolve/b78ae5ea1e62beaf138bed1865cd8c3b0b5ca855/dictionary/omographs.json.gz",
+   "sha256": "04a9e81c68d65f65ba493fe0110f99e79087548c2beeec3032e2b66e28706f36",
+   "size": 219047
+  },
+  {
+   "path": "dictionary/yo_words.json.gz",
+   "url": "https://huggingface.co/ruaccent/accentuator/resolve/b78ae5ea1e62beaf138bed1865cd8c3b0b5ca855/dictionary/yo_words.json.gz",
+   "sha256": "a19fa89a964a0691d9fe4ee384783e3934904891843d8f59a1c480d67947a82a",
+   "size": 548914
+  },
+  {
+   "path": "dictionary/yo_homographs.json.gz",
+   "url": "https://huggingface.co/ruaccent/accentuator/resolve/b78ae5ea1e62beaf138bed1865cd8c3b0b5ca855/dictionary/yo_homographs.json.gz",
+   "sha256": "c4ee777bbbab87f9eac838f370ad92974e079d02b21903e480c54b5f0c8c60d1",
+   "size": 5747
+  },
+  {
+   "path": "nn/nn_accent/model.onnx",
+   "url": "https://huggingface.co/ruaccent/accentuator/resolve/b78ae5ea1e62beaf138bed1865cd8c3b0b5ca855/nn/nn_accent/model.onnx",
+   "sha256": "4e393144e45626f6f1062a0784ef06f921b97321a8e7b87ac2a09a892286500a",
+   "size": 803402
+  },
+  {
+   "path": "nn/nn_accent/vocab.txt",
+   "url": "https://huggingface.co/ruaccent/accentuator/resolve/b78ae5ea1e62beaf138bed1865cd8c3b0b5ca855/nn/nn_accent/vocab.txt",
+   "sha256": "242882b2f27800e49a6babf46867dabf6dc9b6535b600776a68815fe4d4f4382",
+   "size": 140
+  },
+  {
+   "path": "nn/nn_omograph/tiny2.1/model.onnx",
+   "url": "https://huggingface.co/ruaccent/accentuator/resolve/b78ae5ea1e62beaf138bed1865cd8c3b0b5ca855/nn/nn_omograph/tiny2.1/model.onnx",
+   "sha256": "2f60ac3391b6ac2500792dc9125414c95767b6b3c49adb8472b7ab6574fe84e8",
+   "size": 41532080
+  },
+  {
+   "path": "nn/nn_omograph/tiny2.1/vocab.txt",
+   "url": "https://huggingface.co/ruaccent/accentuator/resolve/b78ae5ea1e62beaf138bed1865cd8c3b0b5ca855/nn/nn_omograph/tiny2.1/vocab.txt",
+   "sha256": "5b82e9d5c28625805757557736f86188ed82346775f39f4c498abb01bf1da3e3",
+   "size": 381781
+  },
+  {
+   "path": "nn/nn_yo_homograph_resolver/model.onnx",
+   "url": "https://huggingface.co/ruaccent/accentuator/resolve/b78ae5ea1e62beaf138bed1865cd8c3b0b5ca855/nn/nn_yo_homograph_resolver/model.onnx",
+   "sha256": "42cc85bf0c4b319dfe3d89fa17b162a92fd5e1c651a657cb3d5f44978d4e70ac",
+   "size": 14332169
+  },
+  {
+   "path": "nn/nn_yo_homograph_resolver/vocab.txt",
+   "url": "https://huggingface.co/ruaccent/accentuator/resolve/b78ae5ea1e62beaf138bed1865cd8c3b0b5ca855/nn/nn_yo_homograph_resolver/vocab.txt",
+   "sha256": "9276b81ff34cd9560563a476de6735abf5ed9a3871131644992230dc4e630056",
+   "size": 48576
+  }
+ ]
+}

@@ -106,6 +106,7 @@ final class Conversation: ObservableObject {
         engine = nil
         active = false
         partial = ""
+        Speaker.shared.stop()
         Cues.shared.taken()
         armUnload()
         Log.info("conversation", "stop", ["reason": reason, "s": Int(Date().timeIntervalSince(startedAt))])
@@ -145,7 +146,19 @@ final class Conversation: ObservableObject {
         add(Message(who: .clodex, text: text))
         reply = text
         state = .speaking
-        // until the voice is connected: the answer stays in the bubble a moment, as long as reading it takes
+        let voice = Speaker.shared
+        if voice.ready {
+            // the microphone's speech is not taken while Clodex speaks: he must not hear himself
+            work.async { self.muteUntil = .infinity }
+            voice.speak(text) { [weak self] in
+                guard let self else { return }
+                self.work.async { self.muteUntil = Date().timeIntervalSince1970 + 0.3 }
+                if self.state == .speaking && self.reply == text { self.state = .listening }
+            }
+            return
+        }
+        voice.prepare()
+        // without the voice yet: the answer stays in the bubble as long as reading it takes
         let seconds = min(8.0, 1.5 + Double(text.count) / 18)
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
             guard let self, self.state == .speaking, self.reply == text else { return }

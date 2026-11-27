@@ -4,6 +4,7 @@ same format: every file keeps only its public source. The "mirror" fields go, so
 public hosts (GitHub, Hugging Face) — the Android phones' NPU builds — and a model left with no public file.
 
 Usage: python3 -B tools/public_catalog.py FULL_CATALOG.json [OUT.json]
+Speech models ("models"), voices ("voices") and a single file set ("files", RUAccent's) alike.
 OUT defaults to Resources/shared/asr_catalog.json next to this script's folder.
 """
 import json
@@ -59,11 +60,20 @@ def main():
     catalog = strip(json.loads(source.read_text(encoding="utf-8")))
     if not isinstance(catalog, dict):
         sys.exit("a catalog is a JSON object")
+    if "files" in catalog and "models" not in catalog and "voices" not in catalog:   # one file set (RUAccent)
+        bad = [u for u in urls(catalog) if not public(u)]
+        if bad:
+            sys.exit(f"files off the public hosts: {bad[:3]}")
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(catalog, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        print(f"{out}: one file set, public")
+        return 0
+    key = "voices" if "voices" in catalog else "models"
     kept, dropped = [], []
-    for model in catalog.get("models", []):
+    for model in catalog.get(key, []):
         found = list(urls(model))
         (kept if found and all(public(u) for u in found) else dropped).append(model)
-    catalog["models"] = kept
+    catalog[key] = kept
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(catalog, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     print(f"{out}: {len(kept)} models kept, {len(dropped)} dropped: {', '.join(m.get('id', '?') for m in dropped)}")

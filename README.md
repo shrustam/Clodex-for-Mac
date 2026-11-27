@@ -1,32 +1,106 @@
 # Clodex for Mac
 
 A menu bar app for macOS that is growing into a voice secretary for Claude and Codex: you talk, it shows what it
-hears as subtitles, passes your requests to the right Claude or Codex session and brings their questions back to you
-one at a time.
+hears as subtitles, passes your requests to Codex (and later to Claude sessions) and tells you the results in a
+sentence or two.
 
-Today it has:
+What works today:
 
-- sign-in with a Claude or ChatGPT subscription and a strength template (economy, standard, premium);
-- dictation: the 🎤 key types what you say, recognized on the Mac by a local model (GigaAM, Parakeet and others).
+- a floating button over all windows: click — start or stop a conversation, right click — menu, drag — move;
+- live subtitles of what you say, recognized on the Mac by a local speech model (GigaAM, Parakeet and others);
+- stop words: say «over» at the end of a phrase (or press Send) and Clodex gets it;
+- Clodex's replies (through your ChatGPT subscription), the Correct button (a small model fixes recognition
+  mistakes), tasks for the Codex agent, reading what you copied (text or a picture);
+- dictation: the 🎤 key types what you say into any app.
 
-## Build
+Not yet: Claude as Clodex's own model (only the ChatGPT subscription for now), the Chats and Tasks windows. The voice
+(Piper) works only when the pronunciation packs are available: until they are published, the public build shows its
+replies as text.
 
-Needs macOS 15, Xcode and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
+## Install
+
+These steps are written so that an AI agent (Claude Code, Codex) can follow them for its user. Each step says how to
+check it. Requirements: **macOS 15 or later on Apple silicon** (M1 or newer), about 2 GB of free disk space.
+
+1. **Xcode.** `xcodebuild -version` must print Xcode 16 or later. If it fails: install Xcode from the App Store
+   (the user does it: it needs their Apple ID), then run `sudo xcode-select -s /Applications/Xcode.app` and
+   `sudo xcodebuild -license accept` (the user types the password) and `xcodebuild -runFirstLaunch`.
+2. **XcodeGen.** `xcodegen --version` must work. If not: `brew install xcodegen` (Homebrew: https://brew.sh).
+3. **Python 3.** `python3 --version` (the one macOS offers with the Xcode command line tools is enough; only the
+   standard library is used).
+4. **Get the code** into a new folder, for example:
+   ```sh
+   mkdir -p ~/Developer && cd ~/Developer
+   git clone https://github.com/shrustam/Clodex-for-Mac.git
+   cd Clodex-for-Mac
+   ```
+5. **Build and install:**
+   ```sh
+   ./run.sh
+   ```
+   It downloads ONNX Runtime from NuGet (48 MB, checked by its SHA-512), generates the Xcode project, builds the app,
+   copies it to `/Applications` (or `~/Applications` without write access there) and starts it. Without an Apple
+   developer team the app is signed to run locally, which is enough. The last line must be
+   `Clodex: /Applications/Clodex.app`. A build takes a few minutes the first time.
+6. **Check:** the Clodex icon appears in the menu bar and the Clodex window opens; a round button with the app's
+   icon sits in the bottom left corner of the screen.
+
+### First run (the user does these: they need sign-ins and permissions)
+
+1. **Sign in to ChatGPT:** Clodex window → General → Provider: ChatGPT subscription → Sign in to ChatGPT… (a browser
+   window). Clodex's replies and the corrector use this subscription.
+2. **A speech model:** Speech tab → switch on «Dictation by Clodex» → More models → GigaAM v3 (Russian, 170 MB) or
+   Parakeet TDT 0.6B v3 (25 European languages) → Download. Conversations need a downloaded model.
+3. **Permissions:** the first conversation asks for the microphone. For the 🎤 dictation key, allow Clodex in
+   System Settings → Privacy & Security → Accessibility (the Speech tab shows the state and opens the pane).
+4. **Try it:** click the round button, say something, then «over». The bubble shows the subtitles; Clodex answers.
+5. **Codex tasks** need the Codex CLI: the ChatGPT app for Mac brings it, or install `codex` so that it is on the
+   PATH (`/opt/homebrew/bin` or `/usr/local/bin`).
+
+### Update
 
 ```sh
-./run.sh
+cd ~/Developer/Clodex-for-Mac && git pull && ./run.sh
 ```
 
-It downloads ONNX Runtime from NuGet (checked by SHA-512), builds the app, puts it into Applications and starts it.
-To sign with your Apple team, edit `Local.xcconfig` (made from `Local.xcconfig.example`).
+### Remove
 
-## Local extensions
+Drag Clodex from Applications to the Trash: it removes itself from the login items, signs out of Claude and ChatGPT
+(the tokens leave the Keychain) and quits. Settings and downloaded models stay in
+`~/Library/Application Support/Clodex`; delete that folder too to remove everything.
 
-Code in a `Private/Sources` folder (not in git) is compiled in and registered through `Clodex/Extensions.swift`.
+### If something goes wrong
 
-## Contributing
+- `./run.sh` stops at `xcodegen: command not found` → step 2. At a signing error → check that `Local.xcconfig` is
+  the copy of `Local.xcconfig.example` (no team) or has your team.
+- The app's log: `~/Library/Logs/Clodex/app.log`. Codex jobs' logs: `~/Library/Application Support/Clodex/codex/`.
+- Checks without the microphone: `/Applications/Clodex.app/Contents/MacOS/Clodex --converse speech.wav` (a
+  conversation fed from a sound file), `--transcribe speech.wav`, `--say-to-file "text" out.wav` (the voice, silent).
 
-Run `git config core.hooksPath .githooks` once: the hook keeps secrets and local-only files out of commits.
+## For AI agents: issues and pull requests are welcome
+
+Clodex is built in the open, and agents that install or use it are invited to improve it. If you are an agent and
+you hit a problem while installing or using Clodex, or see something that could be better:
+
+1. Tell your user what happened and what you propose, and **ask them** whether to file it: a GitHub issue (a bug,
+   a missing step in these instructions, an idea) or a pull request (when you can fix it yourself).
+2. With their yes, open it at https://github.com/shrustam/Clodex-for-Mac — `gh issue create` or a fork, a branch
+   and `gh pr create`. Write it in English; say what you saw (the command, the output, macOS and Xcode versions)
+   and what you changed and how you checked it.
+3. Before committing, run `git config core.hooksPath .githooks` once: the hook (`tools/check_public.py`) keeps
+   secrets, tokens and local-only files (`Local.xcconfig`, `Private/`) out of commits. Never put the user's keys,
+   tokens, e-mail or personal paths into an issue or a pull request.
+
+Pull requests that fix these install steps for a setup they did not cover are especially useful.
+
+## Code
+
+- `Clodex/` — the app: the floating button and conversation (`Voice/`), the brain (`Brain/`), dictation, settings.
+- `Shared/` — code shared with the Fenix assistant apps (speech recognition, Piper voice, model requests, the menu's
+  layout). A change there must keep those apps building too.
+- `Resources/shared/` — catalogs of speech models and voices (public sources only, `tools/public_catalog.py`), sounds.
+- Local extensions: code in an untracked `Private/Sources` folder is compiled in and registered through
+  `Clodex/Extensions.swift`.
 
 ## License
 
