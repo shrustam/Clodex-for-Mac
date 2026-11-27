@@ -38,13 +38,6 @@ enum SelfSettings {
                  get: { s.autoCorrect }, set: { s.autoCorrect = try bool($0); return s.autoCorrect }),
             Item(id: "corrector_prompt", label: "The corrector's prompt, rewritten whole", confirm: false,
                  get: { Corrector.prompt }, set: { try "\($0)".write(to: Corrector.url, atomically: true, encoding: .utf8); return Corrector.prompt }),
-            Item(id: "strength", label: "Model strength: economy, standard or premium (a ceiling)", confirm: false,
-                 get: { s.template },
-                 set: { v in
-                     let t = "\(v)"
-                     guard Settings.templates.contains(where: { $0.0 == t }) else { throw Failure(description: "strength: economy, standard or premium") }
-                     s.template = t; return t
-                 }),
             Item(id: "custom_synthesis", label: "Clodex's own Piper voice (off: macOS's voice)", confirm: false,
                  get: { s.customSynthesis }, set: { s.customSynthesis = try bool($0); return s.customSynthesis }),
             Item(id: "voice", label: "Piper voice id: " + VoiceStore.catalog.map(\.id).joined(separator: ", "), confirm: false,
