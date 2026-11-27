@@ -31,17 +31,29 @@ final class Speaker: ObservableObject {
 
     private init() { engine.attach(player) }
 
-    var chosenId: String { UserDefaults.standard.string(forKey: Self.KEY) ?? Defaults.voice }
+    var chosenId: String { Settings.shared.voice }
     var chosen: VoicePack? { VoiceStore.find(chosenId) ?? VoiceStore.catalog.first { $0.id == chosenId } }
     var installed: Bool { VoiceStore.find(chosenId) != nil }
     /// A Piper voice speaks only a language with a pronunciation pack (G2pPacks): a build without the packs' catalog
     /// (the public one, until the packs have a public home), or while they download, speaks with macOS's own voice
     /// (owner 27.11.2026: macOS's default voices until then).
     var canSpeak: Bool { G2pPacks.supported(chosen?.language ?? Defaults.language) }
-    var ready: Bool { canSpeak && installed && PiperVoice.languageFilesMissing(chosen?.language ?? Defaults.language).isEmpty }
+    var ready: Bool {
+        Settings.shared.customSynthesis && canSpeak && installed && PiperVoice.languageFilesMissing(chosen?.language ?? Defaults.language).isEmpty
+    }
+
+    /// Another voice chosen: the loaded one goes, the new one downloads when it is needed.
+    func voiceChanged() {
+        stop()
+        work.async { self.voice = nil; self.voiceId = "" }
+        preparing = false
+        status = ""
+        objectWillChange.send()
+    }
 
     /// What is missing comes by itself: the voice and its language's files.
     func prepare() {
+        guard Settings.shared.customSynthesis else { return }
         // a download that failed (a timeout, 27.11.2026) leaves nothing running: prepare again
         if preparing, let pack = chosen, ![ModelDownloads.key(pack), RuStress.KEY].contains(where: ModelDownloads.shared.busy),
            !G2pPacks.needed([pack.language]).contains(where: { ModelDownloads.shared.busy(G2pPacks.key($0)) }) {
