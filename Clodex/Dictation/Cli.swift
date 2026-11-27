@@ -15,6 +15,7 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --echo-test                          the microphone with echo cancellation, 2 s
 ///   MCP_KEY=… Clodex.app/Contents/MacOS/Clodex --mcp-tools URL [--call NAME JSON]   an MCP server's tools, one call
 ///   MCP_KEY=… Clodex.app/Contents/MacOS/Clodex --mcp-add ID URL           an MCP server into the app's list
+///   Clodex.app/Contents/MacOS/Clodex --mcp-check                          the MCP tools the model gets
 ///   Clodex.app/Contents/MacOS/Clodex --keyboard-test     the double/triple Shift's gesture rules and layout mirror
 /// --transcribe prints the phrases Silero VAD + the model hear in the file (OnnxSpeech, as the dictation), the load and recognition
 /// times and the memory; --whole also the model on the whole file at once.
@@ -51,6 +52,21 @@ enum Cli {
                 say("echo cancelled: \(Speaker.shared.echoCancelled), \(Int(f.sampleRate)) Hz, \(f.channelCount) ch, buffers: \(count)")
                 Speaker.shared.stopListening()
             } catch { say("failed: \(error)"); exit(1) }
+            exit(0)
+        }
+        if args.contains("--mcp-check") {
+            // the tools Clodex's model gets from the configured servers, as a turn reads them
+            var finished = false
+            Task {
+                await McpTools.shared.refresh(taken: Set(Brain.TOOLS.compactMap { $0["name"] as? String }))
+                for t in McpTools.shared.forModel() {
+                    let name = t["name"] as? String ?? ""
+                    let rare = name == "call_tool" ? " — " + ((t["description"] as? String ?? "").split(separator: "\n").dropFirst().map { String($0.split(separator: "(").first ?? "") }.joined(separator: ", ")) : ""
+                    say(name + rare)
+                }
+                finished = true
+            }
+            wait(90) { finished }
             exit(0)
         }
         if let i = args.firstIndex(of: "--mcp-add"), i + 2 < args.count {
