@@ -67,6 +67,7 @@ final class Conversation: ObservableObject {
     var canCorrect: Bool { corrector != nil && !pending.isEmpty }
     /// The corrector works on the draft (the Correct button spins).
     @Published private(set) var correcting = false
+    private var correction = 0      // a cancelled correction's answer is dropped
 
     func toggle() {
         if active { stop("click"); return }
@@ -326,15 +327,25 @@ final class Conversation: ObservableObject {
     var onCancel: (() -> Void)?
 
     /// The Correct button: the corrector's version, or — pressed again — the draft as it was (owner 27.11.2026).
+    /// While it works, pressed again it cancels (owner 27.11.2026): the draft stays as it is.
     func correct() {
+        if correcting {
+            correction += 1
+            correcting = false
+            Log.info("conversation", "correction cancelled")
+            return
+        }
         if let before = beforeCorrection { pending = before; beforeCorrection = nil; return }
-        guard let corrector, !pending.isEmpty, !correcting else { return }
+        guard let corrector, !pending.isEmpty else { return }
         let asked = StopWords.strip(pending)
+        correction += 1
+        let mine = correction
         correcting = true
         corrector(asked) { [weak self] text in
             DispatchQueue.main.async {
-                self?.correcting = false
-                guard let self, let text, !text.isEmpty, StopWords.strip(self.pending) == asked else { return }
+                guard let self, self.correction == mine else { return }
+                self.correcting = false
+                guard let text, !text.isEmpty, StopWords.strip(self.pending) == asked else { return }
                 self.beforeCorrection = self.pending
                 self.pending = text
             }
