@@ -874,18 +874,31 @@ final class DraftTextView: NSTextView {
 
     /// Clodex lives in the menu bar and has no Edit menu, so ⌘V, ⌘C, ⌘X, ⌘A and ⌘Z never reached the draft
     /// (27.11.2026: a pasted picture did nothing): the text view answers them itself.
+    /// The panel never activates the app, so a ⌘ key comes to keyDown as a plain key rather than as a key equivalent
+    /// (27.11.2026: ⌘V still did nothing after performKeyEquivalent alone): both paths take the shortcuts.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        guard window?.firstResponder === self, flags == .command || flags == [.command, .shift] else { return super.performKeyEquivalent(with: event) }
-        switch (event.charactersIgnoringModifiers?.lowercased() ?? "", flags.contains(.shift)) {
-        case ("v", false): paste(nil)
-        case ("c", false): copy(nil)
-        case ("x", false): cut(nil)
-        case ("a", false): selectAll(nil)
-        case ("z", false): undoManager?.undo()
-        case ("z", true): undoManager?.redo()
-        default: return super.performKeyEquivalent(with: event)
+        guard window?.firstResponder === self, edit(event, via: "key equivalent") else { return super.performKeyEquivalent(with: event) }
+        return true
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if !edit(event, via: "key down") { super.keyDown(with: event) }
+    }
+
+    private func edit(_ event: NSEvent, via: String) -> Bool {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.capsLock, .numericPad, .function])
+        guard flags == .command || flags == [.command, .shift] else { return false }
+        // by the key's code, so it works in any keyboard layout (⌘V on the Russian layout gives «м»)
+        switch (event.keyCode, flags.contains(.shift)) {
+        case (9, false): paste(nil)
+        case (8, false): copy(nil)
+        case (7, false): cut(nil)
+        case (0, false): selectAll(nil)
+        case (6, false): undoManager?.undo()
+        case (6, true): undoManager?.redo()
+        default: return false
         }
+        Log.info("conversation", "draft shortcut", ["key": event.keyCode, "via": via])
         return true
     }
 
