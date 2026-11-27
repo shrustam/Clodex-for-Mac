@@ -41,9 +41,28 @@ final class Speaker: ObservableObject {
     /// while Clodex speaks.
     private(set) var echoCancelled = false
 
+    private var tap: ((AVAudioPCMBuffer) -> Void)?
+    private var configWatch: NSObjectProtocol?
+
+    /// macOS stops an engine when the audio setup changes (a device, Voice Processing turned on just after launch;
+    /// 27.11.2026: a conversation shown as on heard nothing, no audio thread ran): the microphone starts again.
+    private func watchConfiguration() {
+        guard configWatch == nil else { return }
+        configWatch = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine,
+                                                             queue: .main) { [weak self] _ in
+            guard let self, self.listening, let tap = self.tap else { return }
+            Log.warn("voice", "audio setup changed: the microphone starts again", ["running": self.engine.isRunning])
+            self.listening = false
+            self.engine.inputNode.removeTap(onBus: 0)
+            do { try self.startListening(tap) } catch { Log.warn("voice", "microphone did not start again", ["error": "\(error)"]) }
+        }
+    }
+
     /// Starts the microphone on the speaking engine with Voice Processing; the tap gets its buffers.
     @discardableResult
     func startListening(_ tap: @escaping (AVAudioPCMBuffer) -> Void) throws -> AVAudioFormat {
+        self.tap = tap
+        watchConfiguration()
         stop()
         unload?.cancel()
         engine.stop()
@@ -93,6 +112,7 @@ final class Speaker: ObservableObject {
     }
 
     func stopListening() {
+        tap = nil
         guard listening else { return }
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
