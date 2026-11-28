@@ -16,7 +16,7 @@ final class Notices {
 
     static let TOOL: [String: Any] = [
         "type": "function", "name": "notices",
-        "description": "The notices waiting for the owner (messages of sessions, agents' results, failures). tell — gives their texts and marks them told: tell them now, briefly, in order. later — they wait; you ask again in 10 minutes. hold — the owner said no or to stop asking: they wait, and you do not ask about them again until a new notice comes or the owner asks for them.",
+        "description": "The notices waiting for the owner (sessions' messages, agents' results, failures). tell — their texts, marked told: tell them briefly, in order (also when the owner asks what is new). later — asked about again in 10 minutes. hold — the owner said no: not asked about again until a new one comes.",
         "parameters": ["type": "object", "additionalProperties": false, "required": ["action"], "properties": [
             "action": ["type": "string", "enum": ["tell", "later", "hold"]]]]]
 
@@ -206,12 +206,10 @@ final class Notices {
         Brain.shared.ask(["role": "developer", "content": """
             \(Self.ASK_HEAD) (\(list.count)):
             \(Self.lines(list))
-            Do not tell them yet. Ask the owner in one short sentence whether to tell them now, naming briefly what they \
-            are about (from whom, the topic). After the question write a line \(Self.TELL_MARK) and then what you will say \
-            if they say yes: the notices told briefly, as you would say them (it is not spoken now). Then: yes — call \
-            notices with action tell and tell them; later — call notices with action later; no, or not to ask again — notices with action hold. A question in them is answered with open_questions (its id); details of any are in \
-            its session (read_session with its session id). If you were going through open questions with the owner, \
-            go back to the one you were on afterwards.
+            Ask the owner in one short sentence whether to tell them now, naming from whom and about what. Then a \
+            line \(Self.TELL_MARK) and the telling you would give on a yes (not spoken now). Then: yes — notices tell; \
+            later — notices later; no — notices hold. A question among them is answered with open_questions (its id). \
+            If you were going through open questions, go back to the one you were on.
             """])
         // the answer is heard: the conversation listens, and ends when quiet again if it was started for this
 
