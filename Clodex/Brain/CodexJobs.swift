@@ -20,7 +20,15 @@ final class CodexJobs {
     func start(task: String, folder: String, done: @escaping (Int, Bool, String) -> Void) -> Int {
         let job = next
         next += 1
-        let path = (folder as NSString).expandingTildeInPath
+        let path = URL(fileURLWithPath: (folder as NSString).expandingTildeInPath).standardizedFileURL.resolvingSymlinksInPath().path
+        // a project's folder, not the whole home or the disk (the security audit, 28.11.2026): Codex may write there
+        let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.resolvingSymlinksInPath().path
+        var isDir: ObjCBool = false
+        guard path.hasPrefix(home + "/"), !path.hasPrefix(home + "/Library"),
+              FileManager.default.fileExists(atPath: path, isDirectory: &isDir), isDir.boolValue else {
+            done(job, false, "Not started: \(folder) is not a project folder inside the home folder (not the home itself, not Library).")
+            return job
+        }
         guard let binary = Self.binary else {
             done(job, false, "Codex is not installed: no codex command found.")
             return job

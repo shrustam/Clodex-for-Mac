@@ -51,6 +51,28 @@ struct ClodexApp: App {
     }
 }
 
+/// The menu bar icon's clicks (owner 28.11.2026): a click opens the settings window, a right click the menu. SwiftUI's
+/// MenuBarExtra opens its menu on any left press of its status item (a window of class NSStatusBarWindow); a local
+/// monitor takes that press for the window and turns a right press into the left one the menu answers.
+enum StatusClicks {
+    private static var monitor: Any?
+
+    static func install() {
+        guard monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { event in
+            guard let window = event.window, String(describing: type(of: window)).contains("StatusBarWindow") else { return event }
+            if event.type == .leftMouseDown && !event.modifierFlags.contains(.control) {
+                Delegate.showMain()
+                return nil
+            }
+            // a right click (or a Control-click): the menu
+            return NSEvent.mouseEvent(with: .leftMouseDown, location: event.locationInWindow, modifierFlags: [],
+                                      timestamp: event.timestamp, windowNumber: event.windowNumber, context: nil,
+                                      eventNumber: event.eventNumber, clickCount: 1, pressure: 1) ?? event
+        }
+    }
+}
+
 /// The menu bar picture (the owner's icon, 26.11.2026; it stays while dictating — owner 28.11.2026: no microphone of
 /// Clodex's own there, the colored pointer shows the dictation). This view lives as
 /// long as the app, so it also opens the window on launch and when the app is opened again (owner: open the window when the
@@ -90,6 +112,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
         PointerColors.giveBack()   // the user's pointer colors, if a crash left Clodex's on
         Crashes.reportPrevious()
         Executors.suggestOnce()   // «Clodex fixes»: the session that installed Clodex, on a new install
+        StatusClicks.install()
         FloatingUI.watchCopy()   // ⌘C/⌘A in the settings and the bubbles: the app has no Edit menu
         // a conversation that was on before a restart (a build, an update) comes back by itself
         let window = UserDefaults.standard.double(forKey: "resume_window")
@@ -97,6 +120,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
         if window > 0, Date().timeIntervalSince1970 - window < 300 {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { AppLog.write("settings window back after the restart"); Self.showMain() }
         }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { Dictation.shared.resumeAfterRestart() }
         let resume = UserDefaults.standard.double(forKey: "resume_conversation")
         UserDefaults.standard.removeObject(forKey: "resume_conversation")
         if resume > 0, Date().timeIntervalSince1970 - resume < 300 {
