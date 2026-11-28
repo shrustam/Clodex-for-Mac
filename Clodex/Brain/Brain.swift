@@ -227,6 +227,10 @@ final class Brain {
             would add to your Assistant Prompt and ask; only after the owner's clear yes rewrite it whole (change_settings \
             assistant_prompt, confirmed) — the wish as a similar line, repeats and contradictions merged, short, in the \
             user's language. A remark, a guess or a suggestion («maybe you could…») is not a request to change anything.
+            Your voice's speed is the setting speech_rate (0.5–2, 1 normal), for macOS's voice and Piper alike. «Speak \
+            faster», «can you speak slower?», «говори быстрее», «можешь помедленнее?» is a request: call change_settings \
+            at once with speech_rate "+0.2" or "-0.2" (a step from the current speed) or the number named, and say the \
+            new speed it returns — never answer that you cannot.
             """ + executorsLine() + (mine.isEmpty ? "" : "\n\nYour Assistant Prompt (the user's standing instructions):\n" + mine)
     }
 
