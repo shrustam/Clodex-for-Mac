@@ -443,6 +443,13 @@ enum ClaudeDesktop {
         return nil
     }
 
+    /// The chat waits for its user's answer in its own question form: a message is queued behind it until the user
+    /// answers the form there (29.11.2026: the owner's voice yes waited behind a chat's question form, the work stood).
+    static func heldByForm(_ host: String) -> Bool {
+        guard let row = live().first(where: { $0["hostSessionId"] as? String == host }) else { return false }
+        return row["status"] as? String == "waiting" && !(row["waitingFor"] as? String ?? "").isEmpty
+    }
+
     /// Why the chat cannot take Clodex's messages even when open, or nil (owner 29.11.2026: Clodex kept switching
     /// Claude Desktop to the daily checks' chats): a scheduled task's chat gets no message channel, a Bypass chat refuses.
     static func neverTakes(_ host: String) -> String? {
