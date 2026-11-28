@@ -12,6 +12,8 @@ import SwiftUI
 /// - Bubble: level with the button and exactly its height, it grows only sideways; two lines at most, the end of what
 ///   is said (subtitles). A hint names the first stop word; Correct and Send are icons that show their names on hover.
 /// - Conversation: the last messages above the button while a conversation is on (the menu's chat bubble hides it).
+/// The bubble and the conversation are one panel (owner 28.11.2026: as two panels sized by their hosting views they
+/// slid apart): SwiftUI stacks them and reports their sizes, placeStack() alone sets the panel's frame from the button.
 final class FloatingUI {
     static let shared = FloatingUI()
     static let SIZE: CGFloat = 64
@@ -19,11 +21,9 @@ final class FloatingUI {
 
     private var button: NSPanel?
     private var buttonView: ButtonView?
-    private var bubble: NSPanel?
-    private var bubbleHost: NSHostingView<AnyView>?
-    private var conversation: NSPanel?
-    private var conversationHost: NSHostingView<AnyView>?
-    private var conversationMeasure: NSHostingView<AnyView>?
+    /// The conversation above and the bubble below, by the button.
+    private var stack: KeyPanel?
+    private let stackModel = StackModel()
     private var menu: [NSPanel] = []
     private var menuClose: DispatchWorkItem?
     private var watching: Set<AnyCancellable> = []
@@ -161,7 +161,7 @@ final class FloatingUI {
         buttonView?.updateConversation(active: talk.active, state: talk.state)
         buttonView?.emoji.show(ButtonMood.emoji(active: talk.active, state: talk.state, notice: talk.notice != nil,
                                                 failed: talk.problem != nil && talk.notice != nil, dictating: Dictation.shared.recording))
-        guard let c = circle, Settings.shared.floatingButton else { bubble?.orderOut(nil); conversation?.orderOut(nil); return }
+        guard let c = circle, Settings.shared.floatingButton else { stack?.orderOut(nil); return }
         // the subtitles step aside while the menu is open: its bubbles stand where the subtitles' top edge is
         let editing = editingDraft
         // a start, a notice or a new answer ends the quiet after a stop
@@ -174,70 +174,60 @@ final class FloatingUI {
                                    talk.notice != nil ? "notice" : "", peek ? "peek" : "", editing ? "editing" : "",
                                    hoverButton ? "hover-button" : "", hoverBubble ? "hover-bubble" : ""].filter { !$0.isEmpty }.joined(separator: ",") : "hidden"
         if why != lastWhy { lastWhy = why; Log.info("bubble", "shown", ["why": why]) }
-        if !bubbleVisible {
-            bubble?.orderOut(nil)
-            if menu.isEmpty { tipTimer?.cancel(); tip?.orderOut(nil) }
+        if !bubbleVisible, menu.isEmpty { tipTimer?.cancel(); tip?.orderOut(nil) }
+        // the conversation: during a conversation, or the last one when the menu opens it
+        placeStack(c, bubble: bubbleVisible, dialog: historyVisible)
+    }
+
+    /// The stack's panel by the button: its outer edge at the button's outer edge, the bubble's row level with the
+    /// button (10 pt of room for the shadow above and below), the conversation above it or above the button, no taller
+    /// than the room up to the screen's top (a longer one scrolls, its last lines in view).
+    private func placeStack(_ c: NSRect, bubble showBubble: Bool, dialog showDialog: Bool) {
+        guard showBubble || showDialog else {
+            stack?.orderOut(nil)
+            stackModel.set(right: onRightHalf, bubble: false, dialog: false, dialogLimit: stackModel.dialogLimit)
+            return
         }
-        // the bubble: level with the button, its height, growing sideways
-        if bubbleVisible && bubble == nil {
-            let p = KeyPanel(contentRect: NSRect(x: 0, y: 0, width: 200, height: Self.SIZE + 20),
+        if stack == nil {
+            // a key panel: the draft takes the keyboard and the conversation's texts can be selected and copied
+            let p = KeyPanel(contentRect: NSRect(x: 0, y: 0, width: 400, height: 200),
                              styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
             Self.dress(p)
-            let host = NSHostingView(rootView: AnyView(BubbleView().environmentObject(talk)))
+            Self.watchCopy()
+            let host = NSHostingView(rootView: AnyView(StackView(model: stackModel).environmentObject(Conversation.shared)))
+            host.sizingOptions = []   // the frame is set here alone, never by the content
             p.contentView = host
-            bubble = p; bubbleHost = host
-            // the hosting view resizes the panel to its text by itself and keeps the left edge: on the right half the
-            // bubble then stood far from the button (owner 28.11.2026: the dialog's bubble where the wide draft was)
-            NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: p, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.anchorBubble() }
-            }
+            stack = p
         }
-        if bubbleVisible, let bubble, let host = bubbleHost {
-            let width = min(780, max(140, host.fittingSize.width))
-            let size = NSSize(width: width, height: Self.SIZE + 20)   // 10 pt of room for the shadow above and below
-            let x = onRightHalf ? c.minX - Self.SIDE_GAP - width : c.maxX + Self.SIDE_GAP
-            bubble.setFrame(NSRect(origin: NSPoint(x: x, y: c.minY - 10), size: size), display: true)
-            bubble.orderFrontRegardless()
-        }
-        // the conversation above the button: during a conversation, or the last one when the menu opens it
-        if historyVisible {
-            if conversation == nil {
-                // a key panel: its texts can be selected and copied (owner 28.11.2026)
-                let p = KeyPanel(contentRect: NSRect(x: 0, y: 0, width: 400, height: 200),
-                                 styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-                Self.dress(p)
-                Self.watchCopy()
-                let host = NSHostingView(rootView: AnyView(HistoryView().environmentObject(talk)))
-                // its size is set below; by default the hosting view grows the panel to the whole dialog, downward,
-                // over the bubble and past the screen's edge (owner 28.11.2026)
-                host.sizingOptions = []
-                p.contentView = host
-                conversation = p; conversationHost = host
-                conversationMeasure = NSHostingView(rootView: AnyView(HistoryView(measuring: true).environmentObject(talk)))
-            }
-            if let conversation, let host = conversationHost {
-                let x = onRightHalf ? c.maxX - 400 : c.minX
-                // above the bubble too, not only the button (owner 28.11.2026: they overlapped); the bubble's panel has
-                // 10 pt of shadow room above its bubble
-                var bottom = c.maxY + 8
-                if let bubble, bubble.isVisible { bottom = max(bottom, bubble.frame.maxY - 10 + 6) }
-                // no taller than the room above it: a longer dialog scrolls, its last lines in view
-                let room = ((button?.screen ?? NSScreen.main)?.visibleFrame.maxY ?? bottom + 520) - bottom - 4
-                let full = conversationMeasure?.fittingSize.height ?? 520
-                let size = NSSize(width: 400, height: max(60, min(520, room, full)))
-                conversation.setFrame(NSRect(origin: NSPoint(x: x, y: bottom), size: size), display: true)
-                conversation.orderFrontRegardless()
-            }
-        } else {
-            conversation?.orderOut(nil)
+        guard let stack else { return }
+        let row = Self.SIZE + 20
+        let bottom = showBubble ? c.minY - 10 : c.maxY + 8
+        let dialogBottom = showBubble ? bottom + row - StackView.OVERLAP : bottom
+        let top = ((button?.screen ?? NSScreen.main)?.visibleFrame.maxY ?? dialogBottom + 520) - 4
+        // up to 2/3 of the screen (owner 28.11.2026); the messages that do not fit whole are left out
+        let screenHeight = (button?.screen ?? NSScreen.main)?.visibleFrame.height ?? 900
+        let limit = max(80, min(screenHeight * 2 / 3, top - dialogBottom))
+        let full = stackModel.dialogFull > 0 ? stackModel.dialogFull : 200
+        let dialogHeight = showDialog ? min(limit, full) : 0
+        let bubbleWidth = min(780, max(140, stackModel.bubbleWidth > 0 ? stackModel.bubbleWidth : 400))
+        let width = max(showDialog ? 400 : 0, showBubble ? bubbleWidth + Self.SIZE + Self.SIDE_GAP : 0)
+        let height = (showBubble ? row : 0) + (showDialog ? dialogHeight - (showBubble ? StackView.OVERLAP : 0) : 0)
+        let x = onRightHalf ? c.maxX - width : c.minX
+        stackModel.set(right: onRightHalf, bubble: showBubble, dialog: showDialog, dialogLimit: limit)
+        let frame = NSRect(x: x, y: bottom, width: width, height: height)
+        if stack.frame != frame { stack.setFrame(frame, display: true) }
+        if !stack.isVisible {
+            stack.orderFrontRegardless()
+            button?.orderFrontRegardless()   // the button stays over the panel's empty corner beside the bubble
         }
     }
 
-    /// The bubble's side toward the button stays the side gap away from it, whatever width the bubble takes.
-    private func anchorBubble() {
-        guard let bubble, let c = circle else { return }
-        let x = onRightHalf ? c.minX - Self.SIDE_GAP - bubble.frame.width : c.maxX + Self.SIDE_GAP
-        if abs(bubble.frame.minX - x) > 0.5 { bubble.setFrameOrigin(NSPoint(x: x, y: bubble.frame.minY)) }
+    /// The sizes SwiftUI gives the bubble and the whole conversation; a change places the panel again.
+    func reported(bubbleWidth: CGFloat? = nil, dialogFull: CGFloat? = nil) {
+        var changed = false
+        if let w = bubbleWidth, abs(w - stackModel.bubbleWidth) > 0.5 { stackModel.bubbleWidth = w; changed = true }
+        if let h = dialogFull, abs(h - stackModel.dialogFull) > 0.5 { stackModel.dialogFull = h; changed = true }
+        if changed { DispatchQueue.main.async { self.layout() } }
     }
 
     /// ⌘C and ⌘A in the conversation's panel: with no Edit menu (a menu bar app whose panels never activate it) the
@@ -355,12 +345,12 @@ final class FloatingUI {
     func buttonTip(_ inside: Bool, title: String) {
         tipTimer?.cancel()
         tip?.orderOut(nil)
-        guard inside, let bubble else { return }
+        guard inside, let stack else { return }
         let x = NSEvent.mouseLocation.x
         let item = DispatchWorkItem { [weak self] in
-            guard let self, bubble.isVisible else { return }
-            // the bubble's panel has 10 pt of room for the shadow above
-            self.placeTip(title, centerX: x, bottom: bubble.frame.maxY - 10 + 4, screen: bubble.screen)
+            guard let self, stack.isVisible, self.stackModel.showBubble else { return }
+            // the bubble's row is the panel's bottom, with 10 pt of room for the shadow above
+            self.placeTip(title, centerX: x, bottom: stack.frame.minY + Self.SIZE + 20 - 10 + 4, screen: stack.screen)
         }
         tipTimer = item
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: item)
@@ -432,8 +422,7 @@ final class FloatingUI {
         quiet = true; quietLeft = false
         peek = false
         unpeek?.cancel()
-        bubble?.makeFirstResponder(nil)
-        bubble?.orderOut(nil)
+        stack?.makeFirstResponder(nil)
         layout()
     }
 
@@ -478,9 +467,9 @@ final class FloatingUI {
     private func watchClicks() {
         guard clickWatch == nil else { return }
         clickWatch = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in
-            guard let self, let bubble = self.bubble, bubble.isKeyWindow else { return }
-            bubble.makeFirstResponder(nil)
-            bubble.resignKey()
+            guard let self, let stack = self.stack, stack.isKeyWindow else { return }
+            stack.makeFirstResponder(nil)
+            stack.resignKey()
             self.hoverChanged()
             self.layout()   // the idle hiding starts counting (owner 28.11.2026)
         }
@@ -489,8 +478,8 @@ final class FloatingUI {
     /// The caret stands in the draft: its panel is key and the text has the focus (a click elsewhere takes the focus
     /// out, but a panel that never activates the app stays key).
     private var editingDraft: Bool {
-        guard let bubble, bubble.isKeyWindow else { return false }
-        return bubble.firstResponder is NSTextView
+        guard let stack, stack.isKeyWindow else { return false }
+        return stack.firstResponder is DraftTextView
     }
 
     /// A key typed in the draft (kept for the draft's hiding rules).
@@ -1158,18 +1147,17 @@ final class HistoryPin: ObservableObject {
 
 struct HistoryView: View {
     @EnvironmentObject var talk: Conversation
-    /// Only its lines, unscrolled: the dialog's whole height for the panel's size.
-    var measuring = false
+    /// The most it may take; the older messages that do not fit whole are left out.
+    let limit: CGFloat
     @ObservedObject private var pin = HistoryPin.shared
     @State private var hover = false
     @State private var hoverLink = false
 
     var body: some View {
-        // scrolled to its end when longer than the panel; measuring, its lines alone
-        Group {
-            if measuring { lines } else { ScrollView(.vertical, showsIndicators: false) { lines }.defaultScrollAnchor(.bottom) }
-        }
-        .frame(width: 400)
+        // its height goes to the panel
+        lines
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { FloatingUI.shared.reported(dialogFull: $0) }
+            .frame(width: 400)
         // owner 28.11.2026 (variant B): a quiet link over the dialog's top right, while the pointer is on the dialog
         .overlay(alignment: .topTrailing) { pinLink }
         .onHover { h in withAnimation(.easeInOut(duration: 0.15)) { hover = h } }
@@ -1177,8 +1165,8 @@ struct HistoryView: View {
     }
 
     private var lines: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ForEach(talk.history.suffix(6)) { m in
+        NewestFit(spacing: 6, limit: limit - 36) {   // 36: the padding below
+            ForEach(talk.history.suffix(30)) { m in
                 HStack {
                     if m.who == .me { Spacer(minLength: 40) }
                     Text(m.text)
@@ -1208,22 +1196,22 @@ struct HistoryView: View {
 
     @ViewBuilder
     private var pinLink: some View {
-            if hover || !pin.pinned {
-                Button { FloatingUI.shared.toggleHistoryPin() } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: pin.pinned ? "pin.slash" : "pin").font(.system(size: 10, weight: .medium))
-                        Text(pin.pinned ? "Unpin" : "Keep shown").font(.system(size: 11, weight: .medium))
-                    }
-                    .foregroundStyle(Color.white.opacity(hoverLink ? 1 : 0.8))
-                    .shadow(color: .black.opacity(0.6), radius: 2)
-                    .contentShape(Rectangle())
+        if hover || !pin.pinned {
+            Button { FloatingUI.shared.toggleHistoryPin() } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: pin.pinned ? "pin.slash" : "pin").font(.system(size: 10, weight: .medium))
+                    Text(pin.pinned ? "Unpin" : "Keep shown").font(.system(size: 11, weight: .medium))
                 }
-                .buttonStyle(.plain)
-                .onHover { hoverLink = $0 }
-                .help(pin.pinned ? "Show the conversation only from the menu" : "Keep the conversation shown")
-                .padding(.trailing, 10).padding(.top, 4)
-                .transition(.opacity)
+                .foregroundStyle(Color.white.opacity(hoverLink ? 1 : 0.8))
+                .shadow(color: .black.opacity(0.6), radius: 2)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .onHover { hoverLink = $0 }
+            .help(pin.pinned ? "Show the conversation only from the menu" : "Keep the conversation shown")
+            .padding(.trailing, 10).padding(.top, 4)
+            .transition(.opacity)
+        }
     }
 }
 
@@ -1291,4 +1279,79 @@ struct TipView: View {
 /// The bubble's panel takes the keyboard (its draft is edited) without making Clodex the active app.
 final class KeyPanel: NSPanel {
     override var canBecomeKey: Bool { true }
+}
+
+/// What the stack's panel shows, set by FloatingUI.placeStack(), and the sizes its views report back.
+final class StackModel: ObservableObject {
+    @Published private(set) var right = true
+    @Published private(set) var showBubble = false
+    @Published private(set) var showDialog = false
+    @Published private(set) var dialogLimit: CGFloat = 520
+    var bubbleWidth: CGFloat = 0
+    var dialogFull: CGFloat = 0
+
+    func set(right: Bool, bubble: Bool, dialog: Bool, dialogLimit: CGFloat) {
+        if self.right != right { self.right = right }
+        if showBubble != bubble { showBubble = bubble }
+        if showDialog != dialog { showDialog = dialog }
+        if abs(self.dialogLimit - dialogLimit) > 0.5 { self.dialogLimit = dialogLimit }
+    }
+}
+
+/// The conversation over the bubble, both at the panel's side toward the button; the bubble's row leaves the
+/// button's place and the side gap empty.
+struct StackView: View {
+    /// The conversation's bottom over the bubble's row: the row's 10 pt of shadow room less 6 pt between them.
+    static let OVERLAP: CGFloat = 4
+    @ObservedObject var model: StackModel
+
+    var body: some View {
+        VStack(alignment: model.right ? .trailing : .leading, spacing: -Self.OVERLAP) {
+            if model.showDialog { HistoryView(limit: model.dialogLimit) }
+            if model.showBubble {
+                BubbleView()
+                    .frame(minWidth: 140, alignment: model.right ? .trailing : .leading)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { FloatingUI.shared.reported(bubbleWidth: $0) }
+                    .frame(height: FloatingUI.SIZE + 20)
+                    .padding(model.right ? .trailing : .leading, FloatingUI.SIZE + FloatingUI.SIDE_GAP)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: model.right ? .bottomTrailing : .bottomLeading)
+    }
+}
+
+/// Messages from the newest up, as many as fit whole in `limit` (owner 28.11.2026: no message cut; the older ones are
+/// left out). The newest is shown in any case.
+struct NewestFit: SwiftUI.Layout {
+    var spacing: CGFloat
+    var limit: CGFloat
+
+    /// The first shown subview, the shown ones' height, every subview's height.
+    private func fit(_ subviews: LayoutSubviews, width: CGFloat?) -> (first: Int, total: CGFloat, heights: [CGFloat]) {
+        let heights = subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
+        var total: CGFloat = 0, first = subviews.count
+        for i in stride(from: subviews.count - 1, through: 0, by: -1) {
+            let h = heights[i] + (first == subviews.count ? 0 : spacing)
+            if first < subviews.count && total + h > limit { break }
+            total += h
+            first = i
+        }
+        return (first, total, heights)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: LayoutSubviews, cache: inout ()) -> CGSize {
+        CGSize(width: proposal.width ?? 384, height: fit(subviews, width: proposal.width).total)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: LayoutSubviews, cache: inout ()) {
+        let (first, _, heights) = fit(subviews, width: bounds.width)
+        var y = bounds.minY
+        for (i, view) in subviews.enumerated() {
+            let size = ProposedViewSize(width: bounds.width, height: heights[i])
+            guard i >= first else { view.place(at: CGPoint(x: bounds.minX, y: -100_000), proposal: size); continue }   // out of sight
+            view.place(at: CGPoint(x: bounds.minX, y: y), anchor: .topLeading, proposal: size)
+            y += heights[i] + spacing
+        }
+    }
 }
