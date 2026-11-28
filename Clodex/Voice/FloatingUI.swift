@@ -1096,7 +1096,7 @@ final class DraftTextView: NSTextView {
     private func edit(_ event: NSEvent, via: String) -> Bool {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.capsLock, .numericPad, .function])
         guard flags == .command || flags == [.command, .shift] else { return false }
-        // by the key's code, so it works in any keyboard layout (⌘V on the Russian layout gives «м»)
+        // by the key's code, so it works in any keyboard layout (⌘V on a Cyrillic layout gives another letter)
         switch (event.keyCode, flags.contains(.shift)) {
         case (9, false): paste(nil)
         case (8, false): copy(nil)

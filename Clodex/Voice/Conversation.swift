@@ -705,12 +705,12 @@ final class Conversation: ObservableObject {
 
     /// One word that stops him alone; anything else needs two words (28.11.2026 21:41: a garbled 5-character echo
     /// matched none of his words and stopped him).
-    static let STOPPERS: Set<String> = ["да", "нет", "стоп", "хватит", "подожди", "погоди", "тихо", "эй", "yes", "no", "stop", "wait", "enough", "hey"]
+    static let STOPPERS = Words.STOPPERS
 
     /// Over him: a stopping word anywhere, or three words and more (owner 28.11.2026: a garbled two-word echo, like none of his words, stopped
     /// him again; a «yes, pass it on» still does, by its «yes»).
     private func overHim(_ text: String) -> Bool {
-        let words = text.lowercased().replacingOccurrences(of: "ё", with: "е")
+        let words = Words.fold(text.lowercased())
             .components(separatedBy: CharacterSet.letters.union(.decimalDigits).inverted).filter { !$0.isEmpty }
         return words.count >= 3 || words.contains { Self.STOPPERS.contains($0) }
     }
@@ -749,7 +749,7 @@ final class Conversation: ObservableObject {
     private func echo(_ text: String) -> Bool {
         guard Speaker.shared.speaking || Date().timeIntervalSince(spokeAt) < 1.5 else { return false }
         func words(_ s: String) -> [String] {
-            s.lowercased().replacingOccurrences(of: "ё", with: "е")
+            Words.fold(s.lowercased())
                 .components(separatedBy: CharacterSet.letters.union(.decimalDigits).inverted).filter { !$0.isEmpty }
         }
         let said = Set(words(reply)), heard = words(text)

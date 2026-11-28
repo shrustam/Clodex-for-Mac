@@ -4,8 +4,8 @@ import Foundation
 /// Speech recognition with a downloaded model (GigaAM v3, Parakeet… of Settings → Speech), as the board's clodex-stt:
 /// Silero VAD on 32 ms pieces finds the speech; a phrase ends after END_SILENCE_S without it or at MAX_PHRASE_S; it is
 /// transcribed whole, and while it goes on every PARTIAL_S for the growing bubble. END_SILENCE_S is the phones' (their Silero
-/// minSilenceDuration 0.5 s at the same threshold 0.5; owner 27.11.2026: «уменьшить допустимую паузу в речи для нарезки
-/// на фразы… фразы станут короче и облачко не будет таким большим… одинаковую паузу на iPhone и на андроиде»; 1 s until
+/// minSilenceDuration 0.5 s at the same threshold 0.5; owner 27.11.2026: a shorter pause cuts speech into shorter phrases and a
+/// smaller bubble, the same pause on the iPhone and on Android; 1 s until
 /// then; the board's 0.3 s is for its NPU's answer time). A request of several phrases is glued (GLUE_PAUSE_S 1.5 s).
 final class OnnxSpeech {
     static let END_SILENCE_S = 0.5, PARTIAL_S = 1.0, MAX_PHRASE_S = 25.0, PREROLL_S = 0.32, SPEECH: Float = 0.5
@@ -69,7 +69,7 @@ final class OnnxSpeech {
         } catch { return }
         // Silero's state starts anew after VAD_RESET_S without speech, once a pause (the board's SttService VAD_RESET_S,
         // hg 2059): after his voice and the metronome through the echo cancellation its h/c went «deaf» for over 10 s —
-        // a short «Да» 3 s after his speech gave 2 frames over 0.5 instead of 10–12
+        // a short one-word yes 3 s after his speech gave 2 frames over 0.5 instead of 10–12
         quietRun = prob >= Self.SPEECH ? 0 : quietRun + 512.0 / 16000
         if quietRun >= Self.VAD_RESET_S && !reset {
             h = [Float](repeating: 0, count: 128); c = h

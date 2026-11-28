@@ -18,7 +18,7 @@ enum Transcript {
 }
 
 /// The tool transcript_search, the iPhone app's algorithm: the
-/// query's words (each also inside longer words, ё as е, Latin accents dropped), an excerpt is a matching line with up
+/// query's words (each also inside longer words, the letters Words.fold joins as one, Latin accents dropped), an excerpt is a matching line with up
 /// to CONTEXT_LINES lines each side no more than CONTEXT_MS away; more different words, then more occurrences, then
 /// newer rank higher; overlapping excerpts are one; excerpts stay within a local day. The lines are the dialog's: on the
 /// Mac every heard piece goes into the draft, so the request as sent holds them (the phrases would repeat it).
@@ -43,7 +43,7 @@ enum History {
                 out += plain
             } else { out.append(ch) }
         }
-        return out.replacingOccurrences(of: "ё", with: "е")
+        return Words.fold(out)
     }
 
     static func words(_ query: String) -> [String] {

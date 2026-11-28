@@ -5,8 +5,10 @@
   python3 -B tools/check_public.py --all     every tracked file (CI)
 
 Refused: paths under Private/ and Local.xcconfig (local only), common secret formats (API keys, tokens, private keys),
-and any word of the local deny list ~/.config/clodex/public-denylist — one case-insensitive regular expression per
-line, # for comments. The deny list stays on your Mac: it would publish what it guards.
+any word of the local deny list ~/.config/clodex/public-denylist — one case-insensitive regular expression per
+line, # for comments (the deny list stays on your Mac: it would publish what it guards) — and Cyrillic letters outside
+the language data (owner 28.11.2026: code, comments, docs and the interface in English; the words a spoken language
+needs live in CYRILLIC_DATA).
 """
 from pathlib import Path
 import re
@@ -22,6 +24,15 @@ SECRETS = [
     )
 ]
 DENYLIST = Path.home() / ".config/clodex/public-denylist"
+CYRILLIC = re.compile("[\u0400-\u04FF]")
+# the language data: Russian speech's text norm, phonemes and stress, the voice's warm-up; the stop words, greetings
+# and words Clodex listens for; the keyboard layouts' checks; the models' and voices' catalogs
+CYRILLIC_DATA = [re.compile(p) for p in (
+    r"^Shared/Speech/Speech/(TextNorm|G2p|RuAccent|Piper)\.swift$",
+    r"^Clodex/Voice/(StopWords|Greeting|Words)\.swift$",
+    r"^Clodex/Keyboard/Layouts\.swift$",
+    r"^Resources/shared/[^/]+\.json$",
+)]
 SELF = "tools/check_public.py"
 
 
@@ -65,6 +76,8 @@ def main():
             for pattern in words:
                 if pattern.search(line):
                     problems.append(f"{path}:{n}: matches the local deny list")
+            if CYRILLIC.search(line) and not any(d.search(path) for d in CYRILLIC_DATA):
+                problems.append(f"{path}:{n}: Cyrillic outside the language data (write it in English, or put the words in Clodex/Voice/Words.swift)")
     if problems:
         print("check_public: refused —\n  " + "\n  ".join(problems), file=sys.stderr)
         return 1
