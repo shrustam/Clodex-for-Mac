@@ -24,6 +24,7 @@ final class OnnxSpeech {
     private let queue = DispatchQueue(label: "assistant.onnx-speech", qos: .userInitiated)
     private let decoding = DispatchQueue(label: "assistant.onnx-decode", qos: .userInitiated)
     private var busy = false
+    private var generation = 0   // a phrase's end: a partial result decoded before it is not given after it
     var onPartial: ((String) -> Void)?
     /// How often the phrase being said is decoded for a partial result (PARTIAL_S unless the app wants it livelier;
     /// a decode still running skips the next).
@@ -93,6 +94,7 @@ final class OnnxSpeech {
         if silence >= Self.END_SILENCE_S || long {
             let samples = phrase, start = startedAt, end = now - silence
             speaking = false
+            generation += 1
             phrase = []
             decoding.async { [self] in
                 let text = (try? model.transcribe(samples)) ?? ""
@@ -101,11 +103,14 @@ final class OnnxSpeech {
         } else if now - lastPartial >= partialEvery && !busy && onPartial != nil {   // Clodex for the Mac: phrases only
             lastPartial = now
             busy = true
-            let samples = phrase
+            let samples = phrase, mine = generation
             decoding.async { [self] in
                 let text = (try? model.transcribe(samples)) ?? ""
-                queue.async { busy = false }
-                if !text.isEmpty { DispatchQueue.main.async { self.onPartial?(text) } }
+                queue.async {
+                    busy = false
+                    // the phrase ended meanwhile: this partial is older than its phrase (it showed again by the pointer)
+                    if !text.isEmpty && generation == mine { DispatchQueue.main.async { self.onPartial?(text) } }
+                }
             }
         }
     }

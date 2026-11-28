@@ -53,7 +53,7 @@ enum SelfSettings {
                  get: { s.doubleShift }, set: { s.doubleShift = try bool($0); return s.doubleShift }),
             Item(id: "left_shift_fix", label: "Left Shift twice has the corrector fix the text", confirm: false,
                  get: { s.tripleShift }, set: { s.tripleShift = try bool($0); return s.tripleShift }),
-            Item(id: "use_custom_recognizer", label: "Clodex's own speech model in conversations (off: macOS's recognizer)", confirm: false,
+            Item(id: "use_custom_recognizer", label: "The recognizer for conversations and the dictation: true — a speech model on this Mac, false — macOS's own", confirm: false,
                  get: { d.enabled }, set: { d.enabled = try bool($0); return d.enabled }),
             Item(id: "speech_model", label: "Speech model id: " + SpeechStore.downloaded().map(\.id).joined(separator: ", "), confirm: false,
                  get: { SpeechStore.chosen().id },

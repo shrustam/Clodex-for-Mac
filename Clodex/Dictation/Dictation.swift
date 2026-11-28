@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import AVFoundation
+import Speech
 import SwiftUI
 
 /// Dictation by Clodex (owner 27.11.2026: a choice between macOS dictation and a local model on this Mac).
@@ -54,6 +55,7 @@ final class Dictation: ObservableObject {
     private var quietStop: DispatchWorkItem?
     private var unload: DispatchWorkItem?
     private let paste = Paste()
+    private var system: SystemSpeech?   // macOS's recognizer while it dictates
 
     private init() {
         enabled = UserDefaults.standard.bool(forKey: "dictation_enabled")
@@ -71,28 +73,37 @@ final class Dictation: ObservableObject {
     /// The chosen engine's model when it is a downloaded one.
     var model: SpeechModel? { let m = SpeechStore.chosen(); return m.builtIn ? nil : m }
 
-    /// The key is caught only while on with a downloaded model; else no tap, no model, no recording.
+    /// macOS's own on-device recognizer is the engine (owner 28.11.2026: «macOS | Model on this Mac»; enabled is the
+    /// model side), for the dictation as for conversations.
+    var usesSystem: Bool { !enabled }
+    /// The chosen engine can recognize now: the downloaded model, or macOS's recognizer for the system's language.
+    var engineReady: Bool { enabled ? model != nil : Conversation.systemRecognizer != nil }
+    private var engineName: String { enabled ? model?.id ?? "" : "macOS " + (Conversation.systemRecognizer?.locale.identifier ?? "") }
+
+    /// The key is caught only while it replaces macOS's dictation with an engine that can recognize; else no tap, no
+    /// model, no recording.
     func apply() {
-        let model = enabled && replaceSystem ? model : nil   // the keys only while it replaces macOS's dictation
+        let on = replaceSystem && engineReady   // the keys only while it replaces macOS's dictation
         // macOS's own dictation shortcut (owner 28.11.2026: Control twice): Clodex's while it replaces macOS's
-        if model != nil { DictationShortcut.take() } else { DictationShortcut.giveBack() }
-        tap.twice = model != nil ? DictationShortcut.modifier.map { CGEventFlags(rawValue: UInt64($0.rawValue)) } : nil
-        if let model {
+        if on { DictationShortcut.take() } else { DictationShortcut.giveBack() }
+        tap.twice = on ? DictationShortcut.modifier.map { CGEventFlags(rawValue: UInt64($0.rawValue)) } : nil
+        if on {
             if !tap.running {
                 if tap.start(key: Self.KEY, onPress: { [weak self] in DispatchQueue.main.async { self?.toggle() } }) {
-                    Log.info("dictation", "key tap on", ["key": Self.KEY, "model": model.id])
+                    Log.info("dictation", "key tap on", ["key": Self.KEY, "engine": engineName])
                 } else if keyCaught || problem == nil {
                     Log.warn("dictation", "key tap not made: no Accessibility", ["trusted": AXIsProcessTrusted()])
                 }
             }
-            if !loadedId.isEmpty && loadedId != model.id && !recording { unloadModel("another model chosen") }
+            if let model, !loadedId.isEmpty && loadedId != model.id && !recording { unloadModel("another model chosen") }
+            if usesSystem && !recording { unloadModel("macOS recognizes") }
         } else {
             if tap.running { tap.stop(); Log.info("dictation", "key tap off") }
             if recording { stop("off") }
-            unloadModel(enabled ? "macOS dictation kept" : "off")
+            unloadModel(replaceSystem ? "no engine" : "macOS dictation kept")
         }
         keyCaught = tap.running
-        problem = model != nil && !tap.running ? "Allow Clodex in Accessibility: until then 🎤 starts macOS dictation." : nil
+        problem = on && !tap.running ? "Allow Clodex in Accessibility: until then 🎤 starts macOS dictation." : nil
     }
 
     func toggle() { recording ? stop("key") : start() }
@@ -105,7 +116,21 @@ final class Dictation: ObservableObject {
     }
 
     private func start() {
-        guard enabled, let model else { return }
+        guard engineReady else { return }
+        if usesSystem {
+            switch SFSpeechRecognizer.authorizationStatus() {
+            case .authorized: break
+            case .notDetermined:
+                NSApp.activate()
+                SFSpeechRecognizer.requestAuthorization { status in DispatchQueue.main.async { if status == .authorized { self.start() } } }
+                return
+            default:
+                problem = "Allow Clodex to use Speech Recognition: System Settings → Privacy & Security → Speech Recognition."
+                Log.warn("dictation", "speech recognition refused")
+                Cues.shared.taken()
+                return
+            }
+        }
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
         case .authorized: break
         case .notDetermined:
@@ -135,9 +160,18 @@ final class Dictation: ObservableObject {
         let cue = Cues.shared.listening()
         let quiet = Date().timeIntervalSince1970 + cue + 0.05
         work.async { self.muteUntil = quiet }
-        load(model)
+        if usesSystem, let recognizer = Conversation.systemRecognizer {
+            let listener = SystemSpeech(recognizer)
+            listener.muteUntil = quiet
+            listener.onPartial = { [weak self] text in if self?.recording == true { DictationSubtitle.show(text) } }
+            listener.onPhrase = { [weak self] text in DictationSubtitle.hide(); self?.pasted(text, audio: 0, end: Date().timeIntervalSince1970) }
+            listener.begin()
+            system = listener
+        } else if let model {
+            load(model)
+        }
         armQuietStop()
-        Log.info("dictation", "start", ["model": model.id, "in memory": loaded, "input": "\(Int(format.sampleRate)) Hz \(format.channelCount) ch"])
+        Log.info("dictation", "start", ["engine": engineName, "in memory": loaded || usesSystem, "input": "\(Int(format.sampleRate)) Hz \(format.channelCount) ch"])
     }
 
     func stop(_ reason: String) {
@@ -147,9 +181,14 @@ final class Dictation: ObservableObject {
         PointerColors.giveBack()
         recording = false
         quietStop?.cancel()
-        // a phrase still going on ends by the pause: silence after it
-        let tail = [Float](repeating: 0, count: Int(Self.TAIL_S * 16000))
-        work.async { if let speech = self.speech { speech.feed(tail) } else { self.waiting += tail } }
+        if let system {
+            system.finish()   // the phrase still going on is pasted
+            self.system = nil
+        } else {
+            // a phrase still going on ends by the pause: silence after it
+            let tail = [Float](repeating: 0, count: Int(Self.TAIL_S * 16000))
+            work.async { if let speech = self.speech { speech.feed(tail) } else { self.waiting += tail } }
+        }
         Cues.shared.stopped()
         armUnload()
         Log.info("dictation", "stop", ["reason": reason, "s": Int(Date().timeIntervalSince(startedAt)), "phrases": phrases])
@@ -157,6 +196,7 @@ final class Dictation: ObservableObject {
 
     /// The microphone's buffer (its audio thread) as 16 kHz mono into the model, or kept while it loads.
     private func heard(_ buffer: AVAudioPCMBuffer) {
+        if let system { system.append(buffer); return }   // macOS's recognizer takes the microphone's own buffers
         if converter == nil || converter?.inputFormat != buffer.format { converter = AVAudioConverter(from: buffer.format, to: target) }
         guard let converter, let out = AVAudioPCMBuffer(pcmFormat: target, frameCapacity:
             AVAudioFrameCount(Double(buffer.frameLength) * 16000 / buffer.format.sampleRate) + 16) else { return }
@@ -243,12 +283,16 @@ final class Dictation: ObservableObject {
     /// A phrase recognized (the main thread): pasted, a space before all but the first of a recording.
     private func phrase(_ phrase: Phrase) {
         guard enabled else { return }
-        let text = (phrases > 0 ? " " : "") + phrase.text
+        pasted(phrase.text, audio: Double(phrase.audio.count) / 16000, end: phrase.end)
+    }
+
+    private func pasted(_ said: String, audio: Double, end: Double) {
+        let text = (phrases > 0 ? " " : "") + said
         phrases += 1
         if recording { armQuietStop() }
         let result = paste.insert(text)
-        Log.info("dictation", "phrase", ["audio_s": String(format: "%.1f", Double(phrase.audio.count) / 16000),
-                                         "after_end_ms": Int((Date().timeIntervalSince1970 - phrase.end) * 1000),
+        Log.info("dictation", "phrase", ["audio_s": String(format: "%.1f", audio), "engine": engineName,
+                                         "after_end_ms": Int((Date().timeIntervalSince1970 - end) * 1000),
                                          "chars": text.count, "paste": result])
     }
 }
@@ -623,6 +667,7 @@ struct ClodexIcon: View {
 }
 
 enum DictationSubtitle {
+    private static var idle: DispatchWorkItem?
     private static var panel: NSPanel?
     private static var host: NSHostingView<AnyView>?
     private static var follow: Timer?
@@ -650,6 +695,11 @@ enum DictationSubtitle {
         p.setContentSize(host?.fittingSize ?? NSSize(width: 200, height: 40))
         place(p)
         p.orderFrontRegardless()
+        // owner 28.11.2026: it hides by itself when no new words come (FloatingUI.BUBBLE_HIDE_S)
+        idle?.cancel()
+        let item = DispatchWorkItem { hide() }
+        idle = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + FloatingUI.BUBBLE_HIDE_S, execute: item)
         if follow == nil { follow = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { _ in if let panel { place(panel) } } }
     }
 
@@ -666,5 +716,79 @@ enum DictationSubtitle {
         follow?.invalidate()
         follow = nil
         panel?.orderOut(nil)
+    }
+}
+
+/// macOS's own on-device recognizer for the dictation (owner 28.11.2026), as the conversation's: one growing
+/// transcription per request; a pause of PAUSE_S ends a phrase and a fresh request starts. append is called on the
+/// audio thread.
+final class SystemSpeech {
+    static let PAUSE_S = 1.0
+    var onPartial: ((String) -> Void)?
+    var onPhrase: ((String) -> Void)?
+    var muteUntil = 0.0   // the start cue is not heard
+    private let recognizer: SFSpeechRecognizer
+    private let lock = NSLock()
+    private var request: SFSpeechAudioBufferRecognitionRequest?
+    private var task: SFSpeechRecognitionTask?
+    private var text = ""
+    private var pause: DispatchWorkItem?
+    private var running = false
+
+    init(_ recognizer: SFSpeechRecognizer) { self.recognizer = recognizer }
+
+    func begin() { running = true; next() }
+
+    func append(_ buffer: AVAudioPCMBuffer) {
+        guard Date().timeIntervalSince1970 >= muteUntil else { return }
+        lock.withLock { request }?.append(buffer)
+    }
+
+    /// The phrase being said is given as a phrase, and nothing more is heard.
+    func finish() {
+        running = false
+        endPhrase()
+        task?.cancel()
+        lock.withLock { request?.endAudio(); request = nil }
+    }
+
+    private func next() {
+        task?.cancel()
+        let old = lock.withLock { request }
+        old?.endAudio()
+        guard running else { return }
+        let fresh = SFSpeechAudioBufferRecognitionRequest()
+        fresh.shouldReportPartialResults = true
+        fresh.requiresOnDeviceRecognition = true
+        fresh.addsPunctuation = true
+        lock.withLock { request = fresh }
+        text = ""
+        task = recognizer.recognitionTask(with: fresh) { [weak self] result, error in
+            DispatchQueue.main.async {
+                guard let self, self.lock.withLock({ self.request }) === fresh else { return }
+                if let result {
+                    self.text = result.bestTranscription.formattedString
+                    self.onPartial?(self.text)
+                    self.armPause()
+                    if result.isFinal { self.endPhrase(); self.next() }
+                } else if error != nil, self.running {
+                    self.next()   // the recognizer gave up (a long silence): a fresh request
+                }
+            }
+        }
+    }
+
+    private func armPause() {
+        pause?.cancel()
+        let item = DispatchWorkItem { [weak self] in self?.endPhrase(); self?.next() }
+        pause = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.PAUSE_S, execute: item)
+    }
+
+    private func endPhrase() {
+        pause?.cancel()
+        let said = text.trimmingCharacters(in: .whitespaces)
+        text = ""
+        if !said.isEmpty { onPhrase?(said) }
     }
 }
