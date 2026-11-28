@@ -5,7 +5,8 @@ import Foundation
 /// naming the task's folder holds the task once and offers the owner a choice: the Claude or Codex session most active
 /// in that folder lately (its transcript's lines of the last ACTIVE_DAYS), or a new Codex session started there with
 /// the task. Claude Desktop opens a new chat for a folder only as a draft its user sends (claude://code/new?folder=…)
-/// and gives Clodex no id for it, so a new executor is a Codex thread (`codex exec`, its id from the job's log).
+/// and gives Clodex no id for it, so a new executor is a Codex thread (a Codex job: a thread the Codex app lists,
+/// its id from the job's .thread file).
 /// Only the owner's choice in a later request acts (the offer's request time, as TaskGate); no — the task goes on to
 /// «general» and that folder is not offered again.
 enum ExecutorProposal {
@@ -106,12 +107,11 @@ enum ExecutorProposal {
             + ". Then call give_task again with new_executor as they chose; no — new_executor no, and the task goes to general."
     }
 
-    /// A new Codex session in the folder with the task: it becomes the folder's executor once its thread is known.
-    @MainActor static func startCodex(task: String, folder: String) -> String {
+    /// A new Codex session in the folder with the task (the thread named after the owner's task, not the long text
+    /// it goes with): it becomes the folder's executor once its thread is known.
+    @MainActor static func startCodex(task: String, folder: String, name thread: String? = nil) -> String {
         let name = (folder as NSString).lastPathComponent
-        let job = Brain.shared.codex.start(task: task, folder: folder) { job, ok, last in
-            Brain.shared.ask(["role": "developer", "content": "Codex job \(job) \(ok ? "finished" : "failed"). Its last message:\n\(last)"])
-        }
+        let job = Brain.shared.codex.start(task: task, folder: folder, name: thread) { job, ok, last in Brain.shared.codexEnded(job, ok, last) }
         Conversation.shared.note("→ Codex · \(name) · job \(job)")
         func adopt(_ tries: Int) {
             if let thread = CodexJobs.thread(job) {
@@ -125,10 +125,10 @@ enum ExecutorProposal {
             } else if tries > 0 {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2) { adopt(tries - 1) }
             } else {
-                Log.warn("executors", "new Codex executor: no thread id in the job's log", ["job": job])
+                Log.warn("executors", "new Codex executor: no thread id for the job", ["job": job])
             }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { adopt(15) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { adopt(45) }
         return "Started a new Codex session in \(ExecutorMap.tilde(folder)) with the task (job \(job)); it becomes that folder's executor."
     }
 }
