@@ -175,6 +175,15 @@ final class ClaudeProcess: @unchecked Sendable {
     private var waiter: CheckedContinuation<[String: Any]?, Never>?
     private var ended = false
 
+    /// Every running process, ended when Clodex quits (owner 28.11.2026: they live as long as Clodex, no longer).
+    private static let all = NSHashTable<ClaudeProcess>.weakObjects()
+    private static let allLock = NSLock()
+    static func terminateAll() {
+        let list = allLock.withLock { all.allObjects }
+        list.forEach { $0.terminate() }
+        if !list.isEmpty { Log.info("claude", "processes ended with Clodex", ["count": list.count]) }
+    }
+
     /// A message written just as the process ends must not end Clodex: the write fails instead.
     private static let pipeSignal: Void = { signal(SIGPIPE, SIG_IGN) }()
 
@@ -193,6 +202,10 @@ final class ClaudeProcess: @unchecked Sendable {
         // the token only, not Clodex's own environment's Claude variables (a build started from a Claude session has them)
         var env = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("CLAUDE") && !$0.key.hasPrefix("ANTHROPIC") }
         env["CLAUDE_CODE_OAUTH_TOKEN"] = token
+        // a home of its own (owner 28.11.2026, «does it send a lot of its own instructions?»): without the user's
+        // ~/.claude.json the CLI adds no account context (the user's e-mail) to each request, and reads none of the
+        // user's Claude Code state; measured: our prompt, a one-line agent intro and a short environment note, no tools
+        env["HOME"] = Paths.folder("claude/home").path
         env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1"   // no telemetry, error reports or update checks from it
         env["DISABLE_AUTOUPDATER"] = "1"
         process.environment = env
@@ -204,6 +217,7 @@ final class ClaudeProcess: @unchecked Sendable {
         process.standardOutput = output
         process.standardError = try? FileHandle(forWritingTo: errors)
         try process.run()
+        Self.allLock.withLock { Self.all.add(self) }
         let started = Date()
         Thread.detachNewThread { [self] in
             // the result events in order; the end of its output ends the process for its owner
