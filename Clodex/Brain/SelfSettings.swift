@@ -57,10 +57,16 @@ enum SelfSettings {
                      s.voice = id; Speaker.shared.voiceChanged(); return id
                  }),
             // owner 28.11.2026: the user changes Clodex's speech speed by voice too
-            Item(id: "speech_rate", label: "Clodex's speech speed, macOS's voice and Piper alike: 0.5–2 (1 normal, 1.5 — 50% faster)", confirm: false,
+            // a step "+0.2" / "-0.2" from the current speed too (owner 28.11.2026: «can you speak faster?» did nothing)
+            Item(id: "speech_rate", label: "Clodex's speech speed, macOS's voice and Piper alike: 0.5–2 (1 normal, 1.5 — 50% faster); \"+0.2\" / \"-0.2\" — a step from the current", confirm: false,
                  get: { s.speechRate }, set: { v in
-                     guard let x = (v as? Double) ?? (v as? Int).map(Double.init) ?? (v as? String).flatMap({ Double($0.replacingOccurrences(of: ",", with: ".")) }),
-                           Settings.speechRates.contains(x) else { throw Failure(description: "speech_rate: a number from 0.5 to 2") }
+                     let text = "\(v)".trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
+                         .replacingOccurrences(of: "−", with: "-")
+                     guard let n = (v as? Double) ?? (v as? Int).map(Double.init) ?? Double(text) else {
+                         throw Failure(description: "speech_rate: a number from 0.5 to 2, or a step like \"+0.2\"") }
+                     let step = v is String && (text.hasPrefix("+") || text.hasPrefix("-"))
+                     let x = step ? min(max(s.speechRate + n, Settings.speechRates.lowerBound), Settings.speechRates.upperBound) : n
+                     guard Settings.speechRates.contains(x) else { throw Failure(description: "speech_rate: a number from 0.5 to 2") }
                      s.speechRate = (x * 10).rounded() / 10; return s.speechRate }),
             Item(id: "floating_button", label: "The floating button shown", confirm: false,
                  get: { s.floatingButton }, set: { s.floatingButton = try bool($0); return s.floatingButton }),
