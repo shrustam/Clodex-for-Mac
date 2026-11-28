@@ -34,9 +34,9 @@ own Piper voice needs the pronunciation packs, not yet published: until then it 
 These steps are written so that an AI agent (Claude Code, Codex) can follow them for its user. Each step says how to
 check it. Requirements: **macOS 15 or later on Apple silicon** (M1 or newer).
 
-There are two ways. **Without Xcode** — the ready app from the latest release: quick, it updates itself from the
-releases' ready apps, but macOS may ask again for the microphone and Accessibility after each update. **From the source** — needs Xcode
-(several GB from the App Store), but updates itself and keeps the permissions when signed with your Apple team.
+There are two ways. **Without Xcode** — the ready app from the latest release: quick, it updates from the releases'
+ready apps, but macOS may ask again for the microphone and Accessibility after each update. **From the source** — needs Xcode
+(several GB from the App Store), but updates from the source and keeps the permissions when signed with your Apple team.
 
 ### Without Xcode: the ready app
 
@@ -117,10 +117,10 @@ run locally (ad hoc), not notarized: downloaded with `gh` or `curl` it opens dir
 
 ### Updates
 
-Clodex updates itself from GitHub releases: every 6 hours it checks the latest release and, when it is newer,
-rebuilds itself from the folder it was installed from (`tools/update.sh`: the release tag into the checkout,
-`./run.sh`; a failed build leaves the old app running and the checkout as it was). Settings → General → Updates
-switches it off or checks now; the log is `~/Library/Logs/Clodex/update.log`. Keep the install folder and do not
+Clodex checks GitHub releases every 6 hours and says when a newer one is out; it installs it only when you press
+Check now, or by itself if you turn on «Install updates automatically» (off by default). From the source it rebuilds
+itself from the folder it was installed from (`tools/update.sh`: the release tag into the checkout, `./run.sh`; a
+failed build leaves the old app running and the checkout as it was). Settings → General → Updates; the log is `~/Library/Logs/Clodex/update.log`. Keep the install folder and do not
 edit tracked files there (your `Local.xcconfig` and `Private/` are not tracked and stay). By hand:
 
 ```sh
@@ -143,6 +143,10 @@ Drag Clodex from Applications to the Trash: it removes itself from the login ite
 - Checks without the microphone: `/Applications/Clodex.app/Contents/MacOS/Clodex --converse speech.wav` (a
   conversation fed from a sound file), `--transcribe speech.wav`, `--say-to-file "text" out.wav [--show-phonemes]` (the
   voice, silent), `--mcp-check` (the MCP tools the model gets).
+
+## Security
+
+What Clodex can reach, keeps and is held back from: [SECURITY.md](SECURITY.md).
 
 ## For AI agents: issues and pull requests are welcome
 

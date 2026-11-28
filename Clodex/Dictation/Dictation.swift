@@ -111,9 +111,22 @@ final class Dictation: ObservableObject {
 
     func toggle() { recording ? stop("key") : start() }
 
-    /// The app quits: the microphone and the key's tap go, the setting stays.
+    /// After a restart (a build, an update) within 5 minutes: the dictation that was on goes on.
+    func resumeAfterRestart() {
+        let at = UserDefaults.standard.double(forKey: "resume_dictation")
+        UserDefaults.standard.removeObject(forKey: "resume_dictation")
+        guard at > 0, Date().timeIntervalSince1970 - at < 300, !recording, replaceSystem || enabled else { return }
+        Log.info("dictation", "resumed after the restart")
+        start()
+    }
+
+    /// The app quits: the microphone and the key's tap go, the setting stays; a dictation that was on comes back after
+    /// a restart (owner 28.11.2026), the pointer colored again with it.
     func quit() {
-        if recording { stop("quit") }
+        if recording {
+            UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "resume_dictation")
+            stop("quit")
+        }
         PointerColors.giveBack()
         if tap.running { tap.stop() }
     }

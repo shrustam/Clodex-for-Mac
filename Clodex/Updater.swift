@@ -21,7 +21,9 @@ final class Updater: ObservableObject {
     private var timer: Timer?
     private var etag: String?
 
-    private init() { auto = UserDefaults.standard.object(forKey: "auto_update") as? Bool ?? true }
+    // off by default (owner 28.11.2026, the security audit): an update installs only when the user turns this on or
+    // presses Check now; the check itself still says when a new version is out
+    private init() { auto = UserDefaults.standard.bool(forKey: "auto_update") }
 
     static var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0" }
     static var source: String? {

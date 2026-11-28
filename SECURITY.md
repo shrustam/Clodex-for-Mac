@@ -1,0 +1,75 @@
+# Security
+
+What Clodex for Mac can reach, what it keeps, and what holds it back. Every release is checked against this page
+before it is published; a change of what Clodex can do updates it.
+
+## Permissions macOS asks for
+
+Nothing is asked at install or launch; each permission is asked when its feature is first used.
+
+| Permission | Asked when | Used for |
+| --- | --- | --- |
+| Microphone | the first conversation or dictation | hearing you; nothing is recorded to disk |
+| Speech Recognition | the first use of macOS's own recognizer | recognition on the Mac (on-device only) |
+| Accessibility | you turn on a Shift, Fn or dictation key feature | hearing those keys, pasting and retyping text |
+
+The keyboard features are off after install and stay off without Accessibility. While on, Clodex watches Shift, Fn
+and its dictation key; it never writes typed text to its log, only lengths.
+
+## Network
+
+Clodex talks only to:
+
+- your AI subscription: OpenAI (`auth.openai.com`, `api.openai.com`) after you sign in to ChatGPT — your requests,
+  the conversation's context and pictures you paste go there; signing in to Claude runs Anthropic's own `claude` tool
+  from Claude Desktop;
+- GitHub (`api.github.com`, `github.com`) — the release check;
+- Hugging Face (`huggingface.co`) — speech models and voices you choose to download, each file checked by the
+  SHA-256 its catalog gives;
+- `fonts.gstatic.com` — Google's animated emoji for the floating button;
+- MCP servers you add yourself (Settings → AI).
+
+No analytics, no telemetry, no server of the authors.
+
+## What is kept on the Mac
+
+- `~/Library/Application Support/Clodex`: the conversation history and its search index (`database.db`,
+  `history.json`, `brain.json`), your prompts, settings files, downloaded models and voices. Clodex can delete a period
+  of the history on request, after your yes.
+- Keychain (service `Clodex`): sign-in tokens and MCP keys.
+- `~/Library/Logs/Clodex`: the app's and the updater's logs — events and lengths, not your words.
+
+Dragging Clodex to the Trash signs it out and removes its login item and its hook from Claude's and Codex's settings.
+
+## What Clodex can make other programs do
+
+- **Agent sessions.** Clodex can pass a task to a Claude Desktop chat or a Codex thread you chose (Settings →
+  Executors), and start a Codex job in a project folder inside your home folder (not the home itself, not Library;
+  Codex's `workspace-write` sandbox). These run **only in a turn that your own request began, with nothing from
+  outside read in it**; a task suggested by a web page, the clipboard, an MCP tool's answer or a message of another
+  program is held until you say yes in your next request. This is checked in code, not left to the model.
+- **Changing its settings and deleting history** happen only in a turn your own request began.
+- **Claude Desktop's channel.** To hand a task to an open Claude chat Clodex uses Claude Desktop's local channel: it
+  reads that chat's socket address and key from `~/.claude/sessions` (your own files) and refuses chats in Bypass
+  permissions mode.
+- **The executors' hook** (off by default, Settings → Executors) adds one SessionStart hook to `~/.claude/settings.json`
+  and `~/.codex/hooks.json` that tells new sessions which session leads which folder.
+
+## Local messages
+
+`Clodex --message` and `Clodex --send-to` let other programs and agent sessions on your Mac talk to Clodex. Any
+program running as you can use them, as it could talk to those sessions directly. A message is shown and may be
+answered, but it cannot by itself start a task, change a setting or delete anything (see above).
+
+## Updates
+
+Clodex checks GitHub releases every 6 hours and only says that a new version is out; it installs one when you press
+Check now, or by itself only if you turn on «Install updates automatically» (off by default). A ready-made app is
+checked by the SHA-256 in its release's notes and by `codesign`; a source install rebuilds the release's tag. Either
+way an update is as trustworthy as the repository's GitHub account. Ready-made releases are signed ad hoc for now, so
+macOS may ask again for the microphone and Accessibility after an update.
+
+## Reporting
+
+Open an issue at <https://github.com/shrustam/Clodex-for-Mac/issues>; for something that should not be public, say so
+there without details and a maintainer will reach you.

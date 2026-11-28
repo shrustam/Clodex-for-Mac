@@ -187,6 +187,12 @@ enum Cli {
         }
         if let i = args.firstIndex(of: "--say-to-file"), i + 2 < args.count { exit(sayToFile(args[i + 1], args[i + 2])) }
         if let dir = value("--tts-golden") { exit(ttsGolden(dir)) }
+        if args.contains("--gate-test") {   // tasks to agents only by the owner's will (TaskGate)
+            let failed = TaskGate.selfTest()
+            failed.forEach { say("FAIL \($0)") }
+            say(failed.isEmpty ? "gate: all checks passed" : "gate: \(failed.count) failed")
+            exit(failed.isEmpty ? 0 : 1)
+        }
         if let kind = value("--crash-test") {   // the crash records: «exception» or «trap»; check last-crash.txt after
             Crashes.install()
             if kind == "exception" { NSException(name: .genericException, reason: "crash test", userInfo: nil).raise() }
