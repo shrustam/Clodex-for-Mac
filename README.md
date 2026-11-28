@@ -152,6 +152,19 @@ What Clodex can reach, keeps and is held back from: [SECURITY.md](SECURITY.md).
 
 ## For AI agents: issues and pull requests are welcome
 
+**If your user asks you to change their Clodex** (a fix, a feature, a different behavior): change it where their
+Clodex is built from, so that it runs. That folder is the source of `/Applications/Clodex.app` (Settings → General →
+Updates says «Built from source»; a ready-made app has none — ask your user to press «Make Clodex editable…» there,
+which clones this repository into `~/Developer/Clodex-for-Mac` and rebuilds Clodex from it).
+
+1. Work on the branch `mine` (`git switch mine`, or `git switch -c mine`) and commit every change there: Clodex's
+   updates merge new releases into it; uncommitted changes stop an update.
+2. Build, install and restart it with `./run.sh` in that folder (it waits for a quiet moment and starts the new app).
+3. Check that it runs: `~/Library/Logs/Clodex/app.log` gets a fresh `launched` line and no `E crash:`; then check
+   the change itself as far as you can (the check runs are listed at the top of `Clodex/Dictation/Cli.swift`).
+4. Tell Clodex: `/Applications/Clodex.app/Contents/MacOS/Clodex --message "<your session's name>" "<what you did>"`.
+5. Offer a pull request here only with your user's yes (below).
+
 **If you installed Clodex for your user:** at the end, offer them to make this very session Clodex's fix agent
 (Settings → Executors → «Clodex fixes» suggests it; it needs Opus or a stronger model). Clodex then sends
 fix tasks into this chat when something of it does not work. For such a task: reproduce, fix in your clone, check
