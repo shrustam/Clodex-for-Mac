@@ -229,6 +229,7 @@ enum TranscriptDelete {
                 result = ["deleted": false, "note": "Nothing was kept in that period.", "period": period]
             } else if DeleteGate.allow("transcript_delete", ["\(since)", "\(until)"], confirmed: args["confirmed"] as? Bool == true) {
                 db.run("DELETE FROM dialog WHERE at >= ? AND at < ?", [since, until])
+                DispatchQueue.main.async { DialogFeed.shared.reload() }
                 db.run("DELETE FROM phrases WHERE at >= ? AND at < ?", [since, until])
                 Log.info("transcript", "deleted", ["lines": lines, "phrases": phrases])
                 result = ["deleted": true, "lines": lines, "phrases": phrases, "period": period]
