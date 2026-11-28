@@ -28,11 +28,11 @@ enum Questions {
 
     private static func now() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
 
-    /// The open ones not put off, the most important first, then the oldest.
+    /// The open ones not put off, the most important first, then the newest (owner 28.11.2026).
     static func open() -> [Question] {
         Database.shared.query("""
             SELECT id, at, session, title, agent, project, text, options, priority FROM questions
-            WHERE state = 'open' AND later_until <= ? ORDER BY priority DESC, at
+            WHERE state = 'open' AND later_until <= ? ORDER BY priority DESC, at DESC
             """, [now()]).compactMap { r in
             guard let id = r["id"] as? Int64, let text = r["text"] as? String else { return nil }
             return Question(id: id, at: r["at"] as? Int64 ?? 0, session: r["session"] as? String ?? "", title: r["title"] as? String ?? "",
