@@ -54,6 +54,10 @@ Dragging Clodex to the Trash signs it out and removes its login item and its hoo
   program is held until you say yes in your next request. This is checked in code, not left to the model.
 - **Answers to your agent sessions' questions** go into the session that asked, under the same rule as tasks: your
   words as you said them and the decision in a line.
+- **Gathering your agent sessions' open questions:** every 15 minutes Clodex looks at the Claude and Codex sessions
+  changed since its last look; of each, only the agent's messages after your last one, text only, keys and tokens
+  cut out, at most 4 KB, go to your AI subscription's quick model to find what the agent waits for from you. The
+  questions are kept on this Mac; your next message in a session closes its questions.
 - **Reading an agent session** (to explain a question or a notice, or to say what an agent is doing): only the
   executors' sessions and those a question or a notice came from; only your messages and the agent's answers — no
   commands, their output or files — with anything like a key, a token or a password cut out, at most 6 KB at a time.

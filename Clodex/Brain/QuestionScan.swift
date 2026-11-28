@@ -1,0 +1,150 @@
+import Foundation
+
+/// The open questions gathered from the owner's agent sessions (owner 28.11.2026: «automatically, periodically, only
+/// the sessions changed since the last check»). Every PERIOD_S the Claude and Codex sessions changed since their last
+/// look are read: only the agent's messages after the user's last one count. Exact questions — the agent's question
+/// form, its turn's closing question — are taken as they are; the agent's other text after the user's last message
+/// goes to the quick model (the corrector's), only when it may hold a question, and gives the questions the agent
+/// waits for. The user's message in a session closes that session's open questions asked before it. New questions are
+/// told as one notice (asked about first). The table question_scan keeps, per session, the user's last message and
+/// the agent's last line looked at.
+final class QuestionScan {
+    static let shared = QuestionScan()
+    static let PERIOD_S = 900.0
+    /// The first look at a session goes back this far: older sessions are not news.
+    static let FIRST_DAYS = 7.0
+    /// The agent's text after the user's last message given to the model, at most.
+    static let TEXT_MAX = 4000
+    /// A text that may hold a question or a decision for the user.
+    static let MARKERS = ["?", "decide", "decision", "your call", "which one", "confirm", "решени", "решите", "выбер", "подтверд"]
+
+    static let PROMPT = """
+        Below are an AI agent's last messages to its user, after the user's last message. List the questions and \
+        decisions the agent waits for from the user: only what the user must answer or decide for the work to go on, \
+        not rhetorical questions, not optional offers. Each question self-contained: what is asked and what the user \
+        needs to decide it, in the agent's language, at most 300 characters. priority: 2 — the work waits on it, 1 — \
+        normal, 0 — minor. Reply with JSON only: {"questions": [{"text": "...", "options": ["..."], "priority": 1}]}; \
+        none — {"questions": []}.
+        """
+
+    private var timer: Timer?
+    private var running = false
+
+    func start() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 120) { [weak self] in self?.run() }
+        timer = Timer.scheduledTimer(withTimeInterval: Self.PERIOD_S, repeats: true) { [weak self] _ in self?.run() }
+    }
+
+    /// One look over the changed sessions, in the background; told as one notice when new questions came.
+    func run(done: ((String) -> Void)? = nil) {
+        guard !running else { done?("a look is running"); return }
+        running = true
+        Task.detached(priority: .utility) {
+            let report = await self.look()
+            await MainActor.run {
+                self.running = false
+                done?(report.summary)
+                if report.added > 0 {
+                    Notices.shared.add("\(report.added) new open questions from agent sessions (\(report.sessions.joined(separator: ", "))): open_questions has them.",
+                                       cause: "Open questions gathered from the sessions")
+                }
+            }
+        }
+    }
+
+    struct Report { var looked = 0, added = 0, closed = 0, calls = 0; var sessions: [String] = []; var summary: String {
+        "looked at \(looked) changed sessions, \(calls) model calls, \(added) new questions, \(closed) closed"
+    } }
+
+    private func look() async -> Report {
+        var report = Report()
+        let since = Date().addingTimeInterval(-Self.FIRST_DAYS * 86400)
+        let seen = Dictionary(Database.shared.query("SELECT session, updated FROM question_scan").compactMap { row -> (String, Int64)? in
+            guard let s = row["session"] as? String else { return nil }
+            return (s, row["updated"] as? Int64 ?? 0)
+        }, uniquingKeysWith: { a, _ in a })
+        for session in Executors.quickList() where session.updated > since {
+            let updated = Int64(session.updated.timeIntervalSince1970 * 1000)
+            if let last = seen[session.id], last >= updated { continue }
+            report.looked += 1
+            let (added, closed, called) = await scan(session, updated: updated)
+            report.added += added; report.closed += closed; report.calls += called ? 1 : 0
+            if added > 0 { report.sessions.append(session.title) }
+        }
+        Log.info("questions", "look", ["looked": report.looked, "calls": report.calls, "added": report.added, "closed": report.closed])
+        return report
+    }
+
+    /// One session: its questions closed by the user's newer message, the agent's new lines after it read.
+    private func scan(_ s: AgentSession, updated: Int64) async -> (Int, Int, Bool) {
+        let db = Database.shared
+        let row = db.query("SELECT owner_at, until FROM question_scan WHERE session = ?", [s.id]).first
+        var until = row?["until"] as? Int64 ?? 0
+        var ownerAt = row?["owner_at"] as? Int64 ?? 0
+        defer {
+            db.run("""
+                INSERT INTO question_scan (session, updated, owner_at, until) VALUES (?, ?, ?, ?)
+                ON CONFLICT(session) DO UPDATE SET updated = excluded.updated, owner_at = excluded.owner_at, until = excluded.until
+                """, [s.id, updated, ownerAt, until])
+        }
+        guard let file = Executors.transcript(s) else { return (0, 0, false) }
+        let lines = SessionReader.parse(Executors.tail(file, bytes: 3_000_000), kind: s.kind)
+        let lastOwner = lines.lastIndex { $0.user }
+        let newOwnerAt = lastOwner.map { lines[$0].at } ?? 0
+        // the user wrote: what the session asked before it is settled
+        var closed = 0
+        if newOwnerAt > ownerAt {
+            closed = Int(db.query("SELECT COUNT(*) AS n FROM questions WHERE session = ? AND state = 'open' AND at < ?", [s.id, newOwnerAt])
+                .first?["n"] as? Int64 ?? 0)
+            db.run("UPDATE questions SET state = 'settled', answered_at = ? WHERE session = ? AND state = 'open' AND at < ?",
+                   [Int64(Date().timeIntervalSince1970 * 1000), s.id, newOwnerAt])
+            ownerAt = newOwnerAt
+        }
+        // the agent's lines after the user's last message, not looked at before
+        let after = lines[((lastOwner ?? -1) + 1)...].filter { !$0.user && $0.at > until }
+        guard !after.isEmpty else { return (0, closed, false) }
+        until = after.map(\.at).max() ?? until
+        let project = (s.cwd as NSString).lastPathComponent
+        var added = 0
+        for ask in after where ask.ask {
+            Questions.add(session: s.id, title: s.title, agent: s.kind.rawValue, project: project, priority: 1,
+                          at: ask.at, text: ask.text, options: ask.options)
+            added += 1
+        }
+        if added > 0 { return (added, closed, false) }   // the agent's own question form says what it waits for
+        // the agent sent its questions to Clodex itself (Clodex --ask) after the user's last message: they are here
+        let asked = db.query("SELECT COUNT(*) AS n FROM questions WHERE session = ? AND at >= ?", [s.id, ownerAt]).first?["n"] as? Int64 ?? 0
+        if asked > 0 { return (0, closed, false) }
+        var text = after.filter { !$0.ask }.map(\.text).joined(separator: "\n\n")
+        if text.count > Self.TEXT_MAX { text = "…" + String(text.suffix(Self.TEXT_MAX)) }
+        let folded = text.lowercased()
+        guard Self.MARKERS.contains(where: { folded.contains($0) }) else { return (0, closed, false) }
+        do {
+            let answer = try await Self.ask(text)
+            let json = answer.firstIndex(of: "{").flatMap { i in answer.lastIndex(of: "}").map { String(answer[i...$0]) } } ?? ""
+            let found = (JSON.object(Data(json.utf8))?["questions"] as? [[String: Any]]) ?? []
+            for q in found {
+                guard let t = (q["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { continue }
+                let priority = (q["priority"] as? Int) ?? Int((q["priority"] as? Double) ?? 1)
+                Questions.add(session: s.id, title: s.title, agent: s.kind.rawValue, project: project, priority: min(2, max(0, priority)),
+                              at: after.last?.at, text: String(t.prefix(400)), options: (q["options"] as? [String]) ?? [])
+                added += 1
+            }
+        } catch {
+            Log.warn("questions", "model failed", ["error": "\(error)".prefix(200).description])
+            until = row?["until"] as? Int64 ?? 0   // looked at again next time
+        }
+        return (added, closed, true)
+    }
+
+    /// The quick model: Claude's or the subscription's corrector model, its kept reasoning effort.
+    static func ask(_ text: String) async throws -> String {
+        if Models.usesClaude { return try await ClaudeCli.text(system: PROMPT, user: text, source: "questions", warm: false, timeout: 60) }
+        let base = try await Models.profile(for: .corrector)
+        let effort = UserDefaults.standard.string(forKey: "corrector_effort." + base.model) ?? "low"
+        let profile = AiProfile(provider: base.provider, model: base.model, effort: effort, base: base.base, key: base.key)
+        let response = try await ModelApi.responses(["instructions": PROMPT, "input": [["role": "user", "content": text]]],
+                                                    profile: profile, source: "questions", timeout: 60)
+        return ModelApi.outputText(response)
+    }
+}

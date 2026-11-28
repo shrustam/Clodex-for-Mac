@@ -74,6 +74,8 @@ final class Database {
                 agent TEXT NOT NULL DEFAULT '', project TEXT NOT NULL DEFAULT '', text TEXT NOT NULL, options TEXT NOT NULL DEFAULT '[]',
                 priority INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT 'open', later_until INTEGER NOT NULL DEFAULT 0,
                 answer TEXT, answered_at INTEGER);
+            CREATE TABLE IF NOT EXISTS question_scan (
+                session TEXT PRIMARY KEY, updated INTEGER NOT NULL, owner_at INTEGER NOT NULL DEFAULT 0, until INTEGER NOT NULL DEFAULT 0);
             CREATE TABLE IF NOT EXISTS confirmations (
                 tool TEXT PRIMARY KEY, ids TEXT NOT NULL, asked_at INTEGER NOT NULL);
             """, nil, nil, nil)
