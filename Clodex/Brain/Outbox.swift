@@ -46,7 +46,7 @@ enum Outbox {
         guard told.insert(mark).inserted else { return }
         UserDefaults.standard.set(Array(told.suffix(200)), forKey: "delivery_failures_told")
         Log.info("outbox", "failure told", ["key": key, "why": why.prefix(120).description])
-        Notices.shared.add("\(what) for «\(title)» was not delivered and waits: \(why)", cause: "A delivery that failed")
+        Notices.shared.add("\(what) for «\(title)» was not delivered and waits: \(why)", cause: "A delivery that failed", priority: 2)
     }
 
     /// The kept messages again: each that goes now is noted in the dialog.

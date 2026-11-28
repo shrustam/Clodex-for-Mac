@@ -40,7 +40,8 @@ final class Brain {
         Messages from other sessions come as developer messages: pass them on to the owner in a sentence or two, or \
         act on them when they ask you to. What you answer to a turn without the owner's request is not spoken at once: \
         it waits as a notice, and you ask the owner first whether to tell it (notices); the owner asking what is new — \
-        notices with action tell.
+        notices with action tell. Begin such an answer with its priority: [p2] — the owner has to decide or act soon, \
+        [p1] — a result or a question of normal weight, [p0] — minor.
         Questions the owner's agent sessions asked and wait for: open_questions — one question at a time, the most \
         important first (next), never a list; the owner's decision goes back with answer. read_session gives a session's \
         conversation: for the details of a question or a notice, or what an agent is doing.
@@ -335,7 +336,15 @@ final class Brain {
                     // the question is said; the telling after the mark waits for the owner's yes
                     Conversation.shared.answer(String(text[..<mark.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines))
                     Notices.shared.prepare(String(text[mark.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines))
-                } else if spoken { Conversation.shared.answer(text) } else { Notices.shared.add(text, cause: String(cause.prefix(120))) }
+                } else if spoken { Conversation.shared.answer(text) } else {
+                    // the model's own priority of the notice (owner 28.11.2026: «the model chooses it»)
+                    var body = text, priority = 1
+                    if let r = text.range(of: #"^\s*\[p([012])\]\s*"#, options: .regularExpression) {
+                        priority = Int(text[r].filter(\.isNumber)) ?? 1
+                        body = String(text[r.upperBound...])
+                    }
+                    Notices.shared.add(body, cause: String(cause.prefix(120)), priority: priority)
+                }
             }
             // owner 28.11.2026: Clodex said «as I said» of a notice it had never spoken — the context says it was not
             if !spoken && !text.isEmpty && g == generation {

@@ -49,7 +49,7 @@ final class QuestionScan {
                 done?(report.summary)
                 if report.added > 0 {
                     Notices.shared.add("\(report.added) new open questions from agent sessions (\(report.sessions.joined(separator: ", "))), question ids \(report.ids.map(String.init).joined(separator: ", ")): open_questions has them.",
-                                       cause: "Open questions gathered from the sessions")
+                                       cause: "Open questions gathered from the sessions", priority: 0)
                 }
             }
         }
