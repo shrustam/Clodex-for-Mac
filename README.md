@@ -8,7 +8,7 @@ What works today:
 
 - a floating button over all windows: click — start or stop a conversation, right click — menu, drag — move;
 - live subtitles of what you say, recognized on the Mac by macOS or by a local speech model (GigaAM, Parakeet and
-  others); a stop word at the end of a phrase (one for your system language: «over», «приём», «cambio»… — or press Send) sends it to Clodex;
+  others); a stop word at the end of a phrase (one for your system language: «over», «cambio», «kommen»… — or press Send) sends it to Clodex;
 - talking over Clodex: macOS's echo cancellation lets you interrupt him; his own voice is never taken for yours;
 - Clodex's replies through your Claude or ChatGPT subscription, said by whole sentences; the conversation's context survives a
   restart and is compacted into a summary when it grows long;
@@ -98,7 +98,7 @@ run locally (ad hoc), not notarized: downloaded with `gh` or `curl` it opens dir
    Turning one on without it shows what to allow and opens System Settings → Privacy & Security → Accessibility,
    where you turn Clodex on; then turn the switch on again. Nothing is asked at launch; Start at login is off until
    you switch it on (Settings → General).
-4. **Try it:** click the round button, say something, then the stop word («over» in English, «приём» in Russian). The bubble shows the subtitles; Clodex answers.
+4. **Try it:** click the round button, say something, then the stop word («over» in English; Settings → Speech shows yours). The bubble shows the subtitles; Clodex answers.
 5. **Your agents:** Settings → Executors has «Your tasks» — the Claude or Codex session Clodex gives your tasks to — and «Clodex fixes», which suggests an AI agent session for fixes
    of Clodex itself — first the one that installed it. When something of Clodex does not work, Clodex offers to hand
    the fix to that session; it fixes the code and, asking you, sends a pull request. Any session can be chosen, but Clodex hands it a fix only while it runs Opus or a

@@ -90,8 +90,7 @@ final class Notices {
 
     /// The telling made ready with the question (owner 28.11.2026: «prepare it first, then on my yes speak at once»).
     static let TELL_MARK = "---TELL---"
-    static let YES: Set<String> = ["да", "давай", "расскажи", "рассказывай", "говори", "ага", "угу", "конечно", "ну", "ок", "окей",
-                                   "yes", "yeah", "sure", "ok", "okay", "go", "tell", "please"]
+    static let YES = Words.YES
     private var prepared: (text: String, at: Date)?
     private var askedIds: [Int64] = []
     private var askedAt = Date.distantPast

@@ -34,7 +34,7 @@ final class Cues {
     private var listen: AVAudioPlayer?
 
     /// «listen»: the trigger word alone with nothing to ask (the reference talk.CUES["listen"];
-    /// owner 26.11.2026: «вернём, как было»).
+    /// owner 26.11.2026: brought back in the other assistant apps).
     @discardableResult func listening() -> Double {
         if listen == nil { listen = Self.player("sound_listen") }
         listen?.volume = volume

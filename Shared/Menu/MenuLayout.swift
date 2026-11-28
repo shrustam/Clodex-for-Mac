@@ -2,7 +2,7 @@ import Foundation
 
 /// The menu's bubbles: their settings and their layout around the menu button — one algorithm for the
 /// assistant apps (owner 26.11.2026: every bubble's size can be set and each shown or hidden, in Settings and by the
-/// assistant's change_settings; the bubbles shown are laid out «красиво» by their sizes). Pure: no UIKit, so its cases
+/// assistant's change_settings; the bubbles shown are laid out neatly by their sizes). Pure: no UIKit, so its cases
 /// (tools/menu_layout_cases.json) check both apps alike.
 ///
 /// Settings (the same ids in both apps): menu_button_size (BUTTON_MIN…BUTTON_MAX, the button's diameter),
@@ -49,12 +49,12 @@ enum MenuLayout {
 
     /// The settings change_settings takes, with their labels for read_settings.
     static var SETTINGS: [(id: String, label: String)] {
-        [("menu_button_size", "Кнопка меню: диаметр, pt (\(Int(BUTTON_MIN))–\(Int(BUTTON_MAX)), по умолчанию \(Int(BUTTON)))")] +
-        BUBBLES.map { ("menu_\($0.id)_size", "Пузырёк \(name($0.id)): диаметр, pt (\(Int(SIZE_MIN))–\(Int(SIZE_MAX)), по умолчанию \(Int($0.size)))") } +
-        BUBBLES.filter { $0.id != "settings" }.map { ("menu_\($0.id)_shown", "Пузырёк \(name($0.id)) в меню: 1 показан, 0 скрыт") }
+        [("menu_button_size", "The menu button: diameter, pt (\(Int(BUTTON_MIN))–\(Int(BUTTON_MAX)), \(Int(BUTTON)) by default)")] +
+        BUBBLES.map { ("menu_\($0.id)_size", "The bubble \(name($0.id)): diameter, pt (\(Int(SIZE_MIN))–\(Int(SIZE_MAX)), \(Int($0.size)) by default)") } +
+        BUBBLES.filter { $0.id != "settings" }.map { ("menu_\($0.id)_shown", "The bubble \(name($0.id)) in the menu: 1 shown, 0 hidden") }
     }
     static func name(_ id: String) -> String {
-        ["settings": "«Настройки»", "dialog": "«Переписка»", "recordings": "«Записи»", "mic": "«Микрофон»", "messages": "«Письма» (Messages)", "camera": "«Камера» (виден, пока окно камеры скрыто)"][id] ?? id
+        ["settings": "«Settings»", "dialog": "«Dialog»", "recordings": "«Recordings»", "mic": "«Microphone»", "messages": "«Messages»", "camera": "«Camera» (shown while the camera window is hidden)"][id] ?? id
     }
 
     /// The value in effect of a menu setting (read_settings shows the default when none is kept).
@@ -70,12 +70,12 @@ enum MenuLayout {
         guard id.hasPrefix("menu_") else { return nil }
         let text = "\(value)".trimmingCharacters(in: .whitespaces).lowercased()
         if id.hasSuffix("_shown") {
-            guard ["1", "0", "true", "false"].contains(text) else { throw Tools.Failure(description: "\(id): 1 или 0") }
+            guard ["1", "0", "true", "false"].contains(text) else { throw Tools.Failure(description: "\(id): 1 or 0") }
             return ["1", "true"].contains(text) ? "1" : "0"
         }
         let (low, high) = id == "menu_button_size" ? (BUTTON_MIN, BUTTON_MAX) : (SIZE_MIN, SIZE_MAX)
         guard let v = Double(text.replacingOccurrences(of: ",", with: ".")), v >= low, v <= high else {
-            throw Tools.Failure(description: "\(id): число от \(Int(low)) до \(Int(high))")
+            throw Tools.Failure(description: "\(id): a number from \(Int(low)) to \(Int(high))")
         }
         return v == v.rounded() ? "\(Int(v))" : "\(v)"
     }

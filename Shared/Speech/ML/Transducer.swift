@@ -36,7 +36,7 @@ struct Fbank {
     }
 
     /// [frames][bins] of 16 kHz samples in -1…1, as they are (checked on the Mac 25.11.2026: scaled by 32768, GigaAM
-    /// heard «Какая дата погода?» for «Какая завтра погода в Москве, Клодекс?»; as they are — the phrase exactly).
+    /// heard a garbled, shortened question for a longer one; as they are — the phrase exactly).
     func features(_ samples: [Float]) -> [[Float]] {
         let n = samples.count
         guard n > 0 else { return [] }

@@ -14,7 +14,7 @@ final class QuestionScan {
     /// The agent's text after the user's last message given to the model, at most.
     static let TEXT_MAX = 4000
     /// A text that may hold a question or a decision for the user.
-    static let MARKERS = ["?", "decide", "decision", "your call", "which one", "confirm", "решени", "решите", "выбер", "подтверд"]
+    static let MARKERS = Words.QUESTION_MARKERS
 
     static let PROMPT = """
         Below are an AI agent's last messages to its user, after the user's last message. List the questions and \
