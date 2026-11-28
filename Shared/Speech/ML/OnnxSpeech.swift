@@ -33,7 +33,7 @@ final class OnnxSpeech {
     let name: String
 
     init(_ speech: SpeechModel) throws {
-        model = try Transducer(dir: SpeechStore.dir(speech), names: speech.names)
+        model = try Transducer.shared(dir: SpeechStore.dir(speech), names: speech.names)
         guard let url = Bundle.main.url(forResource: "models", withExtension: nil)?.appendingPathComponent("silero_vad.onnx") else {
             throw OrtNet.Failure(description: "no silero_vad.onnx")
         }
