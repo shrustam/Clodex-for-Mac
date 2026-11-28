@@ -336,7 +336,7 @@ struct AIView: View {
 
     private func apply() {
         Extensions.settingsChanged()
-        Brain.shared.prewarmClaude()
+        Brain.shared.providerChanged()
     }
 
     /// The subscription that answers: the chosen one when signed in, else the other (Models.answering); read here so

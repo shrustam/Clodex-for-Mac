@@ -247,7 +247,6 @@ final class Brain {
         Inbox.shared.start { [weak self] from, text in
             self?.ask(["role": "developer", "content": "A message from the session «\(from)»:\n\(text)"])
         }
-        prewarmClaude()
     }
 
     /// A user or developer message: a turn now, or after the running one.
@@ -358,18 +357,13 @@ final class Brain {
         return (tools, tools.compactMap { $0["name"] as? String }, instructions() + ClaudeCli.protocolText(tools))
     }
 
-    /// The conversation's and the corrector's Claude processes started ahead of the first request (the CLI takes a
-    /// second or two to start); a sign-in to Claude or «Use» starts them too.
-    func prewarmClaude() {
+    /// The subscription changed (a sign-in or out, «Use»): Claude's processes stop unless Claude answers. They start
+    /// lazily, at the first request that needs them (owner 28.11.2026: not ahead, at launch or at a sign-in).
+    func providerChanged() {
         Task.detached(priority: .utility) {
-            guard Models.usesClaude else {
-                await ClaudeDialog.shared.stop()
-                await ClaudeSpare.shared.stop()
-                return
-            }
-            let (_, names, system) = await Self.claudeSetup()
-            await ClaudeDialog.shared.prewarm(system: system, schema: ClaudeCli.turnSchema(names))
-            await ClaudeSpare.shared.prewarm(system: Corrector.prompt)
+            guard !Models.usesClaude else { return }
+            await ClaudeDialog.shared.stop()
+            await ClaudeSpare.shared.stop()
         }
     }
 
