@@ -33,7 +33,8 @@ final class Busy {
         if talk.state == .thinking { return "thinking over a request" }
         if !talk.partial.isEmpty { return "hearing a phrase" }
         if talk.correcting { return "correcting" }
-        if Dictation.shared.recording { return "dictating" }
+        // an open dictation is not busy (owner 28.11.2026: a restart brings it back); only a phrase being heard is
+        if Dictation.shared.recording && Date().timeIntervalSince(Dictation.shared.heardAt) < 1.5 { return "hearing a dictated phrase" }
         if !KeyboardSwitch.shared.busyText.isEmpty { return "fixing text" }
         return nil
     }
