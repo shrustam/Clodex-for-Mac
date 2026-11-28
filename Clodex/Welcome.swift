@@ -49,6 +49,11 @@ struct WelcomeView: View {
     @EnvironmentObject var claude: ClaudeSignIn
     let close: () -> Void
 
+    private var talked: Bool { !Conversation.shared.history.isEmpty || Conversation.shared.active }
+    private var dictationOrKeys: Bool {
+        Dictation.shared.replaceSystem || settings.doubleShift || settings.tripleShift || settings.fnSwitch
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 14) {
@@ -65,15 +70,16 @@ struct WelcomeView: View {
                 UserDefaults.standard.set("AI", forKey: "settings_tab")
                 Delegate.showMain()
             }
-            step(2, done: false, title: "Talk: click the round button in the corner of the screen",
+            // done once there is a conversation; dictation or a keyboard gesture on (owner 28.11.2026: both stayed open)
+            step(2, done: talked, title: "Talk: click the round button in the corner of the screen",
                  text: "Say what you need and end with «\(StopWords.first)», or type it in the bubble by the button. Right-click the button for the menu; drag it anywhere. macOS asks for the microphone the first time.",
-                 button: "Start talking") {
+                 button: talked ? nil : "Start talking") {
                 if !Conversation.shared.active { Conversation.shared.toggle() }
                 close()
             }
-            step(3, done: false, title: "Optional: dictation and the keyboard",
+            step(3, done: dictationOrKeys, title: "Optional: dictation and the keyboard",
                  text: "Dictate into any app with your dictation key, switch the layout of mistyped text and fix it with Shift: Settings → Speech and Keyboard. They need macOS's Accessibility access, asked when you turn them on.",
-                 button: "Open Settings") {
+                 button: dictationOrKeys ? nil : "Open Settings") {
                 UserDefaults.standard.set("Speech", forKey: "settings_tab")
                 Delegate.showMain()
             }
