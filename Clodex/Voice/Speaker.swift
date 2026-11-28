@@ -22,6 +22,21 @@ final class Speaker: ObservableObject {
     private var playing: [Int] = []   // the piece of each scheduled buffer, in order
 
     /// The text in subtitle pieces said one after another: its sentences.
+    /// What the voice says of a piece (owner 28.11.2026: macOS's voice said «backslash» for every «): quotes,
+    /// markdown and other signs left out, an apostrophe inside a word and the dashes kept; the bubble still shows them.
+    static func speakable(_ text: String) -> String {
+        var s = text
+        // an apostrophe between letters stays (don't, д'Артаньян); any other quote goes
+        s = s.replacingOccurrences(of: #"(?<!\p{L})['’‘]|['’‘](?!\p{L})"#, with: "", options: .regularExpression)
+        s = s.replacingOccurrences(of: #"[«»"“”„‟‹›`*_#~|\\^{}\[\]<>]"#, with: "", options: .regularExpression)
+        s = s.replacingOccurrences(of: "/", with: " ")
+        // Settings → AI is said «Settings, AI»; key signs are not said
+        s = s.replacingOccurrences(of: #"\s*[→⇒›]\s*"#, with: ", ", options: .regularExpression)
+        s = s.replacingOccurrences(of: #"[←↑↓⇧↩⌘⌥⌃•●▪︎✓✔︎]"#, with: "", options: .regularExpression)
+        s = s.replacingOccurrences(of: #"[ \t]{2,}"#, with: " ", options: .regularExpression)
+        return s.trimmingCharacters(in: .whitespaces)
+    }
+
     static func fragments(_ text: String) -> [String] {
         let ns = text as NSString
         var sentences: [String] = []
@@ -311,7 +326,7 @@ final class Speaker: ObservableObject {
                 var first = true
                 // piece by piece, so the bubble shows the one being said
                 for (i, part) in parts.enumerated() where generation == g {
-                    _ = voice.synthesize(part, first: i == 0, alive: { [weak self] in self?.generation == g }) { buffer in
+                    _ = voice.synthesize(Self.speakable(part), first: i == 0, alive: { [weak self] in self?.generation == g }) { buffer in
                         let late = first
                         first = false
                         DispatchQueue.main.async {
@@ -433,7 +448,7 @@ final class SystemVoice: NSObject, AVSpeechSynthesizerDelegate {
         self.started = started
         let chosen = Settings.shared.systemVoice
         let voice = (chosen.isEmpty ? nil : AVSpeechSynthesisVoice(identifier: chosen)) ?? AVSpeechSynthesisVoice(language: language)
-        said = pieces.map { let u = AVSpeechUtterance(string: $0); u.voice = voice; u.rate = Self.rate; return u }
+        said = pieces.map { let u = AVSpeechUtterance(string: Speaker.speakable($0)); u.voice = voice; u.rate = Self.rate; return u }
         said.forEach(synth.speak)
         Log.info("voice", "macOS voice", ["chars": pieces.reduce(0) { $0 + $1.count }, "pieces": pieces.count, "voice": voice?.identifier ?? "default"])
     }
@@ -451,7 +466,7 @@ final class SystemVoice: NSObject, AVSpeechSynthesizerDelegate {
     /// The text as audio buffers (to be played by Speaker's engine); nil after the last one.
     func render(_ text: String, language: String, buffer: @escaping (AVAudioPCMBuffer?) -> Void) {
         done = nil
-        let utterance = AVSpeechUtterance(string: text)
+        let utterance = AVSpeechUtterance(string: Speaker.speakable(text))
         let chosen = Settings.shared.systemVoice
         utterance.voice = (chosen.isEmpty ? nil : AVSpeechSynthesisVoice(identifier: chosen)) ?? AVSpeechSynthesisVoice(language: language)
         utterance.rate = Self.rate
