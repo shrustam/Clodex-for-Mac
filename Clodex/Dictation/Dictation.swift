@@ -34,6 +34,8 @@ final class Dictation: ObservableObject {
         didSet { UserDefaults.standard.set(colorPointer, forKey: "dictation_color_pointer"); if recording { colorPointer ? PointerColors.dictating() : PointerColors.giveBack() } }
     }
     @Published private(set) var recording = false
+    /// When the dictation last heard speech (a partial result): Busy holds a restart for a phrase being said.
+    private(set) var heardAt = Date.distantPast
     @Published private(set) var loaded = false
     @Published private(set) var loading = false
     @Published private(set) var keyCaught = false
@@ -179,7 +181,7 @@ final class Dictation: ObservableObject {
         if usesSystem, let recognizer = Conversation.systemRecognizer {
             let listener = SystemSpeech(recognizer)
             listener.muteUntil = quiet
-            listener.onPartial = { [weak self] text in if self?.recording == true { DictationSubtitle.show(text) } }
+            listener.onPartial = { [weak self] text in if self?.recording == true { self?.heardAt = Date(); DictationSubtitle.show(text) } }
             listener.onPhrase = { [weak self] text in DictationSubtitle.hide(); self?.pasted(text, audio: 0, end: Date().timeIntervalSince1970) }
             listener.begin()
             system = listener
@@ -244,7 +246,7 @@ final class Dictation: ObservableObject {
                 // the phrase being said, by the pointer, as macOS's dictation shows it (owner 28.11.2026); the final
                 // phrase is pasted as before
                 s.partialEvery = 0.3   // owner 28.11.2026: the words as they come, not once a second
-                s.onPartial = { [weak self] text in DispatchQueue.main.async { if self?.recording == true { DictationSubtitle.show(text) } } }
+                s.onPartial = { [weak self] text in DispatchQueue.main.async { if self?.recording == true { self?.heardAt = Date(); DictationSubtitle.show(text) } } }
                 speech = s
                 speechId = model.id
                 s.feed(waiting)

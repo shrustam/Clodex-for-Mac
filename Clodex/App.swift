@@ -36,61 +36,71 @@ enum Entry {
 struct ClodexApp: App {
     @NSApplicationDelegateAdaptor(Delegate.self) var delegate
 
+    // the menu bar icon and the settings window are AppKit's (StatusIcon, MainWindow): SwiftUI's MenuBarExtra cannot
+    // tell a click from a right click (owner 28.11.2026), and its Window opens only from a SwiftUI view
     var body: some Scene {
-        MenuBarExtra {
-            MenuView().environmentObject(Settings.shared)
-        } label: {
-            MenuLabel()
-        }
-        .menuBarExtraStyle(.window)
-        Window("Clodex", id: "main") {
-            MainView().environmentObject(Settings.shared)
-                .environmentObject(ClaudeSignIn.shared).frame(minWidth: 560, minHeight: 620)
-        }
-        .defaultLaunchBehavior(.suppressed)
+        SwiftUI.Settings { EmptyView() }
     }
 }
 
-/// The menu bar icon's clicks (owner 28.11.2026): a click opens the settings window, a right click the menu. SwiftUI's
-/// MenuBarExtra opens its menu on any left press of its status item (a window of class NSStatusBarWindow); a local
-/// monitor takes that press for the window and turns a right press into the left one the menu answers.
-enum StatusClicks {
-    private static var monitor: Any?
+/// The menu bar icon (the owner's icon, 26.11.2026; it stays while dictating — owner 28.11.2026: no microphone of
+/// Clodex's own there, the colored pointer shows the dictation). A click opens the settings window, a right click (or
+/// a Control-click) the menu (owner 28.11.2026), shown in a popover under the icon.
+final class StatusIcon: NSObject {
+    static let shared = StatusIcon()
+    private var item: NSStatusItem?
+    private var popover: NSPopover?
 
-    static func install() {
-        guard monitor == nil else { return }
-        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { event in
-            guard let window = event.window, String(describing: type(of: window)).contains("StatusBarWindow") else { return event }
-            if event.type == .leftMouseDown && !event.modifierFlags.contains(.control) {
-                Delegate.showMain()
-                return nil
-            }
-            // a right click (or a Control-click): the menu
-            return NSEvent.mouseEvent(with: .leftMouseDown, location: event.locationInWindow, modifierFlags: [],
-                                      timestamp: event.timestamp, windowNumber: event.windowNumber, context: nil,
-                                      eventNumber: event.eventNumber, clickCount: 1, pressure: 1) ?? event
+    func install() {
+        guard item == nil else { return }
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item.button?.image = NSImage(named: "MenuIcon")
+        item.button?.toolTip = "Clodex: click for settings, right-click for the menu"
+        item.button?.target = self
+        item.button?.action = #selector(clicked(_:))
+        item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        self.item = item
+        AppLog.write("menu bar icon shown")
+    }
+
+    @objc private func clicked(_ sender: NSStatusBarButton) {
+        let event = NSApp.currentEvent
+        if event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true {
+            showMenu(from: sender)
+        } else {
+            popover?.performClose(nil)
+            Delegate.showMain()
         }
+    }
+
+    private func showMenu(from button: NSStatusBarButton) {
+        if let popover, popover.isShown { popover.performClose(nil); return }
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.contentViewController = NSHostingController(rootView: MenuView(close: { [weak self] in self?.popover?.performClose(nil) })
+            .environmentObject(Settings.shared))
+        self.popover = popover
+        NSApp.activate()
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
     }
 }
 
-/// The menu bar picture (the owner's icon, 26.11.2026; it stays while dictating — owner 28.11.2026: no microphone of
-/// Clodex's own there, the colored pointer shows the dictation). This view lives as
-/// long as the app, so it also opens the window on launch and when the app is opened again (owner: open the window when the
-/// app is started).
-struct MenuLabel: View {
-    @Environment(\.openWindow) private var openWindow
-
-    var body: some View {
-        Image("MenuIcon")
-            .onAppear {
-                Delegate.openMain = { openWindow(id: "main"); NSApp.activate() }
-                AppLog.write("menu bar label appeared")
-            }
+/// The settings window, an AppKit window around MainView (it was SwiftUI's Window scene «main»; the id stays).
+enum MainWindow {
+    static func make() -> NSWindow {
+        let host = NSHostingController(rootView: MainView().environmentObject(Settings.shared)
+            .environmentObject(ClaudeSignIn.shared).frame(minWidth: 560, minHeight: 620))
+        let window = NSWindow(contentViewController: host)
+        window.title = "Clodex"
+        window.identifier = NSUserInterfaceItemIdentifier("main")
+        window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+        window.isReleasedWhenClosed = false
+        window.setFrameAutosaveName("ClodexSettings")
+        return window
     }
 }
 
 final class Delegate: NSObject, NSApplicationDelegate {
-    static var openMain: (() -> Void)?
     /// A launch shows only the floating button (owner 27.11.2026: «only the menu button, not the settings window»);
     /// the window opens from the menu, or when the running app is opened again.
     static var openOnLaunch = false
@@ -112,7 +122,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
         PointerColors.giveBack()   // the user's pointer colors, if a crash left Clodex's on
         Crashes.reportPrevious()
         Executors.suggestOnce()   // «Clodex fixes»: the session that installed Clodex, on a new install
-        StatusClicks.install()
+        StatusIcon.shared.install()
         FloatingUI.watchCopy()   // ⌘C/⌘A in the settings and the bubbles: the app has no Edit menu
         // a conversation that was on before a restart (a build, an update) comes back by itself
         let window = UserDefaults.standard.double(forKey: "resume_window")
@@ -138,7 +148,6 @@ final class Delegate: NSObject, NSApplicationDelegate {
         Dictation.shared.apply()
         AppLog.write("launched, open window: \(Self.openOnLaunch)")
         if Self.openOnLaunch {
-            // the menu bar label may appear later than this; open the window ourselves when it has not appeared
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { Self.showMain() }
         }
     }
@@ -151,11 +160,11 @@ final class Delegate: NSObject, NSApplicationDelegate {
         window.setFrameAutosaveName("ClodexSettings")
     }
 
-    /// The existing window to the front, or a new one through SwiftUI's openWindow.
+    /// The settings window to the front, made first when there is none yet (MainWindow).
     static func showMain() {
         NSApp.activate()
-        if let window = NSApp.windows.first(where: { $0.identifier?.rawValue == "main" }) {
-            // a menu bar app's window may stay on another desktop (Space), and a full-screen app's Space takes only
+        let window = NSApp.windows.first(where: { $0.identifier?.rawValue == "main" }) ?? MainWindow.make()
+        do {   // a menu bar app's window may stay on another desktop (Space), and a full-screen app's Space takes only
             // auxiliary windows: bring it to the one in front
             // (a window already shown on another Space moves only after it leaves the screen and comes again)
             window.orderOut(nil)
@@ -166,11 +175,6 @@ final class Delegate: NSObject, NSApplicationDelegate {
             window.makeKeyAndOrderFront(nil)
             window.orderFrontRegardless()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { window.level = .normal }
-        } else {
-            openMain?()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                if let window = NSApp.windows.first(where: { $0.identifier?.rawValue == "main" }) { keepFrame(window) }
-            }
         }
         AppLog.write("show window: " + NSApp.windows.map { "\($0.identifier?.rawValue ?? "-") visible=\($0.isVisible)" }
             .joined(separator: ", "))
@@ -191,7 +195,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
 
 struct MenuView: View {
     @EnvironmentObject var settings: Settings
-    @Environment(\.openWindow) private var openWindow
+    var close: () -> Void = {}
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -206,7 +210,7 @@ struct MenuView: View {
             Divider()
             if !settings.floatingButton { Button("Show the floating button") { settings.floatingButton = true } }
             HStack {
-                Button("Open Clodex…") { openWindow(id: "main"); NSApp.activate() }
+                Button("Open Clodex…") { close(); Delegate.showMain() }
                 Spacer()
                 Button("Quit") { NSApp.terminate(nil) }
             }
