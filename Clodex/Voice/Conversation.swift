@@ -68,12 +68,14 @@ final class Conversation: ObservableObject {
         speakingWatch = Speaker.shared.$speaking.dropFirst().removeDuplicates().sink { [weak self] on in
             guard let self else { return }
             let now = Date().timeIntervalSince1970
-            // with the echo cancelled the microphone stays open: the user may talk over Clodex
-            let cancelled = Speaker.shared.listening && Speaker.shared.echoCancelled
+            // owner 28.11.2026: the echo cancelling still let his own voice through, so the microphone is not heard
+            // while he speaks, echo cancelled or not; a click on the button stops his speech (hush); the cancelling is
+            // to be taken up later. TALK_OVER brings back talking over him.
+            let open = Self.TALK_OVER && Speaker.shared.listening && Speaker.shared.echoCancelled
             self.work.async {
-                if on && !cancelled { self.muteUntil = .infinity }
+                if on && !open { self.muteUntil = .infinity }
                 else if on { return }
-                else { self.muteUntil = self.muteUntil == .infinity ? now + 0.3 : max(self.muteUntil, now + 0.3) }
+                else { self.muteUntil = self.muteUntil == .infinity ? now + Self.TAIL_S : max(self.muteUntil, now + Self.TAIL_S) }
             }
         }
     }
@@ -436,13 +438,26 @@ final class Conversation: ObservableObject {
         reply = text
         state = .speaking
         // without echo cancellation the microphone's speech is not taken while Clodex speaks: he must not hear himself
-        if !(Speaker.shared.listening && Speaker.shared.echoCancelled) { work.async { self.muteUntil = .infinity } }
+        if !(Self.TALK_OVER && Speaker.shared.listening && Speaker.shared.echoCancelled) { work.async { self.muteUntil = .infinity } }
         Speaker.shared.speak(text) { [weak self] in
             guard let self else { return }
-            self.work.async { self.muteUntil = Date().timeIntervalSince1970 + 0.3 }
+            self.work.async { self.muteUntil = Date().timeIntervalSince1970 + Self.TAIL_S }
             self.spokeAt = Date()
             if self.state == .speaking && self.reply == text { self.state = .listening }
         }
+    }
+
+    /// Talking over Clodex by voice: off while the echo cancelling lets his voice through (owner 28.11.2026).
+    static let TALK_OVER = false
+    /// The microphone stays deaf this long after he stops: the room's echo of his last words.
+    static let TAIL_S = 0.6
+
+    /// A click on the button while he speaks: his speech stops, the conversation goes on (owner 28.11.2026).
+    func hush() {
+        guard active, state == .speaking || Speaker.shared.speaking else { return }
+        Speaker.shared.stop()
+        if state == .speaking { state = .listening }
+        Log.info("conversation", "hushed by the button")
     }
 
     /// The menu's «New conversation»: the history and the brain's context go (the draft stays).

@@ -108,6 +108,11 @@ final class FloatingUI {
                 Log.info("conversation", "dictation to dialog by the button", ["was_on": was])
                 return
             }
+            // owner 28.11.2026: with talking over him off, a click while he speaks only stops his speech
+            if !Conversation.TALK_OVER, Conversation.shared.active, Conversation.shared.state == .speaking || Speaker.shared.speaking {
+                Conversation.shared.hush()
+                return
+            }
             Conversation.shared.toggle()
             // owner 27.11.2026: the end of a conversation hides the bubble at once (the pointer is still on the button)
             if let self, was, !Conversation.shared.active { self.hideAfterStop() }
