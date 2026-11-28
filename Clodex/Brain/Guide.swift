@@ -39,7 +39,8 @@ enum Guide {
         corrector fix the selection or the line before the cursor — handy right after dictating — with a spinning \
         Clodex icon by the cursor; a Fn tap (off by default) switches the layout.
         - Executors: «Your tasks» (the session that takes the owner's tasks), «Clodex fixes» (the one that fixes Clodex), \
-        the project executors, and «Tell Claude and Codex sessions about them».
+        the project executors, and «Tell Claude and Codex sessions about them». The first task for a folder no executor \
+        leads: Clodex offers to make the session most active there its executor, or to start a new Codex session there.
         - Permissions: every macOS permission Clodex uses, its state and what it is for — the microphone (talking and \
         dictating), Speech Recognition (macOS's own recognizer), Accessibility (🎤, pasting, the Shift and Fn gestures), \
         Personal Voice (speaking in the owner's own voice), Start at login; each asked only when first needed.
@@ -60,6 +61,8 @@ enum Guide {
         Codex alike), so the owner can work with Clodex alone. On the owner's request Clodex also gathers the questions from \
         the sessions active in the last days the owner names, 3 by default (the agent's messages after the owner's last one); \
         the owner's new message in a session closes its questions. For a question's or a notice's details Clodex reads that \
-        session's conversation (only the executors' sessions and those a question or notice came from).
+        session's conversation (only the executors' sessions and those a question or notice came from). Before gathering \
+        Clodex can estimate how many sessions it would read and how long it takes. An answer a scheduled task's chat \
+        cannot take can go, on the owner's yes, to the executor of that chat's folder.
         """
 }

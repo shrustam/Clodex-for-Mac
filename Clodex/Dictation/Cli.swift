@@ -27,6 +27,9 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --questions-scan [days]   one look over the changed sessions for open questions (3 days)
 ///   Clodex.app/Contents/MacOS/Clodex --read-session <executor|session id> [words]   what read_session gives the model
 ///   Clodex.app/Contents/MacOS/Clodex --notices-test     the notices' queue: kept, waiting, told
+///   Clodex.app/Contents/MacOS/Clodex --first-dialog-test [folder …]   the first dialog's steps on a test key, the
+///       questions' estimate, the executor that would be offered for each folder, the routes of undelivered answers
+///       (read only: nothing is saved, sent or started)
 ///   Clodex.app/Contents/MacOS/Clodex --keyboard-test     the double/triple Shift's gesture rules and layout mirror
 /// --transcribe prints the phrases Silero VAD + the model hear in the file (OnnxSpeech, as the dictation), the load and recognition
 /// times and the memory; --whole also the model on the whole file at once.
@@ -240,6 +243,7 @@ enum Cli {
             say(failed.isEmpty ? "notices: all checks passed" + (before.isEmpty ? "" : " (tell skipped: \(before.count) real waiting)") : "notices: \(failed.count) failed")
             exit(failed.isEmpty ? 0 : 1)
         }
+        if let i = args.firstIndex(of: "--first-dialog-test") { exit(firstDialogTest(Array(args[(i + 1)...]))) }
         if args.contains("--gate-test") {   // tasks to agents only by the owner's will (TaskGate)
             let failed = TaskGate.selfTest()
             failed.forEach { say("FAIL \($0)") }
@@ -300,6 +304,78 @@ enum Cli {
         }
         if let path = value("--transcribe") { exit(transcribe(path, model: value("--model"), whole: args.contains("--whole"))) }
         return false
+    }
+
+    /// The first dialog's checks (--first-dialog-test): its steps on a key of its own (removed after), then, on the real
+    /// sessions and database without changing them, the estimate, the executor offers and the routes.
+    private static func firstDialogTest(_ folders: [String]) -> Int32 {
+        var failed: [String] = []
+        let d = FirstDialog(key: "first_dialog_test")
+        d.forget()
+        d.launch(answeredBefore: { true })
+        if !d.done { failed.append("an install whose model answered before was not marked done") }
+        d.forget()
+        d.launch(answeredBefore: { false })
+        d.launch(answeredBefore: { true })
+        if d.step != 0 { failed.append("marked done at a later launch") }
+        let done = DispatchSemaphore(value: 0)
+        Task.detached {
+            if await d.message(signedIn: false) != nil { failed.append("began without a subscription") }
+            let first = await d.message(signedIn: true)
+            if first?.step != 0 || first?.text != FirstDialog.FIRST { failed.append("the first step was not the first") }
+            if await d.message(signedIn: true)?.step != 0 { failed.append("a step not answered (a failed turn) was skipped") }
+            d.said(0)
+            let second = await d.message(signedIn: true)
+            if second?.step != 1 { failed.append("the second step did not follow") }
+            say("step 1: \(first?.text ?? "")\nstep 2: \(second?.text ?? "")")
+            d.said(1)
+            let after = await d.message(signedIn: true)
+            if !d.done || after != nil { failed.append("not done after the last step") }
+            d.forget()
+            d.said(0)
+            UserDefaults.standard.set(Date().timeIntervalSince1970 - FirstDialog.ANSWER_S - 1, forKey: d.key + ".at")
+            let late = await d.message(signedIn: true)
+            if late != nil || !d.done { failed.append("an unanswered step did not end it") }
+            d.forget()
+            done.signal()
+        }
+        while done.wait(timeout: .now() + 0.1) == .timedOut { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+        let mark = FirstDialog.shared
+        say("this Mac: first dialog step \(mark.step) of \(FirstDialog.STEPS)\(mark.done ? " (done)" : ""), the model answered before: \(FirstDialog.answeredBefore)")
+        for days in [QuestionScan.DAYS, 7] {
+            let t = Date()
+            say("estimate: " + QuestionScan.shared.estimate(days: days).text + " (made in \(Int(Date().timeIntervalSince(t) * 1000)) ms)")
+        }
+        let list = ExecutorMap.load()
+        var asked = folders
+        if asked.isEmpty {   // the folders the newest sessions work in
+            for s in Executors.quickList() where !s.cwd.isEmpty {
+                let root = ExecutorProposal.root(s.cwd)
+                if !asked.contains(root) { asked.append(root) }
+                if asked.count == 6 { break }
+            }
+        }
+        for folder in asked {
+            let resolved = ExecutorProposal.folder(folder).map(ExecutorMap.tilde) ?? "not a project folder"
+            let owner = ExecutorProposal.folder(folder).flatMap { ExecutorMap.owner(of: $0, in: list.filter { !$0.session.isEmpty }) }
+            let best = ExecutorProposal.folder(folder).flatMap { ExecutorProposal.busiest(in: $0) }
+            let decision: String
+            switch ExecutorProposal.decide(folder: folder, choice: "", list: list, dry: true) {
+            case .ask(let text): decision = "offer: " + text
+            default: decision = "no offer"
+            }
+            say("folder \(ExecutorMap.tilde(folder)) → \(resolved); executor now: \(owner?.title ?? "none"); busiest: "
+                + (best.map { "\($0.session.title) (\($0.session.kind.rawValue), \($0.lines) lines in \(Int(ExecutorProposal.ACTIVE_DAYS)) days)" } ?? "none")
+                + "\n  " + decision)
+        }
+        if ExecutorProposal.pending != nil { failed.append("a dry offer was kept") }
+        for row in Database.shared.query("SELECT id, title FROM questions WHERE state = 'undelivered'") {
+            guard let id = row["id"] as? Int64 else { continue }
+            say("undelivered answer \(id) (\(row["title"] ?? "")) → " + (Questions.routeTarget(id).map { "route to \($0.executor.title)" } ?? "no route"))
+        }
+        failed.forEach { say("FAIL \($0)") }
+        say(failed.isEmpty ? "first dialog: all checks passed" : "first dialog: \(failed.count) failed")
+        return failed.isEmpty ? 0 : 1
     }
 
     private static func say(_ text: String) { FileHandle.standardOutput.write(Data((text + "\n").utf8)) }

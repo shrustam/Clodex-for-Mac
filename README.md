@@ -99,6 +99,9 @@ run locally (ad hoc), not notarized: downloaded with `gh` or `curl` it opens dir
    where you turn Clodex on; then turn the switch on again. Nothing is asked at launch; Start at login is off until
    you switch it on (Settings → General). Settings → Permissions shows every permission, its state and what it is for.
 4. **Try it:** click the round button, say something, then the stop word («over» in English; Settings → Speech shows yours). The bubble shows the subtitles; Clodex answers.
+   Once, at this first answer through your subscription, Clodex says in a line what it can do and offers to gather
+   the questions your Claude and Codex sessions wait on, with an estimate first (how many sessions, how many need the
+   model, how long — read on this Mac, no model); it gathers only after your «yes», in the background.
 5. **Your agents:** Settings → Executors has «Your tasks» — the Claude or Codex session Clodex gives your tasks to — and «Clodex fixes», which suggests an AI agent session for fixes
    of Clodex itself — first the one that installed it. When something of Clodex does not work, Clodex offers to hand
    the fix to that session; it fixes the code and, asking you, sends a pull request. Any session can be chosen, but Clodex hands it a fix only while it runs Opus or a
@@ -106,7 +109,9 @@ run locally (ad hoc), not notarized: downloaded with `gh` or `curl` it opens dir
    task while it is open (Clodex writes into it, as you would; not in Bypass permissions); a Codex thread is
    continued with `codex exec resume`.
 6. **Executors:** Settings → Executors lists agent sessions (a Claude Desktop chat or a Codex thread) with the folders
-   each leads. Only when you switch on «Tell Claude and Codex sessions about them» there (and the list is not empty),
+   each leads. At the first task for a folder no executor leads, Clodex offers to make the session most active there
+   its executor, or to start a new Codex session there for it (Claude Desktop cannot start a chat for another app);
+   only with your yes. Only when you switch on «Tell Claude and Codex sessions about them» there (and the list is not empty),
    Clodex adds a SessionStart hook to `~/.claude/settings.json` and
    `~/.codex/hooks.json` (`Clodex --session-start-hook claude|codex`, other hooks are left as they are): every new,
    resumed, cleared or compacted session gets the list, the rule «a folder belongs to the executor with the longest

@@ -97,7 +97,20 @@ enum Executors {
     }
 
     /// One session by its id, without reading the transcripts (fast: the executors' hand-over).
-    static func find(_ id: String) -> AgentSession? { (claude(scan: false) + codex(scan: false)).first { $0.id == id } }
+    static func find(_ id: String) -> AgentSession? {
+        (claude(scan: false) + codex(scan: false)).first { $0.id == id } ?? codexThread(id)
+    }
+
+    /// A Codex thread Clodex started itself (`codex exec`, a new executor): Codex's session index does not list those,
+    /// so it is found by its rollout file; its title is its executor's.
+    static func codexThread(_ id: String) -> AgentSession? {
+        guard id.range(of: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", options: .regularExpression) != nil,
+              let file = rollouts([id])[id] else { return nil }
+        let (cwd, model) = head(file)
+        let title = ExecutorMap.load().first { $0.session == id }?.title ?? "Codex thread"
+        let updated = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+        return AgentSession(kind: .codex, id: id, cli: id, title: title, cwd: cwd, model: model, updated: updated, open: true, installedClodex: false)
+    }
 
     /// The sessions without reading the transcripts, the newest first (the Executors tab's choice); kept 30 s, so
     /// switching tabs does not read them again.
@@ -201,19 +214,25 @@ enum Executors {
         let files = rollouts(Set(latest.keys))
         return latest.compactMap { id, value in
             guard let file = files[id] else { return nil }
-            // the start only: a rollout can be tens of MB (28.11.2026: reading them whole slowed the settings)
-            let handle = try? FileHandle(forReadingFrom: file)
-            let head = String(decoding: (try? handle?.read(upToCount: 300_000)) ?? Data(), as: UTF8.self)
-            try? handle?.close()
-            var cwd = "", model = ""
-            for line in head.split(separator: "\n") {
-                guard let row = JSON.object(Data(line.utf8)), let payload = row["payload"] as? [String: Any] else { continue }
-                if cwd.isEmpty, let c = payload["cwd"] as? String { cwd = c }
-                if row["type"] as? String == "turn_context", let m = payload["model"] as? String { model = m }
-            }
+            let (cwd, model) = head(file)
             return AgentSession(kind: .codex, id: id, cli: id, title: value.0, cwd: cwd, model: model, updated: value.1,
                                 open: true, installedClodex: scan && tail(file).contains(REPO))
         }
+    }
+
+    /// A rollout's folder and model, from its start only: a rollout can be tens of MB (28.11.2026: reading them whole
+    /// slowed the settings).
+    private static func head(_ file: URL) -> (cwd: String, model: String) {
+        let handle = try? FileHandle(forReadingFrom: file)
+        let head = String(decoding: (try? handle?.read(upToCount: 300_000)) ?? Data(), as: UTF8.self)
+        try? handle?.close()
+        var cwd = "", model = ""
+        for line in head.split(separator: "\n") {
+            guard let row = JSON.object(Data(line.utf8)), let payload = row["payload"] as? [String: Any] else { continue }
+            if cwd.isEmpty, let c = payload["cwd"] as? String { cwd = c }
+            if row["type"] as? String == "turn_context", let m = payload["model"] as? String { model = m }
+        }
+        return (cwd, model)
     }
 
     /// The rollout files of these threads (sessions/YYYY/MM/DD/rollout-…-<id>.jsonl).

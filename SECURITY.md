@@ -61,7 +61,14 @@ Dragging Clodex to the Trash signs it out and removes its login item and its hoo
 - **Gathering your agent sessions' open questions:** only when you ask, Clodex looks at the Claude and Codex sessions
   active in the last days (3 unless you name more) and changed since its last look; of each, only the agent's messages after your last one, text only, keys and tokens
   cut out, at most 4 KB, go to your AI subscription's quick model to find what the agent waits for from you. The
-  questions are kept on this Mac; your next message in a session closes its questions.
+  questions are kept on this Mac; your next message in a session closes its questions. Before it, Clodex can estimate
+  the gathering (at the first answer through your subscription it offers one, once): it reads those sessions'
+  transcripts on this Mac only, sends nothing anywhere, and gathers only after your yes. An answer a scheduled task's
+  chat cannot take goes to the executor of that chat's folder only after your yes to that.
+- **Executors for new folders:** at the first task for a folder no executor leads, Clodex reads which of your sessions
+  worked there most lately (their transcripts, on this Mac, no model) and offers that session, or a new Codex session
+  started in that folder (Codex's `workspace-write` sandbox, as Codex jobs); it changes `executors.json` or starts
+  Codex only after your yes in a later request, checked in code.
 - **Reading an agent session** (to explain a question or a notice, or to say what an agent is doing): only the
   executors' sessions and those a question or a notice came from; only your messages and the agent's answers — no
   commands, their output or files — with anything like a key, a token or a password cut out, at most 6 KB at a time.
