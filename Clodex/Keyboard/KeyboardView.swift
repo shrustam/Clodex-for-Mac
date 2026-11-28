@@ -16,12 +16,16 @@ struct KeyboardView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             LitSection("Fn") {
-                Toggle("Switch the layout with a Fn tap", isOn: gated($settings.fnSwitch, "Switching the layout with Fn"))
+                Toggle("Switch the layout with a Fn tap", isOn: gated($settings.fnSwitch, "Switching the layout with Fn", fn: true))
                 Text("Fast layout switching: tap Fn (🌐) alone and the Mac is in your other keyboard layout at once. macOS's own setting («Press 🌐 key to» → Change Input Source) is slower: it waits to see whether Fn is held for a shortcut. With this on, Clodex sets macOS's own to Do Nothing, so the two don't both switch, and puts it back when you turn this off.")
                     .font(.caption).foregroundStyle(.secondary)
                 Link("macOS's own Fn setting: System Settings → Keyboard → «Press 🌐 key to»",
                      destination: URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension")!)
                     .font(.caption)
+                if KeyboardSwitch.perDocumentInput {
+                    Label("macOS's «Automatically switch to a document's input source» is on (Keyboard → Text Input → Edit…): the app in front takes its own layout back after Fn. Turn it off to use this switch.",
+                          systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                }
                 if settings.fnSwitch && KeyboardSwitch.systemFnUsage != 0 {
                     Label("macOS also acts on Fn now (\(KeyboardSwitch.systemFnName)): set «Press 🌐 key to» to Do Nothing at the link above.",
                           systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
@@ -52,10 +56,11 @@ struct KeyboardView: View {
 
     /// A switch shown on only while it is on and Clodex has Accessibility access; turned on without it, it stays off
     /// and says what to allow (KeyboardSwitch.allowed).
-    private func gated(_ value: Binding<Bool>, _ feature: String) -> Binding<Bool> {
+    private func gated(_ value: Binding<Bool>, _ feature: String, fn: Bool = false) -> Binding<Bool> {
         Binding(get: { value.wrappedValue && keyboard.trusted },
                 set: { on in
                     if on && !KeyboardSwitch.allowed(feature) { return }
+                    if on && fn && !KeyboardSwitch.fnAllowed() { return }
                     value.wrappedValue = on
                 })
     }

@@ -99,7 +99,12 @@ enum SelfSettings {
             Item(id: "replace_macos_dictation", label: "Replace macOS dictation: Clodex takes the 🎤 key and macOS's dictation shortcut", confirm: true,
                  get: { d.replaceSystem }, set: { d.replaceSystem = try access(bool($0), "Replacing macOS dictation"); return d.replaceSystem }),
             Item(id: "fn_switch", label: "A Fn tap switches the layout (macOS's own Fn use goes to Do Nothing)", confirm: true,
-                 get: { s.fnSwitch }, set: { s.fnSwitch = try access(bool($0), "Switching the layout with Fn"); return s.fnSwitch }),
+                 get: { s.fnSwitch }, set: { v in
+                     let on = try access(bool(v), "Switching the layout with Fn")
+                     if on && !KeyboardSwitch.fnAllowed() {
+                         throw Failure(description: "macOS's «Automatically switch to a document's input source» is on: a note asks the user to turn it off first; the switch stays off")
+                     }
+                     s.fnSwitch = on; return s.fnSwitch }),
             Item(id: "executors_hook", label: "The executors' hook in Claude's and Codex's settings", confirm: true,
                  get: { s.executorsHook }, set: { s.executorsHook = try bool($0); return s.executorsHook }),
             Item(id: "mcp_servers", label: "MCP servers, the whole list: [{id, url, off: [tool names]}] (a new one without id; keys are entered in Settings)",
