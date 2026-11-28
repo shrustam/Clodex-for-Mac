@@ -38,5 +38,5 @@ rm -rf "$PREVIOUS"
 [[ -d "$DEST/Clodex.app" ]] && mv "$DEST/Clodex.app" "$PREVIOUS"
 cp -R "$APP" "$DEST/"
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$DEST/Clodex.app"
-open "$DEST/Clodex.app"
+open -g "$DEST/Clodex.app"   # in the background: a restart does not take the user's screen (owner 28.11.2026)
 echo "Clodex: $DEST/Clodex.app"

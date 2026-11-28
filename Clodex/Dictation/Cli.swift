@@ -235,6 +235,13 @@ enum Cli {
             say("given back")
             exit(0)
         }
+        if args.contains("--show-settings") {   // the running Clodex shows its settings window
+            // --show-settings <tab> <section>: that tab, the section lit (e.g. AI provider)
+            var info: [String: String]?
+            if let i = args.firstIndex(of: "--show-settings"), i + 2 < args.count { info = ["tab": args[i + 1], "section": args[i + 2]] }
+            DistributedNotificationCenter.default().postNotificationName(Delegate.SHOW, object: nil, userInfo: info, deliverImmediately: true)
+            exit(0)
+        }
         if let i = args.firstIndex(of: "--message"), i + 2 < args.count {
             Inbox.send(from: args[i + 1], text: args[i + 2]); say("sent to the running Clodex"); exit(0)
         }

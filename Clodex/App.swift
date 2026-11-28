@@ -104,11 +104,18 @@ final class StatusIcon: NSObject {
 enum MainWindow {
     static func make() -> NSWindow {
         let host = NSHostingController(rootView: MainView().environmentObject(Settings.shared)
-            .environmentObject(ClaudeSignIn.shared).frame(minWidth: 560, minHeight: 620))
-        let window = NSWindow(contentViewController: host)
+            .environmentObject(ClaudeSignIn.shared).frame(minWidth: 740, minHeight: 620))
+        // a panel, not a plain window (owner 28.11.2026: shown over a full-screen app): macOS lets a regular app's
+        // panel onto another app's full-screen Space, as the floating button's; it does not activate the app, so the
+        // user's full-screen app stays where it is
+        let window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 760, height: 652),
+                             styleMask: [.titled, .closable, .miniaturizable, .resizable, .nonactivatingPanel], backing: .buffered, defer: false)
+        window.contentViewController = host
         window.title = "Clodex"
         window.identifier = NSUserInterfaceItemIdentifier("main")
-        window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+        window.hidesOnDeactivate = false
+        window.isFloatingPanel = false
+        window.becomesKeyOnlyIfNeeded = false
         window.isReleasedWhenClosed = false
         window.setFrameAutosaveName("ClodexSettings")
         return window
@@ -138,13 +145,18 @@ final class Delegate: NSObject, NSApplicationDelegate {
         Crashes.reportPrevious()
         Executors.suggestOnce()   // «Clodex fixes»: the session that installed Clodex, on a new install
         StatusIcon.shared.apply()
+        DistributedNotificationCenter.default().addObserver(forName: Self.SHOW, object: nil, queue: .main) { note in
+            if let section = note.userInfo?["section"] as? String, let tab = note.userInfo?["tab"] as? String {
+                Highlight.shared.show(section, tab: tab)
+            } else { Self.showMain() }
+        }
         Welcome.showOnce()
         FloatingUI.watchCopy()   // ⌘C/⌘A in the settings and the bubbles: the app has no Edit menu
         // a conversation that was on before a restart (a build, an update) comes back by itself
         let window = UserDefaults.standard.double(forKey: "resume_window")
         UserDefaults.standard.removeObject(forKey: "resume_window")
         if window > 0, Date().timeIntervalSince1970 - window < 300 {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { AppLog.write("settings window back after the restart"); Self.showMain() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { AppLog.write("settings window back after the restart"); Self.showMain(quiet: true) }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { Dictation.shared.resumeAfterRestart() }
         let resume = UserDefaults.standard.double(forKey: "resume_conversation")
@@ -177,24 +189,35 @@ final class Delegate: NSObject, NSApplicationDelegate {
     }
 
     /// The settings window to the front, made first when there is none yet (MainWindow).
-    static func showMain() {
-        NSApp.activate()
+    /// quiet (the window back after a restart): shown where it was, without taking the user's screen or focus
+    /// (owner 28.11.2026: a restart must not throw him out of a full-screen app). Otherwise (a click, Clodex showing a
+    /// setting to fix): over whatever is in front, a full-screen app's Space included — a regular app's window does
+    /// not go there by .moveToActiveSpace, so it joins all Spaces for a moment and then stays where it was shown.
+    static func showMain(quiet: Bool = false) {
         let window = NSApp.windows.first(where: { $0.identifier?.rawValue == "main" }) ?? MainWindow.make()
-        do {   // a menu bar app's window may stay on another desktop (Space), and a full-screen app's Space takes only
-            // auxiliary windows: bring it to the one in front
-            // (a window already shown on another Space moves only after it leaves the screen and comes again)
+        keepFrame(window)
+        window.deminiaturize(nil)
+        if quiet {
+            window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+            window.orderFront(nil)
+        } else {
             window.orderOut(nil)
-            keepFrame(window)
-            window.collectionBehavior.formUnion([.moveToActiveSpace, .fullScreenAuxiliary])
-            window.deminiaturize(nil)
+            window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
             window.level = .floating            // over the full-screen app for a moment, then a normal window
             window.makeKeyAndOrderFront(nil)
             window.orderFrontRegardless()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { window.level = .normal }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                window.level = .normal
+                window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]   // now it stays on this Space
+            }
         }
-        AppLog.write("show window: " + NSApp.windows.map { "\($0.identifier?.rawValue ?? "-") visible=\($0.isVisible)" }
+        AppLog.write("show window\(quiet ? " quietly" : ""): " + NSApp.windows.map { "\($0.identifier?.rawValue ?? "-") visible=\($0.isVisible)" }
             .joined(separator: ", "))
     }
+
+    /// `Clodex --show-settings` from another process (a check, an agent): the running app shows its window.
+    static let SHOW = Notification.Name("Clodex.showSettings")
+
     func applicationWillTerminate(_ notification: Notification) {
         if Conversation.shared.active { UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "resume_conversation") }
         // the settings window open at a restart opens again, on its tab (MainView keeps the tab)
@@ -242,21 +265,32 @@ struct MainView: View {
     /// The open tab, kept (owner 28.11.2026: after a restart the window comes back as it was, on the same tab).
     @AppStorage("settings_tab") private var tab = "General"
 
+    private struct Page: Identifiable {
+        let id: String, symbol: String, view: AnyView
+    }
+
+    private var pages: [Page] {
+        [Page(id: "General", symbol: "gearshape", view: AnyView(GeneralView())),
+         Page(id: "AI", symbol: "sparkles", view: AnyView(AIView())),
+         Page(id: "Speech", symbol: "mic", view: AnyView(DictationView())),
+         Page(id: "Corrector", symbol: "wand.and.stars", view: AnyView(CorrectorView())),
+         Page(id: "Keyboard", symbol: "keyboard", view: AnyView(KeyboardView())),
+         Page(id: "Executors", symbol: "person.2", view: AnyView(ExecutorsView())),
+         Page(id: "Other", symbol: "ellipsis.circle", view: AnyView(OtherView()))]
+            + Extensions.tabs.map { Page(id: $0.title, symbol: $0.systemImage, view: $0.view) }
+    }
+
+    // owner 28.11.2026: the tabs as a list on the left, not along the top
     var body: some View {
-        TabView(selection: $tab) {
-            GeneralView().tabItem { Label("General", systemImage: "gearshape") }.tag("General")
-            AIView().tabItem { Label("AI", systemImage: "sparkles") }.tag("AI")
-            DictationView().tabItem { Label("Speech", systemImage: "mic") }.tag("Speech")
-            CorrectorView().tabItem { Label("Corrector", systemImage: "wand.and.stars") }.tag("Corrector")
-            KeyboardView().tabItem { Label("Keyboard", systemImage: "keyboard") }.tag("Keyboard")
-            ExecutorsView().tabItem { Label("Executors", systemImage: "person.2") }.tag("Executors")
-            OtherView().tabItem { Label("Other", systemImage: "ellipsis.circle") }.tag("Other")
-            ForEach(Array(Extensions.tabs.enumerated()), id: \.offset) { _, tab in
-                tab.view.tabItem { Label(tab.title, systemImage: tab.systemImage) }.tag(tab.title)
+        NavigationSplitView {
+            List(pages, selection: Binding(get: { tab }, set: { if let id = $0 { tab = id } })) { page in
+                Label(page.id, systemImage: page.symbol).tag(page.id)
             }
+            .navigationSplitViewColumnWidth(min: 150, ideal: 170, max: 220)
+        } detail: {
+            (pages.first { $0.id == tab } ?? pages[0]).view
+                .textSelection(.enabled)   // owner 28.11.2026: every tab's texts can be selected and copied
         }
-        .textSelection(.enabled)   // owner 28.11.2026: every tab's texts can be selected and copied
-        .padding(.top, 6)
     }
 }
 

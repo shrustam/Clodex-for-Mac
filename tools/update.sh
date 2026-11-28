@@ -47,7 +47,7 @@ DEST=/Applications; [[ -w $DEST ]] || DEST=~/Applications
 PREVIOUS="${TMPDIR:-/tmp}/Clodex-previous.app"
 if [[ -d $PREVIOUS ]]; then
   mv "$DEST/Clodex.app" "${TMPDIR:-/tmp}/Clodex-broken-$(date +%s).app" 2>/dev/null
-  mv "$PREVIOUS" "$DEST/Clodex.app" && open "$DEST/Clodex.app"
+  mv "$PREVIOUS" "$DEST/Clodex.app" && open -g "$DEST/Clodex.app"
 fi
 git reset --hard "$OLD"
 exit 10
