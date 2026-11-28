@@ -642,10 +642,16 @@ enum Corrector {
         where a thought is put clumsily or ambiguously, say it more plainly and precisely. Keep the meaning, every fact, \
         name and number, the owner's voice and language; add nothing and leave nothing out. Reply with the text only.
         Keep every line break and paragraph exactly where it is: never join lines or paragraphs into one.
-        Names the owner uses: Claude, Codex, Clodex. Write them so, in Latin letters, in any grammatical form and even when the recognizer heard similar words.
+        Names the owner uses: Claude, Codex, Clodex, Mac. Write them so, in Latin letters, in any grammatical form and even when the recognizer heard similar words.
         """
     /// Earlier defaults: a prompt never edited is brought up to the current one (owner 28.11.2026: the line breaks).
     private static let OLD_DEFAULTS = ["""
+        Fix the speech recognizer's mistakes, spelling, grammar and punctuation in the owner's text, and make it clear: \
+        where a thought is put clumsily or ambiguously, say it more plainly and precisely. Keep the meaning, every fact, \
+        name and number, the owner's voice and language; add nothing and leave nothing out. Reply with the text only.
+        Keep every line break and paragraph exactly where it is: never join lines or paragraphs into one.
+        Names the owner uses: Claude, Codex, Clodex. Write them so, in Latin letters, in any grammatical form and even when the recognizer heard similar words.
+        """, """
         Fix the speech recognizer's mistakes, spelling, grammar and punctuation in the owner's text, and make it clear: \
         where a thought is put clumsily or ambiguously, say it more plainly and precisely. Keep the meaning, every fact, \
         name and number, the owner's voice and language; add nothing and leave nothing out. Reply with the text only.

@@ -10,7 +10,7 @@ import Foundation
 /// question. The dialog shows only what Clodex said: the question and the notices told.
 final class Notices {
     static let shared = Notices()
-    static let ANSWER_S = 15.0, AGAIN_S = 600.0, GAP_S = 4.0
+    static let ANSWER_S = 15.0, AGAIN_S = 600.0, GAP_S = 4.0, START_S = 10.0
     /// The question's developer message begins so: its turn is spoken, not kept as a notice.
     static let ASK_HEAD = "Notices wait for the owner"
 
@@ -187,7 +187,10 @@ final class Notices {
         // notices come before the open questions being talked over (owner 28.11.2026), but between the turns: a few
         // seconds after Clodex spoke and after the owner's last request, not over the owner's answer being thought of
         // (owner 28.11.2026: one came 2 s after the owner began saying an answer)
-        guard Date().timeIntervalSince(talk.spokeAt) > Self.GAP_S, Date().timeIntervalSince(talk.requestAt) > Self.GAP_S,
+        // and not right after the owner turned the dialog on: he did it to say something (29.11.2026: asked at the
+        // very start, the model's question came over his first words)
+        guard Date().timeIntervalSince(talk.startedAt) > Self.START_S,
+              Date().timeIntervalSince(talk.spokeAt) > Self.GAP_S, Date().timeIntervalSince(talk.requestAt) > Self.GAP_S,
               Date().timeIntervalSince(talk.heardAt) > Self.GAP_S else { return }
         // nor while the owner is saying a request (a draft not sent yet; owner 28.11.2026: it came between two parts),
         // nor while a sound says he began one, nor while Clodex's last words — a question, an offer to tell — wait for
