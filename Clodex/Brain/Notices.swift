@@ -204,7 +204,8 @@ final class Notices {
         // nor while a sound says he began one, nor while Clodex's last words — a question, an offer to tell — wait for
         // his answer: nothing new until he answers (owner 28.11.2026); the notices wait in the database meanwhile
         guard !(talk.active && !talk.pending.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty), !talk.ownerSpeaking else { return }
-        if talk.reply.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("?"), talk.requestAt < talk.spokeAt { return }
+        // (29.11.2026: a dialog started again cleared reply, and a notice came over Clodex's unanswered question)
+        if talk.lastSaid.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("?"), talk.requestAt < talk.spokeAt { return }
         let list = waiting()
         guard list.contains(where: { $0.id > heldUpTo }) else { return }
         asking = true

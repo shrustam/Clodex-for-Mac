@@ -8,7 +8,7 @@ import SwiftUI
 /// every desktop, never taking the focus from the app the owner works in.
 /// - Button: the app's icon. A click starts or stops a conversation; a right click opens the menu bubbles; drag — move
 ///   it (the place is kept); the small ×, shown while the pointer is over the button, hides it (Settings → General or
-///   the menu bar brings it back). Resting the pointer on it shows a hint of what the clicks do.
+///   the menu bar brings it back). The bubble's last line says what the clicks do.
 /// - Bubble: level with the button and exactly its height, it grows only sideways; two lines at most, the end of what
 ///   is said (subtitles). A hint names the first stop word; Correct and Send are icons that show their names on hover.
 /// - Conversation: the last messages above the button while a conversation is on (the menu's chat bubble hides it).
@@ -86,7 +86,6 @@ final class FloatingUI {
         let view = ButtonView(frame: NSRect(x: 0, y: 0, width: side, height: side))
         // owner 27.11.2026: a click starts or stops the conversation, a right click opens the menu
         view.onLeft = { [weak self] in
-            self?.hideHint()
             // owner 27.11.2026: a click while the menu is open puts the bubble back at once
             if let self, !self.menu.isEmpty { self.closeMenu(); self.showBubbleAfterMenu() }
             // owner 28.11.2026, 29.11.2026: a click while Clodex speaks only stops his speech, in any mode (the dialog,
@@ -114,10 +113,9 @@ final class FloatingUI {
             // owner 27.11.2026: the end of a conversation hides the bubble at once (the pointer is still on the button)
             if let self, was, !Conversation.shared.active { self.hideAfterStop() }
         }
-        view.onRight = { [weak self] in self?.hideHint(); self?.toggleMenu() }
+        view.onRight = { [weak self] in self?.toggleMenu() }
         view.onHover = { [weak self] inside in
             self?.buttonHover(inside)
-            inside ? self?.armHint() : self?.hideHint()
         }
         view.onMoved = { [weak self] in
             guard let self, let frame = self.button?.frame else { return }
@@ -540,36 +538,6 @@ final class FloatingUI {
     /// A key typed in the draft (kept for the draft's hiding rules).
     func typed() {}
 
-    // MARK: the hint
-
-    private var hint: NSPanel?
-    private var hintTimer: DispatchWorkItem?
-
-    private func armHint() {
-        hintTimer?.cancel()
-        let item = DispatchWorkItem { [weak self] in self?.showHint() }
-        hintTimer = item
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7, execute: item)
-    }
-
-    private func showHint() {
-        guard let c = circle, menu.isEmpty else { return }
-        if hint == nil {
-            let p = Self.panel(NSSize(width: 260, height: 80))
-            p.contentView = NSHostingView(rootView: HintView())
-            p.ignoresMouseEvents = true
-            hint = p
-        }
-        guard let hint, let size = hint.contentView?.fittingSize else { return }
-        let x = onRightHalf ? c.maxX - size.width : c.minX
-        hint.setFrame(NSRect(origin: NSPoint(x: x, y: onTopHalf ? c.minY - 6 - size.height : c.maxY + 6), size: size), display: true)
-        hint.orderFrontRegardless()
-    }
-
-    func hideHint() {
-        hintTimer?.cancel()
-        hint?.orderOut(nil)
-    }
 }
 
 /// The app's icon with a stateful conversation halo (owner 29.11.2026: no × — the button cannot be hidden).
@@ -601,7 +569,6 @@ final class ButtonView: NSView {
         addSubview(emoji)
         addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
                                        owner: self, userInfo: nil))
-        // the hint is FloatingUI's HintView: a tool tip does not show while another app is active
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -889,9 +856,11 @@ struct BubbleView: View {
                                     .lineLimit(1).allowsHitTesting(false)
                             }
                         }
-                    Text(talk.active ? "say «\(StopWords.first)» to send" : "a draft · ⌘V adds a picture")
-                        .font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
-                        .frame(width: width(talk.pending + talk.partial), alignment: .leading)
+                    // owner 29.11.2026: the button's hint lives here, not in a tooltip over the dialog
+                    Text(talk.active ? "say «\(StopWords.first)» to send · click the button — stop"
+                                     : "⌘V adds a picture · right click the button — menu · drag it — move")
+                        .font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+                        .frame(width: width(empty ? placeholder : talk.pending + talk.partial), alignment: .leading)
                 case .thinking:
                     Text(talk.asked).font(.system(size: 14)).lineLimit(lines).truncationMode(.head)
                         .frame(width: width(talk.asked), alignment: .leading)
@@ -1266,23 +1235,6 @@ struct MenuBubble: View {
         .onAppear { withAnimation(.easeOut(duration: 0.2)) { shown = true } }
         .onHover { hover = $0; onHover($0) }
         .padding(12)
-    }
-}
-
-/// What the button's clicks do, shown while the pointer rests on it.
-struct HintView: View {
-    var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text("Click — start or stop a conversation")
-            Text("Right click — menu")
-            Text("Drag — move")
-        }
-        .font(.system(size: 11.5))
-        .foregroundStyle(.white)
-        .padding(.horizontal, 10).padding(.vertical, 7)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.75)))
-        .padding(4)
-        .fixedSize()
     }
 }
 
