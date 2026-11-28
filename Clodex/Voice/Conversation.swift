@@ -628,10 +628,13 @@ final class Conversation: ObservableObject {
         }
     }
 
-    /// Two words alike: the same last three letters and a similar length, or at most a third of the letters different.
+    /// Two words alike: one stem with another ending (owner 28.11.2026: a word of his came back with another ending), the
+    /// same last three letters and a similar length, or at most a third of the letters different.
     static func alike(_ a: String, _ b: String) -> Bool {
         let x = Array(a), y = Array(b)
         guard x.count >= 3, y.count >= 3 else { return false }
+        let stem = zip(x, y).prefix { $0 == $1 }.count
+        if stem >= 4 && Double(stem) >= 0.6 * Double(min(x.count, y.count)) { return true }
         if x.suffix(3) == y.suffix(3) && abs(x.count - y.count) <= 3 { return true }
         var row = Array(0...y.count)
         for i in 1...x.count {
