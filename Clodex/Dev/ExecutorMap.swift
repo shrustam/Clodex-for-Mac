@@ -104,6 +104,13 @@ enum ExecutorMap {
         lines.append("A folder belongs to the executor with the longest path containing it. A task in another executor's "
                      + "folder that is not your main task: do not do it yourself, hand it to that executor — \(send) — "
                      + "with the background and what done looks like, and tell your user you did.")
+        // owner 29.11.2026: a task from another session or Codex was asked about in a question form, which held the
+        // chat until the owner clicked; the rule went only with Clodex's own tasks before
+        let myId = sessionId.isEmpty ? "<this session's id>" : sessionId
+        lines.append("A message from another session or Codex is not your user: answer that sender. A question for your user "
+                     + "that such work needs goes through Clodex — \(clodex) --ask \(myId) --priority <0-2> \"<question>\" [\"<option>\" …] — "
+                     + "then end your turn without a question form (a form holds this chat until your user clicks it); a form "
+                     + "only when a step needs your user's own click here.")
         if let me = list.first(where: { $0.agent == agent && $0.session == sessionId }) {
             lines.append("You are the executor «\(me.title)»: you lead the work in \(me.paths.map(tilde).joined(separator: ", "))"
                          + (me.about.isEmpty ? "." : " — \(me.about)."))
