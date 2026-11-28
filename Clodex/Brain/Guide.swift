@@ -24,9 +24,11 @@ enum Guide {
         - Speech: Dictation — Replace macOS dictation (🎤 and macOS's dictation shortcut), Stop after silence (10 s … 10 \
         min or Infinite, 30 s by default), the pointer colored while dictating, a link to macOS's dictation settings; \
         Speech to text — macOS | Custom (macOS: its own recognizer in the keyboard layout's language; Custom: a speech \
-        model on this Mac, one for the conversation and the dictation; More models to download, Add by link inside); \
-        Text to speech — macOS | Custom (Custom: a Piper voice on this Mac, only once one is downloaded and can speak; \
-        More voices), Speed (0.5–2×, for both voices; Clodex changes it by voice too).
+        model on this Mac, one for the conversation and the dictation; More models to download, Add by link inside; a \
+        change restarts a dictation or conversation that is on); Text to speech — Speed (0.5–2×, for both voices; \
+        Clodex changes it by voice too), then macOS | Custom (macOS: the voices installed on this Mac and the owner's \
+        Personal Voice once allowed, links to Spoken Content and Personal Voice in System Settings — there he can make a \
+        voice that sounds like him; Custom: a Piper voice on this Mac, speaking only once one is downloaded; More models).
         Dictated text goes in at the cursor of any app, each piece starting with a small letter and without a final dot.
         Two modes: the dictation (the button's crescents side by side) and the dialog (top and bottom). A click on the \
         button during the dictation switches to the dialog; in the dialog a click ends it. The dictation key during the \

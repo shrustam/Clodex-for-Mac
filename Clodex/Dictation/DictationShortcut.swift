@@ -25,6 +25,13 @@ enum DictationShortcut {
         return m.isEmpty ? nil : m
     }
 
+    /// macOS's shortcut is Fn twice while a Fn tap switches the layout (Keyboard tab): the two would both act on one
+    /// press (owner 28.11.2026: «Fn twice» was named though Fn switches his layout), so Clodex does not dictate with it.
+    static var fnTaken: Bool { modifier == .function && Settings.shared.fnSwitch }
+
+    /// The modifier Clodex catches twice to dictate: macOS's, unless Fn switches the layout.
+    static var caught: NSEvent.ModifierFlags? { fnTaken ? nil : modifier }
+
     /// «Control twice» and the like, for the Speech tab; nil when macOS's shortcut is not a modifier twice.
     static var name: String? {
         guard let m = modifier else { return nil }
@@ -40,7 +47,7 @@ enum DictationShortcut {
     /// What Clodex takes from macOS while it recognizes, for the Speech tab (owner 28.11.2026: show which key it replaces).
     static var taken: [String] {
         var out: [String] = []
-        if let name { out.append("\(name) — macOS's dictation shortcut, turned off in macOS meanwhile") }
+        if let name, !fnTaken { out.append("\(name) — macOS's dictation shortcut: System Settings shows it off meanwhile, it comes back when this is off") }
         if micKeyDictates { out.append("🎤 (F5) — the keyboard's dictation key") }
         return out
     }

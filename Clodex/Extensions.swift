@@ -58,7 +58,7 @@ final class Settings: ObservableObject {
     @Published var autoCorrect: Bool { didSet { defaults.set(autoCorrect, forKey: "auto_correct") } }
     /// The metronome while Clodex thinks (Settings → Speech; owner 27.11.2026: a setting, not a button in the bubble).
     @Published var metronome: Bool { didSet { defaults.set(metronome, forKey: "metronome") } }
-    /// Clodex's own Piper voice (Speech → Use Custom Synthesis); off — macOS's voice.
+    /// Clodex's own Piper voice (Speech → Text to speech → Custom); off — macOS's voice.
     @Published var customSynthesis: Bool { didSet { defaults.set(customSynthesis, forKey: "custom_synthesis") } }
     /// macOS's voice used without Custom Synthesis (an AVSpeechSynthesisVoice identifier; empty — the language's default).
     @Published var systemVoice: String { didSet { defaults.set(systemVoice, forKey: "system_voice") } }
@@ -86,7 +86,10 @@ final class Settings: ObservableObject {
     @Published var fnSwitch: Bool {
         didSet {
             defaults.set(fnSwitch, forKey: "fn_switch")
-            if fnSwitch != oldValue { KeyboardSwitch.systemFn(off: fnSwitch && AXIsProcessTrusted()) }
+            if fnSwitch != oldValue {
+                KeyboardSwitch.systemFn(off: fnSwitch && AXIsProcessTrusted())
+                DispatchQueue.main.async { Dictation.shared.apply() }   // Fn twice dictates only while Fn does not switch
+            }
             KeyboardSwitch.shared.apply()
         }
     }
