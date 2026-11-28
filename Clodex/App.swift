@@ -287,6 +287,7 @@ struct MainView: View {
                 Label(page.id, systemImage: page.symbol).tag(page.id)
             }
             .navigationSplitViewColumnWidth(min: 150, ideal: 170, max: 220)
+            .toolbar(removing: .sidebarToggle)   // owner 28.11.2026: the list stays, no button to hide it
         } detail: {
             (pages.first { $0.id == tab } ?? pages[0]).view
                 .textSelection(.enabled)   // owner 28.11.2026: every tab's texts can be selected and copied
