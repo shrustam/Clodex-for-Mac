@@ -71,8 +71,9 @@ enum SelfSettings {
                      guard SpeechStore.downloaded().contains(where: { $0.id == id }) else { throw Failure(description: "not downloaded: \(id)") }
                      SpeechStore.choose(id); return id
                  }),
+            // owner 28.11.2026: it was changed on a remark, not a request — now only after the owner's yes to the text
             Item(id: "assistant_prompt", label: "Your Assistant Prompt: the user's standing instructions, rewritten whole (up to \(AssistantPrompt.MAX) characters)",
-                 confirm: false, get: { AssistantPrompt.text },
+                 confirm: true, get: { AssistantPrompt.text },
                  set: { v in try AssistantPrompt.save("\(v)"); return AssistantPrompt.text }),
             Item(id: "dictation_silence_s", label: "Seconds of silence that stop the dictation (0: never): " + Dictation.QUIET_STOP_CHOICES.map(String.init).joined(separator: ", "),
                  confirm: false, get: { d.quietStopS },
