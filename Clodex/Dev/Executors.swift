@@ -101,8 +101,8 @@ enum Executors {
         (claude(scan: false) + codex(scan: false)).first { $0.id == id } ?? codexThread(id)
     }
 
-    /// A Codex thread Clodex started itself (`codex exec`, a new executor): Codex's session index does not list those,
-    /// so it is found by its rollout file; its title is its executor's.
+    /// A Codex thread the session index does not list (one an earlier Clodex started with `codex exec`; the threads
+    /// Clodex starts now through app-server are listed), found by its rollout file; its title is its executor's.
     static func codexThread(_ id: String) -> AgentSession? {
         guard id.range(of: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", options: .regularExpression) != nil,
               let file = rollouts([id])[id] else { return nil }
@@ -251,9 +251,10 @@ enum Executors {
 
     struct Failure: Error, CustomStringConvertible { let description: String }
 
-    /// Sends a task: into the open Claude Desktop chat (its local channel), or to the Codex thread (`codex exec
-    /// resume`). Throws with a reason the owner can act on.
-    /// true: the Claude chat was busy and the task waits in its queue.
+    /// Sends a task: into the open Claude Desktop chat (its local channel), or to the Codex thread as its next turn (a
+    /// Codex job through app-server, so it shows in the Codex app and its end is told as a job's). Throws with a reason
+    /// the owner can act on.
+    /// true: the session was busy and the task waits in its queue (a Codex thread's: it starts when that turn ends).
     @discardableResult
     static func send(_ task: String, to s: AgentSession, strongOnly: Bool = true) throws -> Bool {
         guard s.strong || !strongOnly else { throw Failure(description: "\(s.title) runs \(short(s.model)): fixes need Opus or stronger.") }
@@ -263,22 +264,13 @@ enum Executors {
             Log.info("executor", queued ? "task queued: the chat is busy" : "task sent", ["agent": s.kind.rawValue, "session": s.id, "chars": task.count])
             return queued
         case .codex:
-            guard let binary = CodexJobs.binary else { throw Failure(description: "Codex is not installed.") }
-            let p = Process()
-            p.executableURL = URL(fileURLWithPath: binary)
-            p.arguments = ["exec", "resume", "--skip-git-repo-check", s.cli, "-"]
-            if !s.cwd.isEmpty { p.currentDirectoryURL = URL(fileURLWithPath: s.cwd) }
-            let input = Pipe()
-            p.standardInput = input
-            let log = CodexJobs.dir.appendingPathComponent("executor-\(s.cli).log")
-            FileManager.default.createFile(atPath: log.path, contents: nil)
-            if let h = try? FileHandle(forWritingTo: log) { p.standardOutput = h; p.standardError = h }
-            do { try p.run() } catch { throw Failure(description: "Codex did not start: \(error.localizedDescription)") }
-            input.fileHandleForWriting.write(Data(task.utf8))
-            try? input.fileHandleForWriting.close()
+            guard CodexJobs.binary != nil else { throw Failure(description: "Codex is not installed.") }
+            let busy = CodexJobs.busy(thread: s.cli)
+            let job = try CodexJobs.shared.follow(task: task, thread: s.cli, folder: s.cwd, title: s.title)
+            Log.info("executor", busy ? "task queued: the thread is busy" : "task sent",
+                     ["agent": s.kind.rawValue, "session": s.id, "chars": task.count, "job": job])
+            return busy
         }
-        Log.info("executor", "task sent", ["agent": s.kind.rawValue, "session": s.id, "chars": task.count])
-        return false
     }
 
     /// The task a fix is handed over with.

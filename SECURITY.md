@@ -53,7 +53,9 @@ Dragging Clodex to the Trash signs it out and removes its login item and its hoo
 
 - **Agent sessions.** Clodex can pass a task to a Claude Desktop chat or a Codex thread you chose (Settings →
   Executors), and start a Codex job in a project folder inside your home folder (not the home itself, not Library;
-  Codex's `workspace-write` sandbox). These run **only in a turn that your own request began, with nothing from
+  Codex's `workspace-write` sandbox, network as your Codex settings say; Codex never asks for an approval in these
+  turns, and Clodex declines any request for one). Both go through `codex app-server`, so they show in the Codex app.
+  These run **only in a turn that your own request began, with nothing from
   outside read in it**; a task suggested by a web page, the clipboard, an MCP tool's answer or a message of another
   program is held until you say yes in your next request. This is checked in code, not left to the model.
 - **Answers to your agent sessions' questions** go into the session that asked, under the same rule as tasks: your
