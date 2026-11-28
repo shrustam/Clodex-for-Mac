@@ -1,8 +1,8 @@
 import AppKit
 import Foundation
 
-/// Clodex's brain, first version (owner 27.11.2026: Swift, on Fenix's shared ModelApi): the conversation's model turns
-/// with tools, as Fenix's Voice/Turn.swift — while the model calls tools (at most ROUNDS) each call's output goes back
+/// Clodex's brain, first version (owner 27.11.2026: Swift, on the shared ModelApi): the conversation's model turns
+/// with tools — while the model calls tools (at most ROUNDS) each call's output goes back
 /// with the model's own items (reasoning kept encrypted, store=false). Replies are short: they are said and shown in the
 /// bubble; executors (Codex, Claude sessions) do the work. A request said while a turn runs waits and joins the next.
 /// Events (a Codex job finished, a message from another session) come in as developer messages and start a turn too.
@@ -176,7 +176,7 @@ final class Brain {
     }
 
     /// The turn read text from outside (an MCP server's tool): the Assistant Prompt then changes only after a yes, so a
-    /// page cannot rewrite the user's instructions (Fenix's turnReadOutside).
+    /// page cannot rewrite the user's instructions.
     private var readOutside = false
 
     /// The instructions with the user's Assistant Prompt after them (owner 28.11.2026).

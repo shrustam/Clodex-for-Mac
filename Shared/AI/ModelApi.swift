@@ -1,10 +1,10 @@
 import Foundation
 
-/// Requests to the model (Rory's ModelApi, Fenix's openai_answer.request): OpenAI's Responses API with the API key or
+/// Requests to the model: OpenAI's Responses API with the API key or
 /// the ChatGPT subscription's token, streamed (each response.output_text.delta goes to onText as it comes, the answer
 /// said as the model writes it — Clodex#505); a custom provider takes Chat Completions. Through the subscription the
-/// function tools go in one namespace tool and the request always streams (Rory's responsesPayload). prompt_cache_key —
-/// app + "-" + the instructions' hash (owner 23.11.2026, as Rory), through the subscription also in the session_id and
+/// function tools go in one namespace tool and the request always streams. prompt_cache_key —
+/// app + "-" + the instructions' hash (owner 23.11.2026), through the subscription also in the session_id and
 /// conversation_id headers. Every attempt is a row of model_usage.
 enum ModelApi {
     struct ServiceError: Error, CustomStringConvertible {
@@ -18,8 +18,8 @@ enum ModelApi {
     }
 
     /// The app's name in the requests: the prefix of prompt_cache_key and the namespace of the function tools through the
-    /// subscription ("fenix"; Clodex for Mac sets its own — the file is shared with it).
-    nonisolated(unsafe) static var app = "fenix"
+    /// subscription: the app's bundle name in small letters (an app may set its own).
+    nonisolated(unsafe) static var app = (Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "app").lowercased()
 
     static func cacheKey(_ instructions: String) -> String {
         app + "-" + Insecure.sha1(instructions).prefix(8)
@@ -43,7 +43,7 @@ enum ModelApi {
             let functions = tools.filter { $0["type"] as? String == "function" }
             var others = tools.filter { $0["type"] as? String != "function" }
             if !functions.isEmpty {
-                others.append(["type": "namespace", "name": app, "description": app == "fenix" ? "Fenix's tools." : "\(app)'s tools.", "tools": functions])
+                others.append(["type": "namespace", "name": app, "description": app.prefix(1).uppercased() + app.dropFirst() + "'s tools.", "tools": functions])
             }
             if !tools.isEmpty { body["tools"] = others }
         }
@@ -61,7 +61,7 @@ enum ModelApi {
             request.setValue(cache, forHTTPHeaderField: "conversation_id")
         }
         request.httpBody = JSON.data(body)
-        // what the cache sees (owner 27.11.2026 via the daily check: the iPhone's cache share below the board's and Rory's):
+        // what the cache sees (owner 27.11.2026 via the daily check: the iPhone's cache share was low):
         // the key, the tools' and the start of the input's prints — a miss beside an unchanged print is the service's
         let prints = ["cache_key": body["prompt_cache_key"] as? String ?? "",
                       "tools": String(Insecure.sha1(String(decoding: JSON.data(body["tools"] ?? []), as: UTF8.self)).prefix(8)),
@@ -155,7 +155,7 @@ enum ModelApi {
     }
 }
 
-/// One row of model_usage per attempt, as Fenix's model_usage.py (row, price) and Rory's ModelUsage: the standard
+/// One row of model_usage per attempt: the standard
 /// tier's price of the reported tokens (Resources/shared/prices.json = model_usage.PRICES); NULL: an unknown model;
 /// 0: the ChatGPT subscription; an attempt whose usage was lost: UNKNOWN_CALL_COST_USD, estimated.
 enum ModelUsage {

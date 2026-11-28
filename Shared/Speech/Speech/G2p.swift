@@ -6,8 +6,8 @@ protocol G2pModel: AnyObject {
     func best(_ ids: [Int64]) throws -> [Int]
 }
 
-/// Own G2P instead of espeak-ng (GPL): words to the espeak phonemes the Piper voices are trained on. A copy of Rory's
-/// G2p.kt (Rory/g2p), itself a copy of Clodex TtsService's g2p.py (its tests/g2p_golden_*.tsv is the shared check):
+/// Own G2P instead of espeak-ng (GPL): words to the espeak phonemes the Piper voices are trained on. A copy of the
+/// Kotlin G2p.kt, itself a copy of Clodex TtsService's g2p.py (its tests/g2p_golden_*.tsv is the shared check):
 /// change them together.
 ///
 /// A language pack is a folder <lang>/:

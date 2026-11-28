@@ -1,8 +1,7 @@
 import Foundation
 
-// MCP servers for Clodex's model (owner 27.11.2026: «as Fenix's»): the same client as Fenix on the iPhone
-// (Fenix/AI/Mcp.swift — to move into Shared/AI with the iPhone's executor), a server list with keys in the Keychain,
-// tools on and off per server, rare tools through call_tool (fenix_tools.tools_for: the input tokens).
+// MCP servers for Clodex's model (owner 27.11.2026): a server list with keys in the Keychain,
+// tools on and off per server, rare tools through call_tool (fewer input tokens).
 
 /// An MCP tool of a server: its name, description and input schema (JSON Schema) as tools/list gives them.
 struct McpTool: Equatable {
@@ -37,7 +36,7 @@ struct McpServer: Codable, Identifiable, Equatable {
     }
 }
 
-/// An MCP client over Streamable HTTP (the board's llm_tools_mcp.py, Rory's Mcp, Fenix's McpClient): JSON-RPC POSTs to
+/// An MCP client over Streamable HTTP: JSON-RPC POSTs to
 /// the server's URL, answered as JSON or as server-sent events; initialize, then tools/list and tools/call.
 final class McpClient {
     let server: McpServer
@@ -129,7 +128,7 @@ final class McpClient {
     }
 }
 
-/// The MCP servers' tools for Clodex's model (Fenix's Tools): listed at most every 15 minutes (the same list keeps the
+/// The MCP servers' tools for Clodex's model: listed at most every 15 minutes (the same list keeps the
 /// request's start — and the subscription's cache — the same), web_search and web_fetch sent in full, the rest through
 /// one call_tool with a line each.
 final class McpTools {

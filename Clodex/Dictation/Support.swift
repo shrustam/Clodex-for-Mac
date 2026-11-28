@@ -1,7 +1,7 @@
 import Foundation
 import SQLite3
 
-// The few things of Fenix on the iPhone that its speech files (shared by path, project.yml: ML/Ort.swift,
+// The few things of the iPhone app that its speech files (shared by path, project.yml: ML/Ort.swift,
 // ML/Transducer.swift, ML/OnnxSpeech.swift, Speech/SpeechStore.swift, Speech/ModelDownloads.swift) need, under the
 // iPhone's names: small Mac versions, not copies.
 
@@ -36,8 +36,8 @@ enum Log {
 }
 
 /// The iPhone's database for the Mac: its settings are the app's defaults (speech_model — empty is the built-in engine,
-/// macOS dictation — the same keys as the iPhone's and Rory's); its tables (model_usage, phrases and dialog — the same schema as Fenix's,
-/// Rory's and the board's: owner 24.11.2026) live in ~/Library/Application Support/Clodex/database.db.
+/// macOS dictation — the same keys as the iPhone's); its tables (model_usage, phrases and dialog — the same schema as the
+/// owner's other assistants: owner 24.11.2026) live in ~/Library/Application Support/Clodex/database.db.
 final class Database {
     static let shared = Database()
     private var db: OpaquePointer?

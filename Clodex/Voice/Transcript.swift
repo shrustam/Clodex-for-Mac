@@ -1,6 +1,6 @@
 import Foundation
 
-/// What was heard and said, kept in database.db as Fenix and Rory keep it (owner 28.11.2026: the history in SQLite with
+/// What was heard and said, kept in database.db as the iPhone app keeps it (owner 28.11.2026: the history in SQLite with
 /// a search, the same schema): `phrases` — every phrase the conversation heard (kind talk, request — the one whose stop
 /// word sent the draft — or echo, Clodex's own voice coming back), `dialog` — the conversation's lines (kind user — a
 /// request as sent, assistant — Clodex's answer, tool — what Clodex did). Times are unix ms. history.json stays the
@@ -17,7 +17,7 @@ enum Transcript {
     }
 }
 
-/// The tool transcript_search — Fenix's History (the board's history.py, Rory's HistorySearch), one algorithm: the
+/// The tool transcript_search, the iPhone app's algorithm: the
 /// query's words (each also inside longer words, ё as е, Latin accents dropped), an excerpt is a matching line with up
 /// to CONTEXT_LINES lines each side no more than CONTEXT_MS away; more different words, then more occurrences, then
 /// newer rank higher; overlapping excerpts are one; excerpts stay within a local day. The lines are the dialog's: on the
@@ -122,7 +122,7 @@ enum History {
     }
 }
 
-/// Unix ms of a time argument (Fenix's Times, Rory's Times): «YYYY-MM-DD HH:MM» by the Mac's clock, a date alone,
+/// Unix ms of a time argument: «YYYY-MM-DD HH:MM» by the Mac's clock, a date alone,
 /// «HH:MM» (today), a «T», an offset or Z, unix seconds or ms; nil for nil or blank. end: the end of a period,
 /// exclusive — a date alone up to its end, a time to the minute up to the minute's end.
 enum Times {
@@ -175,7 +175,7 @@ enum Times {
     }
 }
 
-/// Deleting by voice takes two requests (Fenix's and Rory's DeleteGate, the board's delete_gate.py): the first call only
+/// Deleting by voice takes two requests: the first call only
 /// asks and is remembered with its request's time (the table confirmations); a call with confirmed deletes the same
 /// things only in a later request — the owner's yes in his next phrase.
 enum DeleteGate {

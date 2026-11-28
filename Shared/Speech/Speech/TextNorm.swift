@@ -1,13 +1,13 @@
 import Foundation
 
 /// Text to speakable words before stress and phonemes: numbers, dates, times, money, percent, a few symbols and
-/// abbreviations, Russian and English. A copy of Rory's TextNorm.kt (Rory/g2p), itself a copy of Clodex TtsService's
+/// abbreviations, Russian and English. A copy of the Kotlin TextNorm.kt, itself a copy of Clodex TtsService's
 /// textnorm.py (the shared check is tests/textnorm_golden_*.tsv there): change them together.
 ///
 /// Russian words come with '+' before the stressed vowel: a '+' in the text wins over RUAccent, so numbers keep their
 /// stress. A '+' of the text is a stress mark, never "плюс", except between digits (2+2). Cases beyond the nominative
 /// (в 5 часов -> пяти) are not made, as espeak did not. The regular expressions are ICU's (NSRegularExpression), as
-/// Rory's on Android: Unicode \w, \d, \s and \b, as Python 3 has them.
+/// the Kotlin one on Android: Unicode \w, \d, \s and \b, as Python 3 has them.
 enum TextNorm {
     // ---------------------------------------------------------------- Russian
     private static let RU_UNITS_M = ["н+оль", "од+ин", "дв+а", "тр+и", "ч+етыре", "п+ять", "ш+есть", "с+емь", "в+осемь", "д+евять"]
@@ -658,7 +658,7 @@ enum TextNorm {
     }
 }
 
-// ---------------------------------------------------------------- regular expressions as Rory's re()
+// ---------------------------------------------------------------- regular expressions as the Kotlin re()
 
 /// A pattern with ICU's Unicode \w, \d, \s and \b (Python 3's); ignoreCase: Python's re.I (Unicode case too).
 func re(_ pattern: String, _ ignoreCase: Bool = false) -> NSRegularExpression {

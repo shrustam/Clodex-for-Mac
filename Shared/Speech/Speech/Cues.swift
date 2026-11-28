@@ -1,9 +1,9 @@
 import AudioToolbox
 import AVFoundation
 
-/// Fenix's short sounds, the board's (clodex_assistant.Speaker cue / think_start, talk.CUES and TICKS; exported by
+/// The short sounds (the board's clodex_assistant.Speaker cue / think_start, talk.CUES and TICKS; exported by
 /// tools/shared.py): while the model thinks a metronome ticks, high and low every 0.5 s, until his voice begins or
-/// the turn ends (owner 22.11.2026; 26.11.2026: the iPhone had none); «think» when a quick command is taken (Rory's
+/// the turn ends (owner 22.11.2026; 26.11.2026: the iPhone had none); «think» when a quick command is taken (as on Android:
 /// THINK); the camera's shutter for a still (the board's freedesktop shutter; here iOS's own).
 final class Cues {
     static let shared = Cues()
@@ -33,7 +33,7 @@ final class Cues {
 
     private var listen: AVAudioPlayer?
 
-    /// «listen»: the trigger word alone with nothing to ask (the board's talk.CUES["listen"], Rory's sound_listen;
+    /// «listen»: the trigger word alone with nothing to ask (the board's talk.CUES["listen"];
     /// owner 26.11.2026: «вернём в Фениксах»).
     @discardableResult func listening() -> Double {
         if listen == nil { listen = Self.player("sound_listen") }

@@ -10,8 +10,8 @@ protocol RuAccentModels {
     func omograph(_ ids: [[Int64]], _ mask: [[Int64]]) throws -> [[Float]]
 }
 
-/// Russian stress marks for Fenix's Piper voices: "+" before each stressed vowel, as TtsService on the server and the board
-/// puts them (Clodex TtsService/tts_service/stress.py; the owner's voices are trained on them). A copy of Rory's
+/// Russian stress marks for the Piper voices: "+" before each stressed vowel, as TtsService on the server and the board
+/// puts them (Clodex TtsService/tts_service/stress.py; the owner's voices are trained on them). A copy of the Kotlin
 /// RuAccent.kt: change them together.
 ///
 /// A port of RUAccent 1.5.8.3 in its tiny mode (github.com/Den4ikAI/ruaccent, MIT, Copyright 2026 Denis Petrov; models
@@ -19,7 +19,7 @@ protocol RuAccentModels {
 /// model choosing among the dictionary's variants, the stress of other words by a dictionary or, for words it lacks,
 /// by a character model. Kept as RUAccent does it, its quirks too (a batch of homographs paired two by two, the
 /// sentence's yo labels indexed by RUAccent's own words), so the stresses are those of the board and of the voices'
-/// training (Rory's tools/ruaccent_fixtures.py records RUAccent's model calls and results). Then stress.py's rules:
+/// training (the Kotlin tools/ruaccent_fixtures.py records RUAccent's model calls and results). Then stress.py's rules:
 /// the first word of each sentence lowered for RUAccent, and its marks merged into the original text word by word
 /// (RUAccent drops characters it does not know).
 ///
@@ -268,7 +268,7 @@ enum RuAccentText {
         string(text.unicodeScalars.filter { latinOrRussian($0.value) || space($0) || KEPT.contains($0) })
     }
 
-    /// Python's \s as Rory takes it: Java's isWhitespace or isSpaceChar.
+    /// Python's \s as the Kotlin copy takes it: Java's isWhitespace or isSpaceChar.
     static func space(_ c: Unicode.Scalar) -> Bool {
         let v = c.value
         if (9...13).contains(v) || (0x1C...0x1F).contains(v) { return true }

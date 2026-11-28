@@ -1,7 +1,7 @@
 import AppKit
 import ImageIO
 
-/// Google's animated Noto emoji (googlefonts noto-emoji-animation, CC BY 4.0, credited in NOTICE) as Fenix plays them
+/// Google's animated Noto emoji (googlefonts noto-emoji-animation, CC BY 4.0, credited in NOTICE) as the iPhone app plays them
 /// (its Screen/Animation.swift NotoEmoji): a 512 px animated WebP from fonts.gstatic.com, fetched once when first
 /// wanted and kept in Application Support/Clodex/noto; an emoji without an animation is remembered for the run.
 enum NotoEmoji {
@@ -43,7 +43,7 @@ enum NotoEmoji {
     }
 }
 
-/// The emoji the floating button plays in each situation (owner 27.11.2026: as Fenix, different emoji animations in
+/// The emoji the floating button plays in each situation (owner 27.11.2026: different emoji animations in
 /// different situations); none at rest — the app's icon shows then.
 enum ButtonMood {
     static func emoji(active: Bool, state: Conversation.State, notice: Bool, failed: Bool) -> String? {

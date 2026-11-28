@@ -1,7 +1,7 @@
 import AVFoundation
 import Foundation
 
-/// Clodex's voice (owner 27.11.2026: Piper without GPL, as Fenix's): the shared Piper code (Shared/Speech/Speech —
+/// Clodex's voice (owner 27.11.2026: Piper without GPL): the shared Piper code (Shared/Speech/Speech —
 /// PiperVoice with the own pronunciation packs and RUAccent's stress) synthesizes sentence by sentence, an
 /// AVAudioPlayerNode plays them as they come. The voice, its pronunciation pack and RUAccent download by themselves
 /// the first time Clodex is to speak (until then the answer is only shown). During a conversation the microphone runs on

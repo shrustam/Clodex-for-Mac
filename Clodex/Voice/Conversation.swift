@@ -675,7 +675,7 @@ final class Conversation: ObservableObject {
         }
         partial = ""
         beforeCorrection = nil
-        // the stop word counts only as the phrase's last word, as Fenix's trigger word (owner 28.11.2026: one said in the
+        // the stop word counts only as the phrase's last word, as a trigger word (owner 28.11.2026: one said in the
         // middle of a phrase started a turn); send() takes it off the end
         let stop = StopWords.ends(text)
         Log.info("conversation", "phrase", ["chars": text.count, "stop_word": stop])
