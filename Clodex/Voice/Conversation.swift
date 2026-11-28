@@ -147,7 +147,8 @@ final class Conversation: ObservableObject {
         }
     }
 
-    func start() {
+    /// listening: called once the microphone hears for the conversation (the dictation hands it over then).
+    func start(listening: (() -> Void)? = nil) {
         guard !active else { return }
         // the microphone first: macOS asks once (27.11.2026: on a new Mac the click only beeped, nothing was asked)
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
@@ -191,7 +192,9 @@ final class Conversation: ObservableObject {
         startedAt = began
         if let recognizer {
             system = recognizer
-            newSystemRequest()
+            // macOS's recognizer takes one request at a time: while the dictation still has it, dictationStopped()
+            // starts the conversation's
+            if !Dictation.shared.recording { newSystemRequest() }
         } else if let model {
             system = nil
             load(model)
@@ -205,6 +208,7 @@ final class Conversation: ObservableObject {
                 // the cue once the microphone hears (owner 28.11.2026: it sounded, he spoke, and for a second nothing heard)
                 let quiet = Date().timeIntervalSince1970 + Cues.shared.listening() + 0.05
                 self.work.async { self.muteUntil = quiet }
+                listening?()
                 Log.info("conversation", "start", ["recognizer": recognizer.map { "macOS " + $0.locale.identifier } ?? model?.id ?? "",
                                                    "input": "\(Int(format.sampleRate)) Hz", "ms": Int(Date().timeIntervalSince(began) * 1000)])
             } catch {
@@ -629,10 +633,11 @@ final class Conversation: ObservableObject {
         }
         let said = Set(words(reply)), heard = words(text)
         // a word of his, a piece of one («ис» of «Исполнитель»), or one that sounds like one («витать» of «передать»:
-        // the echo comes back garbled, 28.11.2026)
-        return !heard.isEmpty && heard.allSatisfy { w in
-            said.contains(w) || said.contains { $0.hasPrefix(w) || w.hasPrefix($0) || Self.alike(w, $0) }
-        }
+        // the echo comes back garbled, 28.11.2026); two thirds of the heard words are enough (28.11.2026: a partial
+        // result with one garbled word of his answer stopped him; «да, передай» over «передай» is still the user)
+        guard !heard.isEmpty else { return false }
+        let his = heard.filter { w in said.contains(w) || said.contains { $0.hasPrefix(w) || w.hasPrefix($0) || Self.alike(w, $0) } }.count
+        return his * 3 >= heard.count * 2
     }
 
     /// Two words alike: one stem with another ending (owner 28.11.2026: a word of his came back with another ending), the

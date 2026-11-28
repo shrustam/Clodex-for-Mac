@@ -192,7 +192,8 @@ final class Dictation: ObservableObject {
         Log.info("dictation", "start", ["engine": engineName, "in memory": loaded || usesSystem, "input": "\(Int(format.sampleRate)) Hz \(format.channelCount) ch"])
     }
 
-    func stop(_ reason: String) {
+    /// quiet: no cue (owner 28.11.2026: switching to the dialog sounds only the dialog's own)
+    func stop(_ reason: String, quiet: Bool = false) {
         guard recording else { return }
         Speaker.shared.stopListening("dictation")
         DictationSubtitle.hide()
@@ -207,7 +208,7 @@ final class Dictation: ObservableObject {
             let tail = [Float](repeating: 0, count: Int(Self.TAIL_S * 16000))
             work.async { if let speech = self.speech { speech.feed(tail) } else { self.waiting += tail } }
         }
-        Cues.shared.stopped()
+        if !quiet { Cues.shared.stopped() }
         Conversation.shared.dictationStopped()
         armUnload()
         Log.info("dictation", "stop", ["reason": reason, "s": Int(Date().timeIntervalSince(startedAt)), "phrases": phrases])
