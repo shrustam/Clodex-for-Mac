@@ -26,8 +26,14 @@ final class FloatingUI {
     private var menu: [NSPanel] = []
     private var menuClose: DispatchWorkItem?
     private var watching: Set<AnyCancellable> = []
-    private(set) var showsHistory = true   // during a conversation: shown unless hidden by the menu
-    private var historyOpen = false         // outside one: shown when the menu opens it (owner 27.11.2026)
+    // whether the dialog stays shown — «Keep shown» / «Unpin» — kept across restarts (owner 28.11.2026: an unpinned
+    // dialog came back after a restart)
+    private(set) var showsHistory = UserDefaults.standard.object(forKey: "dialog_shown_talking") as? Bool ?? true {   // during a conversation
+        didSet { UserDefaults.standard.set(showsHistory, forKey: "dialog_shown_talking") }
+    }
+    private var historyOpen = UserDefaults.standard.bool(forKey: "dialog_shown_idle") {   // outside one (owner 27.11.2026)
+        didSet { UserDefaults.standard.set(historyOpen, forKey: "dialog_shown_idle") }
+    }
     private var historyVisible: Bool {
         let talk = Conversation.shared
         // the menu shows it too (owner 27.11.2026: a right click shows the conversation above the button and bubble)
@@ -43,7 +49,7 @@ final class FloatingUI {
             Settings.shared.$floatingButton.dropFirst().sink { [weak self] _ in DispatchQueue.main.async { self?.apply() } }.store(in: &watching)
             // the dictation's halo on the button (owner 28.11.2026)
             Dictation.shared.$recording.removeDuplicates().sink { [weak self] on in
-                DispatchQueue.main.async { self?.buttonView?.updateDictation(on) }
+                DispatchQueue.main.async { self?.buttonView?.updateDictation(on); self?.layout() }
             }.store(in: &watching)
         }
         if Settings.shared.floatingButton {
@@ -147,7 +153,7 @@ final class FloatingUI {
         if HistoryPin.shared.pinned != shownHistory { HistoryPin.shared.pinned = shownHistory }
         buttonView?.updateConversation(active: talk.active, state: talk.state)
         buttonView?.emoji.show(ButtonMood.emoji(active: talk.active, state: talk.state, notice: talk.notice != nil,
-                                                failed: talk.problem != nil && talk.notice != nil))
+                                                failed: talk.problem != nil && talk.notice != nil, dictating: Dictation.shared.recording))
         guard let c = circle, Settings.shared.floatingButton else { bubble?.orderOut(nil); conversation?.orderOut(nil); return }
         // the subtitles step aside while the menu is open: its bubbles stand where the subtitles' top edge is
         let editing = editingDraft
