@@ -1,7 +1,6 @@
 import AppKit
 // tools/check_settings_blink.sh: the light orange of a lit settings row (orange at 0.45 over the row) counted in each
 // screenshot given, one number per file
-// counts the light orange of a lit settings row in a screenshot (orange at 0.45 over the light row): one number per file
 for path in CommandLine.arguments.dropFirst() {
     guard let img = NSImage(contentsOfFile: path), let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) else { print(path, -1); continue }
     let w = cg.width, h = cg.height
