@@ -200,8 +200,9 @@ struct MenuView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Clodex").font(.headline)
-            // who answers in truth (owner 28.11.2026): ChatGPT for now
-            Text(ChatGptSignIn.shared.account != nil ? "Answers through the ChatGPT subscription" : "Sign in to ChatGPT in Settings → AI")
+            // who answers in truth (owner 28.11.2026)
+            Text(Models.answering == "claude_subscription" ? "Answers through the Claude subscription"
+                 : Models.answering == "chatgpt_subscription" ? "Answers through the ChatGPT subscription" : "Sign in to Claude or ChatGPT in Settings → AI")
                 .font(.callout)
             ForEach(Array(Extensions.all.enumerated()), id: \.offset) { _, e in
                 if let status = e.menuStatus { Divider(); status }
@@ -257,15 +258,17 @@ struct AIView: View {
             // answers with the light model only
             Section("Provider") {
                 HStack(alignment: .firstTextBaseline) {
-                    Image(systemName: chatgptAccount != nil ? "checkmark.circle.fill" : "circle")
-                        .foregroundStyle(chatgptAccount != nil ? Color.green : Color.secondary)
+                    mark(answering == "chatgpt_subscription")
                     VStack(alignment: .leading, spacing: 2) {
                         Text("ChatGPT subscription")
-                        Text(chatgptAccount.map { "\($0) · answers now" } ?? "Sign in so Clodex can answer")
+                        Text(chatgptAccount.map { "\($0) · " + (answering == "chatgpt_subscription" ? "answers now" : "signed in") } ?? "Sign in so Clodex can answer")
                             .font(.caption).foregroundStyle(.secondary)
                         if let e = chatgptError { Text(e).font(.caption).foregroundStyle(.red).lineLimit(2) }
                     }
                     Spacer()
+                    if chatgptAccount != nil && answering != "chatgpt_subscription" {
+                        Button("Use") { settings.provider = "chatgpt_subscription"; apply() }
+                    }
                     if chatgptAccount != nil {
                         Button("Sign out") { ChatGptSignIn.shared.signOut(); chatgptAccount = nil; apply() }
                     } else {
@@ -280,10 +283,11 @@ struct AIView: View {
                 }
                 .highlighted("provider")
                 HStack(alignment: .firstTextBaseline) {
-                    Image(systemName: "circle").foregroundStyle(.secondary)
+                    mark(answering == "claude_subscription")
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Claude subscription")
-                        Text(claude.signedIn ? "Signed in · not wired yet: Clodex answers through ChatGPT" : "Not wired yet: Clodex answers through ChatGPT")
+                        Text(claude.signedIn ? (answering == "claude_subscription" ? "Signed in · answers now (Claude Haiku through Claude Code)" : "Signed in")
+                             : "Sign in so Clodex can answer")
                             .font(.caption).foregroundStyle(.secondary)
                         if let f = claude.failure { Text(f).font(.caption).foregroundStyle(.red).lineLimit(3) }
                         // owner 28.11.2026: the token belongs to Claude's row, not a row of its own
@@ -303,6 +307,9 @@ struct AIView: View {
                         }
                     }
                     Spacer()
+                    if claude.signedIn && !claude.running && answering != "claude_subscription" {
+                        Button("Use") { settings.provider = "claude_subscription"; apply() }
+                    }
                     if claude.signedIn && !claude.running {
                         Button("Sign out") { claude.signOut(); apply() }
                     } else if !claude.running {
@@ -327,7 +334,22 @@ struct AIView: View {
         .formStyle(.grouped)
     }
 
-    private func apply() { Extensions.settingsChanged() }
+    private func apply() {
+        Extensions.settingsChanged()
+        Brain.shared.prewarmClaude()
+    }
+
+    /// The subscription that answers: the chosen one when signed in, else the other (Models.answering); read here so
+    /// the rows follow a sign-in, a sign-out and «Use».
+    private var answering: String? {
+        let claudeIn = claude.signedIn, chatgptIn = chatgptAccount != nil
+        if settings.provider == "chatgpt_subscription" { return chatgptIn ? "chatgpt_subscription" : claudeIn ? "claude_subscription" : nil }
+        return claudeIn ? "claude_subscription" : chatgptIn ? "chatgpt_subscription" : nil
+    }
+
+    private func mark(_ on: Bool) -> some View {
+        Image(systemName: on ? "checkmark.circle.fill" : "circle").foregroundStyle(on ? Color.green : Color.secondary)
+    }
 
     private func saveToken() {
         guard !pastedToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
