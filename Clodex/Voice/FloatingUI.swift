@@ -298,10 +298,10 @@ final class FloatingUI {
         // owner 29.11.2026: the counters live in the menu — a click has Clodex tell the most important notice or put the
         // most important question (later: a window to look through them)
         let notices = Notices.shared.waiting().count, questions = Questions.open().count
-        var items: [(String, String, String?, () -> Void)] = []
+        // Settings the nearest to the button (owner 29.11.2026), the counters after it
+        var items: [(String, String, String?, () -> Void)] = [("gearshape.fill", "Settings", nil, { Delegate.showMain() })]
         if notices > 0 { items.append(("bell.fill", "Notices: tell the most important", "\(notices)", { Brain.shared.clicked(.notices) })) }
         if questions > 0 { items.append(("questionmark", "Open questions: put the most important", "\(questions)", { Brain.shared.clicked(.questions) })) }
-        items.append(("gearshape.fill", "Settings", nil, { Delegate.showMain() }))
         for (symbol, title, count, action) in items {
             let side = Self.MENU_SIZE + 24   // room for the shadow
             let p = Self.panel(NSSize(width: side, height: side))
