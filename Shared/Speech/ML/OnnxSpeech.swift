@@ -3,7 +3,7 @@ import Foundation
 
 /// Speech recognition with a downloaded model (GigaAM v3, Parakeet… of Settings → Speech), as the reference reference recognizer:
 /// Silero VAD on 32 ms pieces finds the speech; a phrase ends after END_SILENCE_S without it or at MAX_PHRASE_S; it is
-/// transcribed whole, and while it goes on every PARTIAL_S for the growing bubble. END_SILENCE_S is the phone app's (its Silero
+/// transcribed whole, and while it goes on every PARTIAL_S for the growing bubble. END_SILENCE_S is the phones' (their Silero
 /// minSilenceDuration 0.5 s at the same threshold 0.5; owner 27.11.2026: «уменьшить допустимую паузу в речи для нарезки
 /// на фразы… фразы станут короче и облачко не будет таким большим… одинаковую паузу на iPhone и на андроиде»; 1 s until
 /// then; the reference 0.3 s is for its NPU's answer time). A request of several phrases is glued (GLUE_PAUSE_S 1.5 s).
@@ -21,8 +21,8 @@ final class OnnxSpeech {
     private var silence = 0.0
     private var startedAt = 0.0
     private var lastPartial = 0.0
-    private let queue = DispatchQueue(label: "assistant.onnx-speech", qos: .userInitiated)
-    private let decoding = DispatchQueue(label: "assistant.onnx-decode", qos: .userInitiated)
+    private let queue = DispatchQueue(label: "speech.onnx", qos: .userInitiated)
+    private let decoding = DispatchQueue(label: "speech.onnx-decode", qos: .userInitiated)
     private var busy = false
     private var generation = 0   // a phrase's end: a partial result decoded before it is not given after it
     var onPartial: ((String) -> Void)?

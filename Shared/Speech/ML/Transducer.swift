@@ -72,7 +72,7 @@ struct Fbank {
 }
 
 /// A NeMo transducer of sherpa-onnx's layout (encoder, decoder with LSTM states, joiner, tokens.txt): GigaAM v3 and
-/// Parakeet, the models of the phone app's catalog (Settings → Speech → More models). Greedy decoding with at most 10 tokens a
+/// Parakeet, the models of the catalog (Settings → Speech → More models). Greedy decoding with at most 10 tokens a
 /// step, as sherpa and the reference reference transcribe.
 final class Transducer {
     let encoder: OrtNet, decoder: OrtNet, joiner: OrtNet
@@ -99,7 +99,7 @@ final class Transducer {
 
     init(dir: URL, names: [String]) throws {
         func file(_ i: Int) -> URL { dir.appendingPathComponent(names[i]) }
-        // on the CPU, as the phone app's and the reference: GigaAM v3's int8 encoder on Core ML failed every run (26.11.2026)
+        // on the CPU: GigaAM v3's int8 encoder on Core ML failed every run (26.11.2026)
         encoder = try OrtNet(file(0), coreML: false, threads: 4)
         decoder = try OrtNet(file(1), coreML: false, threads: 1)
         joiner = try OrtNet(file(2), coreML: false, threads: 1)

@@ -1,9 +1,9 @@
 import AudioToolbox
 import AVFoundation
 
-/// the assistant's short sounds, the reference (Speaker cue / think_start, talk.CUES and TICKS; exported by
+/// The short sounds (the reference Speaker cue / think_start, talk.CUES and TICKS; exported by
 /// tools/shared.py): while the model thinks a metronome ticks, high and low every 0.5 s, until his voice begins or
-/// the turn ends (owner 22.11.2026; 26.11.2026: the iPhone had none); «think» when a quick command is taken (the phone app's
+/// the turn ends (owner 22.11.2026; 26.11.2026: the iPhone had none); «think» when a quick command is taken (as on Android:
 /// THINK); the camera's shutter for a still (the reference freedesktop shutter; here iOS's own).
 final class Cues {
     static let shared = Cues()
@@ -33,7 +33,7 @@ final class Cues {
 
     private var listen: AVAudioPlayer?
 
-    /// «listen»: the trigger word alone with nothing to ask (the reference talk.CUES["listen"], the phone app's sound_listen;
+    /// «listen»: the trigger word alone with nothing to ask (the reference talk.CUES["listen"];
     /// owner 26.11.2026: «вернём, как было»).
     @discardableResult func listening() -> Double {
         if listen == nil { listen = Self.player("sound_listen") }

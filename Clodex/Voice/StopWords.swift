@@ -1,7 +1,7 @@
 import Foundation
 
 /// Clodex's stop words (owner 27.11.2026): a word said at the end of a phrase that sends what was said to the model —
-/// the assistant's trigger words (its Voice/Prompts.swift TriggerWords, the phone app's TriggerWord) under Clodex's name, compared the
+/// trigger words under Clodex's name, compared the
 /// same way: whole words, without case and punctuation (a few letters folded, as the shared trigger words do). The
 /// list is the setting stop_words ("a; b"); the first one shows in the bubble's hint. "over" by default; add the way
 /// your speech model spells it in your language. Only the phrase's last word counts (ends; owner 28.11.2026).

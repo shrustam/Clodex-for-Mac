@@ -5,9 +5,9 @@ import AuthenticationServices
 import Security
 import AppKit
 
-/// Ported from the assistant on the iPhone (its AI/ChatGptSignIn.swift) for Clodex on the Mac: the same flow and
+/// For Clodex on the Mac: the same flow and
 /// Keychain names, only the window that presents the browser differs; keep the two alike (owner's uniformity rule).
-/// OpenAI's local application flow, as the phone app's ChatGptSignIn (the system browser): the sign-in page opens in
+/// OpenAI's local application flow (the system browser): the sign-in page opens in
 /// ASWebAuthenticationSession, not shared-nothing SFSafariViewController — it shares Safari's cookies, so a user signed
 /// in to ChatGPT in Safari only confirms (owner 25.11.2026); the app stays in front, so its loopback socket answers, the
 /// browser returns the code only to 127.0.0.1; PKCE, the state and
@@ -21,7 +21,7 @@ final class ChatGptSignIn: NSObject, ASWebAuthenticationPresentationContextProvi
     private var listener: NWListener?
     private var browser: ASWebAuthenticationSession?
     private weak var anchor: NSWindow?
-    private let queue = DispatchQueue(label: "assistant.chatgpt")
+    private let queue = DispatchQueue(label: "clodex.chatgpt")
 
     struct Failure: Error, CustomStringConvertible { let description: String; init(_ d: String) { description = d } }
 

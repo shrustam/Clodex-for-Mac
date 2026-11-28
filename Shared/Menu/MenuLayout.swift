@@ -1,7 +1,7 @@
 import Foundation
 
-/// The menu's bubbles: their settings and their layout around the the assistant button — one algorithm for the assistant on the iPhone
-/// and the phone app (owner 26.11.2026: every bubble's size can be set and each shown or hidden, in Settings and by the
+/// The menu's bubbles: their settings and their layout around the menu button — one algorithm for the
+/// assistant apps (owner 26.11.2026: every bubble's size can be set and each shown or hidden, in Settings and by the
 /// assistant's change_settings; the bubbles shown are laid out «красиво» by their sizes). Pure: no UIKit, so its cases
 /// (tools/menu_layout_cases.json) check both apps alike.
 ///
@@ -16,13 +16,13 @@ import Foundation
 ///   constant extra (default offset length − default radii), so the default sizes stand exactly where they always stood.
 /// - In BUBBLES' order each is pushed only outwards along its direction until it is GAP clear of the button and every
 ///   bubble placed before it (the root of a quadratic, no iterations of a relaxation): an earlier bubble never moves for
-///   a later one, a hidden bubble moves nobody. Camera and to-do (the phone app's) come last, so the common bubbles stand alike.
+///   a later one, a hidden bubble moves nobody. Camera and to-do come last, so the common bubbles stand alike.
 /// - A bubble out of the screen (a big one near an edge, landscape's short height) tries its direction turned by 15°,
 ///   30°, 45° towards the screen's middle; none inside — the first, clamped.
 /// - Plain Double arithmetic and sqrt (identical in Swift and Kotlin), rounded to 0.5 pt.
 enum MenuLayout {
     struct Bubble { let id: String; let size: Double; let anchor: (x: Double, y: Double) }
-    /// The order is the placing order (the phone app adds todo (70, −4) 36 last).
+    /// The order is the placing order (todo (70, −4) 36 last).
     static let BUBBLES: [Bubble] = [
         Bubble(id: "settings", size: 52, anchor: (10, 70)), Bubble(id: "dialog", size: 46, anchor: (66, 46)),
         Bubble(id: "recordings", size: 40, anchor: (30, 124)), Bubble(id: "mic", size: 44, anchor: (84, 104)),
@@ -132,7 +132,7 @@ enum MenuLayout {
         return out
     }
 
-    /// the phone app's own bubbles (todo) for the cases: defaults known to the algorithm so its results match the phone app's.
+    /// Another app's own bubbles (todo) for the cases: defaults known to the algorithm so the results match.
     static let extra: [Bubble] = [Bubble(id: "todo", size: 36, anchor: (70, -4))]
 
     /// The smallest t ≥ from at which centre + u·t is GAP clear of every placed circle: each one met pushes t to the far

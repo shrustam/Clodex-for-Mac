@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 
-/// A voice of the assistant's own, downloaded from the catalog or by a link (Settings → Speech → More voices), as the phone app's
+/// A voice of the app's own, downloaded from the catalog or by a link (Settings → Speech → More voices), as the Android app's
 /// VoicePack. Its description is model.json: {"id", "name", "language" (a language code: "ru"), "license",
 /// "attribution", "type": "vits" (a Piper voice run by ONNX Runtime, PiperVoice), "files": [{"url", "sha256", "size",
 /// "mirror"}]}, and, optional: "region" ("GB": English (United Kingdom)), "quality" (Piper's: low, medium, high),
@@ -21,7 +21,7 @@ struct VoicePack: Equatable {
 
     static func == (a: VoicePack, b: VoicePack) -> Bool { a.id == b.id && a.files == b.files }
 
-    /// model.json as the phone app writes it.
+    /// model.json as the Android app writes it.
     var json: [String: Any] {
         func file(_ f: SpeechModel.File) -> [String: Any] {
             var out: [String: Any] = ["url": f.url, "sha256": f.sha256, "size": NSNumber(value: f.size)]
@@ -68,7 +68,7 @@ struct VoicePack: Equatable {
         let id = text("id")
         guard ID.has(id) else { throw Failure("model.json: \"id\" must be lowercase letters, digits, dots, dashes (got \"\(id)\").") }
         let type = text("type").isEmpty ? "vits" : text("type")
-        guard type == "vits" else { throw Failure("model.json: the assistant runs Piper voices (\"type\": \"vits\"), not \"\(type)\".") }
+        guard type == "vits" else { throw Failure("model.json: only Piper voices run (\"type\": \"vits\"), not \"\(type)\".") }
         let language = text("language").lowercased()
         guard re("^[a-z]{2,3}$").has(language) else { throw Failure("model.json: \"language\" must be a language code like \"en\".") }
         let files = try (json["files"] as? [[String: Any]] ?? []).map(file)
@@ -81,15 +81,15 @@ struct VoicePack: Equatable {
     }
 }
 
-/// the assistant's own voices: Application Support/the assistant/tts/<id>/ with model.json, the voice files and the "ok" mark written
-/// after the download was checked (ModelDownloads.install / voice), as the phone app's VoiceStore.
+/// The app's own voices: Application Support/<app>/tts/<id>/ with model.json, the voice files and the "ok" mark written
+/// after the download was checked (ModelDownloads.install / voice).
 enum VoiceStore {
     static let OK = "ok"
     static let root = Paths.folder("tts")
 
     static func dir(_ pack: VoicePack) -> URL { root.appendingPathComponent(pack.id, isDirectory: true) }
 
-    /// The voices offered for download (More voices), in the order shown within a language: the phone app's catalog
+    /// The voices offered for download (More voices), in the order shown within a language: the catalog
     /// (Resources/shared/tts_catalog.json, tools/shared.py).
     static let catalog: [VoicePack] = {
         guard let url = Bundle.main.url(forResource: "tts_catalog", withExtension: "json", subdirectory: "shared"),
@@ -147,7 +147,7 @@ enum VoiceStore {
 
 /// A set of files to download into one folder, keeping their paths (a G2P language pack, RUAccent's files):
 /// {"license", "attribution", "files": [{"path", "url", "sha256", "size", "mirror"}]}. Its mark, the sha256 of its
-/// files' sha256s, is what the folder's "ok" holds once all is there (a new set downloads again), as the phone app's FileSet.
+/// files' sha256s, is what the folder's "ok" holds once all is there (a new set downloads again).
 struct FileSet {
     let license: String
     let attribution: String
@@ -184,13 +184,13 @@ struct FileSet {
 func sha256Of(_ text: String) -> String { SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined() }
 
 /// The language packs of the own G2P: text to the espeak phonemes Piper voices are trained on, without espeak-ng
-/// (GPL), as the phone app's G2pPacks. A Piper voice speaks only a language with a pack: Resources/shared/tts_g2p.json lists
-/// them (the phone app's assets/tts/g2p.json). Each is tts/.g2p/<lang>/ with the "ok" mark; it comes by itself with a voice of
+/// (GPL). A Piper voice speaks only a language with a pack: Resources/shared/tts_g2p.json lists
+/// them. Each is tts/.g2p/<lang>/ with the "ok" mark; it comes by itself with a voice of
 /// its language (right after the voice's download, or when the voice is to speak without it).
 enum G2pPacks {
     static func key(_ lang: String) -> String { "g2p:" + lang }
 
-    /// The packs the assistant knows, by language.
+    /// The packs known, by language.
     static let catalog: [String: FileSet] = {
         let packs = FileSet.load("tts_g2p")?["packs"] as? [String: [String: Any]] ?? [:]
         return packs.compactMapValues(FileSet.init)
@@ -228,9 +228,9 @@ enum G2pPacks {
                          model: { try OrtG2pModel($0) })
 }
 
-/// The stress of the assistant's Russian Piper voices (RuAccent), as the phone app's RuStress: RUAccent's files (Resources/shared/
-/// tts_ruaccent.json: the tiny mode, about 59 MB, from Hugging Face by commit, a copy on the phone app's server) in
-/// tts/.ruaccent with the "ok" mark holding the set's mark. They come by themselves with a Russian voice of the assistant's
+/// The stress of the Russian Piper voices (RuAccent): RUAccent's files (Resources/shared/
+/// tts_ruaccent.json: the tiny mode, about 59 MB, from Hugging Face by commit, a copy on the owner's server) in
+/// tts/.ruaccent with the "ok" mark holding the set's mark. They come by themselves with a Russian voice of the app's
 /// own. Loaded with the first Russian sentence (or the voice's preload), then kept: about 90 MB with the
 /// dictionaries. Its '+' marks go to the own G2P, whose Russian model reads them.
 enum RuStress {
@@ -299,7 +299,7 @@ enum RuStress {
 }
 
 extension PiperVoice {
-    /// A voice of the assistant's own with the app's packs and stress (G2pPacks, RuStress).
+    /// A voice of the app's own with the app's packs and stress (G2pPacks, RuStress).
     static func load(dir: URL) throws -> PiperVoice {
         try load(dir: dir, g2p: G2pPacks.g2p, stress: RuStress.SPEAKS ? { RuStress.marked($0) } : nil)
     }

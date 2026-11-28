@@ -1,6 +1,6 @@
 import Foundation
 
-/// The tool guide (the assistant's and the phone app's guide): what Clodex is and can do, read by the model when the owner asks about
+/// The tool guide: what Clodex is and can do, read by the model when the owner asks about
 /// Clodex itself, so the instructions stay short. Change it together with what Clodex can do.
 enum Guide {
     static let TEXT = """

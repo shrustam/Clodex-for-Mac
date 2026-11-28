@@ -1,9 +1,9 @@
 import Foundation
 import Speech
 
-/// A speech recognition model as the phone app's SpeechModel: the built-in ones are Apple's on-device recognizers (owner
-/// 25.11.2026: the built-in voices and recognition by default, so the app stays light), the others come from the phone app's
-/// catalog (Resources/shared/asr_catalog.json) or a link and live in Application Support/the assistant/asr/<id>/.
+/// A speech recognition model: the built-in ones are Apple's on-device recognizers (owner
+/// 25.11.2026: the built-in voices and recognition by default, so the app stays light), the others come from the
+/// catalog (Resources/shared/asr_catalog.json) or a link and live in the app's Application Support/asr/<id>/.
 struct SpeechModel: Equatable {
     struct File: Equatable { let url: String; let sha256: String; let size: Int64; let mirror: String?
         var archive: Bool { url.hasSuffix(".tar.bz2") }
@@ -74,8 +74,8 @@ final class Cached<T> {
     func reset() { lock.withLock { value = nil } }
 }
 
-/// The installed and offered speech models and the chosen one (the phone app's SpeechStore). The choice is the setting
-/// speech_model of the assistant's database (the phone app's id): empty is the built-in recognizer of the phone's language.
+/// The installed and offered speech models and the chosen one. The choice is the setting
+/// speech_model of the app's database: empty is the built-in recognizer of the phone's language.
 enum SpeechStore {
     static let root = Paths.folder("asr")
     #if os(macOS)
@@ -83,7 +83,7 @@ enum SpeechStore {
     /// Clodex catches nothing then (owner 27.11.2026).
     static let builtIns = [SpeechModel(apple: "macos-dictation", language: "macOS dictation")]
     #else
-    /// Apple's recognizers the assistant offers built in: Russian (the assistant speaks Russian) and English.
+    /// Apple's recognizers offered built in: Russian and English.
     static let builtIns = [SpeechModel(apple: "ru-RU", language: "Russian"), SpeechModel(apple: "en-US", language: "English")]
     #endif
 
@@ -140,7 +140,7 @@ enum SpeechStore {
         NotificationCenter.default.post(name: changed, object: nil)
     }
 
-    static let changed = Notification.Name("AssistantSpeechModelChanged")
+    static let changed = Notification.Name("SpeechModelChanged")
 
     /// Whether a model can transcribe now: Apple's needs its on-device recognizer; a downloaded one waits for the
     /// ONNX engine (the next step of the port), its files kept.

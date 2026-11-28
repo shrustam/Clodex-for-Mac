@@ -1,11 +1,11 @@
 import AVFoundation
 import Foundation
 
-/// A Piper voice (VITS) run by ONNX Runtime with phonemes from the own G2P, as the phone app's PiperModel (the phone app/g2p Ort.kt)
+/// A Piper voice (VITS) run by ONNX Runtime with phonemes from the own G2P
 /// and the reference server's voices.py run it. Its description is Piper's <model>.onnx.json (phoneme_id_map,
 /// audio.sample_rate, inference scales, num_speakers, espeak.voice, vowel_clusters of the voices trained since
-/// November 2026). the phone app also takes a sherpa-onnx build's tokens.txt with the model's metadata; the assistant's voices all
-/// come with their .onnx.json (the phone app's catalog, the owner's voices).
+/// November 2026). The Android app also takes a sherpa-onnx build's tokens.txt with the model's metadata; these
+/// voices all come with their .onnx.json (the catalog, the owner's voices).
 final class PiperModel {
     /// The language of the voice's phonemes: the language pack it needs ("ru", "en").
     let onnx: URL
@@ -32,7 +32,7 @@ final class PiperModel {
             throw Failure(description: "The voice has no \(json.lastPathComponent).")
         }
         let type = config["phoneme_type"] as? String ?? "espeak"
-        guard type == "espeak" else { throw Failure(description: "The voice takes \(type) phonemes; the assistant makes espeak phonemes.") }
+        guard type == "espeak" else { throw Failure(description: "The voice takes \(type) phonemes; only espeak phonemes are made.") }
         guard let voice = (config["espeak"] as? [String: Any])?["voice"] as? String else {
             throw Failure(description: "The voice's description does not say its language.")
         }
@@ -99,7 +99,7 @@ final class PiperModel {
     }
 }
 
-/// A Piper VITS voice of the assistant's own (a folder with its *.onnx and *.onnx.json) run by ONNX Runtime, as the phone app's
+/// A Piper VITS voice of the app's own (a folder with its *.onnx and *.onnx.json) run by ONNX Runtime, as the Android app's
 /// PiperVoice and the reference server run their voices: numbers and symbols as words (TextNorm), a Russian voice's
 /// stress from RUAccent (RuStress), phonemes from the own G2P (G2pPacks; no espeak-ng, GPL). synthesize() hands the
 /// sound sentence by sentence while the rest is synthesized; the first sentence clause by clause, so its first sound
@@ -181,7 +181,7 @@ final class PiperVoice {
     /// Synthesizes text and hands its sound part by part (float PCM, mono, at the voice's rate) as each is ready,
     /// until alive() turns false. first: the text begins an answer (nothing plays yet) — its first sentence goes
     /// clause by clause: its first clause at once, then as many clauses as are synthesized while the sound already
-    /// handed plays (the speed measured on the parts before), as the phone app and the reference server do; otherwise a sentence goes in
+    /// handed plays (the speed measured on the parts before), as the reference server does; otherwise a sentence goes in
     /// as few parts as fit MAX_PHONEMES. Each sentence at full scale, its later parts never louder than the first; a
     /// sentence ending in "..." (",") is followed by a pause of ELLIPSIS_S. False when nothing was synthesized.
     @discardableResult
@@ -274,7 +274,7 @@ final class PiperVoice {
     /// between sentences, where the voice's own tail is the only pause here. the reference server: 1.5 x its sentence pause,
     /// at least this.
     static let ELLIPSIS_S = 0.6
-    /// The most phonemes synthesized at once: the voice's memory grows with the length (the phone app, 22.11.2026:
+    /// The most phonemes synthesized at once: the voice's memory grows with the length (on an Android phone, 22.11.2026:
     /// 0.75 MB a phoneme), and 100 (about 4 s of speech) keeps it small. A longer sentence is cut at its commas, a
     /// clause longer than that between words.
     static let MAX_PHONEMES = 100

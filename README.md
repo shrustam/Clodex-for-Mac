@@ -170,7 +170,7 @@ Pull requests that fix these install steps for a setup they did not cover are es
 - `Clodex/` — the app: the floating button and conversation (`Voice/`), the brain with its MCP client and its own
   settings (`Brain/`), dictation, the right and left Shift twice (`Keyboard/`, checked by `Clodex --keyboard-test`),
   the executors (`Dev/`), settings.
-- `Shared/` — code shared with the the assistant assistant apps (speech recognition, Piper voice, model requests, the menu's
+- `Shared/` — code shared with an iPhone assistant app (speech recognition, Piper voice, model requests, the menu's
   layout). A change there must keep those apps building too.
 - `Resources/shared/` — catalogs of speech models and voices (public sources only, `tools/public_catalog.py`), sounds.
 - Local extensions: code in an untracked `Private/Sources` folder is compiled in and registered through

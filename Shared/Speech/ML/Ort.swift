@@ -2,7 +2,7 @@ import Foundation
 
 /// ONNX Runtime's C API from Swift (Vendor/onnxruntime.xcframework): one model, its inputs given by name as float or
 /// int64 tensors, its outputs read back flattened with their shapes. Core ML runs what it can (the Neural Engine),
-/// the CPU the rest. the phone app's Net with QNN, here Core ML. Not thread-safe: one caller at a time.
+/// the CPU the rest (Core ML here). Not thread-safe: one caller at a time.
 final class OrtNet {
     struct Failure: Error, CustomStringConvertible { let description: String }
     enum Value { case float([Float]), int64([Int64]), int32([Int32]) }
@@ -14,7 +14,7 @@ final class OrtNet {
     static let api: OrtApi = OrtGetApiBase().pointee.GetApi!(UInt32(ORT_API_VERSION))!.pointee
     static let env: OpaquePointer = {
         var env: OpaquePointer?
-        _ = api.CreateEnv!(ORT_LOGGING_LEVEL_WARNING, "assistant", &env)
+        _ = api.CreateEnv!(ORT_LOGGING_LEVEL_WARNING, "speech", &env)
         return env!
     }()
     static let memory: OpaquePointer = {

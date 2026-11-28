@@ -4,7 +4,7 @@ import QuartzCore
 import SwiftUI
 
 /// The floating button, the subtitles bubble, the conversation above the button and the menu bubbles (owner 27.11.2026,
-/// as the assistant's on the iPhone: Resources/ui/menu.md, screen.md). Each is a small borderless panel over all windows and on
+/// as on the iPhone). Each is a small borderless panel over all windows and on
 /// every desktop, never taking the focus from the app the owner works in.
 /// - Button: the app's icon. A click starts or stops a conversation; a right click opens the menu bubbles; drag — move
 ///   it (the place is kept); the small ×, shown while the pointer is over the button, hides it (Settings → General or
@@ -261,7 +261,7 @@ final class FloatingUI {
         armMenuClose()
     }
 
-    /// the assistant's menu closes by itself after five seconds.
+    /// The menu closes by itself after five seconds.
     private func armMenuClose() {
         menuClose?.cancel()
         let item = DispatchWorkItem { [weak self] in self?.closeMenu() }
@@ -1150,8 +1150,8 @@ struct HistoryView: View {
     }
 }
 
-/// A round menu bubble, as the assistant's: dark and half transparent with a thin light ring and a white symbol (its
-/// AssistantButton.round: black at 115/255, a white border at 90/255, the symbol size / 2.6); it grows out of the button.
+/// A round menu bubble, as on the iPhone: dark and half transparent with a thin light ring and a white symbol (its
+/// black at 115/255, a white border at 90/255, the symbol size / 2.6); it grows out of the button.
 struct MenuBubble: View {
     let symbol: String
     let title: String

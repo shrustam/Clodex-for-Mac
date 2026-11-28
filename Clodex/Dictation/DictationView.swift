@@ -222,7 +222,7 @@ struct DictationView: View {
     }
 }
 
-/// Speech → Use Custom Synthesis (owner 27.11.2026, as Settings → Speech on the assistant's iPhone): Clodex's own Piper voice,
+/// Speech → Use Custom Synthesis (owner 27.11.2026): Clodex's own Piper voice,
 /// chosen from the catalog, downloaded with its pronunciation pack and stress files; off — macOS's own voice.
 struct VoiceSection: View {
     @ObservedObject private var settings = Settings.shared

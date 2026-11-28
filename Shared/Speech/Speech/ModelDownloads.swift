@@ -1,16 +1,16 @@
 import CryptoKit
 import Foundation
 
-/// Downloads of speech models and voices (the phone app's ModelDownloads): every file of a model's CPU build from its address
+/// Downloads of speech models and voices: every file of a model's CPU build from its address
 /// (its mirror, when the catalog gives one and the source fails), checked by size and sha256, a .tar.bz2 archive unpacked flat
-/// keeping the files the model names; the model appears in asr/<id>/ only when all is there. The same for the assistant's own
+/// keeping the files the model names; the model appears in asr/<id>/ only when all is there. The same for the app's own
 /// voices (tts/<id>/), their pronunciation packs and RUAccent's files (files(): a set into a folder with the "ok"
 /// mark). Downloads run side by side, each reports its progress by key, Cancel stops one. Shared with Clodex for the
 /// Mac (Clodex for Mac's project.yml), the voices' parts too since 27.11.2026.
 final class ModelDownloads: NSObject, URLSessionDownloadDelegate {
     static let shared = ModelDownloads()
     struct Progress { let key: String; let text: String; let done: Int64; let total: Int64; let failed: Bool; let finished: Bool }
-    static let changed = Notification.Name("AssistantDownloadChanged")
+    static let changed = Notification.Name("SpeechDownloadChanged")
     static let LINK = "link"
     static let VOICE_LINK = "voice-link"
 
@@ -38,7 +38,7 @@ final class ModelDownloads: NSObject, URLSessionDownloadDelegate {
         } done: { done($0) }
     }
 
-    /// A model by a link to its model.json (the phone app's «Add by link»); archives by a link come with the engine.
+    /// A model by a link to its model.json («Add by link»); archives by a link come with the engine.
     func add(link: String, done: @escaping (SpeechModel?) -> Void) {
         start(Self.LINK, "Model") {
             guard link.hasPrefix("https://"), let url = URL(string: link) else { throw Failure("Paste an https:// link.") }
@@ -61,7 +61,7 @@ final class ModelDownloads: NSObject, URLSessionDownloadDelegate {
         } done: { done($0 == true) }
     }
 
-    /// A voice of the assistant's own by a link to its model.json (the phone app's «Add by link» of More voices).
+    /// A voice of the app's own by a link to its model.json («Add by link» of More voices).
     func voice(link: String, done: @escaping (VoicePack?) -> Void) {
         start(Self.VOICE_LINK, "Voice") {
             guard link.hasPrefix("https://"), let url = URL(string: link) else { throw Failure("Paste an https:// link.") }
@@ -189,9 +189,9 @@ final class ModelDownloads: NSObject, URLSessionDownloadDelegate {
 
     private func fetchVoice(_ pack: VoicePack, key: String) async throws {
         guard G2pPacks.supported(pack.language) else {
-            throw Failure("the assistant cannot read \(pack.title) aloud yet: no pronunciation pack for it.")
+            throw Failure("\(pack.title) cannot be read aloud yet: no pronunciation pack for it.")
         }
-        guard !pack.files.contains(where: \.archive) else { throw Failure("the assistant takes a voice's own files, not an archive.") }
+        guard !pack.files.contains(where: \.archive) else { throw Failure("A voice comes as its own files, not an archive.") }
         let fm = FileManager.default
         try roomFor(pack.files)
         let staging = VoiceStore.root.appendingPathComponent(".staging-voice-\(pack.id)", isDirectory: true)

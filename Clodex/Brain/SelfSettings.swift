@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 import Foundation
 
-/// Clodex reads and changes his own settings by voice (owner 28.11.2026, «as the assistant»: the assistant's read_settings and
+/// Clodex reads and changes his own settings by voice (owner 28.11.2026: read_settings and
 /// change_settings): a white list, each with its label, its value and how it is set. Changed only on a clear request of
 /// the last phrase; the ones that change macOS or what Clodex may reach (macOS's dictation, the agents' hook, macOS's Fn,
 /// the MCP servers) and, after a turn read outside text, the Assistant Prompt — only with confirmed true after the user's
@@ -125,7 +125,7 @@ enum SelfSettings {
     }
 }
 
-/// The Assistant Prompt (the assistant's and the phone app's): the user's standing instructions to Clodex's model, kept in
+/// The Assistant Prompt: the user's standing instructions to Clodex's model, kept in
 /// Application Support/Clodex/assistant.md, edited in Settings → AI or rewritten whole by the model on request.
 enum AssistantPrompt {
     static let MAX = 8000
