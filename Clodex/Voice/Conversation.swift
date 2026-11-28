@@ -30,14 +30,6 @@ final class Conversation: ObservableObject {
     @Published private(set) var state = State.listening {
         didSet {
             if state == .listening && oldValue != .listening && staleRecognizer { DispatchQueue.main.async { self.recheckRecognizer() } }
-            // the metronome plays past the echo cancelling: the microphone is deaf while Clodex thinks with it
-            // (owner 28.11.2026: its ticks were heard as a word, «нормально», right after a request)
-            guard state != oldValue, Settings.shared.metronome else { return }
-            if state == .thinking { work.async { self.muteUntil = .infinity } }
-            else if oldValue == .thinking && state == .listening {
-                let now = Date().timeIntervalSince1970
-                work.async { if self.muteUntil == .infinity { self.muteUntil = now + Self.TAIL_S } }
-            }
         }
     }
     /// The draft: said (whole phrases) and typed since the last request. It outlives a conversation and the app (owner
@@ -60,7 +52,10 @@ final class Conversation: ObservableObject {
     var selection: NSRange?
     /// The last request sent: a cancelled one comes back into the draft.
     private var lastRequest = ""
-    @Published private(set) var reply = ""          // what Clodex says now (subtitles while speaking)
+    // what Clodex says now (subtitles while speaking); kept across restarts with spokeAt: whether a question waits
+    @Published private(set) var reply = UserDefaults.standard.string(forKey: "last_reply") ?? "" {
+        didSet { if reply != oldValue { UserDefaults.standard.set(reply, forKey: "last_reply") } }
+    }
     @Published private(set) var history: [Message] = Conversation.loadHistory()
     @Published private(set) var problem: String?
     /// A line the bubble shows outside a conversation: the speech model downloading, a missing permission.
@@ -516,6 +511,13 @@ final class Conversation: ObservableObject {
     /// The microphone stays deaf this long after he stops: the room's echo of his last words.
     static let TAIL_S = 0.6
 
+    /// A turn of the owner's ended with nothing to say: Clodex listens again instead of «thinking» for ever.
+    func noAnswer() {
+        guard state == .thinking else { return }
+        state = .listening
+        Log.info("conversation", "turn ended without an answer")
+    }
+
     /// A click on the button while he speaks: his speech stops, the conversation goes on (owner 28.11.2026).
     func hush() {
         guard active, state == .speaking || Speaker.shared.speaking else { return }
@@ -668,7 +670,7 @@ final class Conversation: ObservableObject {
         partial = text
         heardAt = Date()
         // the user talks over Clodex (possible with the echo cancelled): he stops at once; two words, not a noise, and
-        // not his own words coming back (28.11.2026: the canceller let «Теперь вижу» of his answer's start through, and
+        // not his own words coming back (28.11.2026: the canceller let two words of his answer's start through, and
         // it stopped him)
         if Self.TALK_OVER && Speaker.shared.speaking && Speaker.shared.echoCancelled && settled && overHim(text) && !echo(text) {
             Log.info("conversation", "talked over", ["chars": text.count, "db": recentPeak])
@@ -705,8 +707,8 @@ final class Conversation: ObservableObject {
     /// matched none of his words and stopped him).
     static let STOPPERS: Set<String> = ["да", "нет", "стоп", "хватит", "подожди", "погоди", "тихо", "эй", "yes", "no", "stop", "wait", "enough", "hey"]
 
-    /// Over him: a stopping word anywhere, or three words and more (owner 28.11.2026: a garbled two-word echo, «какие
-    /// доходы», like none of his words, stopped him again; «да, передай» still does, by its «да»).
+    /// Over him: a stopping word anywhere, or three words and more (owner 28.11.2026: a garbled two-word echo, like none of his words, stopped
+    /// him again; a «yes, pass it on» still does, by its «yes»).
     private func overHim(_ text: String) -> Bool {
         let words = text.lowercased().replacingOccurrences(of: "ё", with: "е")
             .components(separatedBy: CharacterSet.letters.union(.decimalDigits).inverted).filter { !$0.isEmpty }
@@ -732,9 +734,14 @@ final class Conversation: ObservableObject {
     var ownerSpeaking: Bool { soundNow || !partial.isEmpty || Date().timeIntervalSince(heardAt) < 2 }
 
     /// When Clodex last spoke (an answer's words heard right after it ended are its echo too).
-    private(set) var spokeAt = Date.distantPast
+    /// Kept across restarts (28.11.2026: a restart forgot that a question waited for the owner, and a new one came).
+    private(set) var spokeAt = Date(timeIntervalSince1970: UserDefaults.standard.double(forKey: "spoke_at")) {
+        didSet { UserDefaults.standard.set(spokeAt.timeIntervalSince1970, forKey: "spoke_at") }
+    }
     /// When the owner's last request was sent.
-    private(set) var requestAt = Date.distantPast
+    private(set) var requestAt = Date(timeIntervalSince1970: UserDefaults.standard.double(forKey: "request_at")) {
+        didSet { UserDefaults.standard.set(requestAt.timeIntervalSince1970, forKey: "request_at") }
+    }
     /// When the owner's speech was last heard (a partial result or a phrase).
     private(set) var heardAt = Date.distantPast
 
@@ -746,9 +753,9 @@ final class Conversation: ObservableObject {
                 .components(separatedBy: CharacterSet.letters.union(.decimalDigits).inverted).filter { !$0.isEmpty }
         }
         let said = Set(words(reply)), heard = words(text)
-        // a word of his, a piece of one («ис» of «Исполнитель»), or one that sounds like one («витать» of «передать»:
+        // a word of his, a piece of one (the first letters of a long word), or one that sounds like one (a garbled word of his:
         // the echo comes back garbled, 28.11.2026); two thirds of the heard words are enough (28.11.2026: a partial
-        // result with one garbled word of his answer stopped him; «да, передай» over «передай» is still the user)
+        // result with one garbled word of his answer stopped him; «yes, pass it on» over his «pass it on» is still the user)
         guard !heard.isEmpty else { return false }
         let his = heard.filter { w in said.contains(w) || said.contains { $0.hasPrefix(w) || w.hasPrefix($0) || Self.alike(w, $0) } }.count
         return his * 3 >= heard.count * 2
@@ -777,15 +784,19 @@ final class Conversation: ObservableObject {
 
     private func phrase(_ text: String, start: Double, end: Double) {
         guard active, !Dictation.shared.recording else { return }
-        // while he speaks (or just spoke), what does not talk over him is his own echo too («Витать», 28.11.2026)
+        // while he speaks (or just spoke), what does not talk over him is his own echo too (28.11.2026)
         let duringHim = Speaker.shared.speaking || Date().timeIntervalSince(spokeAt) < 1.5
-        if echo(text) || (Speaker.shared.speaking && !settled && text.count <= 3) || (duringHim && !overHim(text)) {
+        // the metronome plays past the echo cancelling: while Clodex thinks with it a word or two is its ticks heard
+        // (owner 28.11.2026: a word heard right after a request); a stopping word or a whole phrase is the owner's.
+        // Not a deaf microphone: the owner must be able to stop a turn that hangs (28.11.2026)
+        let ticks = state == .thinking && Settings.shared.metronome && !overHim(text)
+        if echo(text) || (Speaker.shared.speaking && !settled && text.count <= 3) || (duringHim && !overHim(text)) || ticks {
             partial = ""
             Log.info("conversation", "echo dropped", ["chars": text.count, "db": recentPeak])
             Transcript.phrase(text, kind: "echo", start: start, end: end)
             return
         }
-        // a whole phrase said over Clodex stops him too (28.11.2026: «Да, передай» said again and again ended before
+        // a whole phrase said over Clodex stops him too (28.11.2026: a short «yes, pass it on» said again and again ended before
         // a partial result came, so only the partials' check never fired); his own words were dropped just above
         if Self.TALK_OVER && Speaker.shared.speaking && Speaker.shared.echoCancelled && settled && overHim(text) {
             Log.info("conversation", "talked over", ["chars": text.count, "by": "phrase", "db": recentPeak])

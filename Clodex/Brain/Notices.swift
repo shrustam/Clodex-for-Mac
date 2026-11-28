@@ -118,7 +118,7 @@ final class Notices {
     func quickYes(_ request: String) -> String? {
         guard asking, let ready = prepared, Date().timeIntervalSince(ready.at) < 120 else { return nil }
         let words = request.lowercased().components(separatedBy: CharacterSet.letters.inverted).filter { !$0.isEmpty }
-        // one misheard word among two yes words still counts (owner 28.11.2026: «ну расскажи пьем» went to the model)
+        // one misheard word among two yes words still counts (owner 28.11.2026: a yes with one misheard word went to the model)
         let yes = words.filter { Self.YES.contains($0) }.count
         guard !words.isEmpty, words.count <= 4, yes == words.count || (yes >= 2 && words.count - yes == 1) else { return nil }
         guard waiting().map(\.id) == askedIds else { return nil }   // another came meanwhile: the model tells them all
@@ -163,7 +163,8 @@ final class Notices {
         if asking { watchAnswer(); return }
         guard !locked, Date() >= nextAt, !Brain.shared.isBusy else { return }
         let talk = Conversation.shared
-        guard talk.state == .listening, talk.partial.isEmpty, !Dictation.shared.recording else { return }
+        // only while the dialog is on (owner 28.11.2026): else they wait and are offered once it is turned on
+        guard talk.active, talk.state == .listening, talk.partial.isEmpty, !Dictation.shared.recording else { return }
         // notices come before the open questions being talked over (owner 28.11.2026), but between the turns: a few
         // seconds after Clodex spoke and after the owner's last request, not over the owner's answer being thought of
         // (owner 28.11.2026: one came 2 s after the owner began saying an answer)
@@ -194,7 +195,7 @@ final class Notices {
             go back to the one you were on afterwards.
             """])
         // the answer is heard: the conversation listens, and ends when quiet again if it was started for this
-        if !talk.active { startedConversation = true; talk.start() }
+
     }
 
     /// The question's conversation: quiet for ANSWER_S (Clodex neither thinks nor speaks, nothing said or added to the

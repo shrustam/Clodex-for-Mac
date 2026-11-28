@@ -26,8 +26,24 @@ enum ModelApi {
     }
 
     /// A Responses request; the completed response (with "output"). onText(output index, delta) while it streams.
+    /// The whole request within `timeout`, the stream's last byte included (28.11.2026: a streamed answer stalled for
+    /// seven minutes — URLRequest's timeout counts from the last byte the service sent, and it kept the connection open).
     static func responses(_ payload: [String: Any], profile: AiProfile, source: String, timeout: TimeInterval = 180,
                           onText: ((Int, String) -> Void)? = nil) async throws -> [String: Any] {
+        try await withThrowingTaskGroup(of: [String: Any].self) { group in
+            group.addTask { try await request(payload, profile: profile, source: source, timeout: timeout, onText: onText) }
+            group.addTask {
+                try await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
+                throw ServiceError(description: "No answer from the model in \(Int(timeout)) s", body: "", code: 408)
+            }
+            defer { group.cancelAll() }
+            guard let first = try await group.next() else { throw CancellationError() }
+            return first
+        }
+    }
+
+    private static func request(_ payload: [String: Any], profile: AiProfile, source: String, timeout: TimeInterval,
+                                onText: ((Int, String) -> Void)?) async throws -> [String: Any] {
         guard let key = profile.key, !key.isEmpty else {
             throw ServiceError(description: profile.provider == .chatgpt_subscription ? "Sign in with ChatGPT in Settings → AI."
                                : "Set the API key in Settings → AI.", body: "", code: 401)

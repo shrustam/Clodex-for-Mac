@@ -26,7 +26,7 @@ final class Speaker: ObservableObject {
     /// markdown and other signs left out, an apostrophe inside a word and the dashes kept; the bubble still shows them.
     static func speakable(_ text: String) -> String {
         var s = text
-        // an apostrophe between letters stays (don't, д'Артаньян); any other quote goes
+        // an apostrophe between letters stays (don't, O'Neill); any other quote goes
         s = s.replacingOccurrences(of: #"(?<!\p{L})['’‘]|['’‘](?!\p{L})"#, with: "", options: .regularExpression)
         s = s.replacingOccurrences(of: #"[«»"“”„‟‹›`*_#~|\\^{}\[\]<>]"#, with: "", options: .regularExpression)
         s = s.replacingOccurrences(of: "/", with: " ")

@@ -228,7 +228,7 @@ final class Brain {
             assistant_prompt, confirmed) — the wish as a similar line, repeats and contradictions merged, short, in the \
             user's language. A remark, a guess or a suggestion («maybe you could…») is not a request to change anything.
             Your voice's speed is the setting speech_rate (0.5–2, 1 normal), for macOS's voice and Piper alike. «Speak \
-            faster», «can you speak slower?», «говори быстрее», «можешь помедленнее?» is a request: call change_settings \
+            faster», «can you speak slower?», in any language, is a request: call change_settings \
             at once with speech_rate "+0.2" or "-0.2" (a step from the current speed) or the number named, and say the \
             new speed it returns — never answer that you cannot.
             """ + executorsLine() + (mine.isEmpty ? "" : "\n\nYour Assistant Prompt (the user's standing instructions):\n" + mine)
@@ -329,7 +329,8 @@ final class Brain {
         do {
             let text = try await turn()
             await MainActor.run {
-                guard g == self.generation && !text.isEmpty else { return }
+                guard g == self.generation else { return }
+                guard !text.isEmpty else { if spoken { Conversation.shared.noAnswer() }; return }
                 // the owner began speaking while the question was being made: it is not said over him
                 if asks && Conversation.shared.ownerSpeaking {
                     Notices.shared.dropQuestion()
@@ -396,7 +397,8 @@ final class Brain {
             let payload: [String: Any] = ["instructions": Self.instructions(), "input": input, "tools": tools,
                                           "include": ["reasoning.encrypted_content"]]
             let started = Date()
-            let response = try await ModelApi.responses(payload, profile: profile, source: "clodex")
+            // a minute, not three: a request that hangs keeps the owner waiting with no answer (28.11.2026)
+            let response = try await ModelApi.responses(payload, profile: profile, source: "clodex", timeout: 60)
             if Task.isCancelled { return "" }   // cancelled meanwhile: nothing of it goes into the input
             let output = response["output"] as? [[String: Any]] ?? []
             let calls = output.filter { $0["type"] as? String == "function_call" }
