@@ -68,7 +68,11 @@ enum Questions {
     static func deliverKept() {
         for row in Database.shared.query("SELECT id, title FROM questions WHERE state = 'sending' ORDER BY id") {
             guard let id = row["id"] as? Int64 else { continue }
-            if deliver(id) == nil { Conversation.shared.note("→ answer · \(row["title"] as? String ?? "") · sent") }
+            if let why = deliver(id) {
+                Log.info("questions", "answer still waits", ["id": id, "why": why.prefix(160).description])
+                Outbox.failed("answer \(id)", title: row["title"] as? String ?? "", what: "Your answer", why: why)
+            }
+            else { Conversation.shared.note("→ answer · \(row["title"] as? String ?? "") · sent") }
         }
     }
 
