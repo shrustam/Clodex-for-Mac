@@ -99,8 +99,8 @@ run locally (ad hoc), not notarized: downloaded with `gh` or `curl` it opens dir
 4. **Try it:** click the round button, say something, then the stop word («over» in English, «приём» in Russian). The bubble shows the subtitles; Clodex answers.
 5. **Your agents:** Settings → Executors has «Your tasks» — the Claude or Codex session Clodex gives your tasks to — and «Clodex fixes», which suggests an AI agent session for fixes
    of Clodex itself — first the one that installed it. When something of Clodex does not work, Clodex offers to hand
-   the fix to that session; it fixes the code and, asking you, sends a pull request. Only sessions running Opus or a
-   stronger model (Claude: Opus, Fable, Mythos; Codex: Sol, Astra) can be chosen. A Claude Desktop chat takes the
+   the fix to that session; it fixes the code and, asking you, sends a pull request. Any session can be chosen, but Clodex hands it a fix only while it runs Opus or a
+   stronger model (Claude: Opus, Fable, Mythos; Codex: Sol, Astra); otherwise it asks you to switch that session's model. A Claude Desktop chat takes the
    task while it is open (Clodex writes into it, as you would; not in Bypass permissions); a Codex thread is
    continued with `codex exec resume`.
 6. **Executors:** Settings → Executors lists agent sessions (a Claude Desktop chat or a Codex thread) with the folders

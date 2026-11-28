@@ -23,7 +23,7 @@ struct AgentSession: Identifiable, Hashable {
     var strong: Bool { Executors.strong(model) }
     var label: String {
         let agent = kind == .claude ? "Claude" : "Codex"
-        return "\(title) · \(agent), \(Executors.short(model))" + (strong ? "" : " — needs Opus or stronger")
+        return "\(title) · \(agent), \(Executors.short(model))" + (strong ? "" : " — fixes need Opus or stronger")
     }
 }
 
@@ -50,12 +50,13 @@ enum Executors {
     }
 
     /// A new install (owner 28.11.2026: the session that installed Clodex was in the list and not chosen): «Clodex
-    /// fixes» takes the session that installed Clodex — Opus or stronger — by itself, once; until one is found it
-    /// looks again at the next launch. The user's own choice, None included, is never changed.
+    /// fixes» takes the session that installed Clodex by itself, whatever its model (a fix waits for a strong one:
+    /// handFix), once; until one is found it looks again at the next launch. The user's own choice, None included,
+    /// is never changed.
     static func suggestOnce() {
         guard !UserDefaults.standard.bool(forKey: SUGGESTED), Settings.shared.executorId.isEmpty else { return }
         DispatchQueue.global(qos: .utility).async {
-            guard let best = list().first, best.installedClodex, best.strong else { return }
+            guard let best = list().first, best.installedClodex else { return }
             DispatchQueue.main.async {
                 guard !UserDefaults.standard.bool(forKey: SUGGESTED), Settings.shared.executorId.isEmpty else { return }
                 Settings.shared.executorId = best.id
@@ -78,7 +79,7 @@ enum Executors {
             if s.installedClodex { score += 100; reason = "it installed or worked on Clodex" }
             if s.cwd.contains(REPO) { score += 50; if reason.isEmpty { reason = "it works in the Clodex folder" } }
             if s.title.localizedCaseInsensitiveContains("clodex") { score += 30; if reason.isEmpty { reason = "named after Clodex" } }
-            if !s.strong { score -= 1000 }
+            if !s.strong { score -= 40 }   // after a strong one of the same rank, but the installing session stays first
             s.score = score
             s.reason = reason
             all[i] = s

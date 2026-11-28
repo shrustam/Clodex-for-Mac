@@ -333,9 +333,14 @@ final class Brain {
     /// Sends the fix to the chosen agent session; without a usable one the settings open at that section, blinking.
     @MainActor static func handFix(problem: String, details: String) -> String {
         let settings = Settings.shared
-        guard settings.executorEnabled, let session = Executors.chosen, session.strong else {
+        guard settings.executorEnabled, let session = Executors.chosen else {
             Highlight.shared.show("fixes")
-            return "No agent session with Opus or stronger is chosen: Settings are open at Executors → «Clodex fixes». Ask the owner to choose one there."
+            return "No agent session is chosen for Clodex's fixes: Settings are open at Executors → «Clodex fixes». Ask the owner to choose one there."
+        }
+        // owner 28.11.2026: the chosen session stays, but only a strong model changes Clodex's code — the owner raises it
+        guard session.strong else {
+            Log.info("brain", "fix held: weak model", ["session": session.id, "model": session.model])
+            return "Not sent: «\(session.title)» runs \(Executors.short(session.model)), and changing Clodex's code needs Opus or a stronger model. Ask the owner to switch that session's model to Opus or stronger (Claude: the chat's model menu; Codex: /model), then hand the fix again."
         }
         do {
             let queued = try Executors.send(Executors.fixTask(problem: problem, details: details), to: session)
