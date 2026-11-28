@@ -170,6 +170,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
         }
         FloatingUI.shared.apply()
         Brain.shared.attach()
+        Notices.shared.start()
         Updater.shared.start()
         Uninstall.watchTrash()
         HookInstaller.sync()

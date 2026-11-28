@@ -1,0 +1,137 @@
+import AppKit
+import Foundation
+
+/// Notices ask first (owner 28.11.2026: «I may be away from the Mac and miss them»). What Clodex has to tell unasked —
+/// a session's message, an agent's result, a failure of its own — is not spoken at once: the brain's answer to such a
+/// turn waits in the database (table notices). When the owner is free (the screen is not locked, Clodex neither speaks
+/// nor thinks, no dictation, nothing being said) Clodex asks in a short sentence whether to tell, naming what about,
+/// and listens for the answer. Yes — the model calls the tool notices (tell) and tells them; later, or no answer in
+/// ANSWER_S — they wait, and Clodex asks again in AGAIN_S or when the screen is unlocked. Several notices — one
+/// question. The dialog shows only what Clodex said: the question and the notices told.
+final class Notices {
+    static let shared = Notices()
+    static let ANSWER_S = 15.0, AGAIN_S = 600.0
+    /// The question's developer message begins so: its turn is spoken, not kept as a notice.
+    static let ASK_HEAD = "Notices wait for the owner"
+
+    static let TOOL: [String: Any] = [
+        "type": "function", "name": "notices",
+        "description": "The notices waiting for the owner (messages of sessions, agents' results, failures). tell — gives their texts and marks them told: tell them now, briefly, in order. later — they wait; you ask again in 10 minutes.",
+        "parameters": ["type": "object", "additionalProperties": false, "required": ["action"], "properties": [
+            "action": ["type": "string", "enum": ["tell", "later"]]]]]
+
+    struct Notice { let id: Int64; let at: Int64; let cause: String; let text: String }
+
+    private var locked = false
+    /// The earliest time of the next question.
+    private var nextAt = Date().addingTimeInterval(5)
+    private var timer: Timer?
+    /// A question was asked: until the conversation is quiet for ANSWER_S.
+    private var asking = false
+    private var startedConversation = false
+    private var quietSince: Date?
+    private var lastDraft = ""
+
+    /// At launch: the lock state, its changes, and a look every two seconds.
+    func start() {
+        locked = (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool ?? false
+        let center = DistributedNotificationCenter.default()
+        center.addObserver(forName: Notification.Name("com.apple.screenIsLocked"), object: nil, queue: .main) { [weak self] _ in
+            self?.screenLocked()
+        }
+        center.addObserver(forName: Notification.Name("com.apple.screenIsUnlocked"), object: nil, queue: .main) { [weak self] _ in
+            guard let self else { return }
+            self.locked = false
+            self.nextAt = Date().addingTimeInterval(3)   // the owner is back: asked soon
+            Log.info("notices", "screen unlocked", ["waiting": self.waiting().count])
+        }
+        timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.tick() }
+        let count = waiting().count
+        if count > 0 { Log.info("notices", "waiting at launch", ["count": count]) }
+    }
+
+    /// A turn without the owner's request ended with this to say.
+    func add(_ text: String, cause: String) {
+        Database.shared.run("INSERT INTO notices (at, cause, text) VALUES (?, ?, ?)",
+                            [Int64(Date().timeIntervalSince1970 * 1000), cause, text])
+        Log.info("notices", "kept", ["chars": text.count, "waiting": waiting().count, "locked": locked])
+    }
+
+    func waiting() -> [Notice] {
+        Database.shared.query("SELECT id, at, cause, text FROM notices WHERE told_at IS NULL ORDER BY id").compactMap { row in
+            guard let id = row["id"] as? Int64, let text = row["text"] as? String else { return nil }
+            return Notice(id: id, at: row["at"] as? Int64 ?? 0, cause: row["cause"] as? String ?? "", text: text)
+        }
+    }
+
+    /// The model's tool.
+    func tool(_ args: [String: Any]) -> String {
+        if args["action"] as? String == "later" {
+            nextAt = Date().addingTimeInterval(Self.AGAIN_S)
+            Log.info("notices", "later", ["waiting": waiting().count])
+            return "They wait; you will ask again in 10 minutes. Say so in a few words."
+        }
+        let list = waiting()
+        guard !list.isEmpty else { return "No notices wait." }
+        Database.shared.run("UPDATE notices SET told_at = ? WHERE told_at IS NULL AND id <= ?",
+                            [Int64(Date().timeIntervalSince1970 * 1000), list.last!.id])
+        Log.info("notices", "told", ["count": list.count])
+        return "Tell the owner these now, briefly, in order:\n" + Self.lines(list)
+    }
+
+    private static func lines(_ list: [Notice]) -> String {
+        list.map { "- \(Times.local($0.at, "HH:mm")), \($0.cause): \($0.text)" }.joined(separator: "\n")
+    }
+
+    private func screenLocked() {
+        locked = true
+        Log.info("notices", "screen locked", ["asking": asking])
+        // the owner left: the question's conversation ends, the notices wait for the return
+        if asking { endQuestion("screen locked") }
+    }
+
+    private func tick() {
+        if asking { watchAnswer(); return }
+        guard !locked, Date() >= nextAt, !Brain.shared.isBusy else { return }
+        let talk = Conversation.shared
+        guard talk.state == .listening, talk.partial.isEmpty, !Dictation.shared.recording else { return }
+        let list = waiting()
+        guard !list.isEmpty else { return }
+        asking = true
+        quietSince = nil
+        lastDraft = talk.pending
+        Log.info("notices", "asking", ["count": list.count, "conversation_on": talk.active])
+        Brain.shared.ask(["role": "developer", "content": """
+            \(Self.ASK_HEAD) (\(list.count)):
+            \(Self.lines(list))
+            Do not tell them yet. Ask the owner in one short sentence whether to tell them now, naming briefly what they \
+            are about (from whom, the topic). Then: yes — call notices with action tell and tell them; later or no — call \
+            notices with action later.
+            """])
+        // the answer is heard: the conversation listens, and ends when quiet again if it was started for this
+        if !talk.active { startedConversation = true; talk.start() }
+    }
+
+    /// The question's conversation: quiet for ANSWER_S (Clodex neither thinks nor speaks, nothing said or added to the
+    /// draft) — the question ends.
+    private func watchAnswer() {
+        let talk = Conversation.shared
+        if !talk.active { startedConversation = false }
+        let busy = Brain.shared.isBusy || talk.state != .listening || !talk.partial.isEmpty || talk.pending != lastDraft
+        lastDraft = talk.pending
+        if busy { quietSince = nil; return }
+        let since = quietSince ?? Date()
+        quietSince = since
+        if Date().timeIntervalSince(since) >= Self.ANSWER_S { endQuestion("quiet") }
+    }
+
+    private func endQuestion(_ reason: String) {
+        asking = false
+        quietSince = nil
+        let left = waiting().count
+        if left > 0 { nextAt = max(nextAt, Date().addingTimeInterval(Self.AGAIN_S)) }
+        if startedConversation && Conversation.shared.active { Conversation.shared.stop("notices: " + reason) }
+        startedConversation = false
+        Log.info("notices", "question ended", ["reason": reason, "waiting": left])
+    }
+}

@@ -17,6 +17,8 @@ final class Brain {
 
     private var input: [[String: Any]] = []
     private var busy = false
+    /// A turn runs or waits (Notices asks only when not).
+    var isBusy: Bool { busy || !waiting.isEmpty }
     private var waiting: [[String: Any]] = []
     private var generation = 0     // a cancelled turn's results are dropped
     private var turnStart = 0      // where the running turn's items begin in input
@@ -36,7 +38,9 @@ final class Brain {
         - transcript_search finds what the owner and you said in past conversations, beyond the context you see; \
         transcript_delete removes a period of it, only after the owner's clear yes.
         Messages from other sessions come as developer messages: pass them on to the owner in a sentence or two, or \
-        act on them when they ask you to.
+        act on them when they ask you to. What you answer to a turn without the owner's request is not spoken at once: \
+        it waits as a notice, and you ask the owner first whether to tell it (notices); the owner asking what is new — \
+        notices with action tell.
         When something of Clodex itself does not work (a tool or a download failed, an update failed, the owner says \
         it is broken), say so in a sentence and ask whether to hand the fix to their AI agent. With a yes, call \
         hand_fix_to_agent with what happened and the details; then tell the owner where it went.
@@ -85,6 +89,7 @@ final class Brain {
          "parameters": ["type": "object", "additionalProperties": false, "required": ["tab"], "properties": [
             "tab": ["type": "string", "description": "The tab's name as listed."],
             "section": ["type": "string", "description": "The section's title as listed; empty — only the tab."]]]],
+        Notices.TOOL,
         ["type": "function", "name": "guide", "description": "What Clodex is and can do: the button and bubble, the settings tab by tab, the dictation, the keyboard gestures, the tools.",
          "parameters": ["type": "object", "additionalProperties": false, "properties": [String: Any]()]],
     ]
@@ -290,9 +295,18 @@ final class Brain {
         turnByOwner = items.contains { $0["role"] as? String == "user" }
         turnOutside = items.contains { $0["role"] as? String == "developer" }
         input += items
+        // owner 28.11.2026: what a turn without the owner's request has to say waits as a notice and is asked about
+        // first; the owner's turns and the notices' question are spoken
+        let asks = items.contains { ($0["content"] as? String)?.hasPrefix(Notices.ASK_HEAD) == true }
+        let spoken = turnByOwner || asks
+        let cause = items.compactMap { ($0["content"] as? String)?.split(separator: "\n").first.map(String.init) }
+            .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: ": ")) }.joined(separator: "; ")
         do {
             let text = try await turn()
-            await MainActor.run { if g == self.generation && !text.isEmpty { Conversation.shared.answer(text) } }
+            await MainActor.run {
+                guard g == self.generation && !text.isEmpty else { return }
+                if spoken { Conversation.shared.answer(text) } else { Notices.shared.add(text, cause: String(cause.prefix(120))) }
+            }
         } catch {
             guard g == generation else { return }
             Log.warn("brain", "turn failed", ["error": "\(error)"])
@@ -488,6 +502,8 @@ final class Brain {
             return ("The clipboard is empty.", nil)
         case "guide":
             return (Guide.TEXT, nil)
+        case "notices":
+            return (await MainActor.run { Notices.shared.tool(args) }, nil)
         case "show_settings":
             let tab = args["tab"] as? String ?? "General", section = args["section"] as? String ?? ""
             await MainActor.run {
