@@ -186,6 +186,11 @@ final class FloatingUI {
             let host = NSHostingView(rootView: AnyView(BubbleView().environmentObject(talk)))
             p.contentView = host
             bubble = p; bubbleHost = host
+            // the hosting view resizes the panel to its text by itself and keeps the left edge: on the right half the
+            // bubble then stood far from the button (owner 28.11.2026: the dialog's bubble where the wide draft was)
+            NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: p, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.anchorBubble() }
+            }
         }
         if bubbleVisible, let bubble, let host = bubbleHost {
             let width = min(780, max(140, host.fittingSize.width))
@@ -226,6 +231,13 @@ final class FloatingUI {
         } else {
             conversation?.orderOut(nil)
         }
+    }
+
+    /// The bubble's side toward the button stays the side gap away from it, whatever width the bubble takes.
+    private func anchorBubble() {
+        guard let bubble, let c = circle else { return }
+        let x = onRightHalf ? c.minX - Self.SIDE_GAP - bubble.frame.width : c.maxX + Self.SIDE_GAP
+        if abs(bubble.frame.minX - x) > 0.5 { bubble.setFrameOrigin(NSPoint(x: x, y: bubble.frame.minY)) }
     }
 
     /// ⌘C and ⌘A in the conversation's panel: with no Edit menu (a menu bar app whose panels never activate it) the
