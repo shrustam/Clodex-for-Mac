@@ -71,6 +71,12 @@ struct ExecutorsView: View {
                         .font(.caption).foregroundStyle(.orange)
                 }
             }
+            LitSection("Open questions") {
+                Stepper("Sessions active in the last \(settings.questionDays) " + (settings.questionDays == 1 ? "day" : "days"),
+                        value: $settings.questionDays, in: 1...30)
+                Text("Every 15 minutes Clodex looks at the Claude and Codex sessions changed since its last look and keeps what their agents wait for from you: only the agent's messages after your last one. Your new message in a session closes its questions. Ask Clodex «what questions are open?» to go through them one at a time.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
         }
         .formStyle(.grouped)
         .onAppear { refresh() }

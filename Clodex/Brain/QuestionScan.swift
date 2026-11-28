@@ -11,8 +11,6 @@ import Foundation
 final class QuestionScan {
     static let shared = QuestionScan()
     static let PERIOD_S = 900.0
-    /// The first look at a session goes back this far: older sessions are not news.
-    static let FIRST_DAYS = 7.0
     /// The agent's text after the user's last message given to the model, at most.
     static let TEXT_MAX = 4000
     /// A text that may hold a question or a decision for the user.
@@ -58,7 +56,9 @@ final class QuestionScan {
 
     private func look() async -> Report {
         var report = Report()
-        let since = Date().addingTimeInterval(-Self.FIRST_DAYS * 86400)
+        // sessions active in the last days of Settings → Executors → Open questions: older ones are not news
+        let days = await MainActor.run { Settings.shared.questionDays }
+        let since = Date().addingTimeInterval(-Double(days) * 86400)
         let seen = Dictionary(Database.shared.query("SELECT session, updated FROM question_scan").compactMap { row -> (String, Int64)? in
             guard let s = row["session"] as? String else { return nil }
             return (s, row["updated"] as? Int64 ?? 0)
