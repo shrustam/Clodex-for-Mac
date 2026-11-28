@@ -392,6 +392,7 @@ struct AIView: View {
             McpSections()
         }
         .formStyle(.grouped)
+        .onAppear { chatgptAccount = ChatGptSignIn.shared.account }   // a sign-in changed while the window was away
     }
 
     private func apply() {
