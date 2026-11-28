@@ -19,7 +19,7 @@ enum Guide {
         Settings, tab by tab:
         - General: the floating button, start at login, permissions (microphone, speech recognition, Accessibility — \
         asked only when needed), updates (Clodex updates itself from GitHub releases).
-        - AI: the subscriptions with their sign-in and a ✓ on the one answering (ChatGPT; Claude is not wired yet), the \
+        - AI: the subscriptions with their sign-in and a ✓ on the one answering (Claude or ChatGPT; «Use» picks the other), the \
         Assistant Prompt (the owner's standing instructions; Clodex rewrites it on request), the MCP servers.
         - Speech: stop words, the metronome while Clodex thinks, Use Custom Recognizer (off — macOS's own recognition, \
         on — a speech model downloaded to this Mac, one for the conversation and the dictation), the Dictation section — \
