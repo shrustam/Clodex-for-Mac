@@ -135,7 +135,7 @@ final class Notices {
         // one misheard word among two yes words still counts (owner 28.11.2026: a yes with one misheard word went to the model)
         let yes = words.filter { Self.YES.contains($0) }.count
         guard !words.isEmpty, words.count <= 4, yes == words.count || (yes >= 2 && words.count - yes == 1) else { return nil }
-        guard waiting().map(\.id) == askedIds else { return nil }   // another came meanwhile: the model tells them all
+        guard Self.first(waiting()).map(\.id) == askedIds else { return nil }   // another came first meanwhile: the model tells it
         let now = Int64(Date().timeIntervalSince1970 * 1000)
         for id in askedIds { Database.shared.run("UPDATE notices SET told_at = ? WHERE id = ?", [now, id]) }
         prepared = nil
@@ -155,16 +155,24 @@ final class Notices {
             Log.info("notices", "later", ["waiting": waiting().count])
             return "They wait; you will ask again in 10 minutes. Say so in a few words."
         }
-        let list = waiting()
-        guard !list.isEmpty else { return "No notices wait." }
-        Database.shared.run("UPDATE notices SET told_at = ? WHERE told_at IS NULL AND id <= ?",
-                            [Int64(Date().timeIntervalSince1970 * 1000), list.last!.id])
-        Log.info("notices", "told", ["count": list.count])
+        let all = waiting()
+        guard !all.isEmpty else { return "No notices wait." }
+        // one at a time (owner 29.11.2026: «in a voice dialog it is unclear when you pour them all out at once»)
+        let list = Self.first(all), now = Int64(Date().timeIntervalSince1970 * 1000)
+        for n in list { Database.shared.run("UPDATE notices SET told_at = ? WHERE id = ?", [now, n.id]) }
+        Log.info("notices", "told", ["count": list.count, "left": all.count - list.count])
+        let left = all.count - list.count
         // owner 28.11.2026: the model took the telling it had made ready for already said and answered «the notices are told»
         let ready = prepared.map { "\nThe telling you made ready (use it if it still fits):\n\($0.text)" } ?? ""
         prepared = nil
-        return "Nothing of them has been said to the owner yet: your answer itself must tell them now, briefly, in order " +
-            "(never only that they are told):\n" + Self.lines(list) + ready
+        return "Nothing of it has been said to the owner yet: your answer itself must tell it now, briefly (never only " +
+            "that it is told):\n" + Self.lines(list) + ready + (left > 0 ? "\n\(left) more wait: you will be asked about the next after the owner's reply." : "")
+    }
+
+    /// The notice told next: the most important, with its repeats (the same text).
+    static func first(_ list: [Notice]) -> [Notice] {
+        guard let top = list.first else { return [] }
+        return list.filter { $0.text == top.text }
     }
 
     private static func lines(_ list: [Notice]) -> String {
@@ -203,16 +211,18 @@ final class Notices {
         quietSince = nil
         lastDraft = talk.pending
         prepared = nil
-        askedIds = list.map(\.id)
+        let one = Self.first(list)
+        askedIds = one.map(\.id)
         askedAt = Date()
         Log.info("notices", "asking", ["count": list.count, "conversation_on": talk.active])
         Brain.shared.ask(["role": "developer", "content": """
-            \(Self.ASK_HEAD) (\(list.count)):
-            \(Self.lines(list))
-            Ask the owner in one short sentence whether to tell them now, naming from whom and about what. Then a \
-            line \(Self.TELL_MARK) and the telling you would give on a yes (not spoken now). Then: yes — notices tell; \
-            later — notices later; no — notices hold. A question among them is answered with open_questions (its id). \
-            If you were going through open questions, go back to the one you were on.
+            \(Self.ASK_HEAD) (\(list.count)); the next one:
+            \(Self.lines(one))
+            Ask the owner in one short sentence whether to tell it now, naming from whom and about what\
+            \(list.count > one.count ? " (and that \(list.count - one.count) more wait)" : ""). Then a line \(Self.TELL_MARK) \
+            and the telling you would give on a yes (not spoken now). Then: yes — notices tell; later — notices later; \
+            no — notices hold. A question in it is answered with open_questions (its id). If you were going through \
+            open questions, go back to the one you were on.
             """])
         // the answer is heard: the conversation listens, and ends when quiet again if it was started for this
 
