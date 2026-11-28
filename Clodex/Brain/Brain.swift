@@ -233,6 +233,10 @@ final class Brain {
     /// Wires the brain to the conversation (the app's launch).
     func attach() {
         ModelApi.app = "clodex"
+        // Codex jobs a previous run left: their end is told as any job's
+        codex.adopt { [weak self] job, ok, last in
+            self?.ask(["role": "developer", "content": "Codex job \(job) \(ok ? "finished" : "failed"). Its last message:\n\(last)"])
+        }
         FirstDialog.shared.launch()
         // the conversation outlives a restart (owner 27.11.2026: after a build's restart Clodex said «I have not passed
         // anything on in this conversation»): the model's exact context is kept on disk, so the first request after a
