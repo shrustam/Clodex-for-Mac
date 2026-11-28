@@ -303,6 +303,11 @@ enum Cli {
             say("asked: Clodex tells the user and sends the answer back"); exit(0)
         }
         if let path = value("--transcribe") { exit(transcribe(path, model: value("--model"), whole: args.contains("--whole"))) }
+        // a command this build does not know: said so, never the app started instead (29.11.2026: a copy run so from an
+        // agent's sandbox began the whole app there and crashed, and the running Clodex told it as its own crash)
+        if let unknown = args.dropFirst().first(where: { $0.hasPrefix("--") }) {
+            say("unknown command \(unknown): see the list at the top of Clodex/Dictation/Cli.swift"); exit(2)
+        }
         return false
     }
 
