@@ -32,47 +32,59 @@ struct DictationView: View {
             }
             // owner 27.11.2026: the switch and its model in one section — they are one setting
             Section("Recognizer") {
-                Toggle("Use Custom Recognizer", isOn: $dictation.enabled)
+                // owner 28.11.2026 (variant C): macOS's own recognizer or a model on this Mac, for conversations and the
+                // dictation alike; the models are chosen only on the model's side
+                Picker("Recognizer", selection: $dictation.enabled) {
+                    Text("macOS").tag(false)
+                    Text("Model on this Mac").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
                 Text(dictation.enabled
-                     ? "Speech in conversations with Clodex is recognized on this Mac by the model below."
-                     : "Off: macOS's own recognizer in conversations. Where macOS has no on-device recognizer for your language, Clodex downloads a model.")
+                     ? "Conversations and the dictation are recognized on this Mac by the model below."
+                     : Conversation.systemRecognizer != nil
+                        ? "macOS's own on-device recognizer, in your system's language, for conversations and the dictation."
+                        : "macOS has no on-device recognizer for your language: a conversation downloads a model, and the dictation needs one — choose «Model on this Mac».")
                     .font(.callout).foregroundStyle(.secondary)
-                if dictation.enabled {
-                    // owner 28.11.2026: replacing macOS's dictation is a setting of its own, offered with the recognizer
-                    Toggle("Replace macOS dictation", isOn: $dictation.replaceSystem)
-                    let taken = DictationShortcut.taken
-                    Text(dictation.replaceSystem
-                         ? "Your dictation keys start Clodex's dictation with this model instead of macOS's: each phrase is pasted where the cursor is; the same key again stops it, or silence (below). Clodex takes from macOS:\n" + taken.map { "• " + $0 }.joined(separator: "\n")
-                         : "Off: macOS's dictation and its keys (\(taken.isEmpty ? "🎤" : taken.map { String($0.split(separator: " —").first ?? "") }.joined(separator: ", "))) stay as they are; this model works in conversations only.")
-                        .font(.caption).foregroundStyle(.secondary)
-                    if dictation.replaceSystem {
-                        // owner 28.11.2026: how long the dictation waits in silence
-                        Picker("Stop after silence", selection: $dictation.quietStopS) {
-                            ForEach(Dictation.QUIET_STOP_CHOICES, id: \.self) { s in Text(s == 0 ? "Infinite" : s < 60 ? "\(s) s" : "\(s / 60) min").tag(s) }
-                        }
-                        Toggle(isOn: $dictation.colorPointer) {
-                          HStack(spacing: 10) {
-                            Text("Color the pointer while dictating")
-                            // owner 28.11.2026: show how it looks
-                            if let image = PointerColors.preview() {
-                                Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fit).frame(height: 20)
-                                    .help("The pointer while Clodex dictates")
-                            }
-                          }
-                        }
-                        if let p = dictation.problem { Text(p).font(.callout).foregroundStyle(.red) }
-                        else { Text(state(chosen)).font(.callout) }
-                    }
-                    // the model's choice only while the switch is on (off is macOS dictation)
-                    let models = SpeechStore.downloaded()
+                let models = SpeechStore.downloaded()
+                Group {
                     if models.isEmpty { Text("No model on this Mac yet: download one below.").font(.callout).foregroundStyle(.secondary) }
-                    ForEach(models, id: \.id) { model in engineRow(model, selected: model.id == chosen.id) }
-                    DisclosureGroup(isExpanded: Binding(get: { more || models.isEmpty }, set: { more = $0 })) { moreModels() }
+                    ForEach(models, id: \.id) { model in engineRow(model, selected: dictation.enabled && model.id == chosen.id) }
+                    DisclosureGroup(isExpanded: Binding(get: { more || (dictation.enabled && models.isEmpty) }, set: { more = $0 })) { moreModels() }
                         label: {
                             // the whole row opens it, not only the small arrow (owner 27.11.2026)
                             Text("More models").font(.callout).frame(maxWidth: .infinity, alignment: .leading)
                                 .contentShape(Rectangle()).onTapGesture { withAnimation { more.toggle() } }
                         }
+                }
+                .disabled(!dictation.enabled)
+                .opacity(dictation.enabled ? 1 : 0.45)
+            }
+            Section("Dictation") {
+                // owner 28.11.2026: replacing macOS's dictation is a setting of its own; it uses the recognizer above
+                Toggle("Replace macOS dictation", isOn: $dictation.replaceSystem)
+                let taken = DictationShortcut.taken
+                Text(dictation.replaceSystem
+                     ? "Your dictation keys start Clodex's dictation with the recognizer above: each phrase is pasted where the cursor is; the same key again stops it, or silence (below). Clodex takes from macOS:\n" + taken.map { "• " + $0 }.joined(separator: "\n")
+                     : "Off: macOS's dictation and its keys (\(taken.isEmpty ? "🎤" : taken.map { String($0.split(separator: " —").first ?? "") }.joined(separator: ", "))) stay as they are.")
+                    .font(.caption).foregroundStyle(.secondary)
+                if dictation.replaceSystem {
+                    // owner 28.11.2026: how long the dictation waits in silence
+                    Picker("Stop after silence", selection: $dictation.quietStopS) {
+                        ForEach(Dictation.QUIET_STOP_CHOICES, id: \.self) { s in Text(s == 0 ? "Infinite" : s < 60 ? "\(s) s" : "\(s / 60) min").tag(s) }
+                    }
+                    Toggle(isOn: $dictation.colorPointer) {
+                      HStack(spacing: 10) {
+                        Text("Color the pointer while dictating")
+                        // owner 28.11.2026: show how it looks
+                        if let image = PointerColors.preview() {
+                            Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fit).frame(height: 20)
+                                .help("The pointer while Clodex dictates")
+                        }
+                      }
+                    }
+                    if let p = dictation.problem { Text(p).font(.callout).foregroundStyle(.red) }
+                    else { Text(state(chosen)).font(.callout) }
                 }
             }
             VoiceSection()
@@ -124,6 +136,10 @@ struct DictationView: View {
 
     /// What the person needs to know now, in plain words.
     private func state(_ chosen: SpeechModel) -> String {
+        if !dictation.enabled {
+            if Conversation.systemRecognizer == nil { return "macOS has no on-device recognizer for your language: choose a model above." }
+            return dictation.recording ? "● Listening…" : "Ready: press a key below and speak."
+        }
         if chosen.builtIn { return "Download a model below to dictate with it." }
         if dictation.recording { return "● Listening…" }
         return "Ready: press a key below and speak."

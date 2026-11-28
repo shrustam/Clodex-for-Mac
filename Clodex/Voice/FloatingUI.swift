@@ -143,6 +143,11 @@ final class FloatingUI {
         lastState = talk.state
         idleCheck(talk, editing: editing)
         let bubbleVisible = ((talk.active && !idle) || talk.state != .listening || talk.notice != nil || peek || editing) && menu.isEmpty && !quiet
+        // why it shows, in the journal when that changes (owner 28.11.2026: it stayed and nobody knew why)
+        let why = bubbleVisible ? [talk.active && !idle ? "talk" : "", talk.state != .listening ? "\(talk.state)" : "",
+                                   talk.notice != nil ? "notice" : "", peek ? "peek" : "", editing ? "editing" : "",
+                                   hoverButton ? "hover-button" : "", hoverBubble ? "hover-bubble" : ""].filter { !$0.isEmpty }.joined(separator: ",") : "hidden"
+        if why != lastWhy { lastWhy = why; Log.info("bubble", "shown", ["why": why]) }
         if !bubbleVisible {
             bubble?.orderOut(nil)
             if menu.isEmpty { tipTimer?.cancel(); tip?.orderOut(nil) }
@@ -345,6 +350,7 @@ final class FloatingUI {
     private var idle = false
     private var idleTimer: DispatchWorkItem?
     private var lastContent = ""
+    private var lastWhy = ""
 
     private func idleCheck(_ talk: Conversation, editing: Bool) {
         guard talk.active else { idle = false; idleTimer?.cancel(); idleTimer = nil; lastContent = ""; return }
