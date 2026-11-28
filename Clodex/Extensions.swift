@@ -62,6 +62,9 @@ final class Settings: ObservableObject {
     @Published var customSynthesis: Bool { didSet { defaults.set(customSynthesis, forKey: "custom_synthesis") } }
     /// macOS's voice used without Custom Synthesis (an AVSpeechSynthesisVoice identifier; empty — the language's default).
     @Published var systemVoice: String { didSet { defaults.set(systemVoice, forKey: "system_voice") } }
+    /// The voice's speed for macOS's voice and Piper alike (owner 28.11.2026): 1 — normal, 2 — twice as fast.
+    @Published var speechRate: Double { didSet { defaults.set(speechRate, forKey: "speech_rate") } }
+    static let speechRates: ClosedRange<Double> = 0.5...2.0
     /// The Piper voice's id (Speaker); the system language's by default.
     @Published var voice: String { didSet { defaults.set(voice, forKey: "voice") } }
     /// Clodex offers to hand a fix to the user's AI agent when something goes wrong (Executors → Clodex fixes).
@@ -102,6 +105,7 @@ final class Settings: ObservableObject {
         customSynthesis = defaults.bool(forKey: "custom_synthesis")
         voice = defaults.string(forKey: "voice") ?? Defaults.voice
         systemVoice = defaults.string(forKey: "system_voice") ?? ""
+        speechRate = min(max(defaults.object(forKey: "speech_rate") as? Double ?? 1, Settings.speechRates.lowerBound), Settings.speechRates.upperBound)
         executorEnabled = defaults.object(forKey: "executor_enabled") as? Bool ?? true
         executorId = defaults.string(forKey: "executor_id") ?? ""
         executorsHook = defaults.bool(forKey: "executors_hook")

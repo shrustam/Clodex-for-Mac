@@ -24,7 +24,8 @@ enum Guide {
         - Speech: stop words, the metronome while Clodex thinks, Use Custom Recognizer (off — macOS's own recognition, \
         on — a speech model downloaded to this Mac, one for the conversation and the dictation), the Dictation section — \
         Replace macOS dictation (🎤 and macOS's dictation shortcut), Stop after silence (10 s … 10 min or Infinite, \
-        30 s by default), the pointer colored while dictating; Use Custom Synthesis (a Piper voice; off — macOS's voice).
+        30 s by default), the pointer colored while dictating; Use Custom Synthesis (a Piper voice; off — macOS's voice); \
+        Speed (0.5–2×, for both voices; Clodex changes it by voice too).
         Dictated text goes in at the cursor of any app, each piece starting with a small letter and without a final dot.
         Two modes: the dictation (the button's crescents side by side) and the dialog (top and bottom). A click on the \
         button during the dictation switches to the dialog; in the dialog a click ends it. The dictation key during the \
