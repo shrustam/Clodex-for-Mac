@@ -158,7 +158,8 @@ final class Conversation: ObservableObject {
     }
 
     /// listening: called once the microphone hears for the conversation (the dictation hands it over then).
-    func start(listening: (() -> Void)? = nil) {
+    /// quiet — no listening cue (a restart of the recognizer, not the owner's start).
+    func start(quiet: Bool = false, listening: (() -> Void)? = nil) {
         guard !active else { return }
         // the microphone first: macOS asks once (27.11.2026: on a new Mac the click only beeped, nothing was asked)
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
@@ -222,8 +223,8 @@ final class Conversation: ObservableObject {
                 self.work.async { self.muteUntil = .infinity }
                 Speaker.shared.whenSettled { [weak self] in
                     guard let self, self.active, self.startedAt == began else { return }
-                    let quiet = Date().timeIntervalSince1970 + Cues.shared.listening() + 0.05
-                    self.work.async { self.muteUntil = quiet }
+                    let until = Date().timeIntervalSince1970 + (quiet ? 0 : Cues.shared.listening()) + 0.05
+                    self.work.async { self.muteUntil = until }
                     listening?()
                 }
                 Log.info("conversation", "start", ["recognizer": recognizer.map { "macOS " + $0.locale.identifier } ?? model?.id ?? "",
@@ -255,9 +256,19 @@ final class Conversation: ObservableObject {
         guard !wanted.isEmpty, wanted != recognizerKey else { staleRecognizer = false; return }
         guard state == .listening, partial.isEmpty else { staleRecognizer = true; return }
         staleRecognizer = false
+        // owner 29.11.2026: switching the layout played the stop and start sounds every time — macOS's recognizer of
+        // the other language takes over the running microphone, without a sound
+        if recognizerKey.hasPrefix("macOS "), wanted.hasPrefix("macOS "), let r = Self.systemRecognizer {
+            Log.info("conversation", "recognizer changed: swapped", ["from": recognizerKey, "to": wanted])
+            system = r
+            recognizerKey = wanted
+            phraseEnd?.cancel()
+            if !Dictation.shared.recording { newSystemRequest() }
+            return
+        }
         Log.info("conversation", "recognizer changed: restarted", ["from": recognizerKey, "to": wanted])
-        stop("recognizer changed")
-        DispatchQueue.main.async { self.start() }
+        stop("recognizer changed", quiet: true)
+        DispatchQueue.main.async { self.start(quiet: true) }
     }
 
     // MARK: macOS's own recognizer (Speech framework, on this Mac only)
@@ -391,7 +402,8 @@ final class Conversation: ObservableObject {
         }
     }
 
-    func stop(_ reason: String) {
+    /// quiet — no stop cue (a restart of the recognizer, not the conversation's end).
+    func stop(_ reason: String, quiet: Bool = false) {
         guard active else { return }
         Speaker.shared.stopListening()
         active = false
@@ -401,7 +413,7 @@ final class Conversation: ObservableObject {
         systemRequest?.endAudio(); systemRequest = nil
         system = nil
         Speaker.shared.stop()
-        Cues.shared.stopped()
+        if !quiet { Cues.shared.stopped() }
         armUnload()
         Log.info("conversation", "stop", ["reason": reason, "s": Int(Date().timeIntervalSince(startedAt))])
     }
