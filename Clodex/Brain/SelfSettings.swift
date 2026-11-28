@@ -56,6 +56,12 @@ enum SelfSettings {
                      guard VoiceStore.find(id) != nil || VoiceStore.catalog.contains(where: { $0.id == id }) else { throw Failure(description: "no voice \(id)") }
                      s.voice = id; Speaker.shared.voiceChanged(); return id
                  }),
+            // owner 28.11.2026: the user changes Clodex's speech speed by voice too
+            Item(id: "speech_rate", label: "Clodex's speech speed, macOS's voice and Piper alike: 0.5–2 (1 normal, 1.5 — 50% faster)", confirm: false,
+                 get: { s.speechRate }, set: { v in
+                     guard let x = (v as? Double) ?? (v as? Int).map(Double.init) ?? (v as? String).flatMap({ Double($0.replacingOccurrences(of: ",", with: ".")) }),
+                           Settings.speechRates.contains(x) else { throw Failure(description: "speech_rate: a number from 0.5 to 2") }
+                     s.speechRate = (x * 10).rounded() / 10; return s.speechRate }),
             Item(id: "floating_button", label: "The floating button shown", confirm: false,
                  get: { s.floatingButton }, set: { s.floatingButton = try bool($0); return s.floatingButton }),
             Item(id: "right_shift_retype", label: "Right Shift twice retypes in the other layout", confirm: false,

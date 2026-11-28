@@ -110,6 +110,8 @@ final class PiperVoice {
     private let g2p: G2p
     private let stress: ((String) -> String)?
     private var reported = Set<String>()
+    /// The speed: 1 — the voice's own, 2 — twice as fast (its length_scale divided by it).
+    var speed: Float = 1
 
     var sampleRate: Int { model.sampleRate }
     var lang: String { model.lang }
@@ -162,7 +164,7 @@ final class PiperVoice {
     }
 
     private func audio(_ phonemes: [String]) throws -> [Float] {
-        let samples = try model.audio(model.ids(phonemes))
+        let samples = try model.audio(model.ids(phonemes), lengthScale: model.lengthScale / max(0.25, speed))
         for p in model.missing where !reported.contains(p) {
             reported.insert(p)
             Log.warn("voice", "the voice does not know a phoneme: skipped", ["voice": model.onnx.lastPathComponent, "phoneme": p])
