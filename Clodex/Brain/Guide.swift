@@ -51,7 +51,9 @@ enum Guide {
         Open questions: what the owner's agent sessions asked and wait for. Clodex says how many there are and talks them \
         over one at a time, the most important first; the owner's answer goes into the session that asked. Agents ask \
         them themselves: a task Clodex hands over tells the session to send its questions to Clodex too (Claude and \
-        Codex alike), so the owner can work with Clodex alone. For a question's or a notice's details Clodex reads that \
+        Codex alike), so the owner can work with Clodex alone. Every 15 minutes Clodex also gathers the questions from the \
+        sessions changed since its last look (the agent's messages after the owner's last one); the owner's new message \
+        in a session closes its questions. For a question's or a notice's details Clodex reads that \
         session's conversation (only the executors' sessions and those a question or notice came from).
         """
 }

@@ -15,7 +15,9 @@ enum SessionReader {
             "session": ["type": "string", "description": "An executor's key from your instructions, or the session id a question or notice gave."],
             "query": ["type": "string", "description": "A few words to find; empty — the end of the session."]]]]
 
-    struct Line { let user: Bool; let text: String }
+    /// user — the user wrote (or answered the agent's question form); ask — the agent's question to the user from its
+    /// question form or its turn's closing question (exact, no model needed); at — ms since 1970, 0 when not given.
+    struct Line { let user: Bool; let text: String; var at: Int64 = 0; var ask = false; var options: [String] = [] }
 
     /// The sessions it may read: the executors', the one chosen for fixes, those of open questions and notices.
     static func allowed() -> Set<String> {
@@ -41,7 +43,7 @@ enum SessionReader {
         let picked = query.isEmpty ? end(lines) : found(lines, query)
         Log.info("brain", "session read", ["agent": session.kind.rawValue, "lines": picked.count, "query": !query.isEmpty])
         var text = "«\(session.title)» (\(session.kind.rawValue), \((session.cwd as NSString).lastPathComponent)), \(state(session)).\n"
-        text += picked.isEmpty ? "Nothing found for «\(query)»." : picked.map { ($0.user ? "User: " : "Agent: ") + $0.text }.joined(separator: "\n\n")
+        text += picked.isEmpty ? "Nothing found for «\(query)»." : picked.map { ($0.user ? "User: " : $0.ask ? "Agent asks: " : "Agent: ") + $0.text + ($0.options.isEmpty ? "" : " [" + $0.options.joined(separator: " / ") + "]") }.joined(separator: "\n\n")
         return (session.title, text)
     }
 
@@ -92,8 +94,12 @@ enum SessionReader {
     /// messages left out.
     static func parse(_ text: String, kind: AgentSession.Kind) -> [Line] {
         var out: [Line] = []
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        var forms = Set<String>()   // the ids of the agent's question forms: their answers are the user's
         for raw in text.split(separator: "\n") {
             guard let row = JSON.object(Data(raw.utf8)) else { continue }
+            let at = (row["timestamp"] as? String).flatMap { iso.date(from: $0) }.map { Int64($0.timeIntervalSince1970 * 1000) } ?? 0
             var user = false, parts: [String] = []
             switch kind {
             case .claude:
@@ -102,11 +108,33 @@ enum SessionReader {
                 if row["type"] as? String == "user" {
                     user = true
                     if let s = message["content"] as? String { parts = [s] }
-                    else if let blocks = message["content"] as? [[String: Any]], !blocks.contains(where: { $0["type"] as? String == "tool_result" }) {
+                    else if let blocks = message["content"] as? [[String: Any]] {
+                        if blocks.contains(where: { $0["type"] as? String == "tool_result" }) {
+                            // a tool's result; the answer of the agent's question form is the user's
+                            if blocks.contains(where: { forms.contains($0["tool_use_id"] as? String ?? "") }) {
+                                out.append(Line(user: true, text: "(answered the agent's question form)", at: at))
+                            }
+                            continue
+                        }
                         parts = blocks.compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }
                     }
                 } else if row["type"] as? String == "assistant", let blocks = message["content"] as? [[String: Any]] {
                     parts = blocks.compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }
+                    // the question form (AskUserQuestion) and a turn's closing question (a wrap_up's ask): exact questions
+                    for b in blocks where b["type"] as? String == "tool_use" {
+                        let name = b["name"] as? String ?? "", input = b["input"] as? [String: Any] ?? [:]
+                        if name == "AskUserQuestion" {
+                            forms.insert(b["id"] as? String ?? "")
+                            for q in input["questions"] as? [[String: Any]] ?? [] {
+                                guard let question = q["question"] as? String else { continue }
+                                let options = (q["options"] as? [[String: Any]] ?? []).compactMap { $0["label"] as? String }
+                                out.append(Line(user: false, text: redact(question), at: at, ask: true, options: options))
+                            }
+                        } else if name.hasSuffix("wrap_up"), let ask = input["ask"] as? String, !ask.isEmpty {
+                            let options = (input["actions"] as? [[String: Any]] ?? []).compactMap { $0["label"] as? String }
+                            out.append(Line(user: false, text: redact(ask), at: at, ask: true, options: options))
+                        }
+                    }
                 }
             case .codex:
                 guard row["type"] as? String == "response_item", let p = row["payload"] as? [String: Any],
@@ -117,7 +145,7 @@ enum SessionReader {
             let joined = parts.map(strip).filter { !$0.isEmpty }.joined(separator: "\n")
             guard !joined.isEmpty else { continue }
             let clean = redact(joined)
-            out.append(Line(user: user, text: clean.count > LINE_MAX ? String(clean.prefix(LINE_MAX)) + "…" : clean))
+            out.append(Line(user: user, text: clean.count > LINE_MAX ? String(clean.prefix(LINE_MAX)) + "…" : clean, at: at))
         }
         return out
     }

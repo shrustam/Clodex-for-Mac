@@ -24,6 +24,7 @@ import SwiftUI
 ///   MCP_KEY=… Clodex.app/Contents/MacOS/Clodex --mcp-add ID URL           an MCP server into the app's list
 ///   Clodex.app/Contents/MacOS/Clodex --mcp-check                          the MCP tools the model gets
 ///   Clodex.app/Contents/MacOS/Clodex --questions-test add|check|clear|list   test open questions (answers never sent)
+///   Clodex.app/Contents/MacOS/Clodex --questions-scan   one look over the changed sessions for open questions now
 ///   Clodex.app/Contents/MacOS/Clodex --read-session <executor|session id> [words]   what read_session gives the model
 ///   Clodex.app/Contents/MacOS/Clodex --notices-test     the notices' queue: kept, waiting, told
 ///   Clodex.app/Contents/MacOS/Clodex --keyboard-test     the double/triple Shift's gesture rules and layout mirror
@@ -207,6 +208,15 @@ enum Cli {
         }
         if let i = args.firstIndex(of: "--read-session"), i + 1 < args.count {   // <executor key or session id> [words]
             say(SessionReader.tool(["session": args[i + 1], "query": i + 2 < args.count ? args[i + 2] : ""]).text); exit(0)
+        }
+        if args.contains("--questions-scan") {   // one look over the changed sessions now, as the app does every 15 minutes
+            let done = DispatchSemaphore(value: 0)
+            DispatchQueue.global().async {
+                QuestionScan.shared.run { report in say(report); done.signal() }
+            }
+            while done.wait(timeout: .now() + 0.1) == .timedOut { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+            for q in Questions.open() { say("- p\(q.priority) \(q.title): \(q.text.prefix(160))") }
+            exit(0)
         }
         if let what = value("--questions-test") {   // add | clear | list: test questions (their answers are never sent)
             say(Questions.test(what)); exit(0)
