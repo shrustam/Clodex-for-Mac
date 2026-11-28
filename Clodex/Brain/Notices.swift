@@ -16,9 +16,9 @@ final class Notices {
 
     static let TOOL: [String: Any] = [
         "type": "function", "name": "notices",
-        "description": "The notices waiting for the owner (messages of sessions, agents' results, failures). tell — gives their texts and marks them told: tell them now, briefly, in order. later — they wait; you ask again in 10 minutes.",
+        "description": "The notices waiting for the owner (messages of sessions, agents' results, failures). tell — gives their texts and marks them told: tell them now, briefly, in order. later — they wait; you ask again in 10 minutes. hold — the owner said no or to stop asking: they wait, and you do not ask about them again until a new notice comes or the owner asks for them.",
         "parameters": ["type": "object", "additionalProperties": false, "required": ["action"], "properties": [
-            "action": ["type": "string", "enum": ["tell", "later"]]]]]
+            "action": ["type": "string", "enum": ["tell", "later", "hold"]]]]]
 
     struct Notice { let id: Int64; let at: Int64; let cause: String; let text: String }
 
@@ -29,6 +29,11 @@ final class Notices {
         didSet { UserDefaults.standard.set(nextAt.timeIntervalSince1970, forKey: "notices_next_at") }
     }
     private var timer: Timer?
+    /// The notices up to this id are not asked about again (owner 29.11.2026: «no, and stop asking me» — it asked about
+    /// the same ones every 10 minutes); a newer one is asked about with them, the owner may ask for them any time.
+    private var heldUpTo = Int64(UserDefaults.standard.integer(forKey: "notices_held_up_to")) {
+        didSet { UserDefaults.standard.set(Int(heldUpTo), forKey: "notices_held_up_to") }
+    }
     /// A question was asked: until the conversation is quiet for ANSWER_S.
     private var asking = false
     private var startedConversation = false
@@ -105,6 +110,16 @@ final class Notices {
         Log.info("notices", "question not said: the owner speaks")
     }
 
+    /// The question's turn asked nothing or failed: nothing said, asked again in AGAIN_S.
+    func notAsked() {
+        guard asking else { return }
+        asking = false
+        prepared = nil
+        nextAt = Date().addingTimeInterval(Self.AGAIN_S)
+        startedConversation = false
+        Log.info("notices", "question not said: the turn asked nothing")
+    }
+
     /// The question's turn ended: its telling kept for a yes.
     func prepare(_ text: String) {
         guard asking, !text.isEmpty else { return }
@@ -130,6 +145,11 @@ final class Notices {
 
     /// The model's tool.
     func tool(_ args: [String: Any]) -> String {
+        if args["action"] as? String == "hold" {
+            heldUpTo = max(heldUpTo, waiting().map(\.id).max() ?? 0)
+            Log.info("notices", "held", ["waiting": waiting().count])
+            return "They wait, and you will not ask about them again: only a new notice or the owner's own request brings them up. Say so in a few words."
+        }
         if args["action"] as? String == "later" {
             nextAt = Date().addingTimeInterval(Self.AGAIN_S)
             Log.info("notices", "later", ["waiting": waiting().count])
@@ -175,7 +195,7 @@ final class Notices {
         guard !(talk.active && !talk.pending.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty), !talk.ownerSpeaking else { return }
         if talk.reply.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("?"), talk.requestAt < talk.spokeAt { return }
         let list = waiting()
-        guard !list.isEmpty else { return }
+        guard list.contains(where: { $0.id > heldUpTo }) else { return }
         asking = true
         quietSince = nil
         lastDraft = talk.pending
@@ -189,7 +209,7 @@ final class Notices {
             Do not tell them yet. Ask the owner in one short sentence whether to tell them now, naming briefly what they \
             are about (from whom, the topic). After the question write a line \(Self.TELL_MARK) and then what you will say \
             if they say yes: the notices told briefly, as you would say them (it is not spoken now). Then: yes — call \
-            notices with action tell and tell them; later or no — call notices with action later. A question in them is answered with open_questions (its id); details of any are in \
+            notices with action tell and tell them; later — call notices with action later; no, or not to ask again — notices with action hold. A question in them is answered with open_questions (its id); details of any are in \
             its session (read_session with its session id). If you were going through open questions with the owner, \
             go back to the one you were on afterwards.
             """])

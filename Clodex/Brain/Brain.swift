@@ -28,7 +28,9 @@ final class Brain {
     static let INSTRUCTIONS = """
         You are Clodex, a voice secretary on the owner's Mac. The owner talks to you by voice (his words are \
         recognized speech, possibly with mistakes) or by text. Everything you say is shown as subtitles and spoken: \
-        answer in the owner's language, one or two short sentences, no lists, no markdown.
+        answer in the language of the owner's last request (owner 29.11.2026: an English request was answered in Russian), one \
+        or two short sentences, no lists, no markdown. All your tools listed are available now: never say one is not — \
+        call it.
         You do not do development work yourself. You pass tasks to executors and report their results briefly:
         - ask_codex starts the Codex agent on a task in a project folder. Write the task complete and self-contained: \
         what to do, where, how to check it, what to report. Codex works for minutes; tell the owner you passed it.
@@ -337,6 +339,14 @@ final class Brain {
                     self.input.append(["role": "developer", "content": "Your question above was not said: the owner began speaking."])
                     return
                 }
+                // owner 29.11.2026: an ask turn answered with no question («I'm listening.») came unasked from nowhere:
+                // a question turn that asks nothing says nothing
+                let question = asks ? String(text[..<(text.range(of: Notices.TELL_MARK)?.lowerBound ?? text.endIndex)]) : ""
+                if asks && !question.contains("?") {
+                    Notices.shared.notAsked()
+                    self.input.append(["role": "developer", "content": "Your answer above was not said: it asked nothing. The notices wait."])
+                    return
+                }
                 if asks, let mark = text.range(of: Notices.TELL_MARK) {
                     // the question is said; the telling after the mark waits for the owner's yes
                     Conversation.shared.answer(String(text[..<mark.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines))
@@ -362,9 +372,16 @@ final class Brain {
             // provider rows lit, and the answer says so
             let signIn = error is Models.NotSignedIn || error is ChatGptSignIn.Failure || (error as? ClaudeCli.Failure)?.signIn == true || ((error as? ModelApi.ServiceError).map { $0.code == 401 || $0.code == 403 } ?? false)
             await MainActor.run {
+                // a turn the owner did not start (a notice's question, an agent's message) says nothing of it: it is
+                // the owner's next request that hears why (owner 29.11.2026: «sign in» said five times unasked)
+                if !spoken { if asks { Notices.shared.notAsked() }; return }
+                if asks { Notices.shared.notAsked() }
                 if signIn {
                     Highlight.shared.show("provider", tab: "AI")
-                    Conversation.shared.answer("Sign in to your AI subscription first: Settings → AI, opened for you.")
+                    // owner 29.11.2026: he had signed in, Clodex kept saying «sign in first» — Claude had answered 401
+                    Conversation.shared.answer(error is Models.NotSignedIn
+                        ? "No AI subscription is signed in: sign in in Settings → AI, opened for you."
+                        : "Your AI subscription's sign-in stopped working (it expired or was revoked): sign in again in Settings → AI, opened for you.")
                 } else {
                     Conversation.shared.answer("Something went wrong: \(error)".prefix(300).description)
                 }
