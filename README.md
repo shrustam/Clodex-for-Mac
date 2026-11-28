@@ -17,8 +17,9 @@ What works today:
 - tools for Clodex's model: your MCP servers (web search and pages in full, the rest through one call), what you
   copied, tasks for your Claude and Codex sessions — each project's tasks to the session that leads it;
 - Clodex changes his own settings when you ask him, and keeps your standing instructions (the Assistant Prompt);
-- dictation: the 🎤 key or macOS's own dictation shortcut types what you say into any app, the phrase being said
-  shows by the pointer;
+- dictation: the 🎤 key or macOS's own dictation shortcut (whatever you set in macOS) types what you say into any
+  app, with macOS's recognizer or your speech model, also during a conversation; the phrase being said shows by the
+  pointer, and the pointer wears Clodex's colors while it listens;
 - the keyboard: the right Shift twice retypes the selected text, or the last word before the cursor, in your other
   keyboard layout and switches to it (any pair of layouts); the left Shift twice has the corrector fix the selection
   or the line before the cursor; a Fn tap can switch the layout at once;
@@ -88,10 +89,11 @@ run locally (ad hoc), not notarized: downloaded with `gh` or `curl` it opens dir
    for the system's language (Parakeet TDT 0.6B v3 for 25 European languages unless the catalog has one made for
    it) — the bubble shows the progress — and starts listening. Other models: Speech tab → «Use Custom Recognizer»
    → More models.
-3. **Permissions:** the microphone is asked at the first conversation. For the 🎤 dictation key and the double
-   Shift, allow Clodex in System Settings → Privacy & Security → Accessibility (Settings → General → Permissions and the Keyboard tab show the
-   state; their buttons ask macOS and open the pane). Nothing is asked at launch.
-4. **Try it:** click the round button, say something, then «over». The bubble shows the subtitles; Clodex answers.
+3. **Permissions:** the microphone is asked at the first conversation, Speech Recognition when macOS's recognizer is
+   first used. For the dictation keys and the double Shift, allow Clodex in System Settings → Privacy & Security →
+   Accessibility (Settings → General → Permissions and the Keyboard tab show the state; their buttons ask macOS and
+   open the pane). Nothing is asked at launch; Start at login is off until you switch it on (Settings → General).
+4. **Try it:** click the round button, say something, then the stop word («over» in English, «приём» in Russian). The bubble shows the subtitles; Clodex answers.
 5. **Your agents:** Settings → Executors has «Your tasks» — the Claude or Codex session Clodex gives your tasks to — and «Clodex fixes», which suggests an AI agent session for fixes
    of Clodex itself — first the one that installed it. When something of Clodex does not work, Clodex offers to hand
    the fix to that session; it fixes the code and, asking you, sends a pull request. Only sessions running Opus or a
