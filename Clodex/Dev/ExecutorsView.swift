@@ -201,7 +201,7 @@ struct SessionChooser: View {
         Picker(label, selection: Binding(get: { selection }, set: { if $0 == Self.MORE { searching = true } else { selection = $0 } })) {
             Text(none).tag("")
             if !selection.isEmpty && !short.contains(where: { $0.id == selection }) {
-                Text(sessions.first { $0.id == selection }.map(Self.name) ?? selection).tag(selection)
+                Text(sessions.first { $0.id == selection }.map(Self.name) ?? (sessions.isEmpty ? "Loading…" : "A session not found")).tag(selection)
             }
             ForEach(short) { s in Text(Self.name(s)).tag(s.id) }
             if sessions.count > short.count { Divider(); Text("More…").tag(Self.MORE) }
