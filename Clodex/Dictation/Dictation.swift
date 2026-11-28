@@ -14,7 +14,7 @@ final class Dictation: ObservableObject {
     static let shared = Dictation()
     static let KEY: Int64 = 176            // 🎤 (F5) of the Apple silicon keyboards
     static let QUIET_STOP_S = 30.0, UNLOAD_S = 600.0, TAIL_S = 0.7
-    static let QUIET_STOP_CHOICES = [10, 20, 30, 60, 120, 300]
+    static let QUIET_STOP_CHOICES = [10, 20, 30, 60, 120, 300, 0]   // 0: never (owner 28.11.2026: Infinite)
 
     @Published var enabled: Bool {
         didSet { UserDefaults.standard.set(enabled, forKey: "dictation_enabled"); Log.info("dictation", enabled ? "on" : "off"); apply() }
@@ -234,6 +234,7 @@ final class Dictation: ObservableObject {
     private func armQuietStop() {
         quietStop?.cancel()
         let seconds = quietStopS
+        guard seconds > 0 else { return }   // Infinite: only the key stops it
         let item = DispatchWorkItem { [weak self] in self?.stop("\(seconds) s without speech") }
         quietStop = item
         DispatchQueue.main.asyncAfter(deadline: .now() + Double(seconds), execute: item)
@@ -447,7 +448,8 @@ enum PointerColors {
         CFPreferencesSetAppValue("cursorFill" as CFString, color(0.17, 0.70, 0.81), DOMAIN)
         CFPreferencesSetAppValue("cursorOutline" as CFString, color(0.94, 0.54, 0.17), DOMAIN)
         CFPreferencesSetAppValue("cursorIsCustomized" as CFString, kCFBooleanTrue, DOMAIN)
-        CFPreferencesAppSynchronize(DOMAIN)
+        let synced = CFPreferencesAppSynchronize(DOMAIN)
+        Log.info("dictation", "pointer colored", ["synced": synced, "accessibility": AXIsProcessTrusted()])
     }
 
     /// The user's own colors back (none: macOS's default pointer); nothing to do when Clodex did not change them.
