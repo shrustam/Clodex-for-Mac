@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import os
 import Combine
 import Foundation
 import Speech
@@ -492,6 +493,13 @@ final class Conversation: ObservableObject {
     // MARK: speech
 
     private func heard(_ buffer: AVAudioPCMBuffer) {
+        if let data = buffer.floatChannelData?[0], buffer.frameLength > 0 {
+            var sum: Float = 0
+            for i in 0..<Int(buffer.frameLength) { sum += data[i] * data[i] }
+            let db = 10 * log10(max(sum / Float(buffer.frameLength), 1e-12))
+            // about two seconds of buffers (a tap's buffer is ~0.1 s)
+            levels.withLock { $0.append(db); if $0.count > 20 { $0.removeFirst($0.count - 20) } }
+        }
         if system != nil {
             // macOS's recognizer takes the microphone's own buffers; nothing while Clodex speaks or its cue plays
             let now = Date().timeIntervalSince1970
@@ -581,8 +589,8 @@ final class Conversation: ObservableObject {
         // the user talks over Clodex (possible with the echo cancelled): he stops at once; two words, not a noise, and
         // not his own words coming back (28.11.2026: the canceller let «Теперь вижу» of his answer's start through, and
         // it stopped him)
-        if Speaker.shared.speaking && Speaker.shared.echoCancelled && settled && text.split(separator: " ").count >= 2 && !echo(text) {
-            Log.info("conversation", "talked over", ["chars": text.count])
+        if Speaker.shared.speaking && Speaker.shared.echoCancelled && settled && overHim(text) && !echo(text) {
+            Log.info("conversation", "talked over", ["chars": text.count, "db": recentPeak])
             Speaker.shared.stop()
             if state == .speaking { state = .listening }
         }
@@ -614,12 +622,21 @@ final class Conversation: ObservableObject {
 
     /// One word that stops him alone; anything else needs two words (28.11.2026 21:41: a garbled 5-character echo
     /// matched none of his words and stopped him).
-    static let STOPPERS: Set<String> = ["да", "нет", "стоп", "хватит", "подожди", "погоди", "тихо", "yes", "no", "stop", "wait", "enough"]
+    static let STOPPERS: Set<String> = ["да", "нет", "стоп", "хватит", "подожди", "погоди", "тихо", "эй", "yes", "no", "stop", "wait", "enough", "hey"]
 
+    /// Over him: a stopping word anywhere, or three words and more (owner 28.11.2026: a garbled two-word echo, «какие
+    /// доходы», like none of his words, stopped him again; «да, передай» still does, by its «да»).
     private func overHim(_ text: String) -> Bool {
         let words = text.lowercased().replacingOccurrences(of: "ё", with: "е")
             .components(separatedBy: CharacterSet.letters.union(.decimalDigits).inverted).filter { !$0.isEmpty }
-        return words.count >= 2 || (words.count == 1 && Self.STOPPERS.contains(words[0]))
+        return words.count >= 3 || words.contains { Self.STOPPERS.contains($0) }
+    }
+
+    /// The microphone's loudest level of the last two seconds, dBFS: logged with what was taken for talking over him
+    /// and for his echo, to tell them apart by loudness later.
+    private let levels = OSAllocatedUnfairLock(initialState: [Float]())
+    private var recentPeak: Int {
+        Int(levels.withLock { $0.max() } ?? -120)
     }
 
     /// When Clodex last spoke (an answer's words heard right after it ended are its echo too).
@@ -668,14 +685,14 @@ final class Conversation: ObservableObject {
         let duringHim = Speaker.shared.speaking || Date().timeIntervalSince(spokeAt) < 1.5
         if echo(text) || (Speaker.shared.speaking && !settled && text.count <= 3) || (duringHim && !overHim(text)) {
             partial = ""
-            Log.info("conversation", "echo dropped", ["chars": text.count])
+            Log.info("conversation", "echo dropped", ["chars": text.count, "db": recentPeak])
             Transcript.phrase(text, kind: "echo", start: start, end: end)
             return
         }
         // a whole phrase said over Clodex stops him too (28.11.2026: «Да, передай» said again and again ended before
         // a partial result came, so only the partials' check never fired); his own words were dropped just above
         if Speaker.shared.speaking && Speaker.shared.echoCancelled && settled && overHim(text) {
-            Log.info("conversation", "talked over", ["chars": text.count, "by": "phrase"])
+            Log.info("conversation", "talked over", ["chars": text.count, "by": "phrase", "db": recentPeak])
             Speaker.shared.stop()
             if state == .speaking { state = .listening }
         }
