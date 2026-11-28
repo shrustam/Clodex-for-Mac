@@ -81,7 +81,26 @@ final class Speaker: ObservableObject {
             self.listening = false
             self.engine.inputNode.removeTap(onBus: 0)
             do { try self.startEngine() } catch { Log.warn("voice", "microphone did not start again", ["error": "\(error)"]) }
+            self.settle()
         }
+    }
+
+    /// The microphone hears steadily: the first start after launch turns Voice Processing on, and macOS then changes the
+    /// audio setup and the engine starts again within a second (owner 28.11.2026: the «listening» cue sounded before
+    /// it, and the first words were lost). Later starts are steady at once.
+    private var settled = false
+    private var settleWaiters: [() -> Void] = []
+    func whenSettled(_ done: @escaping () -> Void) {
+        if settled { done(); return }
+        settleWaiters.append(done)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.settle() }   // no change came
+    }
+    private func settle() {
+        guard !settled else { return }
+        settled = true
+        let waiters = settleWaiters
+        settleWaiters = []
+        waiters.forEach { $0() }
     }
 
     /// Starts listening for one listener (id) on the speaking engine with Voice Processing; its tap gets mono buffers.

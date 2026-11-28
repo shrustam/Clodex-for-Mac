@@ -37,13 +37,28 @@ enum Outbox {
         return "«\(s.title)»'s chat was closed: Clodex opens it in Claude Desktop and sends the task in a few seconds. Say so in a few words."
     }
 
+    /// A delivery that cannot go for a reason the owner has to act on (owner 28.11.2026: «a notice with the reason»):
+    /// told once per item and reason, never passed off as sent. A chat being opened is not such a reason.
+    static func failed(_ key: String, title: String, what: String, why: String) {
+        guard !why.hasPrefix("its chat was closed") else { return }
+        var told = Set(UserDefaults.standard.stringArray(forKey: "delivery_failures_told") ?? [])
+        let mark = key + "|" + String(why.prefix(80))
+        guard told.insert(mark).inserted else { return }
+        UserDefaults.standard.set(Array(told.suffix(200)), forKey: "delivery_failures_told")
+        Log.info("outbox", "failure told", ["key": key, "why": why.prefix(120).description])
+        Notices.shared.add("\(what) for «\(title)» was not delivered and waits: \(why)", cause: "A delivery that failed")
+    }
+
     /// The kept messages again: each that goes now is noted in the dialog.
     static func deliver() {
         for row in Database.shared.query("SELECT id, session, title, message FROM outbox WHERE sent_at IS NULL ORDER BY id") {
             guard let id = row["id"] as? Int64, let session = row["session"] as? String, let message = row["message"] as? String,
                   let s = Executors.find(session) else { continue }
             guard s.open || s.kind == .codex else { open(s.id); continue }
-            guard (try? Executors.send(message, to: s, strongOnly: false)) != nil else { continue }
+            do { _ = try Executors.send(message, to: s, strongOnly: false) } catch {
+                failed("outbox \(id)", title: s.title, what: "A task", why: "\(error)")
+                continue
+            }
             Database.shared.run("UPDATE outbox SET sent_at = ? WHERE id = ?", [Int64(Date().timeIntervalSince1970 * 1000), id])
             Log.info("outbox", "sent", ["session": session])
             Conversation.shared.note("→ \(row["title"] as? String ?? "") · sent")

@@ -218,6 +218,9 @@ enum Cli {
             for q in Questions.open() { say("- p\(q.priority) \(q.title): \(q.text.prefix(160))") }
             exit(0)
         }
+        if args.contains("--deliver-kept") {   // the kept answers and tasks tried now, as the app does every 2 minutes
+            Questions.deliverKept(); Outbox.deliver(); say("tried; see the log"); exit(0)
+        }
         if let what = value("--questions-test") {   // add | clear | list: test questions (their answers are never sent)
             say(Questions.test(what)); exit(0)
         }

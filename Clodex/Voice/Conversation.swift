@@ -208,10 +208,15 @@ final class Conversation: ObservableObject {
             // is taken out of what is heard, so the user can talk over him
             do {
                 let format = try Speaker.shared.startListening { [weak self] buffer in self?.heard(buffer) }
-                // the cue once the microphone hears (owner 28.11.2026: it sounded, he spoke, and for a second nothing heard)
-                let quiet = Date().timeIntervalSince1970 + Cues.shared.listening() + 0.05
-                self.work.async { self.muteUntil = quiet }
-                listening?()
+                // the cue once the microphone hears steadily (owner 28.11.2026: it sounded, he spoke, and for a second
+                // nothing was heard — the first start's restart came after the cue)
+                self.work.async { self.muteUntil = .infinity }
+                Speaker.shared.whenSettled { [weak self] in
+                    guard let self, self.active, self.startedAt == began else { return }
+                    let quiet = Date().timeIntervalSince1970 + Cues.shared.listening() + 0.05
+                    self.work.async { self.muteUntil = quiet }
+                    listening?()
+                }
                 Log.info("conversation", "start", ["recognizer": recognizer.map { "macOS " + $0.locale.identifier } ?? model?.id ?? "",
                                                    "input": "\(Int(format.sampleRate)) Hz", "ms": Int(Date().timeIntervalSince(began) * 1000)])
             } catch {
