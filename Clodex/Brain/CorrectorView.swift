@@ -11,12 +11,12 @@ struct CorrectorView: View {
 
     var body: some View {
         Form {
-            Section {
+            LitSection("Correcting") {
                 Toggle("Correct every request before sending", isOn: $settings.autoCorrect)
                 Text("On: what you said is fixed by the corrector before Clodex gets it. Off: the bubble's Correct button does it when you want.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            Section("Prompt") {
+            LitSection("Prompt") {
                 TextEditor(text: $prompt)
                     .font(.system(size: 13))
                     .frame(minHeight: 180)

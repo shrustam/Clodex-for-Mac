@@ -12,7 +12,7 @@ struct ExecutorsView: View {
     var body: some View {
         Form {
             // owner 28.11.2026: two agents every user needs, first and alike — one for his tasks, one for Clodex's fixes
-            Section("Your agents") {
+            LitSection("Your agents") {
                 SessionChooser(label: "Your tasks", sessions: sessions,
                                selection: Binding(get: { list.first { $0.key == ExecutorMap.GENERAL }?.session ?? "" }, set: { setGeneral($0) }),
                                none: "Choose a session…")
@@ -34,7 +34,7 @@ struct ExecutorsView: View {
                 }
             }
             .highlighted("tasks")
-            Section("Project executors") {
+            LitSection("Project executors") {
                 Text("Optional: a session that looks after one project. When you ask Clodex for something about that project, the task goes to this session instead of «Your tasks». Clodex tells the project by its folder; when one project's folder is inside another's, the inner one wins.")
                     .font(.caption).foregroundStyle(.secondary)
                 if list.isEmpty {
@@ -126,7 +126,7 @@ struct ExecutorEditor: View {
             Form {
                 TextField("Name", text: $executor.title)
                 TextField("What it leads", text: $executor.about, axis: .vertical).lineLimit(1...4)
-                Section("Folders") {
+                LitSection("Folders") {
                     ForEach(Array(executor.paths.enumerated()), id: \.offset) { i, path in
                         HStack {
                             Text(ExecutorMap.tilde(path)).lineLimit(1).truncationMode(.middle)
@@ -137,7 +137,7 @@ struct ExecutorEditor: View {
                     }
                     Button("Add a folder…") { addFolder() }
                 }
-                Section("Session") {
+                LitSection("Session") {
                     // the sessions working in this executor's folders first (owner 28.11.2026)
                     SessionChooser(label: "Agent session", sessions: sessions, selection: $executor.session,
                                    folders: executor.paths, none: "Choose a session…")

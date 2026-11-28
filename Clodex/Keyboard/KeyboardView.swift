@@ -7,7 +7,7 @@ struct KeyboardView: View {
 
     var body: some View {
         Form {
-            Section("Shift") {
+            LitSection("Shift") {
                 Toggle("Switch the layout with the right Shift twice", isOn: gated($settings.doubleShift, "Switching the layout with Shift"))
                 Text("Typed in the wrong layout? Tap the right Shift twice: the selected text, or the last word before the cursor, is retyped in your other keyboard layout (the one you used before this one), and the Mac switches to it. Tap twice again to undo.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -15,7 +15,7 @@ struct KeyboardView: View {
                 Text("Tap the left Shift twice: the corrector (its prompt on the Corrector tab) fixes the selected text, or the line before the cursor. Best right after dictating: it fixes the words the recognizer misheard. The text goes to your AI subscription (Settings → AI), so don't use it on passwords and secrets. Clodex's turning icon by the pointer shows while it works.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            Section("Fn") {
+            LitSection("Fn") {
                 Toggle("Switch the layout with a Fn tap", isOn: gated($settings.fnSwitch, "Switching the layout with Fn"))
                 Text("Fast layout switching: tap Fn (🌐) alone and the Mac is in your other keyboard layout at once. macOS's own setting («Press 🌐 key to» → Change Input Source) is slower: it waits to see whether Fn is held for a shortcut. With this on, Clodex sets macOS's own to Do Nothing, so the two don't both switch, and puts it back when you turn this off.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -27,7 +27,7 @@ struct KeyboardView: View {
                           systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
                 }
             }
-            Section("Status") {
+            LitSection("Status") {
                 if keyboard.trusted {
                     Label("Accessibility access: allowed", systemImage: "checkmark.circle").foregroundStyle(.secondary)
                 } else {

@@ -157,7 +157,7 @@ struct AssistantPromptSection: View {
     @State private var error: String?
 
     var body: some View {
-        Section("Assistant Prompt") {
+        LitSection("Assistant Prompt") {
             TextEditor(text: $text)
                 .font(.callout)
                 .frame(minHeight: 90)

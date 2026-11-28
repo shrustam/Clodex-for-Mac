@@ -24,7 +24,7 @@ struct DictationView: View {
         let chosen = SpeechStore.chosen()
         Form {
             // owner 27.11.2026: the conversation first, then the recognizer and the voice
-            Section("Conversation") {
+            LitSection("Conversation") {
                 TextField("Stop words", text: $settings.stopWords, prompt: Text(StopWords.DEFAULT))
                 Text("Said at the end of a phrase, a stop word sends what you said to Clodex. Variants separated by «;»; the first one shows in the bubble.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -32,7 +32,7 @@ struct DictationView: View {
                 if let p = talk.problem { Text(p).font(.callout).foregroundStyle(.red) }
             }
             // owner 27.11.2026: the switch and its model in one section — they are one setting
-            Section("Recognizer") {
+            LitSection("Recognizer") {
                 // owner 28.11.2026: macOS's own recognizer or a model on this Mac, for conversations and the
                 // dictation alike; the models are chosen only on the model's side
                 // owner 28.11.2026: a switch as Use Custom Synthesis; off — macOS's own recognizer, and no models shown
@@ -55,7 +55,7 @@ struct DictationView: View {
                         }
                 }
             }
-            Section("Dictation") {
+            LitSection("Dictation") {
                 // owner 28.11.2026: replacing macOS's dictation is a setting of its own; it uses the recognizer above
                 Toggle("Replace macOS dictation", isOn: Binding(
                     get: { dictation.replaceSystem && keyboard.trusted },
@@ -92,7 +92,7 @@ struct DictationView: View {
             // (macOS's own recognizer and voices need none here)
             let licenses = licenseLines(chosen)
             if !licenses.isEmpty {
-                Section("Licenses") {
+                LitSection("Licenses") {
                     ForEach(licenses, id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
                 }
             }
@@ -243,7 +243,7 @@ struct VoiceSection: View {
     }
 
     var body: some View {
-        Section("Voice") {
+        LitSection("Voice") {
             Toggle("Use Custom Synthesis", isOn: $settings.customSynthesis)
             if settings.customSynthesis {
                 Picker("Voice", selection: $settings.voice) {
@@ -321,7 +321,7 @@ struct PermissionsSection: View {
     private let active = NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
 
     var body: some View {
-        Section("Permissions") {
+        LitSection("Permissions") {
             permission("Microphone", ok: microphone == .authorized,
                        state: microphone == .authorized ? "allowed" : microphone == .notDetermined ? "not asked yet" : "not allowed",
                        pane: "Privacy_Microphone",

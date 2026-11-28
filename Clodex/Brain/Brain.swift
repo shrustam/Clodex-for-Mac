@@ -80,6 +80,11 @@ final class Brain {
          "parameters": ["type": "object", "additionalProperties": false, "properties": [String: Any]()]],
         History.TOOL,
         TranscriptDelete.TOOL,
+        ["type": "function", "name": "show_settings",
+         "description": "Open Clodex's settings window on a tab and make one of its sections blink, to show the owner where a setting is (owner 28.11.2026). Tabs and their sections: General — Mac, Permissions, Updates; AI — Provider, Assistant Prompt, MCP servers; Speech — Conversation, Recognizer, Dictation, Voice; Corrector — Correcting, Prompt; Keyboard — Shift, Fn, Status; Executors — Your agents, Project executors; Other — Menu bar, Welcome.",
+         "parameters": ["type": "object", "additionalProperties": false, "required": ["tab"], "properties": [
+            "tab": ["type": "string", "description": "The tab's name as listed."],
+            "section": ["type": "string", "description": "The section's title as listed; empty — only the tab."]]]],
         ["type": "function", "name": "guide", "description": "What Clodex is and can do: the button and bubble, the settings tab by tab, the dictation, the keyboard gestures, the tools.",
          "parameters": ["type": "object", "additionalProperties": false, "properties": [String: Any]()]],
     ]
@@ -483,6 +488,18 @@ final class Brain {
             return ("The clipboard is empty.", nil)
         case "guide":
             return (Guide.TEXT, nil)
+        case "show_settings":
+            let tab = args["tab"] as? String ?? "General", section = args["section"] as? String ?? ""
+            await MainActor.run {
+                if section.isEmpty {
+                    UserDefaults.standard.set(tab, forKey: "settings_tab")
+                    Delegate.showMain()
+                } else {
+                    Highlight.shared.show(section, tab: tab)
+                }
+                Conversation.shared.note("⚙︎ " + tab + (section.isEmpty ? "" : " → " + section))
+            }
+            return ("Shown: the \(tab) tab" + (section.isEmpty ? "." : ", its «\(section)» section blinks."), nil)
         case "transcript_delete":
             let result = TranscriptDelete.tool(args)
             if result.contains("\"deleted\":true") { await MainActor.run { Conversation.shared.note("🗑 history") } }
