@@ -325,6 +325,12 @@ final class Brain {
             let text = try await turn()
             await MainActor.run {
                 guard g == self.generation && !text.isEmpty else { return }
+                // the owner began speaking while the question was being made: it is not said over him
+                if asks && Conversation.shared.ownerSpeaking {
+                    Notices.shared.dropQuestion()
+                    self.input.append(["role": "developer", "content": "Your question above was not said: the owner began speaking."])
+                    return
+                }
                 if asks, let mark = text.range(of: Notices.TELL_MARK) {
                     // the question is said; the telling after the mark waits for the owner's yes
                     Conversation.shared.answer(String(text[..<mark.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines))
