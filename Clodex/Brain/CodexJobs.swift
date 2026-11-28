@@ -67,6 +67,13 @@ final class CodexJobs {
         return job
     }
 
+    /// The thread a job runs as: its log's «session id:» line, once Codex has written it.
+    static func thread(_ job: Int) -> String? {
+        let text = Executors.tail(dir.appendingPathComponent("job-\(job).log"), bytes: 20_000)
+        guard let r = text.range(of: #"session id: [0-9a-f-]{36}"#, options: .regularExpression) else { return nil }
+        return String(text[r].dropFirst(12))
+    }
+
     func stopAll() { running.values.forEach { $0.terminate() } }
 }
 

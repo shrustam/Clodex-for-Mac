@@ -61,6 +61,8 @@ final class Brain {
             "executor": ["type": "string", "description": "The executor's key from the list; «general» for anything else."],
             "task": ["type": "string", "description": "What to do, concretely, in a sentence."],
             "details": ["type": "string", "description": "Everything the user said about it."],
+            "folder": ["type": "string", "description": "The project folder the task is for, when known: a path or the project's name."],
+            "new_executor": ["type": "string", "enum": ["session", "codex", "no"], "description": "Only after you offered the owner an executor for that folder: their choice."],
             "confirmed": ["type": "boolean", "description": Brain.CONFIRMED]]]],
         ["type": "function", "name": "read_settings", "description": "Your settings: id, label, current value, whether a change needs the user's yes.",
          "parameters": ["type": "object", "additionalProperties": false, "properties": [String: Any]()]],
@@ -167,8 +169,17 @@ final class Brain {
     }
 
     /// A task to an executor (give_task): its session (Claude or Codex) gets it now, or in its queue while busy.
-    @MainActor static func giveTask(key: String, task: String, details: String) -> String {
+    @MainActor static func giveTask(key: String, task: String, details: String, folder: String = "", choice: String = "") -> String {
         let list = ExecutorMap.load()
+        // a task for a folder no executor leads: its executor is offered first, once (ExecutorProposal)
+        if !folder.isEmpty, key == ExecutorMap.GENERAL || !list.contains(where: { $0.key == key }) {
+            switch ExecutorProposal.decide(folder: folder, choice: choice, list: list) {
+            case .none: break
+            case .ask(let text): return text
+            case .executor(let e): return giveTask(key: e.key, task: task, details: details)
+            case .codex(let path): return ExecutorProposal.startCodex(task: Executors.userTask(task: task, details: details), folder: path)
+            }
+        }
         guard let e = list.first(where: { $0.key == key }) ?? list.first(where: { $0.key == ExecutorMap.GENERAL }) else {
             Highlight.shared.show("tasks")
             return "No session for the user's tasks: Settings are open at Executors → «Your tasks»; ask him to choose one there."
@@ -222,6 +233,7 @@ final class Brain {
     /// Wires the brain to the conversation (the app's launch).
     func attach() {
         ModelApi.app = "clodex"
+        FirstDialog.shared.launch()
         // the conversation outlives a restart (owner 27.11.2026: after a build's restart Clodex said «I have not passed
         // anything on in this conversation»): the model's exact context is kept on disk, so the first request after a
         // restart starts as the last one before it and the subscription's cache still holds it; without that file it
@@ -294,12 +306,15 @@ final class Brain {
         let g = await MainActor.run { () -> Int in self.turnStart = self.input.count; return self.generation }
         turnByOwner = items.contains { $0["role"] as? String == "user" }
         turnOutside = items.contains { $0["role"] as? String == "developer" }
-        input += items
         // owner 28.11.2026: what a turn without the owner's request has to say waits as a notice and is asked about
         // first; the owner's turns and the notices' question are spoken
         let asks = items.contains { ($0["content"] as? String)?.hasPrefix(Notices.ASK_HEAD) == true }
         let clicked = items.contains { ($0["content"] as? String)?.hasPrefix(Self.CLICK_HEAD) == true }
         let spoken = turnByOwner || asks || clicked
+        // the first dialog's next step goes with the owner's request (FirstDialog)
+        let first = turnByOwner && !asks && !clicked ? await FirstDialog.shared.message(signedIn: Models.answering != nil) : nil
+        input += items
+        if let first { input.append(["role": "developer", "content": first.text]) }
         let cause = items.compactMap { ($0["content"] as? String)?.split(separator: "\n").first.map(String.init) }
             .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: ": ")) }.joined(separator: "; ")
         do {
@@ -325,7 +340,10 @@ final class Brain {
                     // the question is said; the telling after the mark waits for the owner's yes
                     Conversation.shared.answer(String(text[..<mark.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines))
                     Notices.shared.prepare(String(text[mark.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines))
-                } else if spoken { Conversation.shared.answer(text) } else {
+                } else if spoken {
+                    Conversation.shared.answer(text)
+                    if let first { FirstDialog.shared.said(first.step) }
+                } else {
                     // the model's own priority of the notice (owner 28.11.2026: «the model chooses it»)
                     var body = text, priority = 1
                     if let r = text.range(of: #"^\s*\[p([012])\]\s*"#, options: .regularExpression) {
@@ -342,6 +360,7 @@ final class Brain {
         } catch {
             guard g == generation else { return }
             Log.warn("brain", "turn failed", ["error": "\(error)"])
+            if let first { input.removeAll { $0["content"] as? String == first.text } }   // it goes with the next request
             // no subscription signed in, or its sign-in no longer works (owner 28.11.2026): Settings open at AI with the
             // provider rows lit, and the answer says so
             let signIn = error is Models.NotSignedIn || error is ChatGptSignIn.Failure || (error as? ClaudeCli.Failure)?.signIn == true || ((error as? ModelApi.ServiceError).map { $0.code == 401 || $0.code == 403 } ?? false)
@@ -552,7 +571,8 @@ final class Brain {
         case "give_task":
             let key = args["executor"] as? String ?? ExecutorMap.GENERAL
             let task = args["task"] as? String ?? "", details = args["details"] as? String ?? ""
-            return (await MainActor.run { Self.giveTask(key: key, task: task, details: details) }, nil)
+            let folder = args["folder"] as? String ?? "", choice = args["new_executor"] as? String ?? ""
+            return (await MainActor.run { Self.giveTask(key: key, task: task, details: details, folder: folder, choice: choice) }, nil)
         case "read_settings":
             return (await MainActor.run { SelfSettings.read() }, nil)
         case "change_settings":
@@ -591,18 +611,25 @@ final class Brain {
             return (text, nil)
         case "open_questions":
             // the answer goes into an agent's session: as a task, only by the owner's own will (TaskGate)
-            if ["answer", "message"].contains(args["action"] as? String ?? ""),
+            if ["answer", "message", "route"].contains(args["action"] as? String ?? ""),
                let held = TaskGate.check(name, byOwner: turnByOwner, outside: readOutside, confirmed: args["confirmed"] as? Bool == true) {
                 await MainActor.run { Conversation.shared.note("⏸ answer · waits for your yes") }
                 return (held, nil)
             }
+            let days = (args["days"] as? Int) ?? (args["days"] as? Double).map { Int($0) } ?? QuestionScan.DAYS
+            if args["action"] as? String == "estimate" {
+                let e = await Task.detached(priority: .utility) { QuestionScan.shared.estimate(days: days) }.value
+                return (e.text + " Gather only after the owner's yes to it.", nil)
+            }
             if args["action"] as? String == "gather" {
-                let days = (args["days"] as? Int) ?? (args["days"] as? Double).map { Int($0) } ?? QuestionScan.DAYS
+                // it reads the sessions and sends their text to the model: only at the owner's own request
+                guard turnByOwner else { return ("Not gathered: only at the owner's own request.", nil) }
                 await MainActor.run { Conversation.shared.note("🔎 open questions · \(days) days") }
-                return (await QuestionScan.shared.gather(days: days), nil)
+                // after an estimate the owner said yes to, the conversation goes on meanwhile (the first dialog)
+                return (await QuestionScan.shared.gather(days: days, background: QuestionScan.shared.estimatedRecently), nil)
             }
             let result = await MainActor.run { Questions.tool(args) }
-            if ["answer", "message"].contains(args["action"] as? String ?? ""), result.hasPrefix("Sent") || result.hasPrefix("A test") {
+            if ["answer", "message", "route"].contains(args["action"] as? String ?? ""), result.hasPrefix("Sent") || result.hasPrefix("A test") {
                 await MainActor.run { Conversation.shared.note("→ answer · question \(args["id"] ?? "")") }
             }
             return (result, nil)

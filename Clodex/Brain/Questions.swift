@@ -13,11 +13,11 @@ enum Questions {
 
     static let TOOL: [String: Any] = [
         "type": "function", "name": "open_questions",
-        "description": "Questions the owner's agent sessions asked and wait for. gather — look for new ones in the sessions active in the last days (on the owner's request). summary — how many, in how many sessions. next — the most important one: who asked, when, the question, its options and context. answer — send the owner's answer to the session that asked: their words, and the decision in a line. later — put it off for an hour. drop — settled, no longer needed. message — ask the session that asked something about it; its reply comes as a notice.",
+        "description": "Questions the owner's agent sessions asked and wait for. estimate — what a gather would read and how long it takes (no model). gather — look for new ones in the sessions active in the last days (on the owner's request). summary — how many, in how many sessions. next — the most important one: who asked, when, the question, its options and context. answer — send the owner's answer to the session that asked: their words, and the decision in a line. later — put it off for an hour. drop — settled, no longer needed. message — ask the session that asked something about it; its reply comes as a notice. route — pass an answered question its chat cannot take to the executor of that chat's folder (only after the owner's yes to that).",
         "parameters": ["type": "object", "additionalProperties": false, "required": ["action"], "properties": [
-            "action": ["type": "string", "enum": ["gather", "summary", "next", "answer", "later", "drop", "message"]],
-            "days": ["type": "integer", "description": "For gather: sessions active in this many last days, 1–30; 3 when the owner names none."],
-            "id": ["type": "integer", "description": "The question's id from next or a notice; for answer, later, drop."],
+            "action": ["type": "string", "enum": ["estimate", "gather", "summary", "next", "answer", "later", "drop", "message", "route"]],
+            "days": ["type": "integer", "description": "For estimate and gather: sessions active in this many last days, 1–30; 3 when the owner names none."],
+            "id": ["type": "integer", "description": "The question's id from next or a notice; for answer, later, drop, route."],
             "words": ["type": "string", "description": "For answer: exactly what the owner said in answer, their words, nothing added."],
             "decision": ["type": "string", "description": "For answer: the decision in one short line, for the agent."],
             "text": ["type": "string", "description": "For message: what the owner asks that session, e.g. whether the question is still open or for more context."],
@@ -156,6 +156,10 @@ enum Questions {
             // owner 28.11.2026: an answer to a closed chat was lost; now it waits and goes when the chat can take it
             if let failure = deliver(id) {
                 Log.info("questions", "answer waits", ["id": id, "why": failure])
+                // a scheduled task's chat never takes it: its folder's executor may (owner 29.11.2026), on the owner's yes
+                if let target = routeTarget(id) {
+                    return "Not sent: «\(title)» is a scheduled task's chat, and it takes no messages. Ask the owner whether to pass the question, its context and their words to «\(target.executor.title)», the executor of its folder (route, id \(id)); no — it stays here, and they type it into that chat themselves. \(open().count) open questions left."
+                }
                 return "Not sent yet to «\(title)» (\(failure)); Clodex sends it by itself as soon as it can. Say so in a few words. \(open().count) open questions left."
             }
             if ClaudeDesktop.heldByForm(session) {
@@ -163,9 +167,43 @@ enum Questions {
                 return "Sent to «\(title)», but its chat waits for the owner's click in its own question form in Claude Desktop (opened now): the answer is taken only after that. Say so in a sentence. \(open().count) open questions left."
             }
             return "Sent to «\(title)». \(open().count) open questions left."
+        case "route":
+            guard let id, let target = routeTarget(id),
+                  let q = Database.shared.query("SELECT title, text, context, answer, answered_at FROM questions WHERE id = ?", [id]).first else {
+                return "Question \(id.map(String.init) ?? "") is not one to route: only an answered question a scheduled task's chat could not take, with an executor for its folder."
+            }
+            // the owner's yes comes in a request after the answer was given (the offer was made in between)
+            guard (q["answered_at"] as? Int64 ?? .max) < DeleteGate.requestAt else {
+                return "Not sent: ask the owner first whether to pass it to «\(target.executor.title)»."
+            }
+            let (executor, s) = target
+            let folder = ExecutorMap.tilde(Executors.find(Database.shared.query("SELECT session FROM questions WHERE id = ?", [id]).first?["session"] as? String ?? "")?.cwd ?? "")
+            var message = "A question of the scheduled task «\(q["title"] as? String ?? "")» (it works in \(folder), a folder you lead; its chat takes no messages), with your user's answer, passed on by Clodex (their voice secretary).\n\nThe question: \(q["text"] as? String ?? "")"
+            if let context = q["context"] as? String, !context.isEmpty { message += "\nContext: \(context)" }
+            message += "\nThe user's answer: «\(q["answer"] as? String ?? "")»\n\nDo what the answer needs, as your user would want.\n" + Executors.clodexLines(s.id)
+            Database.shared.run("UPDATE questions SET state = 'routed', message = ? WHERE id = ?", [message, id])
+            Log.info("questions", "routed", ["id": id, "executor": executor.key])
+            if s.kind == .claude && !s.open { return Outbox.keep(message, to: s) }
+            do { _ = try Executors.send(message, to: s, strongOnly: false) } catch {
+                Database.shared.run("UPDATE questions SET state = 'undelivered' WHERE id = ?", [id])
+                return "Not sent: \(error)"
+            }
+            return "Sent to «\(executor.title)»."
         default:
             return "Unknown action."
         }
+    }
+
+    /// An answered question its scheduled task's chat cannot take, and the executor of that chat's folder with its
+    /// session (the longest path; not the chat itself); nil — none.
+    static func routeTarget(_ id: Int64) -> (executor: Executor, session: AgentSession)? {
+        guard let q = Database.shared.query("SELECT session, state FROM questions WHERE id = ?", [id]).first,
+              q["state"] as? String == "undelivered", let session = q["session"] as? String,
+              let task = ClaudeDesktop.record(session)?["scheduledTaskId"] as? String, !task.isEmpty,
+              let chat = Executors.find(session), !chat.cwd.isEmpty,
+              let executor = ExecutorMap.owner(of: chat.cwd, in: ExecutorMap.load().filter { !$0.session.isEmpty && $0.session != session }),
+              let s = Executors.find(executor.session) else { return nil }
+        return (executor, s)
     }
 
     /// `--questions-test add|check|clear|list`: test questions of a made-up session (their answers are never sent).

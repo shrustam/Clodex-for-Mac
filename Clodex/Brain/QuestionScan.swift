@@ -31,6 +31,10 @@ final class QuestionScan {
         """
 
     private var running = false
+    /// The last estimate (estimate): a gathering soon after it goes on in the background at once, the owner was told
+    /// how long it takes.
+    private var estimatedAt = Date.distantPast
+    var estimatedRecently: Bool { Date().timeIntervalSince(estimatedAt) < 900 }
 
     /// The answers and tasks kept for chats that could not take them, again every 2 minutes and soon after a launch.
     func start() {
@@ -40,15 +44,17 @@ final class QuestionScan {
 
     /// One look over the sessions active in the last `days` days: what it found, for the model; a look longer than
     /// WAIT_S finishes in the background and is told as a notice.
+    /// background: it goes on in the background at once (after an estimate the owner said yes to).
     @MainActor
-    func gather(days: Int) async -> String {
+    func gather(days: Int, background: Bool = false) async -> String {
         guard !running else { return "A gathering is running already: its result comes as a notice." }
         running = true
         let days = min(Self.DAYS_MAX, max(1, days))
         let look = Task.detached(priority: .utility) { await self.look(days: days) }
+        let wait = background ? 0.05 : Self.WAIT_S
         let report: Report? = await withTaskGroup(of: Report?.self) { group in
             group.addTask { await look.value }
-            group.addTask { try? await Task.sleep(nanoseconds: UInt64(Self.WAIT_S * 1e9)); return nil }
+            group.addTask { try? await Task.sleep(nanoseconds: UInt64(wait * 1e9)); return nil }
             let first = await group.next() ?? nil
             group.cancelAll()
             return first
@@ -60,7 +66,8 @@ final class QuestionScan {
                 Notices.shared.add("Gathering the open questions finished: \(report.summary). " + Self.told(report),
                                    cause: "Open questions gathered from the sessions", priority: 0)
             }
-            return "The gathering takes longer: it goes on, and its result comes as a notice."
+            return background ? "The gathering runs in the background; its result comes as a notice. Go on with the conversation."
+                : "The gathering takes longer: it goes on, and its result comes as a notice."
         }
         running = false
         return "Sessions active in the last \(days) days: \(report.summary). " + Self.told(report)
@@ -165,10 +172,7 @@ final class QuestionScan {
             added += 1
         }
         if added > 0 { return (added, closed, false) }   // the agent's own question form says what it waits for
-        var text = after.filter { !$0.ask }.map(\.text).joined(separator: "\n\n")
-        if text.count > Self.TEXT_MAX { text = "…" + String(text.suffix(Self.TEXT_MAX)) }
-        let folded = text.lowercased()
-        guard Self.MARKERS.contains(where: { folded.contains($0) }) else { return (0, closed, false) }
+        guard let text = Self.forModel(after) else { return (0, closed, false) }
         do {
             let answer = try await Self.ask(text)
             let json = answer.firstIndex(of: "{").flatMap { i in answer.lastIndex(of: "}").map { String(answer[i...$0]) } } ?? ""
@@ -186,6 +190,63 @@ final class QuestionScan {
             until = row?["until"] as? Int64 ?? 0   // looked at again next time
         }
         return (added, closed, true)
+    }
+
+    /// The agent's text after the user's last message that goes to the model: none when the agent's question form or
+    /// closing question says what it waits for, or when nothing in it looks like a question or a decision.
+    static func forModel(_ after: [SessionReader.Line]) -> String? {
+        guard !after.contains(where: \.ask) else { return nil }
+        var text = after.map(\.text).joined(separator: "\n\n")
+        if text.count > TEXT_MAX { text = "…" + String(text.suffix(TEXT_MAX)) }
+        let folded = text.lowercased()
+        return MARKERS.contains(where: { folded.contains($0) }) ? text : nil
+    }
+
+    struct Estimate {
+        var days = DAYS, changed = 0, model = 0, seconds = 0.0
+        var text: String {
+            "\(changed) sessions changed in the last \(days) days, about \(model) of them need the model, about \(QuestionScan.duration(seconds))."
+        }
+    }
+
+    /// What a gathering of these days would do, without the model and without changing anything (owner 29.11.2026:
+    /// «an estimate before gathering»): the sessions it would read (changed since their last look), how many of them go
+    /// to the model (as scan decides), and about how long — the past gatherings' calls on average, 3 s each before any.
+    func estimate(days: Int) -> Estimate {
+        let started = Date()
+        var e = Estimate(days: min(Self.DAYS_MAX, max(1, days)))
+        let since = Date().addingTimeInterval(-Double(e.days) * 86400)
+        let oldest = Int64(since.timeIntervalSince1970 * 1000)
+        let db = Database.shared
+        var rows: [String: [String: Any]] = [:]
+        for r in db.query("SELECT session, updated, owner_at, until FROM question_scan") { if let s = r["session"] as? String { rows[s] = r } }
+        for s in Executors.quickList() where s.updated > since {
+            let row = rows[s.id]
+            if let last = row?["updated"] as? Int64, last >= Int64(s.updated.timeIntervalSince1970 * 1000) { continue }
+            e.changed += 1
+            guard let file = Executors.transcript(s) else { continue }
+            let lines = SessionReader.parse(Executors.tail(file, bytes: 3_000_000), kind: s.kind)
+            let lastOwner = lines.lastIndex { $0.user }
+            let ownerAt = max(row?["owner_at"] as? Int64 ?? 0, lastOwner.map { lines[$0].at } ?? 0)
+            let until = row?["until"] as? Int64 ?? 0
+            let after = lines[((lastOwner ?? -1) + 1)...].filter { !$0.user && $0.at > until && $0.at >= oldest }
+            guard !after.isEmpty else { continue }
+            let asked = db.query("SELECT COUNT(*) AS n FROM questions WHERE session = ? AND at >= ?", [s.id, ownerAt]).first?["n"] as? Int64 ?? 0
+            if asked == 0, Self.forModel(after) != nil { e.model += 1 }
+        }
+        let average = db.query("SELECT AVG(end_at - at) AS ms FROM model_usage WHERE source = 'questions' AND error = ''").first?["ms"] as? Double
+        e.seconds = Double(e.model) * (average ?? 3000) / 1000 + Date().timeIntervalSince(started)
+        estimatedAt = Date()
+        Log.info("questions", "estimate", ["days": e.days, "changed": e.changed, "model": e.model, "s": Int(e.seconds),
+                                           "ms": Int(Date().timeIntervalSince(started) * 1000)])
+        return e
+    }
+
+    /// A duration as said: «20 seconds», «a minute», «4 minutes».
+    static func duration(_ s: Double) -> String {
+        if s < 45 { return "\(max(5, Int((s / 5).rounded()) * 5)) seconds" }
+        if s < 90 { return "a minute" }
+        return "\(Int((s / 60).rounded())) minutes"
     }
 
     /// The quick model: Claude's or the subscription's corrector model, its kept reasoning effort.
