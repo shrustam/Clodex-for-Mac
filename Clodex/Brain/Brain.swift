@@ -560,6 +560,11 @@ final class Brain {
             readOutside = true   // an agent's text: tasks in this turn wait for the owner's yes
             let (title, text) = await MainActor.run { SessionReader.tool(args) }
             if !title.isEmpty { await MainActor.run { Conversation.shared.note("📖 " + title) } }
+            // read at the owner's request: what that session sent is in front of the model now and is told from it, not
+            // offered again as a notice (29.11.2026: twice «Claude sent the answer I just told — tell it again?»)
+            if turnByOwner, !title.isEmpty, (args["query"] as? String ?? "").isEmpty {
+                Notices.shared.readIn(SessionReader.resolve(args["session"] as? String ?? ""))
+            }
             return (text, nil)
         case "open_questions":
             // the answer goes into an agent's session: as a task, only by the owner's own will (TaskGate)
