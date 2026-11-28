@@ -51,21 +51,15 @@ struct ClodexApp: App {
     }
 }
 
-/// The menu bar picture (the owner's icon, 26.11.2026; a red microphone while the dictation records). This view lives as
+/// The menu bar picture (the owner's icon, 26.11.2026; it stays while dictating — owner 28.11.2026: no microphone of
+/// Clodex's own there, the colored pointer shows the dictation). This view lives as
 /// long as the app, so it also opens the window on launch and when the app is opened again (owner: open the window when the
 /// app is started).
 struct MenuLabel: View {
     @Environment(\.openWindow) private var openWindow
-    @ObservedObject private var dictation = Dictation.shared
-    private static let recording: NSImage = {
-        let image = NSImage(systemSymbolName: "mic.fill", accessibilityDescription: "Recording")!
-            .withSymbolConfiguration(.init(paletteColors: [.systemRed]))!
-        image.isTemplate = false
-        return image
-    }()
 
     var body: some View {
-        Group { if dictation.recording { Image(nsImage: Self.recording) } else { Image("MenuIcon") } }
+        Image("MenuIcon")
             .onAppear {
                 Delegate.openMain = { openWindow(id: "main"); NSApp.activate() }
                 AppLog.write("menu bar label appeared")
