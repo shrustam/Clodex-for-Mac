@@ -41,6 +41,10 @@ final class FloatingUI {
             // the subtitle of what Clodex says changes the bubble's width
             Speaker.shared.$subtitle.removeDuplicates().sink { [weak self] _ in DispatchQueue.main.async { self?.layout() } }.store(in: &watching)
             Settings.shared.$floatingButton.dropFirst().sink { [weak self] _ in DispatchQueue.main.async { self?.apply() } }.store(in: &watching)
+            // the dictation's halo on the button (owner 28.11.2026)
+            Dictation.shared.$recording.removeDuplicates().sink { [weak self] on in
+                DispatchQueue.main.async { self?.buttonView?.updateDictation(on) }
+            }.store(in: &watching)
         }
         if Settings.shared.floatingButton {
             if button == nil { makeButton() }
@@ -115,6 +119,7 @@ final class FloatingUI {
         p.setFrameOrigin(saved ?? NSPoint(x: screen.maxX - p.frame.width - 16, y: screen.minY + 16))
         button = p
         buttonView = view
+        view.updateDictation(Dictation.shared.recording)   // a dictation already on (back after a restart)
     }
 
     /// The round button's frame on the screen (the panel has a margin around it).
@@ -493,6 +498,7 @@ final class ButtonView: NSView {
     var onDrag: (() -> Void)?
     private var active = false
     private var conversationState = Conversation.State.listening
+    private var dictating = false
     private let halo = CALayer()
     private var accessibilityObserver: AnyCancellable?
     private var visibilityObserver: AnyCancellable?
@@ -525,6 +531,13 @@ final class ButtonView: NSView {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    /// The dictation listens (owner 28.11.2026): the same two crescents as a conversation's listening, side by side.
+    func updateDictation(_ on: Bool) {
+        guard dictating != on else { return }
+        dictating = on
+        refreshHalo()
+    }
+
     func updateConversation(active: Bool, state: Conversation.State) {
         guard self.active != active || conversationState != state else { return }
         self.active = active
@@ -548,7 +561,7 @@ final class ButtonView: NSView {
         halo.sublayers?.forEach { $0.removeFromSuperlayer() }
         halo.removeAllAnimations()
         defer { CATransaction.commit() }
-        guard active, window?.isVisible == true else { return }
+        guard active || dictating, window?.isVisible == true else { return }
 
         let reducedMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let color: NSColor
@@ -600,6 +613,15 @@ final class ButtonView: NSView {
         // A quiet continuous track ties all three silhouettes together and separates them from the desktop.
         let track = stroke(arc(from: 0, to: .pi * 2), width: 1, opacity: 0.22)
         track.shadowOpacity = 0
+        if dictating {
+            // the listening crescents turned a quarter, by the icon's own figures: orange left, cyan right
+            for (start, tint) in [(CGFloat.pi * 0.62, orange), (CGFloat.pi * 1.62, cyan)] {
+                let crescent = stroke(arc(from: start, to: start + .pi * 0.76), width: 2.5, opacity: 0.85, in: tint)
+                animate(crescent, key: "opacity", values: [0.45, 1, 0.45], duration: 2.4)
+                animate(crescent, key: "transform.scale", values: [0.985, 1.025, 0.985], duration: 2.4)
+            }
+            return
+        }
         switch conversationState {
         case .listening:
             // Two open crescents breathe slowly, leaving the application icon unobscured.

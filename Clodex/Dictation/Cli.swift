@@ -10,6 +10,7 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --snapshot dictation.png     the Dictation tab drawn off screen
 ///   Clodex.app/Contents/MacOS/Clodex --transcript-search "<words>" [--from T --to T]   the kept history searched
 ///   Clodex.app/Contents/MacOS/Clodex --crash-test exception|trap   a crash's records (last-crash.txt, its .signal file)
+///   Clodex.app/Contents/MacOS/Clodex --hold-sign-ins | --restore-sign-ins   sign-ins aside in the Keychain and back
 ///   Clodex.app/Contents/MacOS/Clodex --tts-golden <tests folder>   TextNorm and G2p against the shared golden files
 ///   Clodex.app/Contents/MacOS/Clodex --say-to-file "text" out.wav [--show-phonemes]   the chosen voice into a file
 ///   Clodex.app/Contents/MacOS/Clodex --session-start-hook claude|codex   the agents' SessionStart hook (ExecutorMap)
@@ -187,6 +188,20 @@ enum Cli {
         }
         if let i = args.firstIndex(of: "--say-to-file"), i + 2 < args.count { exit(sayToFile(args[i + 1], args[i + 2])) }
         if let dir = value("--tts-golden") { exit(ttsGolden(dir)) }
+        if args.contains("--hold-sign-ins") || args.contains("--restore-sign-ins") {
+            // a first-run check without losing the sign-ins: they move to «<name>.held» in Clodex's own Keychain items
+            // and back; the tokens never leave the Keychain (restart Clodex after either)
+            let hold = args.contains("--hold-sign-ins")
+            for name in ["chatgpt_session", "claude_token"] {
+                let (from, to) = hold ? (name, name + ".held") : (name + ".held", name)
+                guard let value = Keys.get(from), !value.isEmpty else { continue }
+                Keys.set(to, value)
+                guard Keys.get(to) == value else { say("\(name): not moved (the Keychain did not keep the copy)"); continue }
+                Keys.set(from, "")
+                say("\(name): \(hold ? "held" : "restored")")
+            }
+            exit(0)
+        }
         if args.contains("--gate-test") {   // tasks to agents only by the owner's will (TaskGate)
             let failed = TaskGate.selfTest()
             failed.forEach { say("FAIL \($0)") }
