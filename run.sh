@@ -8,8 +8,9 @@ cd "${0:A:h}"
 # ONNX Runtime for the dictation (not in git: 48 MB), checked by NuGet's SHA-512
 [[ -f Vendor/onnxruntime/lib/libonnxruntime.1.dylib ]] || python3 -B Shared/Speech/onnxruntime.py --mac Vendor/onnxruntime
 xcodegen generate --quiet
-xcodebuild -project Clodex.xcodeproj -scheme Clodex -configuration Release -derivedDataPath build \
-  -allowProvisioningUpdates -quiet build
+# no -allowProvisioningUpdates: the Mac app needs no profile from Apple, and every build that asks Xcode's account for
+# one is a chance for that account's sign-in to break (owner 28.11.2026: Xcode signed out twice)
+xcodebuild -project Clodex.xcodeproj -scheme Clodex -configuration Release -derivedDataPath build -quiet build
 APP=build/Build/Products/Release/Clodex.app
 DEST=/Applications
 [[ -w $DEST ]] || DEST=~/Applications
