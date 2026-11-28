@@ -7,11 +7,11 @@ enum Guide {
         Clodex for Mac is a voice secretary for the owner's Claude and Codex sessions: it hears the owner, shows what \
         it heard as subtitles, passes tasks to the agents and answers briefly by voice.
 
-        The floating button over all windows: click — start or stop talking, right click — the menu (Settings) with the \
-        conversation above it, whose «Keep shown» link keeps it shown; drag — move it; the × at its top right, shown on a \
-        resting pointer, hides it (Settings → General brings it back). The bubble next to it holds the draft: editable, \
-        new speech goes in at the cursor; a stop word at the end of a phrase (the system language's by default, «over» \
-        in English; Settings → Speech) or Send sends it; Correct fixes it with the corrector, a second Correct undoes \
+        The floating button over all windows, always there (it cannot be hidden): click — start or stop talking, or stop \
+        Clodex speaking; right click — the menu (Settings) with the \
+        conversation above it, whose «Keep shown» link keeps it shown; drag — move it. The bubble next to it holds the draft: editable, \
+        new speech goes in at the cursor; a stop word at the end of a phrase (by default the system language's first, then «over» \
+        for every language; Settings → Speech) or Send sends it; Correct fixes it with the corrector, a second Correct undoes \
         that; Cancel stops a request while Clodex thinks; a picture pasted into it (⌘V) goes with the request; × clears \
         it. The bubble hides after a few seconds without anything new, not while the cursor is in it or the pointer over \
         it. Talking over Clodex (two words, or the stop word) stops his speech.

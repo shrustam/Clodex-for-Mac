@@ -3,12 +3,21 @@ import Foundation
 /// Clodex's stop words (owner 27.11.2026): a word said at the end of a phrase that sends what was said to the model —
 /// trigger words under Clodex's name, compared the
 /// same way: whole words, without case and punctuation (a few letters folded, as the shared trigger words do). The
-/// list is the setting stop_words ("a; b"); the first one shows in the bubble's hint. "over" by default; add the way
-/// your speech model spells it in your language. Only the phrase's last word counts (ends; owner 28.11.2026).
+/// list is the setting stop_words ("a; b"); the first one shows in the bubble's hint. By default the system language's
+/// word first, then «over» for every language (owner 29.11.2026: Russian «приём; over»); add the way your speech model
+/// spells it. Only the phrase's last word counts (ends; owner 28.11.2026).
 enum StopWords {
     static let KEY = "stop_words"
-    /// A new install's stop word: the system language's (Greeting.STOP_WORDS), else «over».
-    static var DEFAULT: String { Greeting.stopWord }
+    /// A new install's stop words: the system language's (Greeting.STOP_WORDS) first, then «over» for every language.
+    static var DEFAULT: String { Greeting.stopWord == "over" ? "over" : Greeting.stopWord + "; over" }
+
+    /// A setting kept as the earlier default, the language's word alone, becomes the new default: «over» is added.
+    static func migrate() {
+        guard let kept = UserDefaults.standard.string(forKey: KEY)?.trimmingCharacters(in: .whitespaces),
+              kept == Greeting.stopWord, kept != DEFAULT else { return }
+        UserDefaults.standard.set(DEFAULT, forKey: KEY)
+        Log.info("stopwords", "over added to the default", [:])
+    }
 
     static func tokens(_ text: String) -> [String] {
         text.lowercased().replacingOccurrences(of: "ё", with: "е")
