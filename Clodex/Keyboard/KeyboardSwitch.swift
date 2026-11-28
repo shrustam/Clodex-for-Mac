@@ -255,10 +255,27 @@ final class KeyboardSwitch: ObservableObject {
         // the pair as it is now, not as the late notice left it (two quick taps chose the same layout twice)
         DispatchQueue.main.async {
             let to = (Layouts.pair() ?? pair).1
-            self.select(to)
+            self.fnTaps += 1
+            let tap = self.fnTaps
+            Layouts.select(to)
+            self.readPair()
             Log.info("keyboard", "fn switched", ["to": to.id])
+            // macOS's «Automatically switch to a document's input source» lets the app in front put its own layout
+            // back right after (owner 28.11.2026: taps chose the same layout again and again, Fn «did not work»): looked
+            // at twice and selected again, unless the user tapped again meanwhile
+            for delay in [0.15, 0.45] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                    guard tap == self.fnTaps, let now = Layouts.current, now.id != to.id else { return }
+                    Layouts.select(to)
+                    self.readPair()
+                    Log.info("keyboard", "fn: the app put its layout back, selected again",
+                             ["to": to.id, "after_s": delay, "per_document": Layouts.perDocument])
+                }
+            }
         }
     }
+    /// The main thread's count of Fn switches: a later tap cancels an earlier one's check.
+    private var fnTaps = 0
 
     /// On any thread: the layout selected and the pair read again at once (macOS's notice comes late in the background).
     private func select(_ layout: Layout) {
@@ -301,7 +318,8 @@ final class KeyboardSwitch: ObservableObject {
         }
         // Accessibility may still tell that the field has no selection (Claude's quote reply: the quoted text stays
         // selected on the page, and ⌘C copied it — the quote was retyped, 28.11.2026); then ⌘C is not asked
-        let noSelection = field?.range.map { $0.length == 0 } ?? false
+        // with no field at all, a ⌘C may copy something outside it (a quote selected on the page): only the last word
+        let noSelection = field?.range.map { $0.length == 0 } ?? true
         if let to = Pasting.replaceSelectionOrLastWord(convert, noSelection: noSelection) {
             select(to)
             Log.info("keyboard", undo ? "retype undone" : "retyped", ["via": "clipboard", "app": Trace.app, "ms": ms(), "steps": Trace.steps])
@@ -336,7 +354,7 @@ final class KeyboardSwitch: ObservableObject {
             }
             return
         }
-        guard let (text, line, restore) = Pasting.copySelectionOrLine(noSelection: field?.range.map { $0.length == 0 } ?? false) else {
+        guard let (text, line, restore) = Pasting.copySelectionOrLine(noSelection: field?.range.map { $0.length == 0 } ?? true) else {
             Log.info("keyboard", "nothing to correct", ["app": Trace.app, "steps": Trace.steps])
             done()
             return
@@ -380,7 +398,15 @@ struct Field {
         guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return nil }
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.5)
-        return copy(app, kAXFocusedUIElementAttribute).map { Field(element: $0 as! AXUIElement) }
+        if let el = copy(app, kAXFocusedUIElementAttribute) { return Field(element: el as! AXUIElement) }
+        // Electron and Chromium apps (Claude Desktop) build their Accessibility tree only when asked (owner 28.11.2026:
+        // without it ⌘C copied a quote selected on the page and the quote was retyped into the field)
+        guard AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue) == .success else { return nil }
+        for _ in 0..<3 {
+            usleep(60_000)
+            if let el = copy(app, kAXFocusedUIElementAttribute) { Trace.note("ax: tree asked for"); return Field(element: el as! AXUIElement) }
+        }
+        return nil
     }
 
     private static func copy(_ el: AXUIElement, _ name: String) -> CFTypeRef? {
