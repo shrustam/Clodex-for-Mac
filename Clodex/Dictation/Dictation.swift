@@ -4,9 +4,9 @@ import AVFoundation
 import Speech
 import SwiftUI
 
-/// Dictation by Clodex (owner 27.11.2026: a choice between macOS dictation and a local model on this Mac).
-/// Off, or on with «macOS dictation» chosen: Clodex catches nothing, keeps no model, the system's dictation works.
-/// On with a downloaded model (GigaAM v3…): the 🎤 key (F5, keyCode 176) is caught by an event tap on its own thread
+/// Dictation by Clodex (owner 27.11.2026; 28.11.2026: with macOS's own recognizer too). Replace macOS dictation off:
+/// Clodex catches nothing, keeps no model, the system's dictation works. On: the recognizer of Speech (macOS's, or a
+/// downloaded model — GigaAM v3…, Use Custom Recognizer) dictates; with a model: the 🎤 key (F5, keyCode 176) is caught by an event tap on its own thread
 /// and swallowed; a press starts the microphone at once (16 kHz mono) while the model loads, the iPhone's OnnxSpeech
 /// cuts phrases at its pause (END_SILENCE_S, one for all the devices) and each phrase is pasted where the cursor is
 /// (the clipboard and ⌘V, the clipboard given back), a space between phrases. Another press or QUIET_STOP_S without a
@@ -20,8 +20,8 @@ final class Dictation: ObservableObject {
     @Published var enabled: Bool {
         didSet { UserDefaults.standard.set(enabled, forKey: "dictation_enabled"); Log.info("dictation", enabled ? "on" : "off"); apply() }
     }
-    /// The custom recognizer replaces macOS's dictation too (owner 28.11.2026: an explicit setting, offered only with
-    /// Use Custom Recognizer on): Clodex takes 🎤 and macOS's dictation shortcut; off — they stay macOS's.
+    /// Clodex's dictation replaces macOS's (owner 28.11.2026: an explicit setting, with either recognizer): Clodex takes
+    /// 🎤 and macOS's dictation shortcut; off — they stay macOS's.
     @Published var replaceSystem: Bool {
         didSet { UserDefaults.standard.set(replaceSystem, forKey: "dictation_replace_system"); Log.info("dictation", "replace macOS dictation", ["on": replaceSystem]); apply() }
     }
