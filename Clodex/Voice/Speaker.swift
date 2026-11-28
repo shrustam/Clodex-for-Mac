@@ -297,6 +297,7 @@ final class Speaker: ObservableObject {
         let parts = pieces
         unload?.cancel()
         let started = Date()
+        let speed = Float(Settings.shared.speechRate)
         work.async { [self] in
             do {
                 if voice == nil || voiceId != pack.id {
@@ -306,6 +307,7 @@ final class Speaker: ObservableObject {
                                                                              "rss_mb": Memory.residentMB()]) }
                 }
                 guard let voice else { throw ModelDownloads.Failure("no voice") }
+                voice.speed = speed
                 var first = true
                 // piece by piece, so the bubble shows the one being said
                 for (i, part) in parts.enumerated() where generation == g {
@@ -419,13 +421,19 @@ final class SystemVoice: NSObject, AVSpeechSynthesizerDelegate {
     private var started: ((Int) -> Void)?
     private var said: [AVSpeechUtterance] = []
 
+    /// Settings → Speech → Speed as AVSpeechUtterance's rate: the default rate times it, within macOS's limits.
+    static var rate: Float {
+        min(max(AVSpeechUtteranceDefaultSpeechRate * Float(Settings.shared.speechRate), AVSpeechUtteranceMinimumSpeechRate),
+            AVSpeechUtteranceMaximumSpeechRate)
+    }
+
     /// The pieces one after another; started(i) as each begins, done() after the last.
     func say(_ pieces: [String], language: String, started: @escaping (Int) -> Void, done: @escaping () -> Void) {
         self.done = done
         self.started = started
         let chosen = Settings.shared.systemVoice
         let voice = (chosen.isEmpty ? nil : AVSpeechSynthesisVoice(identifier: chosen)) ?? AVSpeechSynthesisVoice(language: language)
-        said = pieces.map { let u = AVSpeechUtterance(string: $0); u.voice = voice; return u }
+        said = pieces.map { let u = AVSpeechUtterance(string: $0); u.voice = voice; u.rate = Self.rate; return u }
         said.forEach(synth.speak)
         Log.info("voice", "macOS voice", ["chars": pieces.reduce(0) { $0 + $1.count }, "pieces": pieces.count, "voice": voice?.identifier ?? "default"])
     }
@@ -446,6 +454,7 @@ final class SystemVoice: NSObject, AVSpeechSynthesizerDelegate {
         let utterance = AVSpeechUtterance(string: text)
         let chosen = Settings.shared.systemVoice
         utterance.voice = (chosen.isEmpty ? nil : AVSpeechSynthesisVoice(identifier: chosen)) ?? AVSpeechSynthesisVoice(language: language)
+        utterance.rate = Self.rate
         var ended = false
         synth.write(utterance) { out in
             guard !ended else { return }

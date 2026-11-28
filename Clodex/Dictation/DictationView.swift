@@ -245,6 +245,13 @@ struct VoiceSection: View {
     var body: some View {
         LitSection("Voice") {
             Toggle("Use Custom Synthesis", isOn: $settings.customSynthesis)
+            // owner 28.11.2026: one speed for macOS's voice and Piper, here rather than in System Settings
+            LabeledContent("Speed") {
+                HStack {
+                    Slider(value: $settings.speechRate, in: Settings.speechRates, step: 0.1)
+                    Text(String(format: "%.1f×", settings.speechRate)).monospacedDigit().frame(width: 36, alignment: .trailing)
+                }
+            }
             if settings.customSynthesis {
                 Picker("Voice", selection: $settings.voice) {
                     ForEach(voices, id: \.id) { v in
