@@ -23,6 +23,7 @@ final class FloatingUI {
     private var bubbleHost: NSHostingView<AnyView>?
     private var conversation: NSPanel?
     private var conversationHost: NSHostingView<AnyView>?
+    private var conversationMeasure: NSHostingView<AnyView>?
     private var menu: [NSPanel] = []
     private var menuClose: DispatchWorkItem?
     private var watching: Set<AnyCancellable> = []
@@ -202,16 +203,23 @@ final class FloatingUI {
                 Self.dress(p)
                 Self.watchCopy()
                 let host = NSHostingView(rootView: AnyView(HistoryView().environmentObject(talk)))
+                // its size is set below; by default the hosting view grows the panel to the whole dialog, downward,
+                // over the bubble and past the screen's edge (owner 28.11.2026)
+                host.sizingOptions = []
                 p.contentView = host
                 conversation = p; conversationHost = host
+                conversationMeasure = NSHostingView(rootView: AnyView(HistoryView(measuring: true).environmentObject(talk)))
             }
             if let conversation, let host = conversationHost {
-                let size = NSSize(width: 400, height: min(520, host.fittingSize.height))
-                let x = onRightHalf ? c.maxX - size.width : c.minX
+                let x = onRightHalf ? c.maxX - 400 : c.minX
                 // above the bubble too, not only the button (owner 28.11.2026: they overlapped); the bubble's panel has
                 // 10 pt of shadow room above its bubble
                 var bottom = c.maxY + 8
                 if let bubble, bubble.isVisible { bottom = max(bottom, bubble.frame.maxY - 10 + 6) }
+                // no taller than the room above it: a longer dialog scrolls, its last lines in view
+                let room = ((button?.screen ?? NSScreen.main)?.visibleFrame.maxY ?? bottom + 520) - bottom - 4
+                let full = conversationMeasure?.fittingSize.height ?? 520
+                let size = NSSize(width: 400, height: max(60, min(520, room, full)))
                 conversation.setFrame(NSRect(origin: NSPoint(x: x, y: bottom), size: size), display: true)
                 conversation.orderFrontRegardless()
             }
@@ -1138,11 +1146,25 @@ final class HistoryPin: ObservableObject {
 
 struct HistoryView: View {
     @EnvironmentObject var talk: Conversation
+    /// Only its lines, unscrolled: the dialog's whole height for the panel's size.
+    var measuring = false
     @ObservedObject private var pin = HistoryPin.shared
     @State private var hover = false
     @State private var hoverLink = false
 
     var body: some View {
+        // scrolled to its end when longer than the panel; measuring, its lines alone
+        Group {
+            if measuring { lines } else { ScrollView(.vertical, showsIndicators: false) { lines }.defaultScrollAnchor(.bottom) }
+        }
+        .frame(width: 400)
+        // owner 28.11.2026 (variant B): a quiet link over the dialog's top right, while the pointer is on the dialog
+        .overlay(alignment: .topTrailing) { pinLink }
+        .onHover { h in withAnimation(.easeInOut(duration: 0.15)) { hover = h } }
+        .environment(\.colorScheme, .light)
+    }
+
+    private var lines: some View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(talk.history.suffix(6)) { m in
                 HStack {
@@ -1170,8 +1192,10 @@ struct HistoryView: View {
         .padding(.top, 20)   // room for the pin link
         .frame(width: 400)
         .fixedSize(horizontal: false, vertical: true)
-        // owner 28.11.2026 (variant B): a quiet link over the dialog's top right, while the pointer is on the dialog
-        .overlay(alignment: .topTrailing) {
+    }
+
+    @ViewBuilder
+    private var pinLink: some View {
             if hover || !pin.pinned {
                 Button { FloatingUI.shared.toggleHistoryPin() } label: {
                     HStack(spacing: 4) {
@@ -1188,9 +1212,6 @@ struct HistoryView: View {
                 .padding(.trailing, 10).padding(.top, 4)
                 .transition(.opacity)
             }
-        }
-        .onHover { h in withAnimation(.easeInOut(duration: 0.15)) { hover = h } }
-        .environment(\.colorScheme, .light)
     }
 }
 
