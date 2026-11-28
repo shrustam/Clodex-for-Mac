@@ -298,7 +298,8 @@ final class Brain {
         // owner 28.11.2026: what a turn without the owner's request has to say waits as a notice and is asked about
         // first; the owner's turns and the notices' question are spoken
         let asks = items.contains { ($0["content"] as? String)?.hasPrefix(Notices.ASK_HEAD) == true }
-        let spoken = turnByOwner || asks
+        let clicked = items.contains { ($0["content"] as? String)?.hasPrefix(Self.CLICK_HEAD) == true }
+        let spoken = turnByOwner || asks || clicked
         let cause = items.compactMap { ($0["content"] as? String)?.split(separator: "\n").first.map(String.init) }
             .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: ": ")) }.joined(separator: "; ")
         do {
@@ -406,6 +407,18 @@ final class Brain {
             input += attachments
         }
         return ""
+    }
+
+    /// A counter of the button's menu clicked (owner 29.11.2026): Clodex tells the most important notice or puts the
+    /// most important open question, spoken as an answer to the owner; the dialog starts so his answer is heard.
+    enum Counter { case notices, questions }
+    static let CLICK_HEAD = "The owner clicked"
+    func clicked(_ counter: Counter) {
+        if !Conversation.shared.active { Conversation.shared.start() }
+        Log.info("brain", "counter clicked", ["counter": "\(counter)"])
+        ask(["role": "developer", "content": counter == .notices
+            ? "\(Self.CLICK_HEAD) the notices counter: tell the most important waiting notice now (notices tell)."
+            : "\(Self.CLICK_HEAD) the open questions counter: put the most important open question now (open_questions next)."])
     }
 
     /// The tools, their names and the system prompt of a Claude turn.

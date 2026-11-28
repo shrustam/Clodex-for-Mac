@@ -295,13 +295,17 @@ final class FloatingUI {
     private func toggleMenu() { menu.isEmpty ? openMenu() : closeMenu() }
 
     private func openMenu() {
-        let items: [(String, String, () -> Void)] = [
-            ("gearshape.fill", "Settings", { Delegate.showMain() }),
-        ]
-        for (symbol, title, action) in items {
+        // owner 29.11.2026: the counters live in the menu — a click has Clodex tell the most important notice or put the
+        // most important question (later: a window to look through them)
+        let notices = Notices.shared.waiting().count, questions = Questions.open().count
+        var items: [(String, String, String?, () -> Void)] = []
+        if notices > 0 { items.append(("bell.fill", "Notices: tell the most important", "\(notices)", { Brain.shared.clicked(.notices) })) }
+        if questions > 0 { items.append(("questionmark", "Open questions: put the most important", "\(questions)", { Brain.shared.clicked(.questions) })) }
+        items.append(("gearshape.fill", "Settings", nil, { Delegate.showMain() }))
+        for (symbol, title, count, action) in items {
             let side = Self.MENU_SIZE + 24   // room for the shadow
             let p = Self.panel(NSSize(width: side, height: side))
-            p.contentView = NSHostingView(rootView: MenuBubble(symbol: symbol, title: title, size: Self.MENU_SIZE, onHover: { [weak self, weak p] inside in
+            p.contentView = NSHostingView(rootView: MenuBubble(symbol: symbol, title: title, size: Self.MENU_SIZE, count: count, onHover: { [weak self, weak p] inside in
                 guard let self, let p else { return }
                 self.menuHover(inside, title: title, over: p)
             }) { [weak self] in
@@ -1215,6 +1219,8 @@ struct MenuBubble: View {
     let symbol: String
     let title: String
     let size: CGFloat
+    /// A number in place of the symbol's middle (the menu's counters), the symbol small above it.
+    var count: String? = nil
     var onHover: (Bool) -> Void = { _ in }
     let action: () -> Void
     @State private var shown = false
@@ -1222,7 +1228,17 @@ struct MenuBubble: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: size / 2.6)).foregroundStyle(.white)
+            Group {
+                if let count {
+                    VStack(spacing: 0) {
+                        Image(systemName: symbol).font(.system(size: size / 4.4))
+                        Text(count).font(.system(size: size / 3, weight: .semibold)).monospacedDigit()
+                    }
+                } else {
+                    Image(systemName: symbol).font(.system(size: size / 2.6))
+                }
+            }
+            .foregroundStyle(.white)
                 .frame(width: size, height: size)
                 .background(Circle().fill(Color.black.opacity(hover ? 0.6 : 115.0 / 255)))
                 .overlay(Circle().stroke(Color.white.opacity(hover ? 0.9 : 90.0 / 255), lineWidth: 1))
