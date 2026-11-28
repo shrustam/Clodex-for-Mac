@@ -255,6 +255,13 @@ final class Brain {
             if !input.isEmpty { Log.info("brain", "context from the history", ["items": input.count]) }
         }
         Conversation.shared.onRequest = { [weak self] text, pictures in
+            // a yes to the notices' question: the telling made ready with it is said at once (owner 28.11.2026)
+            if pictures.isEmpty, let self, !self.busy, let telling = Notices.shared.quickYes(text) {
+                self.input += [["role": "user", "content": text], ["role": "assistant", "content": telling]]
+                self.keep()
+                Conversation.shared.answer(telling)
+                return
+            }
             if pictures.isEmpty { self?.ask(["role": "user", "content": text]); return }
             // pictures pasted into the draft go as images of the same message
             var content: [[String: Any]] = text.isEmpty ? [] : [["type": "input_text", "text": text]]
@@ -318,7 +325,11 @@ final class Brain {
             let text = try await turn()
             await MainActor.run {
                 guard g == self.generation && !text.isEmpty else { return }
-                if spoken { Conversation.shared.answer(text) } else { Notices.shared.add(text, cause: String(cause.prefix(120))) }
+                if asks, let mark = text.range(of: Notices.TELL_MARK) {
+                    // the question is said; the telling after the mark waits for the owner's yes
+                    Conversation.shared.answer(String(text[..<mark.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines))
+                    Notices.shared.prepare(String(text[mark.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines))
+                } else if spoken { Conversation.shared.answer(text) } else { Notices.shared.add(text, cause: String(cause.prefix(120))) }
             }
             // owner 28.11.2026: Clodex said «as I said» of a notice it had never spoken — the context says it was not
             if !spoken && !text.isEmpty && g == generation {
