@@ -429,13 +429,29 @@ enum ClaudeDesktop {
     }
 
     /// The chat's permission mode from Claude Desktop's own record of it.
-    private static func mode(_ host: String) -> String? {
+    private static func mode(_ host: String) -> String? { record(host)?["permissionMode"] as? String }
+
+    /// Claude Desktop's own record of the chat (its permission mode, its scheduled task).
+    static func record(_ host: String) -> [String: Any]? {
         let fm = FileManager.default
         for account in (try? fm.contentsOfDirectory(at: Executors.claudeMeta, includingPropertiesForKeys: nil)) ?? [] {
             for org in (try? fm.contentsOfDirectory(at: account, includingPropertiesForKeys: nil)) ?? [] {
                 let file = org.appendingPathComponent(host + ".json")
-                if let data = try? Data(contentsOf: file), let m = JSON.object(data) { return m["permissionMode"] as? String }
+                if let data = try? Data(contentsOf: file), let m = JSON.object(data) { return m }
             }
+        }
+        return nil
+    }
+
+    /// Why the chat cannot take Clodex's messages even when open, or nil (owner 29.11.2026: Clodex kept switching
+    /// Claude Desktop to the daily checks' chats): a scheduled task's chat gets no message channel, a Bypass chat refuses.
+    static func neverTakes(_ host: String) -> String? {
+        guard let r = record(host) else { return nil }
+        if let task = r["scheduledTaskId"] as? String, !task.isEmpty {
+            return "it is a scheduled task's chat, and Claude Desktop gives those no message channel; type it into that chat yourself"
+        }
+        if r["permissionMode"] as? String == "bypassPermissions" {
+            return "that chat runs in Bypass permissions; choose Auto in it to let it take Clodex's messages"
         }
         return nil
     }

@@ -253,7 +253,6 @@ struct MenuView: View {
             }
             if !Updater.shared.status.isEmpty { Text(Updater.shared.status).font(.caption).foregroundStyle(.secondary) }
             Divider()
-            if !settings.floatingButton { Button("Show the floating button") { settings.floatingButton = true } }
             HStack {
                 Button("Open Clodex…") { close(); Delegate.showMain() }
                 Spacer()
@@ -469,8 +468,7 @@ struct GeneralView: View {
             // owner 28.11.2026: the floating button and Start at login at the top, the permissions next (moved from
             // Speech), Updates last
             LitSection("Mac") {
-                Toggle("Show the floating button on the desktop", isOn: $settings.floatingButton)
-                Text("Click: start or stop a conversation. Right click: menu. Drag it anywhere.")
+                Text("The floating button: click — start or stop a conversation, or stop Clodex speaking; right click — menu; drag it anywhere.")
                     .font(.caption).foregroundStyle(.secondary)
                 Toggle("Start at login", isOn: $startAtLogin)
                     .onChange(of: startAtLogin) { _, on in

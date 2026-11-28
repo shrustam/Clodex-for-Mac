@@ -71,8 +71,6 @@ enum SelfSettings {
                      let x = step ? min(max(s.speechRate + n, Settings.speechRates.lowerBound), Settings.speechRates.upperBound) : n
                      guard Settings.speechRates.contains(x) else { throw Failure(description: "speech_rate: a number from 0.5 to 2") }
                      s.speechRate = (x * 10).rounded() / 10; return s.speechRate }),
-            Item(id: "floating_button", label: "The floating button shown", confirm: false,
-                 get: { s.floatingButton }, set: { s.floatingButton = try bool($0); return s.floatingButton }),
             Item(id: "right_shift_retype", label: "Right Shift twice retypes in the other layout", confirm: false,
                  get: { s.doubleShift }, set: { s.doubleShift = try access(bool($0), "Switching the layout with Shift"); return s.doubleShift }),
             Item(id: "left_shift_fix", label: "Left Shift twice has the corrector fix the text", confirm: false,
@@ -102,12 +100,6 @@ enum SelfSettings {
                  get: { d.replaceSystem }, set: { d.replaceSystem = try access(bool($0), "Replacing macOS dictation"); return d.replaceSystem }),
             Item(id: "fn_switch", label: "A Fn tap switches the layout (macOS's own Fn use goes to Do Nothing)", confirm: true,
                  get: { s.fnSwitch }, set: { s.fnSwitch = try access(bool($0), "Switching the layout with Fn"); return s.fnSwitch }),
-            Item(id: "question_days", label: "Open questions are gathered from sessions active in this many last days (1–30)", confirm: false,
-                 get: { s.questionDays }, set: { v in
-                     guard let n = (v as? Int) ?? (v as? Double).map({ Int($0) }) ?? (v as? String).flatMap({ Int($0) }), (1...30).contains(n) else {
-                         throw Failure(description: "question_days: a number from 1 to 30")
-                     }
-                     s.questionDays = n; return s.questionDays }),
             Item(id: "executors_hook", label: "The executors' hook in Claude's and Codex's settings", confirm: true,
                  get: { s.executorsHook }, set: { s.executorsHook = try bool($0); return s.executorsHook }),
             Item(id: "mcp_servers", label: "MCP servers, the whole list: [{id, url, off: [tool names]}] (a new one without id; keys are entered in Settings)",

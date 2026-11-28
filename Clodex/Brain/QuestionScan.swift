@@ -1,16 +1,19 @@
 import Foundation
 
-/// The open questions gathered from the owner's agent sessions (owner 28.11.2026: «automatically, periodically, only
-/// the sessions changed since the last check»). Every PERIOD_S the Claude and Codex sessions changed since their last
-/// look are read: only the agent's messages after the user's last one count. Exact questions — the agent's question
-/// form, its turn's closing question — are taken as they are; the agent's other text after the user's last message
-/// goes to the quick model (the corrector's), only when it may hold a question, and gives the questions the agent
-/// waits for. The user's message in a session closes that session's open questions asked before it. New questions are
-/// told as one notice (asked about first). The table question_scan keeps, per session, the user's last message and
-/// the agent's last line looked at.
+/// The open questions gathered from the owner's agent sessions, on request: the tool open_questions, action gather
+/// (owner 29.11.2026: «not automatically — a tool Clodex runs when needed, the days its parameter»; before, every 15
+/// minutes). The Claude and Codex sessions active in the last days and changed since their last look are read: only the
+/// agent's messages after the user's last one count. Exact questions — the agent's question form, its turn's closing
+/// question — are taken as they are; the agent's other text after the user's last message goes to the quick model (the
+/// corrector's), only when it may hold a question, and gives the questions the agent waits for. The user's message in a
+/// session closes that session's open questions asked before it. The table question_scan keeps, per session, the
+/// user's last message and the agent's last line looked at.
 final class QuestionScan {
     static let shared = QuestionScan()
-    static let PERIOD_S = 900.0
+    /// The days looked back when the model gives none, and at most.
+    static let DAYS = 3, DAYS_MAX = 30
+    /// A gathering longer than this goes on in the background and is told as a notice.
+    static let WAIT_S = 25.0
     /// The agent's text after the user's last message given to the model, at most.
     static let TEXT_MAX = 4000
     /// A text that may hold a question or a decision for the user.
@@ -27,42 +30,54 @@ final class QuestionScan {
         "context": "...", "options": ["..."], "priority": 1}]}; none — {"questions": []}.
         """
 
-    private var timer: Timer?
     private var running = false
 
+    /// The answers and tasks kept for chats that could not take them, again every 2 minutes and soon after a launch.
     func start() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 120) { [weak self] in self?.run() }
-        timer = Timer.scheduledTimer(withTimeInterval: Self.PERIOD_S, repeats: true) { [weak self] _ in self?.run() }
-        // the answers kept for chats that could not take them
         Timer.scheduledTimer(withTimeInterval: 120, repeats: true) { _ in Questions.deliverKept(); Outbox.deliver() }
         DispatchQueue.main.asyncAfter(deadline: .now() + 15) { Questions.deliverKept(); Outbox.deliver() }   // and soon after a launch
     }
 
-    /// One look over the changed sessions, in the background; told as one notice when new questions came.
-    func run(done: ((String) -> Void)? = nil) {
-        guard !running else { done?("a look is running"); return }
+    /// One look over the sessions active in the last `days` days: what it found, for the model; a look longer than
+    /// WAIT_S finishes in the background and is told as a notice.
+    @MainActor
+    func gather(days: Int) async -> String {
+        guard !running else { return "A gathering is running already: its result comes as a notice." }
         running = true
-        Task.detached(priority: .utility) {
-            let report = await self.look()
-            await MainActor.run {
-                self.running = false
-                done?(report.summary)
-                if report.added > 0 {
-                    Notices.shared.add("\(report.added) new open questions from agent sessions (\(report.sessions.joined(separator: ", "))), question ids \(report.ids.map(String.init).joined(separator: ", ")): open_questions has them.",
-                                       cause: "Open questions gathered from the sessions", priority: 0)
-                }
-            }
+        let days = min(Self.DAYS_MAX, max(1, days))
+        let look = Task.detached(priority: .utility) { await self.look(days: days) }
+        let report: Report? = await withTaskGroup(of: Report?.self) { group in
+            group.addTask { await look.value }
+            group.addTask { try? await Task.sleep(nanoseconds: UInt64(Self.WAIT_S * 1e9)); return nil }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
         }
+        guard let report else {
+            Task { @MainActor in
+                let report = await look.value
+                self.running = false
+                Notices.shared.add("Gathering the open questions finished: \(report.summary). " + Self.told(report),
+                                   cause: "Open questions gathered from the sessions", priority: 0)
+            }
+            return "The gathering takes longer: it goes on, and its result comes as a notice."
+        }
+        running = false
+        return "Sessions active in the last \(days) days: \(report.summary). " + Self.told(report)
+    }
+
+    private static func told(_ r: Report) -> String {
+        let open = Questions.open().count
+        return (r.added > 0 ? "New from \(r.sessions.joined(separator: ", ")). " : "") + "\(open) open questions now; next gives the most important."
     }
 
     struct Report { var looked = 0, added = 0, closed = 0, calls = 0; var sessions: [String] = []; var ids: [Int64] = []; var summary: String {
         "looked at \(looked) changed sessions, \(calls) model calls, \(added) new questions, \(closed) closed"
     } }
 
-    private func look() async -> Report {
+    private func look(days: Int) async -> Report {
         var report = Report()
-        // sessions active in the last days of Settings → Executors → Open questions: older ones are not news
-        let days = await MainActor.run { Settings.shared.questionDays }
+        // sessions active in the last days the model asked for: older ones are not news
         let since = Date().addingTimeInterval(-Double(days) * 86400)
         let seen = Dictionary(Database.shared.query("SELECT session, updated FROM question_scan").compactMap { row -> (String, Int64)? in
             guard let s = row["session"] as? String else { return nil }
@@ -73,7 +88,7 @@ final class QuestionScan {
             if let last = seen[session.id], last >= updated { continue }
             report.looked += 1
             let first = Database.shared.query("SELECT COALESCE(MAX(id), 0) AS n FROM questions").first?["n"] as? Int64 ?? 0
-            let (added, closed, called) = await scan(session, updated: updated)
+            let (added, closed, called) = await scan(session, updated: updated, days: days)
             if added > 0 {
                 report.ids += Database.shared.query("SELECT id FROM questions WHERE id > ? AND session = ?", [first, session.id]).compactMap { $0["id"] as? Int64 }
             }
@@ -106,7 +121,7 @@ final class QuestionScan {
     }
 
     /// One session: its questions closed by the user's newer message, the agent's new lines after it read.
-    private func scan(_ s: AgentSession, updated: Int64) async -> (Int, Int, Bool) {
+    private func scan(_ s: AgentSession, updated: Int64, days: Int) async -> (Int, Int, Bool) {
         let db = Database.shared
         let row = db.query("SELECT owner_at, until FROM question_scan WHERE session = ?", [s.id]).first
         var until = row?["until"] as? Int64 ?? 0
@@ -130,9 +145,8 @@ final class QuestionScan {
                    [Int64(Date().timeIntervalSince1970 * 1000), s.id, newOwnerAt])
             ownerAt = newOwnerAt
         }
-        // the agent's lines after the user's last message, not looked at before, and not older than the days of
-        // Settings → Executors → Open questions (owner 28.11.2026: questions of 22.11 came long settled)
-        let days = await MainActor.run { Settings.shared.questionDays }
+        // the agent's lines after the user's last message, not looked at before, and not older than the days asked
+        // for (owner 28.11.2026: questions of 22.11 came long settled)
         let oldest = Int64(Date().addingTimeInterval(-Double(days) * 86400).timeIntervalSince1970 * 1000)
         let after = lines[((lastOwner ?? -1) + 1)...].filter { !$0.user && $0.at > until && $0.at >= oldest }
         guard !after.isEmpty else { return (0, closed, false) }

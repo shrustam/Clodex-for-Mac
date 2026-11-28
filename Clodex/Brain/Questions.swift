@@ -13,9 +13,10 @@ enum Questions {
 
     static let TOOL: [String: Any] = [
         "type": "function", "name": "open_questions",
-        "description": "Questions the owner's agent sessions asked and wait for. summary — how many, in how many sessions (no texts). next — the most important open question: who asked, when, the question and its options; one at a time, never a list. answer — send the owner's answer into that session: their words as said, and the decision in a line. later — put this one off for an hour. drop — no longer needed (the owner says it is settled). message — ask the session that asked it something about it (still open? more context?), not another executor; its reply comes back as a notice. For a question's details read its session (read_session).",
+        "description": "Questions the owner's agent sessions asked and wait for. gather — look through the Claude and Codex sessions active in the last days for new ones (only on the owner's request to look for them, or when summary finds none and the owner wants them); days — how many days back (3 by default). summary — how many, in how many sessions (no texts). next — the most important open question: who asked, when, the question and its options; one at a time, never a list. answer — send the owner's answer into that session: their words as said, and the decision in a line. later — put this one off for an hour. drop — no longer needed (the owner says it is settled). message — ask the session that asked it something about it (still open? more context?), not another executor; its reply comes back as a notice. For a question's details read its session (read_session).",
         "parameters": ["type": "object", "additionalProperties": false, "required": ["action"], "properties": [
-            "action": ["type": "string", "enum": ["summary", "next", "answer", "later", "drop", "message"]],
+            "action": ["type": "string", "enum": ["gather", "summary", "next", "answer", "later", "drop", "message"]],
+            "days": ["type": "integer", "description": "For gather: sessions active in this many last days, 1–30; 3 when the owner names none."],
             "id": ["type": "integer", "description": "The question's id from next or a notice; for answer, later, drop."],
             "words": ["type": "string", "description": "For answer: exactly what the owner said in answer, their words, nothing added."],
             "decision": ["type": "string", "description": "For answer: the decision in one short line, for the agent."],
@@ -141,6 +142,7 @@ enum Questions {
             let session = q["session"] as? String ?? "", title = q["title"] as? String ?? ""
             let message = "The user's answer to your question, passed on by Clodex (their voice secretary).\n\nYour question: \(q["text"] as? String ?? "")\nThe user's words: «\(words)»" + (decision.isEmpty ? "" : "\nIn short: \(decision)")
             Database.shared.run("UPDATE questions SET state = 'sending', answer = ?, answered_at = ?, message = ? WHERE id = ?", [answer, now(), message, id])
+            Outbox.reached(session)   // a new answer: its chat may be opened once for it
             if session == TEST {
                 Database.shared.run("UPDATE questions SET state = 'answered' WHERE id = ?", [id])
                 return "A test question: the answer is kept, not sent. \(open().count) open questions left."

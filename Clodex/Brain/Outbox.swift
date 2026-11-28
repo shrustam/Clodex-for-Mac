@@ -7,9 +7,10 @@ import Foundation
 /// Codex thread always takes one (its task runs as «codex exec resume»).
 enum Outbox {
     private static var opened: [String: Date] = [:]
-    /// Each chat is opened at most OPENS times in OPENS_S: a chat that does not start after that is left to the owner
-    /// (owner 28.11.2026: with Claude Desktop signed out Clodex opened one chat every 2 minutes, 128 times a day).
-    static let OPENS = 2, OPENS_S = 6 * 3600.0
+    /// Each chat is opened once for each task or answer the owner gives it: a chat that does not take it then is left to
+    /// the owner (owner 28.11.2026: with Claude Desktop signed out Clodex opened one chat every 2 minutes, 128 times a day;
+    /// owner 29.11.2026: twice in 6 hours still kept switching his Claude Desktop to the daily checks' chats).
+    static let OPENS = 1, OPENS_S = 7 * 86400.0
     static let ATTEMPTS = "chat_open_attempts"
 
     /// The opens of a chat in the last OPENS_S.
@@ -17,7 +18,7 @@ enum Outbox {
         let all = UserDefaults.standard.dictionary(forKey: ATTEMPTS) as? [String: [Double]] ?? [:]
         return (all[id] ?? []).filter { Date().timeIntervalSince1970 - $0 < OPENS_S }
     }
-    /// A message reached the chat: its opens count again from nothing.
+    /// A message reached the chat, or the owner gave it a new one: its opens count again from nothing.
     static func reached(_ id: String) {
         var all = UserDefaults.standard.dictionary(forKey: ATTEMPTS) as? [String: [Double]] ?? [:]
         if all.removeValue(forKey: id) != nil { UserDefaults.standard.set(all, forKey: ATTEMPTS) }
@@ -27,12 +28,13 @@ enum Outbox {
     static func cannotOpen(_ id: String) -> String? {
         // Claude Desktop not running or signed out: none of its chats has an agent running — opening would only
         // bring its window up (28.11.2026)
+        if let why = ClaudeDesktop.neverTakes(id) { return why }
         if ClaudeDesktop.live().isEmpty { return "Claude Desktop is not running or not signed in, so its chats cannot start" }
-        if attempts(id).count >= OPENS { return "Clodex opened that chat twice and it did not start taking messages; open it in Claude Desktop yourself" }
+        if attempts(id).count >= OPENS { return "Clodex opened that chat and it did not take the message; open it in Claude Desktop yourself" }
         return nil
     }
 
-    /// Opens the chat in Claude Desktop, at most once a minute each and OPENS times in OPENS_S; true when opened.
+    /// Opens the chat in Claude Desktop, OPENS times for each task or answer; true when opened.
     @discardableResult
     static func open(_ id: String) -> Bool {
         // one chat at a time: Claude Desktop's window shows one, a second link right after took the first one's place
@@ -61,6 +63,7 @@ enum Outbox {
         Database.shared.run("INSERT INTO outbox (at, session, title, message) VALUES (?, ?, ?, ?)",
                             [Int64(Date().timeIntervalSince1970 * 1000), s.id, s.title, message])
         Log.info("outbox", "kept", ["session": s.id, "chars": message.count])
+        reached(s.id)   // a new task: the chat may be opened once for it
         if let why = cannotOpen(s.id) {
             Conversation.shared.note("→ \(s.title) · waits for its chat")
             return "«\(s.title)»'s chat is closed and Clodex does not open it now: \(why). The task waits and goes once the chat is open. Say so in a few words."

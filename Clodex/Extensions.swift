@@ -51,7 +51,6 @@ final class Settings: ObservableObject {
     @Published var provider: String { didSet { defaults.set(provider, forKey: "provider") } }
     @Published var template: String { didSet { defaults.set(template, forKey: "template") } }
     /// The floating button on the desktop (Voice/FloatingUI.swift); its × turns this off.
-    @Published var floatingButton: Bool { didSet { defaults.set(floatingButton, forKey: "floating_button") } }
     /// The icon in the menu bar (owner 28.11.2026: the Dock icon does its job; off by default, Settings → Other).
     @Published var menuBarIcon: Bool { didSet { defaults.set(menuBarIcon, forKey: "menu_bar_icon"); StatusIcon.shared.apply() } }
     /// The corrector fixes every request before it is sent (Settings → Corrector).
@@ -69,7 +68,6 @@ final class Settings: ObservableObject {
     @Published var voice: String { didSet { defaults.set(voice, forKey: "voice") } }
     /// Clodex offers to hand a fix to the user's AI agent when something goes wrong (Executors → Clodex fixes).
     /// Open questions are gathered from the sessions active in these last days (owner 28.11.2026: 3 by default).
-    @Published var questionDays: Int { didSet { defaults.set(questionDays, forKey: "question_days") } }
     @Published var executorEnabled: Bool { didSet { defaults.set(executorEnabled, forKey: "executor_enabled") } }
     /// The chosen agent session (AgentSession.id).
     @Published var executorId: String { didSet { defaults.set(executorId, forKey: "executor_id") } }
@@ -97,9 +95,7 @@ final class Settings: ObservableObject {
     init() {
         provider = defaults.string(forKey: "provider") ?? "claude_subscription"
         template = defaults.string(forKey: "template") ?? "standard"
-        floatingButton = defaults.object(forKey: "floating_button") as? Bool ?? true
         menuBarIcon = defaults.bool(forKey: "menu_bar_icon")
-        questionDays = defaults.object(forKey: "question_days") as? Int ?? 3
         stopWords = defaults.string(forKey: StopWords.KEY) ?? StopWords.DEFAULT
         autoCorrect = defaults.object(forKey: "auto_correct") as? Bool ?? true   // owner 27.11.2026: on by default
         defaults.removeObject(forKey: "corrector_model")   // owner 28.11.2026: the corrector's model is always automatic
