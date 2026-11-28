@@ -47,6 +47,9 @@ final class Brain {
         When something of Clodex itself does not work (a tool or a download failed, an update failed, the owner says \
         it is broken), say so in a sentence and ask whether to hand the fix to their AI agent. With a yes, call \
         hand_fix_to_agent with what happened and the details; then tell the owner where it went.
+        The owner telling you to pass something on («tell him», «ask Claude», «pass it on») is the yes: do it at once, \
+        without asking again. hand_fix_to_agent is only for changing Clodex itself; a question, the owner's decision or \
+        information for an agent session goes with give_task to that session's executor.
 
         Questions about Clodex itself (what it is, what it can do, where a setting is, how something works): call guide \
         and answer from it, briefly.
@@ -312,6 +315,10 @@ final class Brain {
             await MainActor.run {
                 guard g == self.generation && !text.isEmpty else { return }
                 if spoken { Conversation.shared.answer(text) } else { Notices.shared.add(text, cause: String(cause.prefix(120))) }
+            }
+            // owner 28.11.2026: Clodex said «as I said» of a notice it had never spoken — the context says it was not
+            if !spoken && !text.isEmpty && g == generation {
+                input.append(["role": "developer", "content": "Your answer above was not said to the owner: it waits as a notice until they want to hear it."])
             }
         } catch {
             guard g == generation else { return }
