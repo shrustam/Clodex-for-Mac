@@ -61,6 +61,9 @@ final class Notices {
         Database.shared.run("INSERT INTO notices (at, cause, text, session) VALUES (?, ?, ?, ?)",
                             [Int64(Date().timeIntervalSince1970 * 1000), cause, text, id])
         Log.info("notices", "kept", ["chars": text.count, "waiting": waiting().count, "locked": locked])
+        // a new notice is asked about at the next quiet moment: «later» put off the ones the owner had heard of
+        // (owner 28.11.2026: the answer to a request just given waited ten minutes)
+        if nextAt > Date() { nextAt = Date() }
     }
 
     func waiting() -> [Notice] {
