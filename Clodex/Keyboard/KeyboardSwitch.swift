@@ -346,7 +346,7 @@ final class KeyboardSwitch: ObservableObject {
         Task {
             var fixed: String?
             do {
-                let answer = try await Corrector.correct(core)
+                let answer = try await Corrector.correct(core, source: "keyboard")
                 if !answer.isEmpty, answer != core {
                     let lead = text.prefix { $0.isWhitespace }, trail = String(text.reversed().prefix { $0.isWhitespace }.reversed())
                     fixed = lead + answer + trail

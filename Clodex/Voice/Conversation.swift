@@ -602,6 +602,7 @@ final class Conversation: ObservableObject {
     private func partialHeard(_ text: String) {
         guard active, !Dictation.shared.recording else { return }
         partial = text
+        heardAt = Date()
         // the user talks over Clodex (possible with the echo cancelled): he stops at once; two words, not a noise, and
         // not his own words coming back (28.11.2026: the canceller let «Теперь вижу» of his answer's start through, and
         // it stopped him)
@@ -659,6 +660,8 @@ final class Conversation: ObservableObject {
     private(set) var spokeAt = Date.distantPast
     /// When the owner's last request was sent.
     private(set) var requestAt = Date.distantPast
+    /// When the owner's speech was last heard (a partial result or a phrase).
+    private(set) var heardAt = Date.distantPast
 
     /// Words of what Clodex is saying (or just said) heard back: every heard word is one of his.
     private func echo(_ text: String) -> Bool {
@@ -716,6 +719,7 @@ final class Conversation: ObservableObject {
         }
         partial = ""
         beforeCorrection = nil
+        heardAt = Date()
         // the stop word counts only as the phrase's last word, as a trigger word (owner 28.11.2026: one said in the
         // middle of a phrase started a turn); send() takes it off the end
         let stop = StopWords.ends(text)

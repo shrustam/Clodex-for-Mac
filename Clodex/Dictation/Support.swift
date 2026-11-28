@@ -73,9 +73,13 @@ final class Database {
                 id INTEGER PRIMARY KEY, at INTEGER NOT NULL, session TEXT NOT NULL, title TEXT NOT NULL DEFAULT '',
                 agent TEXT NOT NULL DEFAULT '', project TEXT NOT NULL DEFAULT '', text TEXT NOT NULL, options TEXT NOT NULL DEFAULT '[]',
                 priority INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT 'open', later_until INTEGER NOT NULL DEFAULT 0,
-                answer TEXT, answered_at INTEGER);
+                answer TEXT, answered_at INTEGER, message TEXT);
             CREATE TABLE IF NOT EXISTS question_scan (
                 session TEXT PRIMARY KEY, updated INTEGER NOT NULL, owner_at INTEGER NOT NULL DEFAULT 0, until INTEGER NOT NULL DEFAULT 0);
+            CREATE TABLE IF NOT EXISTS corrections (
+                id INTEGER PRIMARY KEY, at INTEGER NOT NULL, source TEXT NOT NULL, original TEXT NOT NULL, corrected TEXT NOT NULL,
+                ms INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '');
+            CREATE INDEX IF NOT EXISTS corrections_at ON corrections(at);
             CREATE TABLE IF NOT EXISTS confirmations (
                 tool TEXT PRIMARY KEY, ids TEXT NOT NULL, asked_at INTEGER NOT NULL);
             """, nil, nil, nil)
@@ -87,6 +91,13 @@ final class Database {
         }
         sqlite3_finalize(statement)
         if !columns.contains("session") { sqlite3_exec(db, "ALTER TABLE notices ADD COLUMN session TEXT NOT NULL DEFAULT ''", nil, nil, nil) }
+        // the answer as it goes to the session, kept while it cannot go (owner 28.11.2026)
+        columns = []
+        if sqlite3_prepare_v2(db, "PRAGMA table_info(questions)", -1, &statement, nil) == SQLITE_OK {
+            while sqlite3_step(statement) == SQLITE_ROW { if let name = sqlite3_column_text(statement, 1) { columns.append(String(cString: name)) } }
+        }
+        sqlite3_finalize(statement)
+        if !columns.contains("message") { sqlite3_exec(db, "ALTER TABLE questions ADD COLUMN message TEXT", nil, nil, nil) }
     }
 
     /// The rows of a query, column name to value (Int64, Double, String, Data or NSNull).
