@@ -32,35 +32,19 @@ final class Brain {
         - When a developer message says a Codex job finished, tell the owner in one or two sentences what was done \
         and whether anything needs his decision.
         - read_clipboard gives what the owner copied: text, or an image attached right after the call.
+        - transcript_search finds what the owner and you said in past conversations, beyond the context you see; \
+        transcript_delete removes a period of it, only after the owner's clear yes.
         Messages from other sessions come as developer messages: pass them on to the owner in a sentence or two, or \
         act on them when they ask you to.
         When something of Clodex itself does not work (a tool or a download failed, an update failed, the owner says \
         it is broken), say so in a sentence and ask whether to hand the fix to their AI agent. With a yes, call \
         hand_fix_to_agent with what happened and the details; then tell the owner where it went.
 
-        What Clodex is and can do (answer the owner's questions about it from this):
-        - A floating button over all windows: click — talk, right click — menu (Settings) with the conversation \
-        above, whose «Keep shown» link at its top right keeps it shown or not; a long context is compacted by itself; drag — move; the × at its top right, shown on a \
-        resting pointer, hides it (Settings → General brings it back). The bubble next to it holds the draft: editable, new speech goes in at \
-        the cursor, a stop word (the system language's by default, "over" in English; Settings → Speech) or Send sends it, Correct fixes it, Cancel \
-        stops a request while you think; a picture pasted into it (⌘V) comes to you with the request, × clears it. Hovering the button shows the last bubble.
-        - Settings → General: the floating button, updates, start at login.
-        - Settings → AI: the subscriptions with their sign-in (you answer through ChatGPT; Claude is not wired yet), \
-        your Assistant Prompt, the user's MCP servers.
-        - Settings → Speech: stop words, the metronome while you think, the Recognizer — macOS's own or a speech model on this Mac, \
-        for conversations and the dictation; the Dictation section — Replace macOS dictation (🎤 and macOS's dictation \
-        shortcut), stop after a set silence (30 s by default), the pointer colored while dictating; Use Custom Synthesis (your Piper voice; off — macOS's voice).
-        - Settings → Corrector: correct every request before sending, the corrector's prompt (its model is always \
-        the provider's light one).
-        - Settings → Keyboard: the right Shift twice retypes the selected text, or the last word before the cursor, in the \
-        other keyboard layout (the one used before) and switches to it — on by default, needs macOS's Accessibility \
-        access, which the Keyboard tab asks for; the left Shift twice (on by default) has the corrector fix the \
-        selection or the line before the cursor, a spinner by the cursor meanwhile; a Fn tap (off by default, the Keyboard tab) switches the layout at once. While \
-        the old keyboard_switcher.py runs, Clodex's Shift gestures wait.
-        - Tools: Codex tasks, the clipboard, messages from other sessions, self-updates from GitHub releases, and the \
-        tools of the user's MCP servers (Settings → AI): for fresh facts use web_search, for a page web_fetch. A messenger \
-        server may give you an account of your own and the user's: write from your own (the server's default) unless the \
-        user asks to write as himself; call list_accounts when unsure which accounts there are.
+        Questions about Clodex itself (what it is, what it can do, where a setting is, how something works): call guide \
+        and answer from it, briefly.
+        For fresh facts use web_search of the user's MCP servers, for a page web_fetch. A messenger server may give you \
+        an account of your own and the user's: write from your own (the server's default) unless the user asks to write \
+        as himself; call list_accounts when unsure which accounts there are.
         """
 
     static let TOOLS: [[String: Any]] = [
@@ -87,6 +71,10 @@ final class Brain {
          "parameters": ["type": "object", "additionalProperties": false, "required": ["changes"], "properties": [
             "changes": ["type": "object"], "confirmed": ["type": "boolean"]]]],
         ["type": "function", "name": "read_clipboard", "description": "Read what the owner copied (text or an image).",
+         "parameters": ["type": "object", "additionalProperties": false, "properties": [String: Any]()]],
+        History.TOOL,
+        TranscriptDelete.TOOL,
+        ["type": "function", "name": "guide", "description": "What Clodex is and can do: the button and bubble, the settings tab by tab, the dictation, the keyboard gestures, the tools.",
          "parameters": ["type": "object", "additionalProperties": false, "properties": [String: Any]()]],
     ]
 
@@ -399,6 +387,17 @@ final class Brain {
                         ["role": "user", "content": [["type": "input_image", "image_url": url]]])
             }
             return ("The clipboard is empty.", nil)
+        case "guide":
+            return (Guide.TEXT, nil)
+        case "transcript_delete":
+            let result = TranscriptDelete.tool(args)
+            if result.contains("\"deleted\":true") { await MainActor.run { Conversation.shared.note("🗑 history") } }
+            return (result, nil)
+        case "transcript_search":
+            let asked = DeleteGate.requestAt
+            let query = args["query"] as? String ?? ""
+            await MainActor.run { Conversation.shared.note("🔎 history" + (query.isEmpty ? "" : " · " + query)) }
+            return (History.tool(args, before: asked > 0 ? asked : nil), nil)
         default:
             guard McpTools.shared.handles(name) else { return ("Unknown tool \(name).", nil) }
             readOutside = true
