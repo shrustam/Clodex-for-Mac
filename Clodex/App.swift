@@ -92,14 +92,6 @@ final class Delegate: NSObject, NSApplicationDelegate {
         Extensions.all.forEach { $0.start() }
         Busy.shared.start()
         PointerColors.giveBack()   // the user's pointer colors, if a crash left Clodex's on
-        // owner 28.11.2026: Start at login is on after an install (once: the user may turn it off)
-        if !UserDefaults.standard.bool(forKey: "start_at_login_default") {
-            UserDefaults.standard.set(true, forKey: "start_at_login_default")
-            let path = Bundle.main.bundlePath
-            if path.hasPrefix("/Applications/") || path.hasPrefix(NSHomeDirectory() + "/Applications/") {
-                do { try SMAppService.mainApp.register() } catch { AppLog.write("start at login not set: \(error)") }
-            }
-        }
         FloatingUI.watchCopy()   // ⌘C/⌘A in the settings and the bubbles: the app has no Edit menu
         // a conversation that was on before a restart (a build, an update) comes back by itself
         let window = UserDefaults.standard.double(forKey: "resume_window")
