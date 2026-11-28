@@ -357,7 +357,7 @@ final class Brain {
                         ? "No AI subscription is signed in: sign in in Settings → AI, opened for you."
                         : "Your AI subscription's sign-in stopped working (it expired or was revoked): sign in again in Settings → AI, opened for you.")
                 } else {
-                    Conversation.shared.answer("Something went wrong: \(error)".prefix(300).description)
+                    Conversation.shared.answer(Self.plain(error))
                 }
             }
         }
@@ -419,6 +419,21 @@ final class Brain {
         ask(["role": "developer", "content": counter == .notices
             ? "\(Self.CLICK_HEAD) the notices counter: tell the most important waiting notice now (notices tell)."
             : "\(Self.CLICK_HEAD) the open questions counter: put the most important open question now (open_questions next)."])
+    }
+
+    /// A failure said in a sentence (29.11.2026: a timeout was read out with its whole error domain and user info);
+    /// the details stay in the log.
+    static func plain(_ error: Error) -> String {
+        if let e = error as? URLError {
+            switch e.code {
+            case .timedOut: return "The model didn't answer in time. Say it again, please."
+            case .notConnectedToInternet, .networkConnectionLost, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed:
+                return "No connection to the model now. Check the internet and say it again."
+            default: return "The connection to the model failed. Say it again, please."
+            }
+        }
+        if let e = error as? ModelApi.ServiceError, e.code == 408 { return "The model didn't answer in time. Say it again, please." }
+        return "Something went wrong: " + String("\(error)".prefix(160))
     }
 
     /// The tools, their names and the system prompt of a Claude turn.
