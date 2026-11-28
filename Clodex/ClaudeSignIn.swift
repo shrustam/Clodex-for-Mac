@@ -7,7 +7,6 @@ import Foundation
 final class ClaudeSignIn: ObservableObject {
     static let shared = ClaudeSignIn()
     @Published var running = false
-    @Published var output = ""          // what the CLI says, without colours: shown while signing in
     @Published var failure: String?
     private var process: Process?
     private var input: FileHandle?
@@ -33,7 +32,8 @@ final class ClaudeSignIn: ObservableObject {
         guard let cli = Self.cli() else { finished("Claude Code CLI not found: open the Claude app once."); return }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/script")       // a pseudo-terminal for the CLI
-        p.arguments = ["-q", "/dev/null", cli, "setup-token"]
+        // 500 columns, so the token is printed in one row, not wrapped
+        p.arguments = ["-q", "/dev/null", "/bin/sh", "-c", "stty cols 500 rows 50 2>/dev/null; exec \"$0\" setup-token", cli]
         var env = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("CLAUDE") && !$0.key.hasPrefix("ANTHROPIC") }
         env["TERM"] = "xterm-256color"
         p.environment = env
@@ -42,20 +42,14 @@ final class ClaudeSignIn: ObservableObject {
         p.standardError = out
         p.standardInput = inp
         input = inp.fileHandleForWriting
-        output = ""
         failure = nil
         running = true
         var buffer = ""
         out.fileHandleForReading.readabilityHandler = { [weak self] h in
             let chunk = String(decoding: h.availableData, as: UTF8.self)
             guard !chunk.isEmpty else { return }
-            buffer += chunk
-            let clean = Self.plain(buffer)
-            DispatchQueue.main.async { self?.output = String(clean.suffix(2000)) }
-            if let url = Self.first(#"https://claude\.(ai|com)/\S+"#, in: clean), !clean.contains("Opening") {
-                _ = url   // the CLI opens the browser itself; the window shows the link if it did not
-            }
-            if let token = Self.token(in: clean) {
+            buffer += chunk                     // not shown: the CLI opens the browser itself
+            if let token = Self.streamed(in: buffer) {
                 Keys.set("claude_token", token)
                 DispatchQueue.main.async { self?.finish(nil, finished) }
             }
@@ -69,7 +63,18 @@ final class ClaudeSignIn: ObservableObject {
         do { try p.run(); process = p } catch { finish("Could not start Claude sign-in: \(error)", finished) }
     }
 
-    /// The token the CLI prints. The pseudo-terminal is 80 columns, so the token comes wrapped over lines: the lines
+    /// The token in the CLI's raw output. The CLI draws its screen by moving the cursor, not with spaces and line breaks,
+    /// so every control sequence counts as a break (without them the next line's words stuck to the token, and the API
+    /// answered 401; a parser that wanted line breaks found no token at all). The token counts once something follows
+    /// it, so one still arriving is not taken cut. 80 characters at least after the prefix: a token the terminal wrapped
+    /// at 80 columns would be cut, so it is not taken (Settings then offers to paste it).
+    static func streamed(in raw: String) -> String? {
+        let broken = raw.replacingOccurrences(of: #"\u{1B}\[[0-9;?]*[ -/]*[@-~]|\u{1B}\][^\u{07}]*\u{07}|\u{1B}."#, with: "\n",
+                                              options: .regularExpression)
+        return first(#"sk-ant-oat[0-9]{2}-[0-9A-Za-z_\-]{80,}(?=[^0-9A-Za-z_\-])"#, in: broken)
+    }
+
+    /// A pasted token. The pseudo-terminal is 80 columns, so the token comes wrapped over lines: the lines
     /// after it made only of token characters (frame and padding out) join it. It counts only once a blank line or a
     /// line of other text ends it: the CLI's next line «Store this token securely…» must not join it (squeezing all
     /// spaces out glued its words to the token, and the API answered 401), and a token still arriving is not taken cut.
@@ -117,11 +122,6 @@ final class ClaudeSignIn: ObservableObject {
         process?.terminate()
         process = nil
         finished(reason)
-    }
-
-    static func plain(_ text: String) -> String {
-        text.replacingOccurrences(of: #"\u{1B}\[[0-9;?]*[ -/]*[@-~]|\u{1B}\][^\u{07}]*\u{07}|\r"#, with: "",
-                                  options: .regularExpression)
     }
 
     static func first(_ pattern: String, in text: String) -> String? {

@@ -387,8 +387,6 @@ struct AIView: View {
                         Button("Send") { claude.send(code: code); code = "" }
                         Button("Cancel") { claude.cancel() }
                     }
-                    ScrollView { Text(claude.output).font(.system(.caption, design: .monospaced)).frame(maxWidth: .infinity, alignment: .leading) }
-                        .frame(height: 110)
                 }
             }
             AssistantPromptSection()
