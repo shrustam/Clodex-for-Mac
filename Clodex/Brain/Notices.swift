@@ -92,6 +92,7 @@ final class Notices {
                                    "yes", "yeah", "sure", "ok", "okay", "go", "tell", "please"]
     private var prepared: (text: String, at: Date)?
     private var askedIds: [Int64] = []
+    private var askedAt = Date.distantPast
 
     /// The question was ready but the owner began speaking meanwhile: not said, asked again a little later.
     func dropQuestion() {
@@ -172,6 +173,7 @@ final class Notices {
         lastDraft = talk.pending
         prepared = nil
         askedIds = list.map(\.id)
+        askedAt = Date()
         Log.info("notices", "asking", ["count": list.count, "conversation_on": talk.active])
         Brain.shared.ask(["role": "developer", "content": """
             \(Self.ASK_HEAD) (\(list.count)):
@@ -192,6 +194,12 @@ final class Notices {
     private func watchAnswer() {
         let talk = Conversation.shared
         if !talk.active { startedConversation = false }
+        // in a conversation that was on already the question waits for the owner's next request, however long he
+        // thinks (owner 28.11.2026: his yes came two minutes later, the telling made ready was gone)
+        if talk.active && !startedConversation {
+            if talk.requestAt > askedAt && !Brain.shared.isBusy { endQuestion("answered") }
+            return
+        }
         let busy = Brain.shared.isBusy || talk.state != .listening || !talk.partial.isEmpty || talk.pending != lastDraft
         lastDraft = talk.pending
         if busy { quietSince = nil; return }

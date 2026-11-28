@@ -363,7 +363,9 @@ final class Conversation: ObservableObject {
             if !images.isEmpty { dispatch("") }   // a picture alone is a request too
             return
         }
-        if Settings.shared.autoCorrect, beforeCorrection == nil, let corrector {
+        // a short request («yes, tell me») is not worth the corrector's seconds (owner 28.11.2026)
+        let short = text.split(whereSeparator: { $0 == " " || $0 == "\n" }).count <= 3
+        if Settings.shared.autoCorrect, beforeCorrection == nil, !short, let corrector {
             asked = text
             state = .thinking
             reply = ""
