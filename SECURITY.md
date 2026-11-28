@@ -21,8 +21,10 @@ and its dictation key; it never writes typed text to its log, only lengths.
 Clodex talks only to:
 
 - your AI subscription: OpenAI (`auth.openai.com`, `api.openai.com`) after you sign in to ChatGPT — your requests,
-  the conversation's context and pictures you paste go there; signing in to Claude runs Anthropic's own `claude` tool
-  from Claude Desktop;
+  the conversation's context and pictures you paste go there; or Anthropic through its own Claude Code CLI (`claude`
+  from Claude Desktop) after you sign in to Claude — Clodex runs `claude -p` with your token, without its built-in
+  tools, settings, MCP servers or saved sessions, in an empty folder, with its non-essential traffic off; the
+  conversation, its context and pasted pictures go to Anthropic;
 - GitHub (`api.github.com`, `github.com`) — the release check;
 - Hugging Face (`huggingface.co`) — speech models and voices you choose to download, each file checked by the
   SHA-256 its catalog gives;
@@ -34,8 +36,8 @@ No analytics, no telemetry, no server of the authors.
 ## What is kept on the Mac
 
 - `~/Library/Application Support/Clodex`: the conversation history and its search index (`database.db`,
-  `history.json`, `brain.json`), your prompts, settings files, downloaded models and voices. Clodex can delete a period
-  of the history on request, after your yes.
+  `history.json`, `brain.json`), each model call's token counts (no text), your prompts, settings files, downloaded
+  models and voices. Clodex can delete a period of the history on request, after your yes.
 - Keychain (service `Clodex`): sign-in tokens and MCP keys.
 - `~/Library/Logs/Clodex`: the app's and the updater's logs — events and lengths, not your words.
 

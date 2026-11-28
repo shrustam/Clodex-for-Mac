@@ -13,6 +13,7 @@ final class Brain {
     // KEEP stay — rarely, so the request's start (and the subscription's cache) stays the same for many turns
     static let LIMIT = 150, KEEP = 50
     static let SUMMARY = "Earlier in this conversation (a summary):"
+    static let SUMMARY_PROMPT = "Summarize the earlier part of a voice conversation between the user and Clodex, for Clodex's own memory: facts, the user's wishes and decisions, tasks handed over and their state, names, open questions. Merge in the earlier summary if there is one. At most 1500 characters, in the conversation's language, no introduction."
 
     private var input: [[String: Any]] = []
     private var busy = false
@@ -118,13 +119,17 @@ final class Brain {
         let started = Date()
         var summary = ""
         do {
-            let base = try await Models.profile(for: .corrector)
-            let profile = AiProfile(provider: base.provider, model: base.model,
-                                    effort: UserDefaults.standard.string(forKey: "corrector_effort." + base.model) ?? "low", base: base.base, key: base.key)
-            let response = try await ModelApi.responses([
-                "instructions": "Summarize the earlier part of a voice conversation between the user and Clodex, for Clodex's own memory: facts, the user's wishes and decisions, tasks handed over and their state, names, open questions. Merge in the earlier summary if there is one. At most 1500 characters, in the conversation's language, no introduction.",
-                "input": [["role": "user", "content": String(text.suffix(60_000))]]], profile: profile, source: "compact", timeout: 60)
-            summary = ModelApi.outputText(response).trimmingCharacters(in: .whitespacesAndNewlines)
+            if Models.usesClaude {
+                summary = try await ClaudeCli.text(system: Self.SUMMARY_PROMPT, user: String(text.suffix(60_000)), source: "compact")
+            } else {
+                let base = try await Models.profile(for: .corrector)
+                let profile = AiProfile(provider: base.provider, model: base.model,
+                                        effort: UserDefaults.standard.string(forKey: "corrector_effort." + base.model) ?? "low", base: base.base, key: base.key)
+                let response = try await ModelApi.responses([
+                    "instructions": Self.SUMMARY_PROMPT,
+                    "input": [["role": "user", "content": String(text.suffix(60_000))]]], profile: profile, source: "compact", timeout: 60)
+                summary = ModelApi.outputText(response).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
         } catch {
             Log.warn("brain", "summary failed", ["error": "\(error)"])
             summary = String(text.suffix(1500))
@@ -242,6 +247,7 @@ final class Brain {
         Inbox.shared.start { [weak self] from, text in
             self?.ask(["role": "developer", "content": "A message from the session «\(from)»:\n\(text)"])
         }
+        prewarmClaude()
     }
 
     /// A user or developer message: a turn now, or after the running one.
@@ -288,7 +294,7 @@ final class Brain {
             Log.warn("brain", "turn failed", ["error": "\(error)"])
             // no subscription signed in, or its sign-in no longer works (owner 28.11.2026): Settings open at AI with the
             // provider rows lit, and the answer says so
-            let signIn = error is Models.NotSignedIn || error is ChatGptSignIn.Failure || ((error as? ModelApi.ServiceError).map { $0.code == 401 || $0.code == 403 } ?? false)
+            let signIn = error is Models.NotSignedIn || error is ChatGptSignIn.Failure || (error as? ClaudeCli.Failure)?.signIn == true || ((error as? ModelApi.ServiceError).map { $0.code == 401 || $0.code == 403 } ?? false)
             await MainActor.run {
                 if signIn {
                     Highlight.shared.show("provider", tab: "AI")
@@ -311,6 +317,9 @@ final class Brain {
 
     private func turn() async throws -> String {
         readOutside = turnOutside
+        if Models.usesClaude { return try await claudeTurn() }
+        await ClaudeDialog.shared.stop()
+        await ClaudeSpare.shared.stop()
         let profile = try await Models.profile(for: .dialog)
         if Settings.shared.metronome { Cues.shared.thinkStart() }
         defer { Cues.shared.thinkStop() }
@@ -336,6 +345,63 @@ final class Brain {
                 let (result, attachment) = await self.call(name, args)
                 input.append(["type": "function_call_output", "call_id": call["call_id"] as? String ?? "", "output": result])
                 if let attachment { attachments.append(attachment) }
+            }
+            input += attachments
+        }
+        return ""
+    }
+
+    /// The tools, their names and the system prompt of a Claude turn.
+    private static func claudeSetup() async -> (tools: [[String: Any]], names: [String], system: String) {
+        await McpTools.shared.refresh(taken: Set(TOOLS.compactMap { $0["name"] as? String }))
+        let tools = TOOLS + McpTools.shared.forModel()
+        return (tools, tools.compactMap { $0["name"] as? String }, instructions() + ClaudeCli.protocolText(tools))
+    }
+
+    /// The conversation's and the corrector's Claude processes started ahead of the first request (the CLI takes a
+    /// second or two to start); a sign-in to Claude or «Use» starts them too.
+    func prewarmClaude() {
+        Task.detached(priority: .utility) {
+            guard Models.usesClaude else {
+                await ClaudeDialog.shared.stop()
+                await ClaudeSpare.shared.stop()
+                return
+            }
+            let (_, names, system) = await Self.claudeSetup()
+            await ClaudeDialog.shared.prewarm(system: system, schema: ClaudeCli.turnSchema(names))
+            await ClaudeSpare.shared.prewarm(system: Corrector.prompt)
+        }
+    }
+
+    /// A turn through the Claude subscription (ClaudeCli): the same loop, the answer JSON with what to say and the calls.
+    private func claudeTurn() async throws -> String {
+        if Settings.shared.metronome { Cues.shared.thinkStart() }
+        defer { Cues.shared.thinkStop() }
+        let (_, names, system) = await Self.claudeSetup()
+        for _ in 0..<Self.ROUNDS {
+            if Task.isCancelled { return "" }
+            let answer = try await ClaudeDialog.shared.turn(system: system, schema: ClaudeCli.turnSchema(names), items: input)
+            if Task.isCancelled { return "" }
+            // plain text instead of the JSON asked for: what it says
+            let json = answer.json ?? ["say": answer.text, "calls": [[String: Any]]()]
+            let say = (json["say"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let calls = ClaudeCli.calls(json, known: Set(names))
+            if !say.isEmpty { input.append(["type": "message", "role": "assistant", "content": [["type": "output_text", "text": say]]]) }
+            Log.info("brain", "round", ["model": ClaudeCli.MODEL, "calls": calls.count])
+            if calls.isEmpty { return say }
+            var attachments: [[String: Any]] = []
+            for call in calls {
+                let id = "call_" + UUID().uuidString.prefix(12).lowercased()
+                input.append(["type": "function_call", "call_id": id, "name": call.name, "arguments": call.raw])
+                let result: String
+                if let args = call.args {
+                    let (text, attachment) = await self.call(call.name, args)
+                    result = text
+                    if let attachment { attachments.append(attachment) }
+                } else {
+                    result = "Not called: unknown tool or arguments that are not a JSON object."
+                }
+                input.append(["type": "function_call_output", "call_id": id, "output": result])
             }
             input += attachments
         }
@@ -457,13 +523,19 @@ enum Models {
         var description: String { "no AI subscription is signed in: sign in to one in Settings → AI" }
     }
 
+    /// The subscription that answers (owner 28.11.2026: Claude too): the chosen one when it is signed in, else the
+    /// other signed-in one; nil — none.
+    static var answering: String? {
+        let claude = ClaudeSignIn.shared.signedIn, chatgpt = ChatGptSignIn.shared.account != nil
+        if Settings.shared.provider == "chatgpt_subscription" { return chatgpt ? "chatgpt_subscription" : claude ? "claude_subscription" : nil }
+        return claude ? "claude_subscription" : chatgpt ? "chatgpt_subscription" : nil
+    }
+
+    static var usesClaude: Bool { answering == "claude_subscription" }
+
+    /// The ChatGPT profile (Claude's calls go through ClaudeCli, see usesClaude).
     static func profile(for job: Job) async throws -> AiProfile {
-        // Claude through the claude CLI is the next step; until then Clodex's own replies go through the ChatGPT
-        // subscription when it is signed in, whatever the provider chosen
-        let provider = Settings.shared.provider == "claude_subscription" && ChatGptSignIn.shared.account != nil
-            ? "chatgpt_subscription" : Settings.shared.provider
-        if provider != Settings.shared.provider { Log.info("brain", "Claude is not wired yet: ChatGPT answers") }
-        switch provider {
+        switch answering {
         case "chatgpt_subscription":
             let token = try await ChatGptSignIn.shared.token()
             // the light end for the voice: fast and enough for short replies and routing
@@ -504,6 +576,7 @@ enum Corrector {
     static let EFFORTS = ["none", "minimal", "low"]
 
     static func correct(_ text: String) async throws -> String {
+        if Models.usesClaude { return try await ClaudeCli.text(system: prompt, user: text, source: "corrector", warm: true, timeout: 30) }
         let base = try await Models.profile(for: .corrector)
         let kept = "corrector_effort." + base.model
         let first = EFFORTS.firstIndex(of: UserDefaults.standard.string(forKey: kept) ?? "") ?? 0
