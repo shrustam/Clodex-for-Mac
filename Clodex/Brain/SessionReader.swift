@@ -29,9 +29,12 @@ enum SessionReader {
         return ids
     }
 
+    /// An executor's key or a session id: the session id.
+    static func resolve(_ asked: String) -> String { ExecutorMap.load().first { $0.key == asked }?.session ?? asked }
+
     static func tool(_ args: [String: Any]) -> (title: String, text: String) {
         let asked = (args["session"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let id = ExecutorMap.load().first { $0.key == asked }?.session ?? asked
+        let id = resolve(asked)
         guard !id.isEmpty, allowed().contains(id) else {
             return ("", "Not readable: «\(asked)» is neither an executor nor a session a question or notice came from.")
         }

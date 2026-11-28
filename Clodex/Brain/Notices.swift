@@ -143,6 +143,15 @@ final class Notices {
         return ready.text
     }
 
+    /// The session's waiting notices, its conversation read at the owner's request: told.
+    func readIn(_ session: String) {
+        guard !session.isEmpty else { return }
+        let n = Database.shared.query("SELECT COUNT(*) AS n FROM notices WHERE told_at IS NULL AND session = ?", [session]).first?["n"] as? Int64 ?? 0
+        guard n > 0 else { return }
+        Database.shared.run("UPDATE notices SET told_at = ? WHERE told_at IS NULL AND session = ?", [Int64(Date().timeIntervalSince1970 * 1000), session])
+        Log.info("notices", "told by reading their session", ["count": n])
+    }
+
     /// The model's tool.
     func tool(_ args: [String: Any]) -> String {
         if args["action"] as? String == "count" {
