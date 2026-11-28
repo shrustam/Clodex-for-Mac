@@ -35,6 +35,7 @@ final class QuestionScan {
         timer = Timer.scheduledTimer(withTimeInterval: Self.PERIOD_S, repeats: true) { [weak self] _ in self?.run() }
         // the answers kept for chats that could not take them
         Timer.scheduledTimer(withTimeInterval: 120, repeats: true) { _ in Questions.deliverKept(); Outbox.deliver() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { Questions.deliverKept(); Outbox.deliver() }   // and soon after a launch
     }
 
     /// One look over the changed sessions, in the background; told as one notice when new questions came.
