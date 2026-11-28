@@ -36,6 +36,15 @@ enum Greeting {
         "ja": "この Mac にはこの言語の音声認識がないため、モデルのダウンロードを始めました。準備ができたら聞き始めます。",
     ]
 
+    /// The stop word a new install uses, by the system's language (owner 28.11.2026: «приём» for Russian): a radio
+    /// operator's «over», said at the end of a request.
+    static let STOP_WORDS: [String: String] = [
+        "en": "over", "ru": "приём", "uk": "прийом", "de": "kommen", "fr": "à vous", "es": "cambio", "it": "passo",
+        "pt": "câmbio", "pl": "odbiór", "zh": "完毕", "ja": "どうぞ",
+    ]
+
+    static var stopWord: String { STOP_WORDS[String(Defaults.language.prefix(2)).lowercased()] ?? "over" }
+
     static let TEXTS: [String: String] = [
         "en": "Hi, I'm Clodex, a voice secretary for your AI agents, Claude and Codex. Talk to me: I'll show what I hear, pass your tasks on and tell you the results in a sentence or two. When you finish a request, say \u{201C}{stop}\u{201D}. Right-click my button for the menu. Now I'll ask for your microphone.",
         "ru": "Привет, я Clodex, голосовой секретарь для ваших ИИ-агентов, Claude и Codex. Говорите со мной: я покажу, что слышу, передам поручения и коротко расскажу результат. Закончив просьбу, скажите «{stop}». Меню — правой кнопкой по моей кнопке. Сейчас я попрошу доступ к микрофону.",
