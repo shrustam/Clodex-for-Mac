@@ -289,7 +289,7 @@ enum Executors {
             .joined(separator: "\n")
         var text = "A task from your user, passed on by Clodex (his voice secretary).\n\nTask: \(task)"
         if !details.isEmpty { text += "\nDetails: \(details)" }
-        if !said.isEmpty { text += "\n\nThe user's words:\n" + said }
+        if !said.isEmpty { text += "\n\nThe conversation's last lines, for context only (other requests in them went elsewhere; do not act on them):\n" + said }
         text += "\n\nDo it as your user would want.\n" + clodexLines(session?.id)
         return text
     }
@@ -318,7 +318,7 @@ enum Executors {
             What: \(problem)
             Details: \(details)
             """
-        if !said.isEmpty { text += "\n\nThe user's words:\n" + said }
+        if !said.isEmpty { text += "\n\nThe conversation's last lines, for context only (other requests in them went elsewhere; do not act on them):\n" + said }
         if !warnings.isEmpty { text += "\n\nRecent warnings and errors in its log:\n" + warnings.joined(separator: "\n") }
         text += "\n\nClodex \(Updater.version), macOS \(ProcessInfo.processInfo.operatingSystemVersionString).\n" + Self.howToChange()
         return text + "\n" + clodexLines(session?.id)
