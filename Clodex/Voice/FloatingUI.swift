@@ -23,7 +23,7 @@ final class FloatingUI {
     private var buttonView: ButtonView?
     /// The conversation above and the bubble below, by the button.
     private var stack: KeyPanel?
-    private let stackModel = StackModel()
+    let stackModel = StackModel()
     private var menu: [NSPanel] = []
     private var menuClose: DispatchWorkItem?
     private var watching: Set<AnyCancellable> = []
@@ -185,7 +185,7 @@ final class FloatingUI {
     private func placeStack(_ c: NSRect, bubble showBubble: Bool, dialog showDialog: Bool) {
         guard showBubble || showDialog else {
             stack?.orderOut(nil)
-            stackModel.set(right: onRightHalf, bubble: false, dialog: false, dialogLimit: stackModel.dialogLimit)
+            stackModel.set(right: onRightHalf, bubble: false, dialog: false, dialogHeight: 0)
             return
         }
         if stack == nil {
@@ -200,11 +200,11 @@ final class FloatingUI {
             stack = p
         }
         guard let stack else { return }
-        let row = Self.SIZE + 20
+        let row = Self.SIZE + 20 + stackModel.bubbleExtra
         let bottom = showBubble ? c.minY - 10 : c.maxY + 8
         let dialogBottom = showBubble ? bottom + row - StackView.OVERLAP : bottom
         let top = ((button?.screen ?? NSScreen.main)?.visibleFrame.maxY ?? dialogBottom + 520) - 4
-        // up to 2/3 of the screen (owner 28.11.2026); the messages that do not fit whole are left out
+        // up to 2/3 of the screen (owner 28.11.2026); a longer conversation scrolls
         let screenHeight = (button?.screen ?? NSScreen.main)?.visibleFrame.height ?? 900
         let limit = max(80, min(screenHeight * 2 / 3, top - dialogBottom))
         let full = stackModel.dialogFull > 0 ? stackModel.dialogFull : 200
@@ -213,13 +213,23 @@ final class FloatingUI {
         let width = max(showDialog ? 400 : 0, showBubble ? bubbleWidth + Self.SIZE + Self.SIDE_GAP : 0)
         let height = (showBubble ? row : 0) + (showDialog ? dialogHeight - (showBubble ? StackView.OVERLAP : 0) : 0)
         let x = onRightHalf ? c.maxX - width : c.minX
-        stackModel.set(right: onRightHalf, bubble: showBubble, dialog: showDialog, dialogLimit: limit)
+        stackModel.set(right: onRightHalf, bubble: showBubble, dialog: showDialog, dialogHeight: dialogHeight)
         let frame = NSRect(x: x, y: bottom, width: width, height: height)
         if stack.frame != frame { stack.setFrame(frame, display: true) }
         if !stack.isVisible {
             stack.orderFrontRegardless()
             button?.orderFrontRegardless()   // the button stays over the panel's empty corner beside the bubble
         }
+    }
+
+    /// The bubble's top edge dragged (owner 28.11.2026): it grows up from the button's level, the conversation above it.
+    func bubbleResized(_ extra: CGFloat) {
+        let room = ((button?.screen ?? NSScreen.main)?.visibleFrame.height ?? 900) / 3
+        let value = min(max(0, extra.rounded()), room)
+        guard value != stackModel.bubbleExtra else { return }
+        stackModel.bubbleExtra = value
+        UserDefaults.standard.set(Double(value), forKey: StackModel.EXTRA_KEY)
+        layout()
     }
 
     /// The sizes SwiftUI gives the bubble and the whole conversation; a change places the panel again.
@@ -350,7 +360,7 @@ final class FloatingUI {
         let item = DispatchWorkItem { [weak self] in
             guard let self, stack.isVisible, self.stackModel.showBubble else { return }
             // the bubble's row is the panel's bottom, with 10 pt of room for the shadow above
-            self.placeTip(title, centerX: x, bottom: stack.frame.minY + Self.SIZE + 20 - 10 + 4, screen: stack.screen)
+            self.placeTip(title, centerX: x, bottom: stack.frame.minY + Self.SIZE + 20 + self.stackModel.bubbleExtra - 10 + 4, screen: stack.screen)
         }
         tipTimer = item
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: item)
@@ -842,6 +852,9 @@ extension View {
 /// The subtitles bubble: the draft (editable, owner 27.11.2026), what Clodex says, or a notice.
 struct BubbleView: View {
     @EnvironmentObject var talk: Conversation
+    @EnvironmentObject var stack: StackModel
+    /// Two lines at the button's height, one more for every 19 pt the bubble is taller.
+    private var lines: Int { 2 + Int(stack.bubbleExtra / 19) }
     @ObservedObject private var speaker = Speaker.shared
 
     var body: some View {
@@ -883,7 +896,7 @@ struct BubbleView: View {
                 case .listening:
                     // an empty draft shows a hint in a paler color (owner 27.11.2026: an empty bubble said nothing)
                     let empty = talk.pending.isEmpty && talk.partial.isEmpty
-                    DraftEditor(talk: talk).frame(width: width(empty ? placeholder : talk.pending + talk.partial), height: 36)
+                    DraftEditor(talk: talk).frame(width: width(empty ? placeholder : talk.pending + talk.partial), height: 36 + stack.bubbleExtra)
                         .overlay(alignment: .topLeading) {
                             if empty {
                                 Text(placeholder).font(.system(size: 14)).foregroundStyle(BubbleColor.accent.opacity(0.7))
@@ -894,13 +907,13 @@ struct BubbleView: View {
                         .font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
                         .frame(width: width(talk.pending + talk.partial), alignment: .leading)
                 case .thinking:
-                    Text(talk.asked).font(.system(size: 14)).lineLimit(2).truncationMode(.head)
+                    Text(talk.asked).font(.system(size: 14)).lineLimit(lines).truncationMode(.head)
                         .frame(width: width(talk.asked), alignment: .leading)
                     Text("thinking…").font(.system(size: 10.5)).foregroundStyle(.secondary)
                 case .speaking:
                     // the piece being said, as subtitles (owner 28.11.2026), not the whole answer cut at its head
                     let line = speaker.subtitle.isEmpty ? talk.reply : speaker.subtitle
-                    Text(line).font(.system(size: 14)).lineLimit(2).truncationMode(.head)
+                    Text(line).font(.system(size: 14)).lineLimit(lines).truncationMode(.head)
                         .frame(width: width(line), alignment: .leading)
                 }
             }
@@ -921,9 +934,10 @@ struct BubbleView: View {
             }
         }
         .padding(.horizontal, 12)
-        .frame(height: FloatingUI.SIZE)
+        .frame(height: FloatingUI.SIZE + stack.bubbleExtra)
         .foregroundStyle(BubbleColor.text)
         .glassBubble(tint: talk.state == .speaking ? BubbleColor.speakingTint : BubbleColor.clodexTint, bar: BubbleColor.cyan)
+        .overlay(alignment: .top) { BubbleTopEdge().offset(y: -4) }
         .padding(.vertical, 10)
         .fixedSize(horizontal: true, vertical: false)
         .environment(\.colorScheme, .light)
@@ -1147,17 +1161,29 @@ final class HistoryPin: ObservableObject {
 
 struct HistoryView: View {
     @EnvironmentObject var talk: Conversation
-    /// The most it may take; the older messages that do not fit whole are left out.
-    let limit: CGFloat
+    /// Set by the panel: its whole height up to 2/3 of the screen.
+    let height: CGFloat
     @ObservedObject private var pin = HistoryPin.shared
     @State private var hover = false
     @State private var hoverLink = false
 
     var body: some View {
-        // its height goes to the panel
-        lines
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { FloatingUI.shared.reported(dialogFull: $0) }
-            .frame(width: 400)
+        // its whole height goes to the panel, up to the limit; a longer one scrolls, its end in view (owner 28.11.2026:
+        // the earlier messages are scrolled to, not left out)
+        ScrollViewReader { reader in
+            ScrollView(.vertical, showsIndicators: true) {
+                lines.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { FloatingUI.shared.reported(dialogFull: $0) }
+            }
+            .defaultScrollAnchor(.bottom)
+            .defaultScrollAnchor(.bottom, for: .sizeChanges)
+            // a new message brings the end into view
+            .onChange(of: talk.history.last?.id) { _, last in if let last { reader.scrollTo(last, anchor: .bottom) } }
+            .onChange(of: height) { _, _ in if let last = talk.history.last?.id { reader.scrollTo(last, anchor: .bottom) } }
+        }
+        .frame(width: 400, height: height)
+        // owner 28.11.2026: scrolling anywhere on the dialog, not only on a message — macOS gives fully transparent
+        // pixels' events to the app below, so the whole area is all but transparent
+        .background(Color.white.opacity(0.012))
         // owner 28.11.2026 (variant B): a quiet link over the dialog's top right, while the pointer is on the dialog
         .overlay(alignment: .topTrailing) { pinLink }
         .onHover { h in withAnimation(.easeInOut(duration: 0.15)) { hover = h } }
@@ -1165,7 +1191,7 @@ struct HistoryView: View {
     }
 
     private var lines: some View {
-        NewestFit(spacing: 6, limit: limit - 36) {   // 36: the padding below
+        VStack(alignment: .leading, spacing: 6) {
             ForEach(talk.history.suffix(30)) { m in
                 HStack {
                     if m.who == .me { Spacer(minLength: 40) }
@@ -1286,15 +1312,18 @@ final class StackModel: ObservableObject {
     @Published private(set) var right = true
     @Published private(set) var showBubble = false
     @Published private(set) var showDialog = false
-    @Published private(set) var dialogLimit: CGFloat = 520
+    @Published private(set) var dialogHeight: CGFloat = 200
+    /// The bubble's height above the button's, dragged by its top edge and kept.
+    static let EXTRA_KEY = "bubble_extra_height"
+    @Published var bubbleExtra = CGFloat(UserDefaults.standard.double(forKey: EXTRA_KEY))
     var bubbleWidth: CGFloat = 0
     var dialogFull: CGFloat = 0
 
-    func set(right: Bool, bubble: Bool, dialog: Bool, dialogLimit: CGFloat) {
+    func set(right: Bool, bubble: Bool, dialog: Bool, dialogHeight: CGFloat) {
         if self.right != right { self.right = right }
         if showBubble != bubble { showBubble = bubble }
         if showDialog != dialog { showDialog = dialog }
-        if abs(self.dialogLimit - dialogLimit) > 0.5 { self.dialogLimit = dialogLimit }
+        if dialogHeight > 0, abs(self.dialogHeight - dialogHeight) > 0.5 { self.dialogHeight = dialogHeight }
     }
 }
 
@@ -1307,51 +1336,39 @@ struct StackView: View {
 
     var body: some View {
         VStack(alignment: model.right ? .trailing : .leading, spacing: -Self.OVERLAP) {
-            if model.showDialog { HistoryView(limit: model.dialogLimit) }
+            if model.showDialog { HistoryView(height: model.dialogHeight) }
             if model.showBubble {
                 BubbleView()
                     .frame(minWidth: 140, alignment: model.right ? .trailing : .leading)
                     .fixedSize(horizontal: true, vertical: false)
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { FloatingUI.shared.reported(bubbleWidth: $0) }
-                    .frame(height: FloatingUI.SIZE + 20)
+                    .frame(height: FloatingUI.SIZE + 20 + model.bubbleExtra, alignment: .bottom)
                     .padding(model.right ? .trailing : .leading, FloatingUI.SIZE + FloatingUI.SIDE_GAP)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: model.right ? .bottomTrailing : .bottomLeading)
+        .environmentObject(model)
     }
 }
 
-/// Messages from the newest up, as many as fit whole in `limit` (owner 28.11.2026: no message cut; the older ones are
-/// left out). The newest is shown in any case.
-struct NewestFit: SwiftUI.Layout {
-    var spacing: CGFloat
-    var limit: CGFloat
+/// The bubble's top edge: dragged up or down it changes the bubble's height (owner 28.11.2026). By the pointer's
+/// place on the screen: the panel grows while it is dragged, and the view's own coordinates move with it.
+struct BubbleTopEdge: View {
+    @EnvironmentObject var stack: StackModel
+    @State private var start: (y: CGFloat, extra: CGFloat)?
 
-    /// The first shown subview, the shown ones' height, every subview's height.
-    private func fit(_ subviews: LayoutSubviews, width: CGFloat?) -> (first: Int, total: CGFloat, heights: [CGFloat]) {
-        let heights = subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
-        var total: CGFloat = 0, first = subviews.count
-        for i in stride(from: subviews.count - 1, through: 0, by: -1) {
-            let h = heights[i] + (first == subviews.count ? 0 : spacing)
-            if first < subviews.count && total + h > limit { break }
-            total += h
-            first = i
-        }
-        return (first, total, heights)
-    }
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: LayoutSubviews, cache: inout ()) -> CGSize {
-        CGSize(width: proposal.width ?? 384, height: fit(subviews, width: proposal.width).total)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: LayoutSubviews, cache: inout ()) {
-        let (first, _, heights) = fit(subviews, width: bounds.width)
-        var y = bounds.minY
-        for (i, view) in subviews.enumerated() {
-            let size = ProposedViewSize(width: bounds.width, height: heights[i])
-            guard i >= first else { view.place(at: CGPoint(x: bounds.minX, y: -100_000), proposal: size); continue }   // out of sight
-            view.place(at: CGPoint(x: bounds.minX, y: y), anchor: .topLeading, proposal: size)
-            y += heights[i] + spacing
-        }
+    var body: some View {
+        Color.clear
+            .frame(height: 8)
+            .contentShape(Rectangle())
+            .pointerStyle(.frameResize(position: .top))
+            .gesture(DragGesture(minimumDistance: 1)
+                .onChanged { _ in
+                    let y = NSEvent.mouseLocation.y
+                    if start == nil { start = (y, stack.bubbleExtra) }
+                    if let start { FloatingUI.shared.bubbleResized(start.extra + y - start.y) }
+                }
+                .onEnded { _ in start = nil })
+            .help("Drag to change the height")
     }
 }
