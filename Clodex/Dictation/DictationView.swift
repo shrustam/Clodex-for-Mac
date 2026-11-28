@@ -50,7 +50,19 @@ struct DictationView: View {
                         Picker("Stop after silence", selection: $dictation.quietStopS) {
                             ForEach(Dictation.QUIET_STOP_CHOICES, id: \.self) { s in Text(s == 0 ? "Infinite" : s < 60 ? "\(s) s" : "\(s / 60) min").tag(s) }
                         }
-                        Toggle("Color the pointer while dictating", isOn: $dictation.colorPointer)
+                        Toggle(isOn: $dictation.colorPointer) {
+                          HStack(spacing: 10) {
+                            Text("Color the pointer while dictating")
+                            // owner 28.11.2026: show how it looks
+                            if let image = PointerColors.preview() {
+                                Image(nsImage: image).resizable().interpolation(.high).frame(width: image.size.width * 1.4, height: image.size.height * 1.4)
+                                    .padding(.horizontal, 6).padding(.vertical, 2)
+                                    .background(RoundedRectangle(cornerRadius: 6).fill(Color.white))
+                                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.black.opacity(0.1)))
+                                    .help("The arrow and the text cursor while Clodex dictates")
+                            }
+                          }
+                        }
                         if let p = dictation.problem { Text(p).font(.callout).foregroundStyle(.red) }
                         else { Text(state(chosen)).font(.callout) }
                     }

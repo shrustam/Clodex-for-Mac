@@ -259,6 +259,19 @@ struct AIView: View {
                         Text(claude.signedIn ? "Signed in · not wired yet: Clodex answers through ChatGPT" : "Not wired yet: Clodex answers through ChatGPT")
                             .font(.caption).foregroundStyle(.secondary)
                         if let f = claude.failure { Text(f).font(.caption).foregroundStyle(.red).lineLimit(3) }
+                        // owner 28.11.2026: the token belongs to Claude's row, not a row of its own
+                        if !claude.signedIn && !claude.running {
+                            Text("Or paste the token that `claude setup-token` printed in Terminal:").font(.caption).foregroundStyle(.secondary)
+                                .padding(.top, 4)
+                            HStack {
+                                SecureField("", text: $pastedToken, prompt: Text("sk-ant-oat01-…"))
+                                    .labelsHidden().textFieldStyle(.roundedBorder)
+                                    .onChange(of: pastedToken) { _, _ in tokenError = nil }
+                                Button("Save") { tokenError = claude.save(token: pastedToken); pastedToken = ""; apply() }
+                                    .disabled(pastedToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            }
+                            if let e = tokenError { Text(e).foregroundStyle(.red).font(.caption) }
+                        }
                     }
                     Spacer()
                     if claude.signedIn && !claude.running {
@@ -276,20 +289,6 @@ struct AIView: View {
                     }
                     ScrollView { Text(claude.output).font(.system(.caption, design: .monospaced)).frame(maxWidth: .infinity, alignment: .leading) }
                         .frame(height: 110)
-                }
-                if !claude.signedIn && !claude.running {
-                    // owner 27.11.2026: a label above, the field alone, Save only with text
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Or paste the token that `claude setup-token` printed in Terminal:").font(.caption).foregroundStyle(.secondary)
-                        HStack {
-                            SecureField("", text: $pastedToken, prompt: Text("sk-ant-oat01-…"))
-                                .labelsHidden().textFieldStyle(.roundedBorder)
-                                .onChange(of: pastedToken) { _, _ in tokenError = nil }
-                            Button("Save") { tokenError = claude.save(token: pastedToken); pastedToken = ""; apply() }
-                                .disabled(pastedToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        }
-                        if let e = tokenError { Text(e).foregroundStyle(.red).font(.caption) }
-                    }
                 }
             }
             AssistantPromptSection()
