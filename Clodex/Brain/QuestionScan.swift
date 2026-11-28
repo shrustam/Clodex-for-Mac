@@ -104,6 +104,10 @@ final class QuestionScan {
         let after = lines[((lastOwner ?? -1) + 1)...].filter { !$0.user && $0.at > until }
         guard !after.isEmpty else { return (0, closed, false) }
         until = after.map(\.at).max() ?? until
+        // the agent sent its questions to Clodex itself (Clodex --ask) after the user's last message: they are here
+        // already, its question form or closing question would repeat them (28.11.2026: one came twice)
+        let asked = db.query("SELECT COUNT(*) AS n FROM questions WHERE session = ? AND at >= ?", [s.id, ownerAt]).first?["n"] as? Int64 ?? 0
+        if asked > 0 { return (0, closed, false) }
         let project = (s.cwd as NSString).lastPathComponent
         var added = 0
         for ask in after where ask.ask {
@@ -112,9 +116,6 @@ final class QuestionScan {
             added += 1
         }
         if added > 0 { return (added, closed, false) }   // the agent's own question form says what it waits for
-        // the agent sent its questions to Clodex itself (Clodex --ask) after the user's last message: they are here
-        let asked = db.query("SELECT COUNT(*) AS n FROM questions WHERE session = ? AND at >= ?", [s.id, ownerAt]).first?["n"] as? Int64 ?? 0
-        if asked > 0 { return (0, closed, false) }
         var text = after.filter { !$0.ask }.map(\.text).joined(separator: "\n\n")
         if text.count > Self.TEXT_MAX { text = "…" + String(text.suffix(Self.TEXT_MAX)) }
         let folded = text.lowercased()
