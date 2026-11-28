@@ -128,8 +128,7 @@ final class Dictation: ObservableObject {
             return
         }
         recording = true
-        DictationBadge.show()
-        if colorPointer { PointerColors.dictating() }
+        if colorPointer { PointerColors.dictating() }   // owner 28.11.2026: the pointer itself, no badge by it
         Conversation.shared.dictationStarted()
         phrases = 0
         startedAt = Date()
@@ -145,7 +144,6 @@ final class Dictation: ObservableObject {
         guard recording else { return }
         Speaker.shared.stopListening("dictation")
         DictationSubtitle.hide()
-        DictationBadge.hide()
         PointerColors.giveBack()
         recording = false
         quietStop?.cancel()
@@ -461,48 +459,8 @@ enum PointerColors {
     }
 }
 
-/// The pointer while Clodex dictates (owner 28.11.2026, variant 1 with Clodex's icon): a small round app icon at the
-/// arrow's bottom right, as macOS's copy badge; the pointer itself cannot be changed over other apps' windows.
-enum DictationBadge {
-    private static var panel: NSPanel?
-    private static var follow: Timer?
-    static let SIDE: CGFloat = 20
-
-    static func show() {
-        let p = panel ?? {
-            let p = NSPanel(contentRect: NSRect(x: 0, y: 0, width: SIDE, height: SIDE), styleMask: [.borderless, .nonactivatingPanel],
-                            backing: .buffered, defer: false)
-            p.level = .popUpMenu
-            p.isOpaque = false
-            p.backgroundColor = .clear
-            p.hasShadow = true
-            p.ignoresMouseEvents = true
-            p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-            p.contentView = NSHostingView(rootView: ClodexIcon(side: SIDE))
-            panel = p
-            return p
-        }()
-        place(p)
-        p.orderFrontRegardless()
-        follow?.invalidate()
-        follow = Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { _ in place(p) }
-    }
-
-    static func hide() {
-        follow?.invalidate()
-        follow = nil
-        panel?.orderOut(nil)
-    }
-
-    /// At the arrow's bottom right, where macOS puts its badges.
-    private static func place(_ p: NSPanel) {
-        let mouse = NSEvent.mouseLocation
-        p.setFrameOrigin(NSPoint(x: mouse.x + 9, y: mouse.y - SIDE - 14))
-    }
-}
-
-/// Clodex's icon in a small circle with the user's orange rim, by the pointer: still while dictating, turning while
-/// the corrector works (owner 28.11.2026).
+/// Clodex's icon in a small circle with the user's orange rim, turning by the pointer while the corrector works
+/// (owner 28.11.2026: the animation is the corrector's; the dictation colors the pointer itself).
 struct ClodexIcon: View {
     let side: CGFloat
     var spinning = false
@@ -559,7 +517,7 @@ enum DictationSubtitle {
     private static func place(_ p: NSPanel) {
         let mouse = NSEvent.mouseLocation
         let area = NSScreen.screens.first { $0.frame.contains(mouse) }?.visibleFrame ?? .infinite
-        let x = min(mouse.x + 14 + DictationBadge.SIDE, area.maxX - p.frame.width)   // right of the badge
+        let x = min(mouse.x + 14, area.maxX - p.frame.width)
         let y = max(mouse.y - p.frame.height - 12, area.minY)
         p.setFrameOrigin(NSPoint(x: x, y: y))
     }
