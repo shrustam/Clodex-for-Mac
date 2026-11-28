@@ -235,7 +235,8 @@ final class FloatingUI {
     /// The dialog's pin at its top right (owner 28.11.2026, instead of the menu's item): kept shown or not.
     func toggleHistoryPin() {
         if Conversation.shared.active { showsHistory.toggle() } else { historyOpen.toggle() }
-        layout()
+        // owner 28.11.2026: «Unpin» closes the dialog at once — with the menu, which shows it too
+        if !shownHistory && !menu.isEmpty { closeMenu() } else { layout() }
     }
 
     private func toggleMenu() { menu.isEmpty ? openMenu() : closeMenu() }

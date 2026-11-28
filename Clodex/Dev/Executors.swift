@@ -50,24 +50,33 @@ enum Executors {
     }
 
     /// A new install (owner 28.11.2026: the session that installed Clodex was in the list and not chosen): «Clodex
-    /// fixes» takes the session that installed Clodex by itself, whatever its model (a fix waits for a strong one:
-    /// handFix), once; until one is found it looks again at the next launch. The user's own choice, None included,
-    /// is never changed.
+    /// fixes» and «Your tasks» take the session that installed Clodex by itself, whatever its model (a fix waits for a
+    /// strong one: handFix), once; until one is found it looks again at the next launch. The user's own choice, None
+    /// included, is never changed.
     static func suggestOnce() {
-        guard !UserDefaults.standard.bool(forKey: SUGGESTED), Settings.shared.executorId.isEmpty else { return }
+        guard !UserDefaults.standard.bool(forKey: SUGGESTED) else { return }
         DispatchQueue.global(qos: .utility).async {
             guard let best = list().first, best.installedClodex else { return }
             DispatchQueue.main.async {
-                guard !UserDefaults.standard.bool(forKey: SUGGESTED), Settings.shared.executorId.isEmpty else { return }
-                Settings.shared.executorId = best.id
-                Settings.shared.executorEnabled = true
+                guard !UserDefaults.standard.bool(forKey: SUGGESTED) else { return }
                 UserDefaults.standard.set(true, forKey: SUGGESTED)
-                Log.info("executors", "fixes session chosen by itself", ["session": best.id, "why": best.reason])
+                if Settings.shared.executorId.isEmpty {
+                    Settings.shared.executorId = best.id
+                    Settings.shared.executorEnabled = true
+                    Log.info("executors", "fixes session chosen by itself", ["session": best.id, "why": best.reason])
+                }
+                var map = ExecutorMap.load()
+                if !map.contains(where: { $0.key == ExecutorMap.GENERAL }) {
+                    map.append(Executor(key: ExecutorMap.GENERAL, title: "Everything else", about: "any task no other executor leads",
+                                        paths: ["~"], agent: best.kind.rawValue, session: best.id))
+                    ExecutorMap.save(map)
+                    Log.info("executors", "tasks session chosen by itself", ["session": best.id])
+                }
             }
         }
     }
 
-    /// The user chose «Clodex fixes» (a session or None): suggestOnce leaves it alone from now on.
+    /// The user chose «Clodex fixes» or «Your tasks» (a session or None): suggestOnce leaves them alone from now on.
     static func chosenByUser() { UserDefaults.standard.set(true, forKey: SUGGESTED) }
     static let SUGGESTED = "executor_suggested"
 

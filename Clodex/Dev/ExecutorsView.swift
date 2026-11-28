@@ -87,6 +87,7 @@ struct ExecutorsView: View {
     }
 
     private func setGeneral(_ id: String) {
+        Executors.chosenByUser()
         list.removeAll { $0.key == ExecutorMap.GENERAL }
         if let s = sessions.first(where: { $0.id == id }) {
             list.append(Executor(key: ExecutorMap.GENERAL, title: "Everything else", about: "any task no other executor leads",
