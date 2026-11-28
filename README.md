@@ -85,7 +85,8 @@ run locally (ad hoc), not notarized: downloaded with `gh` or `curl` it opens dir
    Clodex's replies and the corrector use it; the ✓ shows which subscription answers, and with both signed in «Use»
    picks the other. Claude answers through the Claude Code CLI that the Claude app installs (`claude -p` with the
    token of `claude setup-token`, Claude Haiku, no tools of its own), the way Anthropic allows a plan to be used by
-   another app. Without a sign-in Clodex opens this tab by itself at the first request.
+   another app; the CLI stays running between requests (about 200 MB each for the conversation and the corrector).
+   Without a sign-in Clodex opens this tab by itself at the first request.
 2. **The first conversation:** click the round button. Clodex greets you in your system's language and says what it
    can do; then it asks for the microphone (nothing is asked before that) and listens with macOS's own speech recognizer; where
    macOS has none for your language it downloads a speech model
