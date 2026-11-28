@@ -38,7 +38,7 @@ No analytics, no telemetry, no server of the authors.
 ## What is kept on the Mac
 
 - `~/Library/Application Support/Clodex`: the conversation history and its search index (`database.db`,
-  `history.json`, `brain.json`), each model call's token counts (no text), the notices waiting to be told, your prompts, settings files, downloaded
+  `history.json`, `brain.json`), each model call's token counts (no text), the notices waiting to be told, your agent sessions' open questions and your answers to them, your prompts, settings files, downloaded
   models and voices. Clodex can delete a period of the history on request, after your yes.
 - Keychain (service `Clodex`): sign-in tokens and MCP keys.
 - `~/Library/Logs/Clodex`: the app's and the updater's logs — events and lengths, not your words.
@@ -52,6 +52,7 @@ Dragging Clodex to the Trash signs it out and removes its login item and its hoo
   Codex's `workspace-write` sandbox). These run **only in a turn that your own request began, with nothing from
   outside read in it**; a task suggested by a web page, the clipboard, an MCP tool's answer or a message of another
   program is held until you say yes in your next request. This is checked in code, not left to the model.
+- **Answers to your agent sessions' questions** go into the session that asked, under the same rule as tasks.
 - **Changing its settings and deleting history** happen only in a turn your own request began.
 - **Claude Desktop's channel.** To hand a task to an open Claude chat Clodex uses Claude Desktop's local channel: it
   reads that chat's socket address and key from `~/.claude/sessions` (your own files) and refuses chats in Bypass

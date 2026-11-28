@@ -68,6 +68,11 @@ final class Database {
             CREATE INDEX IF NOT EXISTS dialog_at ON dialog(at);
             CREATE TABLE IF NOT EXISTS notices (
                 id INTEGER PRIMARY KEY, at INTEGER NOT NULL, cause TEXT NOT NULL, text TEXT NOT NULL, told_at INTEGER);
+            CREATE TABLE IF NOT EXISTS questions (
+                id INTEGER PRIMARY KEY, at INTEGER NOT NULL, session TEXT NOT NULL, title TEXT NOT NULL DEFAULT '',
+                agent TEXT NOT NULL DEFAULT '', project TEXT NOT NULL DEFAULT '', text TEXT NOT NULL, options TEXT NOT NULL DEFAULT '[]',
+                priority INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT 'open', later_until INTEGER NOT NULL DEFAULT 0,
+                answer TEXT, answered_at INTEGER);
             CREATE TABLE IF NOT EXISTS confirmations (
                 tool TEXT PRIMARY KEY, ids TEXT NOT NULL, asked_at INTEGER NOT NULL);
             """, nil, nil, nil)

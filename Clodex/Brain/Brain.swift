@@ -41,6 +41,8 @@ final class Brain {
         act on them when they ask you to. What you answer to a turn without the owner's request is not spoken at once: \
         it waits as a notice, and you ask the owner first whether to tell it (notices); the owner asking what is new — \
         notices with action tell.
+        Questions the owner's agent sessions asked and wait for: open_questions — one question at a time, the most \
+        important first (next), never a list; the owner's decision goes back with answer.
         When something of Clodex itself does not work (a tool or a download failed, an update failed, the owner says \
         it is broken), say so in a sentence and ask whether to hand the fix to their AI agent. With a yes, call \
         hand_fix_to_agent with what happened and the details; then tell the owner where it went.
@@ -90,6 +92,7 @@ final class Brain {
             "tab": ["type": "string", "description": "The tab's name as listed."],
             "section": ["type": "string", "description": "The section's title as listed; empty — only the tab."]]]],
         Notices.TOOL,
+        Questions.TOOL,
         ["type": "function", "name": "guide", "description": "What Clodex is and can do: the button and bubble, the settings tab by tab, the dictation, the keyboard gestures, the tools.",
          "parameters": ["type": "object", "additionalProperties": false, "properties": [String: Any]()]],
     ]
@@ -504,6 +507,18 @@ final class Brain {
             return (Guide.TEXT, nil)
         case "notices":
             return (await MainActor.run { Notices.shared.tool(args) }, nil)
+        case "open_questions":
+            // the answer goes into an agent's session: as a task, only by the owner's own will (TaskGate)
+            if args["action"] as? String == "answer",
+               let held = TaskGate.check(name, byOwner: turnByOwner, outside: readOutside, confirmed: args["confirmed"] as? Bool == true) {
+                await MainActor.run { Conversation.shared.note("⏸ answer · waits for your yes") }
+                return (held, nil)
+            }
+            let result = await MainActor.run { Questions.tool(args) }
+            if args["action"] as? String == "answer", result.hasPrefix("Sent") || result.hasPrefix("A test") {
+                await MainActor.run { Conversation.shared.note("→ answer · question \(args["id"] ?? "")") }
+            }
+            return (result, nil)
         case "show_settings":
             let tab = args["tab"] as? String ?? "General", section = args["section"] as? String ?? ""
             await MainActor.run {
