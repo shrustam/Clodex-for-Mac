@@ -26,6 +26,9 @@ enum Guide {
         Replace macOS dictation (🎤 and macOS's dictation shortcut), Stop after silence (10 s … 10 min or Infinite, \
         30 s by default), the pointer colored while dictating; Use Custom Synthesis (a Piper voice; off — macOS's voice).
         Dictated text goes in at the cursor of any app, each piece starting with a small letter and without a final dot.
+        Two modes: the dictation (the button's crescents side by side) and the dialog (top and bottom). A click on the \
+        button during the dictation switches to the dialog; in the dialog a click ends it. The dictation key during the \
+        dialog dictates, and the dialog comes back when the dictation stops.
         - Corrector: correct every request before sending, the corrector's prompt (its model is always the provider's \
         light one); it keeps line breaks.
         - Keyboard: the right Shift twice retypes the selected text, or the last word before the cursor, in the other \

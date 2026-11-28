@@ -87,6 +87,14 @@ final class FloatingUI {
             // owner 27.11.2026: a click while the menu is open puts the bubble back at once
             if let self, !self.menu.isEmpty { self.closeMenu(); self.showBubbleAfterMenu() }
             let was = Conversation.shared.active
+            // owner 28.11.2026: two modes — a click during the dictation switches to the dialog (the dictation stops,
+            // the dialog goes on or starts); in the dialog a click ends it
+            if Dictation.shared.recording {
+                Dictation.shared.stop("button: the dialog")
+                if !Conversation.shared.active { Conversation.shared.toggle() }
+                Log.info("conversation", "dictation to dialog by the button", ["was_on": was])
+                return
+            }
             Conversation.shared.toggle()
             // owner 27.11.2026: the end of a conversation hides the bubble at once (the pointer is still on the button)
             if let self, was, !Conversation.shared.active { self.hideAfterStop() }
