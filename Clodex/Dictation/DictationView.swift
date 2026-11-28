@@ -44,7 +44,7 @@ struct DictationView: View {
                 Text(dictation.enabled
                      ? "Conversations and the dictation are recognized on this Mac by the model below."
                      : Conversation.systemRecognizer != nil
-                        ? "Off: macOS's own on-device recognizer, in your system's language, for conversations and the dictation."
+                        ? "Off: macOS's own on-device recognizer, in the language of your keyboard layout (else your system's), for conversations and the dictation."
                         : "Off: macOS has no on-device recognizer for your language — a conversation downloads a model, and the dictation needs this switch on.")
                     .font(.callout).foregroundStyle(.secondary)
                 if dictation.enabled {
@@ -72,6 +72,10 @@ struct DictationView: View {
                         if on && !KeyboardSwitch.allowed("Replacing macOS dictation") { return }
                         dictation.replaceSystem = on
                     }))
+                // owner 28.11.2026: where macOS's own dictation (its keys, language, microphone) is set
+                Link("macOS's dictation settings: System Settings → Keyboard → Dictation",
+                     destination: URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension?Dictation")!)
+                    .font(.caption)
                 let taken = DictationShortcut.taken
                 Text(dictation.replaceSystem && !dictation.engineReady
                      ? "Not working yet: the recognizer above cannot recognize, so your dictation keys stay macOS's."
@@ -259,7 +263,13 @@ struct VoiceSection: View {
 
     var body: some View {
         LitSection("Voice") {
-            Toggle("Use Custom Synthesis", isOn: $settings.customSynthesis)
+            Toggle("Use Custom Synthesis", isOn: Binding(get: { settings.customSynthesis && Speaker.synthesisPossible },
+                                                        set: { settings.customSynthesis = $0 && Speaker.synthesisPossible }))
+                .disabled(!Speaker.synthesisPossible)
+            if !Speaker.synthesisPossible {
+                Text("Not available in this build yet: Piper's voices need pronunciation packs, which have no public download yet. macOS's voice speaks.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             // owner 28.11.2026: one speed for macOS's voice and Piper, here rather than in System Settings
             LabeledContent("Speed") {
                 HStack {
@@ -323,6 +333,7 @@ struct VoiceSection: View {
             }
         }
         .onChange(of: settings.voice) { _, _ in speaker.voiceChanged() }
+        .onAppear { if settings.customSynthesis && !Speaker.synthesisPossible { settings.customSynthesis = false } }
     }
 
     static let systemVoices = AVSpeechSynthesisVoice.speechVoices()

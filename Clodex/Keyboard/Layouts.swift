@@ -29,6 +29,25 @@ enum Layouts {
         return list.compactMap(layout).first
     }
 
+    /// macOS's «Automatically switch to a document's input source» (the journal: the app in front may undo a switch).
+    static var perDocument: Bool {
+        let global = UserDefaults(suiteName: "com.apple.HIToolbox")?.dictionary(forKey: "AppleGlobalTextInputProperties")
+        return (global?["TextInputGlobalPropertyPerContextInput"] as? Int ?? 0) != 0
+    }
+
+    /// The current layout's language ("en", "ru"): read on the main thread, kept for the others (macOS's recognizer
+    /// follows the layout, as macOS's dictation does — owner 28.11.2026).
+    static var language: String? {
+        if Thread.isMainThread, let s = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue(),
+           let ptr = TISGetInputSourceProperty(s, kTISPropertyInputSourceLanguages),
+           let first = (Unmanaged<CFArray>.fromOpaque(ptr).takeUnretainedValue() as? [String])?.first {
+            languageLock.withLock { lastLanguage = String(first.prefix(2)).lowercased() }
+        }
+        return languageLock.withLock { lastLanguage }
+    }
+    private static var lastLanguage: String?
+    private static let languageLock = NSLock()
+
     static var current: Layout? {
         if let s = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue(), let l = layout(s) { return l }
         return TISCopyCurrentKeyboardLayoutInputSource().flatMap { layout($0.takeRetainedValue()) }
