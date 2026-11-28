@@ -40,10 +40,6 @@ struct KeyboardView: View {
                         Button("Allow access…") { keyboard.requestAccess() }
                     }
                 }
-                if keyboard.conflict {
-                    Label("keyboard app (keyboard_app.py) is running, so Clodex's Shift waits: both would retype the same text. Quit or remove it to use Clodex's.",
-                          systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
-                }
                 if keyboard.pairText.isEmpty {
                     Text("Only one keyboard layout is on. Add another in System Settings → Keyboard → Text Input.")
                         .foregroundStyle(.secondary)

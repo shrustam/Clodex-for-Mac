@@ -1,6 +1,6 @@
 """Clodex's app icon from the owner's picture (26.11.2026): the rounded square cut out, the white field around it filled
 with the square's own edge colour, so the 1024×1024 picture is opaque everywhere — macOS 26 rounds the corners itself and
-puts a transparent-cornered icon on a grey plate (keyboard app's lesson). Then every size of AppIcon.appiconset.
+puts a transparent-cornered icon on a grey plate (a lesson of an earlier app). Then every size of AppIcon.appiconset.
 
 Usage: python3 -B tools/make_icon.py SOURCE.webp|png
 """
