@@ -139,6 +139,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         Crashes.keepPreviousSignal()
         Crashes.install()   // a crash writes its cause; the next launch tells the owner (owner 28.11.2026)
+        Keys.prepare()   // before anything reads a sign-in: a password prompt is explained first (owner 28.11.2026)
         Extensions.all.forEach { $0.start() }
         Busy.shared.start()
         PointerColors.giveBack()   // the user's pointer colors, if a crash left Clodex's on
@@ -389,6 +390,7 @@ struct AIView: View {
                     }
                 }
             }
+            SignInsSection()
             AssistantPromptSection()
             McpSections()
         }
@@ -419,6 +421,42 @@ struct AIView: View {
         pastedToken = ""
         if tokenError == nil && claude.signedIn { settings.provider = "claude_subscription" }   // owner 28.11.2026
         apply()
+    }
+}
+
+/// Settings → AI → Sign-ins (owner 28.11.2026): the Keychain or a file, and Ask Again after a cancelled prompt.
+struct SignInsSection: View {
+    @State private var inFile = Keys.inFile
+    @State private var denied = !Keys.denied.isEmpty
+
+    var body: some View {
+        LitSection("Sign-ins") {
+            Toggle("Keep sign-ins in a file", isOn: Binding(get: { inFile }, set: { on in
+                Keys.move(toFile: on)
+                inFile = Keys.inFile
+                denied = !Keys.denied.isEmpty
+                Extensions.settingsChanged()
+                Brain.shared.providerChanged()
+            }))
+            Text("Your Claude and ChatGPT sign-ins and the keys of the MCP servers you added. "
+                 + (inFile ? "Kept in ~/Library/Application Support/Clodex/Secrets, readable by your account only: macOS never asks for the password, but any app running as you could read it."
+                    : "Kept in your Mac's Keychain: after an update macOS may ask once for your Mac's password so the new version can read them."))
+                .font(.caption).foregroundStyle(.secondary)
+            if denied {
+                HStack {
+                    Text("macOS's password prompt was cancelled: the sign-ins are saved, but Clodex cannot use them yet.")
+                        .font(.caption).foregroundStyle(.red)
+                    Spacer()
+                    Button("Ask Again") {
+                        Keys.retry()
+                        denied = !Keys.denied.isEmpty
+                        Extensions.settingsChanged()
+                        Brain.shared.providerChanged()
+                    }
+                }
+            }
+        }
+        .onAppear { inFile = Keys.inFile; denied = !Keys.denied.isEmpty }
     }
 }
 
