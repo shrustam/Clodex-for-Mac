@@ -10,8 +10,11 @@ enum Outbox {
 
     /// Opens the chat in Claude Desktop, at most once a minute each.
     static func open(_ id: String) {
+        // one chat at a time: Claude Desktop's window shows one, a second link right after took the first one's place
+        // (28.11.2026: of two opened together only the second took its message)
         guard id.range(of: #"^local_[A-Za-z0-9-]{1,64}$"#, options: .regularExpression) != nil,
-              Date().timeIntervalSince(opened[id] ?? .distantPast) > 60 else { return }
+              Date().timeIntervalSince(opened[id] ?? .distantPast) > 60,
+              Date().timeIntervalSince(opened.values.max() ?? .distantPast) > 12 else { return }
         opened[id] = Date()
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
