@@ -547,6 +547,20 @@ final class Conversation: ObservableObject {
         guard active else { return }
         partial = ""
         work.async { [self] in speech?.drop(); waiting = [] }
+        // macOS's recognizer takes one request at a time (owner 28.11.2026: the dictation heard nothing during a
+        // conversation): the conversation's goes until the dictation ends
+        if system != nil {
+            phraseEnd?.cancel()
+            systemTask?.cancel(); systemTask = nil
+            systemRequest?.endAudio(); systemRequest = nil
+            systemText = ""
+        }
+    }
+
+    /// The dictation ended: the conversation listens with macOS's recognizer again.
+    func dictationStopped() {
+        guard active, system != nil, systemRequest == nil else { return }
+        newSystemRequest()
     }
 
     private func partialHeard(_ text: String) {

@@ -190,6 +190,7 @@ final class Dictation: ObservableObject {
             work.async { if let speech = self.speech { speech.feed(tail) } else { self.waiting += tail } }
         }
         Cues.shared.stopped()
+        Conversation.shared.dictationStopped()
         armUnload()
         Log.info("dictation", "stop", ["reason": reason, "s": Int(Date().timeIntervalSince(startedAt)), "phrases": phrases])
     }
