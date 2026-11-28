@@ -39,7 +39,13 @@ struct ClodexApp: App {
     // the menu bar icon and the settings window are AppKit's (StatusIcon, MainWindow): SwiftUI's MenuBarExtra cannot
     // tell a click from a right click (owner 28.11.2026), and its Window opens only from a SwiftUI view
     var body: some Scene {
+        // the Dock icon's app menu: «Settings…» (⌘,) opens Clodex's window, not SwiftUI's empty settings scene
         SwiftUI.Settings { EmptyView() }
+            .commands {
+                CommandGroup(replacing: .appSettings) {
+                    Button("Settings…") { Delegate.showMain() }.keyboardShortcut(",")
+                }
+            }
     }
 }
 
