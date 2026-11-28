@@ -471,6 +471,7 @@ final class Conversation: ObservableObject {
 
     private func add(_ m: Message) {
         Transcript.line(m.who == .me ? "user" : m.who == .clodex ? "assistant" : "tool", m.text)
+        DialogFeed.shared.refresh()
         history.append(m)
         if history.count > Self.HISTORY { history.removeFirst(history.count - Self.HISTORY) }
         save()

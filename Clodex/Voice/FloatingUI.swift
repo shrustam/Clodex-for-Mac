@@ -38,7 +38,7 @@ final class FloatingUI {
     private var historyVisible: Bool {
         let talk = Conversation.shared
         // the menu shows it too (owner 27.11.2026: a right click shows the conversation above the button and bubble)
-        return !talk.history.isEmpty && (!menu.isEmpty || (talk.active ? showsHistory : historyOpen))
+        return !DialogFeed.shared.lines.isEmpty && (!menu.isEmpty || (talk.active ? showsHistory : historyOpen))
     }
 
     /// Shows or hides everything by the setting; called on launch and when the setting changes.
@@ -1161,6 +1161,7 @@ final class HistoryPin: ObservableObject {
 
 struct HistoryView: View {
     @EnvironmentObject var talk: Conversation
+    @ObservedObject private var feed = DialogFeed.shared
     /// Set by the panel: its whole height up to 2/3 of the screen.
     let height: CGFloat
     @ObservedObject private var pin = HistoryPin.shared
@@ -1177,8 +1178,8 @@ struct HistoryView: View {
             .defaultScrollAnchor(.bottom)
             .defaultScrollAnchor(.bottom, for: .sizeChanges)
             // a new message brings the end into view
-            .onChange(of: talk.history.last?.id) { _, last in if let last { reader.scrollTo(last, anchor: .bottom) } }
-            .onChange(of: height) { _, _ in if let last = talk.history.last?.id { reader.scrollTo(last, anchor: .bottom) } }
+            .onChange(of: feed.lines.last?.id) { _, last in if let last { reader.scrollTo(last, anchor: .bottom) } }
+            .onChange(of: height) { _, _ in if let last = feed.lines.last?.id { reader.scrollTo(last, anchor: .bottom) } }
         }
         .frame(width: 400, height: height)
         // owner 28.11.2026: scrolling anywhere on the dialog, not only on a message — macOS gives fully transparent
@@ -1192,7 +1193,9 @@ struct HistoryView: View {
 
     private var lines: some View {
         VStack(alignment: .leading, spacing: 6) {
-            ForEach(talk.history.suffix(30)) { m in
+            // the earlier lines come when the top is scrolled to (owner 28.11.2026: the whole history, not the last 30)
+            if feed.more { ProgressView().controlSize(.small).frame(maxWidth: .infinity).onAppear { feed.loadEarlier() } }
+            ForEach(feed.lines) { m in
                 HStack {
                     if m.who == .me { Spacer(minLength: 40) }
                     Text(m.text)
@@ -1370,5 +1373,46 @@ struct BubbleTopEdge: View {
                 }
                 .onEnded { _ in start = nil })
             .help("Drag to change the height")
+    }
+}
+
+/// The dialog's lines from the database (owner 28.11.2026: the whole history, scrolled back): the last PAGE at first,
+/// an earlier PAGE each time the top is reached; new lines are added as they are written.
+final class DialogFeed: ObservableObject {
+    static let shared = DialogFeed()
+    static let PAGE = 200
+    struct Line: Identifiable, Equatable { let id: Int64; let who: Message.Who; let text: String }
+    @Published private(set) var lines: [Line] = []
+    /// Whether earlier lines are in the database.
+    @Published private(set) var more = false
+
+    private init() { reload() }
+
+    private static func rows(_ sql: String, _ args: [Any?]) -> [Line] {
+        Database.shared.query(sql, args).compactMap { row in
+            guard let id = row["id"] as? Int64, let text = row["text"] as? String else { return nil }
+            let kind = row["kind"] as? String
+            return Line(id: id, who: kind == "user" ? .me : kind == "assistant" ? .clodex : .tool, text: text)
+        }
+    }
+
+    /// The last page again (after a start or a deletion).
+    func reload() {
+        let page = Self.rows("SELECT id, kind, text FROM dialog ORDER BY id DESC LIMIT ?", [Int64(Self.PAGE)])
+        lines = page.reversed()
+        more = page.count == Self.PAGE
+    }
+
+    /// The lines written since the newest shown.
+    func refresh() {
+        let new = Self.rows("SELECT id, kind, text FROM dialog WHERE id > ? ORDER BY id", [lines.last?.id ?? 0])
+        if !new.isEmpty { lines += new }
+    }
+
+    func loadEarlier() {
+        guard more, let first = lines.first?.id else { return }
+        let page = Self.rows("SELECT id, kind, text FROM dialog WHERE id < ? ORDER BY id DESC LIMIT ?", [first, Int64(Self.PAGE)])
+        more = page.count == Self.PAGE
+        if !page.isEmpty { lines.insert(contentsOf: page.reversed(), at: 0) }
     }
 }
