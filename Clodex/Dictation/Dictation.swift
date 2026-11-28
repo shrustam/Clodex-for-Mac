@@ -15,7 +15,7 @@ final class Dictation: ObservableObject {
     static let shared = Dictation()
     static let KEY: Int64 = 176            // 🎤 (F5) of the Apple silicon keyboards
     static let QUIET_STOP_S = 30.0, UNLOAD_S = 600.0, TAIL_S = 0.7
-    static let QUIET_STOP_CHOICES = [10, 20, 30, 60, 120, 300, 0]   // 0: never (owner 28.11.2026: Infinite)
+    static let QUIET_STOP_CHOICES = [10, 30, 60, 300, 600, 0]   // 0: never (owner 28.11.2026: Infinite; 10 min in, 20 s and 2 min out)
 
     @Published var enabled: Bool {
         didSet { UserDefaults.standard.set(enabled, forKey: "dictation_enabled"); Log.info("dictation", enabled ? "on" : "off"); apply() }
@@ -60,7 +60,10 @@ final class Dictation: ObservableObject {
     private init() {
         enabled = UserDefaults.standard.bool(forKey: "dictation_enabled")
         replaceSystem = UserDefaults.standard.bool(forKey: "dictation_replace_system")
-        quietStopS = UserDefaults.standard.object(forKey: "dictation_quiet_stop_s") as? Int ?? Int(Self.QUIET_STOP_S)
+        let saved = UserDefaults.standard.object(forKey: "dictation_quiet_stop_s") as? Int ?? Int(Self.QUIET_STOP_S)
+        // a choice since taken out becomes the next longer one
+        quietStopS = Self.QUIET_STOP_CHOICES.contains(saved) ? saved
+            : Self.QUIET_STOP_CHOICES.first { $0 > saved } ?? 0
         colorPointer = UserDefaults.standard.object(forKey: "dictation_color_pointer") as? Bool ?? true
         // Accessibility given or taken (System Settings posts it): the key's tap again, no polling
         DistributedNotificationCenter.default().addObserver(forName: .init("com.apple.accessibility.api"), object: nil,
