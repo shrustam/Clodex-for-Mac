@@ -57,9 +57,14 @@ enum Questions {
               let session = q["session"] as? String, let message = q["message"] as? String else { return nil }
         guard let s = Executors.find(session) else { return "the session is not among this Mac's sessions now" }
         // a closed chat is opened (owner 28.11.2026) and the answer goes a few seconds later
-        if s.kind == .claude && !s.open { Outbox.open(s.id); return "its chat was closed: Clodex opens it and sends the answer in a few seconds" }
+        if s.kind == .claude && !s.open {
+            if let why = Outbox.cannotOpen(s.id) { return why }
+            Outbox.open(s.id)
+            return "its chat was closed: Clodex opens it and sends the answer in a few seconds"
+        }
         do { _ = try Executors.send(message, to: s, strongOnly: false) } catch { return "\(error)" }
         Database.shared.run("UPDATE questions SET state = 'answered' WHERE id = ?", [id])
+        Outbox.reached(s.id)
         Log.info("questions", "answered", ["id": id, "chars": message.count])
         return nil
     }

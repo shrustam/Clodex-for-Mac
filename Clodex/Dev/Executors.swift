@@ -5,7 +5,7 @@ import Foundation
 /// An AI agent session on this Mac that can take Clodex's fixes (owner 27.11.2026): a Claude Desktop chat or a Codex
 /// thread. Clodex suggests the one that installed it (its transcript names the repository), then ones working in a
 /// Clodex folder or named after it, then the newest. Only a strong model may change Clodex's code: Opus or stronger
-/// (owner: «чтобы не портить код на слабых моделях» — Claude's Opus, Fable, Mythos; Codex's Sol and Astra).
+/// (owner: «not to spoil the code on weak models» — Claude's Opus, Fable, Mythos; Codex's Sol and Astra).
 struct AgentSession: Identifiable, Hashable {
     enum Kind: String { case claude, codex }
     let kind: Kind
@@ -380,6 +380,11 @@ enum ClaudeDesktop {
             throw Executors.Failure(description: "Open that chat in Claude Desktop: Clodex can write only into an open chat.")
         }
         let queued = row["status"] as? String != "idle" || !(row["waitingFor"] as? String ?? "").isEmpty
+        // some open chats have no message channel at all (28.11.2026: a daily check's chat, a scheduled task's chat):
+        // opening them again does not help
+        guard row["messagingSocketPath"] as? String != nil else {
+            throw Executors.Failure(description: "That chat takes no messages from other programs: Claude Desktop gives it no message channel (a scheduled task's chat is like that). Type it into the chat yourself.")
+        }
         guard row["peerProtocol"] as? Int == 1, let path = row["messagingSocketPath"] as? String, path.hasPrefix("/") else {
             throw Executors.Failure(description: "This Claude Desktop's chat channel is not supported.")
         }
