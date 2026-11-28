@@ -52,6 +52,8 @@ final class Settings: ObservableObject {
     @Published var template: String { didSet { defaults.set(template, forKey: "template") } }
     /// The floating button on the desktop (Voice/FloatingUI.swift); its × turns this off.
     @Published var floatingButton: Bool { didSet { defaults.set(floatingButton, forKey: "floating_button") } }
+    /// The icon in the menu bar (owner 28.11.2026: the Dock icon does its job; off by default, Settings → Other).
+    @Published var menuBarIcon: Bool { didSet { defaults.set(menuBarIcon, forKey: "menu_bar_icon"); StatusIcon.shared.apply() } }
     /// The corrector fixes every request before it is sent (Settings → Corrector).
     @Published var autoCorrect: Bool { didSet { defaults.set(autoCorrect, forKey: "auto_correct") } }
     /// The metronome while Clodex thinks (Settings → Speech; owner 27.11.2026: a setting, not a button in the bubble).
@@ -88,11 +90,13 @@ final class Settings: ObservableObject {
         provider = defaults.string(forKey: "provider") ?? "claude_subscription"
         template = defaults.string(forKey: "template") ?? "standard"
         floatingButton = defaults.object(forKey: "floating_button") as? Bool ?? true
+        menuBarIcon = defaults.bool(forKey: "menu_bar_icon")
         stopWords = defaults.string(forKey: StopWords.KEY) ?? StopWords.DEFAULT
         autoCorrect = defaults.object(forKey: "auto_correct") as? Bool ?? true   // owner 27.11.2026: on by default
         defaults.removeObject(forKey: "corrector_model")   // owner 28.11.2026: the corrector's model is always automatic
         metronome = defaults.object(forKey: "metronome") as? Bool ?? true
-        customSynthesis = defaults.object(forKey: "custom_synthesis") as? Bool ?? true
+        // owner 28.11.2026: macOS always has a working voice, so nothing is downloaded until the user turns this on
+        customSynthesis = defaults.bool(forKey: "custom_synthesis")
         voice = defaults.string(forKey: "voice") ?? Defaults.voice
         systemVoice = defaults.string(forKey: "system_voice") ?? ""
         executorEnabled = defaults.object(forKey: "executor_enabled") as? Bool ?? true
