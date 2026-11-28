@@ -291,6 +291,17 @@ final class Dictation: ObservableObject {
         return first.lowercased() + text.dropFirst()
     }
 
+    /// The recognizer ends every phrase with a full stop; a dictated piece goes on without it (owner 28.11.2026).
+    /// Kept: «?», «!», an ellipsis and an abbreviation with a dot inside its last word (e.g., U.S.).
+    static func dropLastDot(_ text: String) -> String {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        guard trimmed.hasSuffix("."), !trimmed.hasSuffix("..") else { return text }
+        let body = trimmed.dropLast()
+        let lastWord = body.split(separator: " ").last ?? ""
+        if lastWord.contains(".") { return text }
+        return String(body)
+    }
+
     /// A phrase recognized (the main thread): pasted, a space before all but the first of a recording.
     private func phrase(_ phrase: Phrase) {
         guard enabled else { return }
@@ -298,7 +309,7 @@ final class Dictation: ObservableObject {
     }
 
     private func pasted(_ said: String, audio: Double, end: Double) {
-        let text = (phrases > 0 ? " " : "") + Self.lowerFirst(said)
+        let text = (phrases > 0 ? " " : "") + Self.lowerFirst(Self.dropLastDot(said))
         phrases += 1
         if recording { armQuietStop() }
         let result = paste.insert(text)
