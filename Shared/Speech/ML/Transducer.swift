@@ -81,6 +81,22 @@ final class Transducer {
     let fbank: Fbank
     private let stateDim: Int
 
+    /// One model in memory for all its users (Clodex for the Mac: a conversation and the dictation at once loaded it
+    /// twice, owner 28.11.2026): the same folder gives the same instance while anyone holds it.
+    private final class Weak { weak var value: Transducer?; init(_ v: Transducer) { value = v } }
+    private static var loaded: [String: Weak] = [:]
+    private static let loadedLock = NSLock()
+    static func shared(dir: URL, names: [String]) throws -> Transducer {
+        try loadedLock.withLock {
+            let key = dir.standardizedFileURL.path + "|" + names.joined(separator: ",")
+            if let t = loaded[key]?.value { return t }
+            let t = try Transducer(dir: dir, names: names)
+            loaded[key] = Weak(t)
+            return t
+        }
+    }
+    private let running = NSLock()   // its users take turns
+
     init(dir: URL, names: [String]) throws {
         func file(_ i: Int) -> URL { dir.appendingPathComponent(names[i]) }
         // on the CPU, as the phone app's and the reference: GigaAM v3's int8 encoder on Core ML failed every run (26.11.2026)
@@ -113,6 +129,8 @@ final class Transducer {
 
     /// The text of 16 kHz samples.
     func transcribe(_ samples: [Float]) throws -> String {
+        running.lock()
+        defer { running.unlock() }
         let feats = fbank.features(samples)
         guard !feats.isEmpty else { return "" }
         let bins = fbank.bins, frames = feats.count

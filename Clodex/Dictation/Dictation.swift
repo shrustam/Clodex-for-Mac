@@ -281,6 +281,16 @@ final class Dictation: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + Double(seconds), execute: item)
     }
 
+    /// A dictated piece goes on the text: its first letter small (owner 28.11.2026: every piece began with a capital),
+    /// unless its first word is all capitals or mixed (MCP, iPhone) or the English «I».
+    static func lowerFirst(_ text: String) -> String {
+        guard let first = text.first, first.isUppercase else { return text }
+        let word = text.prefix { $0.isLetter || $0 == "'" || $0 == "’" }
+        if word == "I" || word.hasPrefix("I'") || word.hasPrefix("I’") { return text }
+        if word.dropFirst().contains(where: { $0.isUppercase }) { return text }
+        return first.lowercased() + text.dropFirst()
+    }
+
     /// A phrase recognized (the main thread): pasted, a space before all but the first of a recording.
     private func phrase(_ phrase: Phrase) {
         guard enabled else { return }
@@ -288,7 +298,7 @@ final class Dictation: ObservableObject {
     }
 
     private func pasted(_ said: String, audio: Double, end: Double) {
-        let text = (phrases > 0 ? " " : "") + said
+        let text = (phrases > 0 ? " " : "") + Self.lowerFirst(said)
         phrases += 1
         if recording { armQuietStop() }
         let result = paste.insert(text)

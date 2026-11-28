@@ -443,13 +443,21 @@ enum Corrector {
     static let DEFAULT = """
         Fix the speech recognizer's mistakes, spelling and punctuation in the owner's phrase. Keep its meaning, words \
         and order; change only what was misheard or misspelt. Reply with the fixed phrase only.
+        Keep every line break and paragraph exactly where it is: never join lines or paragraphs into one.
         Names the owner uses: Claude, Codex, Clodex. Write them so even when the recognizer heard similar words.
         """
+    /// Earlier defaults: a prompt never edited is brought up to the current one (owner 28.11.2026: the line breaks).
+    private static let OLD_DEFAULTS = ["""
+        Fix the speech recognizer's mistakes, spelling and punctuation in the owner's phrase. Keep its meaning, words \
+        and order; change only what was misheard or misspelt. Reply with the fixed phrase only.
+        Names the owner uses: Claude, Codex, Clodex. Write them so even when the recognizer heard similar words.
+        """]
 
     static var url: URL { Paths.root.appendingPathComponent("corrector.md") }
 
     static var prompt: String {
-        if let text = try? String(contentsOf: url, encoding: .utf8), !text.isEmpty { return text }
+        if let text = try? String(contentsOf: url, encoding: .utf8), !text.isEmpty,
+           !OLD_DEFAULTS.contains(text.trimmingCharacters(in: .whitespacesAndNewlines)) { return text }
         try? DEFAULT.write(to: url, atomically: true, encoding: .utf8)
         return DEFAULT
     }
