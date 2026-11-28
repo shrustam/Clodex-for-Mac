@@ -55,6 +55,8 @@ enum Questions {
         guard let q = Database.shared.query("SELECT session, title, message FROM questions WHERE id = ? AND state = 'sending'", [id]).first,
               let session = q["session"] as? String, let message = q["message"] as? String else { return nil }
         guard let s = Executors.find(session) else { return "the session is not among this Mac's sessions now" }
+        // a closed chat is opened (owner 28.11.2026) and the answer goes a few seconds later
+        if s.kind == .claude && !s.open { Outbox.open(s.id); return "its chat was closed: Clodex opens it and sends the answer in a few seconds" }
         do { _ = try Executors.send(message, to: s, strongOnly: false) } catch { return "\(error)" }
         Database.shared.run("UPDATE questions SET state = 'answered' WHERE id = ?", [id])
         Log.info("questions", "answered", ["id": id, "chars": message.count])
@@ -125,7 +127,7 @@ enum Questions {
             // owner 28.11.2026: an answer to a closed chat was lost; now it waits and goes when the chat can take it
             if let failure = deliver(id) {
                 Log.info("questions", "answer waits", ["id": id, "why": failure])
-                return "Kept: it cannot go to «\(title)» now (\(failure)); Clodex sends it by itself as soon as it can, trying every 2 minutes. Say so in a few words. \(open().count) open questions left."
+                return "Not sent yet to «\(title)» (\(failure)); Clodex sends it by itself as soon as it can. Say so in a few words. \(open().count) open questions left."
             }
             return "Sent to «\(title)». \(open().count) open questions left."
         default:
