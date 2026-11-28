@@ -118,7 +118,9 @@ final class Notices {
     func quickYes(_ request: String) -> String? {
         guard asking, let ready = prepared, Date().timeIntervalSince(ready.at) < 120 else { return nil }
         let words = request.lowercased().components(separatedBy: CharacterSet.letters.inverted).filter { !$0.isEmpty }
-        guard !words.isEmpty, words.count <= 4, words.allSatisfy({ Self.YES.contains($0) }) else { return nil }
+        // one misheard word among two yes words still counts (owner 28.11.2026: «ну расскажи пьем» went to the model)
+        let yes = words.filter { Self.YES.contains($0) }.count
+        guard !words.isEmpty, words.count <= 4, yes == words.count || (yes >= 2 && words.count - yes == 1) else { return nil }
         guard waiting().map(\.id) == askedIds else { return nil }   // another came meanwhile: the model tells them all
         let now = Int64(Date().timeIntervalSince1970 * 1000)
         for id in askedIds { Database.shared.run("UPDATE notices SET told_at = ? WHERE id = ?", [now, id]) }
@@ -139,7 +141,11 @@ final class Notices {
         Database.shared.run("UPDATE notices SET told_at = ? WHERE told_at IS NULL AND id <= ?",
                             [Int64(Date().timeIntervalSince1970 * 1000), list.last!.id])
         Log.info("notices", "told", ["count": list.count])
-        return "Tell the owner these now, briefly, in order:\n" + Self.lines(list)
+        // owner 28.11.2026: the model took the telling it had made ready for already said and answered «the notices are told»
+        let ready = prepared.map { "\nThe telling you made ready (use it if it still fits):\n\($0.text)" } ?? ""
+        prepared = nil
+        return "Nothing of them has been said to the owner yet: your answer itself must tell them now, briefly, in order " +
+            "(never only that they are told):\n" + Self.lines(list) + ready
     }
 
     private static func lines(_ list: [Notice]) -> String {
