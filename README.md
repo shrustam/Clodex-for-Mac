@@ -81,8 +81,10 @@ run locally (ad hoc), not notarized: downloaded with `gh` or `curl` it opens dir
 
 ### First run (the user does these: they need sign-ins and permissions)
 
-1. **Sign in to ChatGPT:** Clodex window → AI → Provider → ChatGPT subscription → Sign in… (a browser window).
-   Clodex's replies and the corrector use this subscription; the ✓ shows which subscription answers.
+1. **Sign in to your AI subscription:** Clodex window → AI → Provider → Sign in… on its row (a browser window).
+   Clodex's replies and the corrector use it; the ✓ shows which subscription answers. Today the ChatGPT subscription
+   answers; Claude's row is there for Claude as Clodex's model, not wired yet. Without a sign-in Clodex opens this
+   tab by itself at the first request.
 2. **The first conversation:** click the round button. Clodex greets you in your system's language and says what it
    can do; then it asks for the microphone (nothing is asked before that) and listens with macOS's own speech recognizer; where
    macOS has none for your language it downloads a speech model
@@ -90,9 +92,10 @@ run locally (ad hoc), not notarized: downloaded with `gh` or `curl` it opens dir
    it) — the bubble shows the progress — and starts listening. Other models: Speech tab → «Use Custom Recognizer»
    → More models.
 3. **Permissions:** the microphone is asked at the first conversation, Speech Recognition when macOS's recognizer is
-   first used. For the dictation keys and the double Shift, allow Clodex in System Settings → Privacy & Security →
-   Accessibility (Settings → General → Permissions and the Keyboard tab show the state; their buttons ask macOS and
-   open the pane). Nothing is asked at launch; Start at login is off until you switch it on (Settings → General).
+   first used. The dictation keys and the Shift and Fn gestures are off after install: they need Accessibility.
+   Turning one on without it shows what to allow and opens System Settings → Privacy & Security → Accessibility,
+   where you turn Clodex on; then turn the switch on again. Nothing is asked at launch; Start at login is off until
+   you switch it on (Settings → General).
 4. **Try it:** click the round button, say something, then the stop word («over» in English, «приём» in Russian). The bubble shows the subtitles; Clodex answers.
 5. **Your agents:** Settings → Executors has «Your tasks» — the Claude or Codex session Clodex gives your tasks to — and «Clodex fixes», which suggests an AI agent session for fixes
    of Clodex itself — first the one that installed it. When something of Clodex does not work, Clodex offers to hand

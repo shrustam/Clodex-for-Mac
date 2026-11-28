@@ -10,6 +10,7 @@ struct DictationView: View {
     @ObservedObject private var dictation = Dictation.shared
     @ObservedObject private var settings = Settings.shared
     @ObservedObject private var talk = Conversation.shared
+    @ObservedObject private var keyboard = KeyboardSwitch.shared
     @State private var tick = 0
     @State private var link = ""
     @State private var askDelete: SpeechModel?
@@ -56,7 +57,12 @@ struct DictationView: View {
             }
             Section("Dictation") {
                 // owner 28.11.2026: replacing macOS's dictation is a setting of its own; it uses the recognizer above
-                Toggle("Replace macOS dictation", isOn: $dictation.replaceSystem)
+                Toggle("Replace macOS dictation", isOn: Binding(
+                    get: { dictation.replaceSystem && keyboard.trusted },
+                    set: { on in
+                        if on && !KeyboardSwitch.allowed("Replacing macOS dictation") { return }
+                        dictation.replaceSystem = on
+                    }))
                 let taken = DictationShortcut.taken
                 Text(dictation.replaceSystem
                      ? "Your dictation keys start Clodex's dictation with the recognizer above: each phrase is pasted where the cursor is; the same key again stops it, or silence (below). Clodex takes from macOS:\n" + taken.map { "• " + $0 }.joined(separator: "\n")

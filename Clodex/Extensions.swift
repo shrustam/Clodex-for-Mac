@@ -1,3 +1,4 @@
+import ApplicationServices
 import AppKit
 import SwiftUI
 
@@ -69,15 +70,16 @@ final class Settings: ObservableObject {
     @Published var stopWords: String { didSet { defaults.set(stopWords, forKey: StopWords.KEY) } }
     /// The user allowed Clodex's SessionStart hook in Claude's and Codex's settings (Executors tab); off by default.
     @Published var executorsHook: Bool { didSet { defaults.set(executorsHook, forKey: "executors_hook"); HookInstaller.sync() } }
-    /// A double Shift retypes the selection or the last word in the other layout (Keyboard tab); on by default.
+    /// A double Shift retypes the selection or the last word in the other layout (Keyboard tab); off by default: it needs
+    /// macOS's Accessibility access (owner 28.11.2026).
     @Published var doubleShift: Bool { didSet { defaults.set(doubleShift, forKey: "double_shift"); KeyboardSwitch.shared.apply() } }
-    /// A triple Shift has the corrector fix the selection or the line before the cursor; on by default (owner 27.11.2026).
+    /// A double left Shift has the corrector fix the selection or the line before the cursor; off by default (owner 28.11.2026).
     @Published var tripleShift: Bool { didSet { defaults.set(tripleShift, forKey: "triple_shift"); KeyboardSwitch.shared.apply() } }
     /// A Fn tap switches to the other keyboard layout (Keyboard tab; owner 27.11.2026).
     @Published var fnSwitch: Bool {
         didSet {
             defaults.set(fnSwitch, forKey: "fn_switch")
-            if fnSwitch != oldValue { KeyboardSwitch.systemFn(off: fnSwitch) }
+            if fnSwitch != oldValue { KeyboardSwitch.systemFn(off: fnSwitch && AXIsProcessTrusted()) }
             KeyboardSwitch.shared.apply()
         }
     }
@@ -96,8 +98,8 @@ final class Settings: ObservableObject {
         executorEnabled = defaults.object(forKey: "executor_enabled") as? Bool ?? true
         executorId = defaults.string(forKey: "executor_id") ?? ""
         executorsHook = defaults.bool(forKey: "executors_hook")
-        doubleShift = defaults.object(forKey: "double_shift") as? Bool ?? true
-        tripleShift = defaults.object(forKey: "triple_shift") as? Bool ?? true
+        doubleShift = defaults.bool(forKey: "double_shift")
+        tripleShift = defaults.bool(forKey: "triple_shift")
         fnSwitch = defaults.bool(forKey: "fn_switch")
     }
 }

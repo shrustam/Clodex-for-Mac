@@ -27,6 +27,15 @@ enum SelfSettings {
         }
     }
 
+    /// A switch that needs macOS's Accessibility access, turned on by voice without it: the user sees what to allow
+    /// (KeyboardSwitch.allowed) and the switch stays off.
+    static func access(_ on: Bool, _ feature: String) throws -> Bool {
+        if on && !KeyboardSwitch.allowed(feature) {
+            throw Failure(description: "needs macOS's Accessibility access: a note with the steps is shown to the user; the switch stays off")
+        }
+        return on
+    }
+
     @MainActor static var items: [Item] {
         let s = Settings.shared, d = Dictation.shared
         return [
@@ -50,9 +59,9 @@ enum SelfSettings {
             Item(id: "floating_button", label: "The floating button shown", confirm: false,
                  get: { s.floatingButton }, set: { s.floatingButton = try bool($0); return s.floatingButton }),
             Item(id: "right_shift_retype", label: "Right Shift twice retypes in the other layout", confirm: false,
-                 get: { s.doubleShift }, set: { s.doubleShift = try bool($0); return s.doubleShift }),
+                 get: { s.doubleShift }, set: { s.doubleShift = try access(bool($0), "Switching the layout with Shift"); return s.doubleShift }),
             Item(id: "left_shift_fix", label: "Left Shift twice has the corrector fix the text", confirm: false,
-                 get: { s.tripleShift }, set: { s.tripleShift = try bool($0); return s.tripleShift }),
+                 get: { s.tripleShift }, set: { s.tripleShift = try access(bool($0), "Fixing mistakes with Shift"); return s.tripleShift }),
             Item(id: "use_custom_recognizer", label: "The recognizer for conversations and the dictation: true — a speech model on this Mac, false — macOS's own", confirm: false,
                  get: { d.enabled }, set: { d.enabled = try bool($0); return d.enabled }),
             Item(id: "speech_model", label: "Speech model id: " + SpeechStore.downloaded().map(\.id).joined(separator: ", "), confirm: false,
@@ -74,9 +83,9 @@ enum SelfSettings {
                      d.quietStopS = n; return n
                  }),
             Item(id: "replace_macos_dictation", label: "Replace macOS dictation: Clodex takes the 🎤 key and macOS's dictation shortcut", confirm: true,
-                 get: { d.replaceSystem }, set: { d.replaceSystem = try bool($0); return d.replaceSystem }),
+                 get: { d.replaceSystem }, set: { d.replaceSystem = try access(bool($0), "Replacing macOS dictation"); return d.replaceSystem }),
             Item(id: "fn_switch", label: "A Fn tap switches the layout (macOS's own Fn use goes to Do Nothing)", confirm: true,
-                 get: { s.fnSwitch }, set: { s.fnSwitch = try bool($0); return s.fnSwitch }),
+                 get: { s.fnSwitch }, set: { s.fnSwitch = try access(bool($0), "Switching the layout with Fn"); return s.fnSwitch }),
             Item(id: "executors_hook", label: "The executors' hook in Claude's and Codex's settings", confirm: true,
                  get: { s.executorsHook }, set: { s.executorsHook = try bool($0); return s.executorsHook }),
             Item(id: "mcp_servers", label: "MCP servers, the whole list: [{id, url, off: [tool names]}] (a new one without id; keys are entered in Settings)",

@@ -8,18 +8,15 @@ struct KeyboardView: View {
     var body: some View {
         Form {
             Section("Shift") {
-                Toggle("Switch the layout with the right Shift twice", isOn: $settings.doubleShift)
-                    .onChange(of: settings.doubleShift) { _, on in if on && !keyboard.trusted { keyboard.requestAccess() } }
+                Toggle("Switch the layout with the right Shift twice", isOn: gated($settings.doubleShift, "Switching the layout with Shift"))
                 Text("Typed in the wrong layout? Tap the right Shift twice: the selected text, or the last word before the cursor, is retyped in your other keyboard layout (the one you used before this one), and the Mac switches to it. Tap twice again to undo.")
                     .font(.caption).foregroundStyle(.secondary)
-                Toggle("Fix mistakes with the left Shift twice", isOn: $settings.tripleShift)
-                    .onChange(of: settings.tripleShift) { _, on in if on && !keyboard.trusted { keyboard.requestAccess() } }
+                Toggle("Fix mistakes with the left Shift twice", isOn: gated($settings.tripleShift, "Fixing mistakes with Shift"))
                 Text("Tap the left Shift twice: the corrector (its prompt on the Corrector tab) fixes the selected text, or the line before the cursor. Best right after dictating: it fixes the words the recognizer misheard. The text goes to your AI subscription (Settings → AI), so don't use it on passwords and secrets. Clodex's turning icon by the pointer shows while it works.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section("Fn") {
-                Toggle("Switch the layout with a Fn tap", isOn: $settings.fnSwitch)
-                    .onChange(of: settings.fnSwitch) { _, on in if on && !keyboard.trusted { keyboard.requestAccess() } }
+                Toggle("Switch the layout with a Fn tap", isOn: gated($settings.fnSwitch, "Switching the layout with Fn"))
                 Text("Fast layout switching: tap Fn (🌐) alone and the Mac is in your other keyboard layout at once. macOS's own setting («Press 🌐 key to» → Change Input Source) is slower: it waits to see whether Fn is held for a shortcut. With this on, Clodex sets macOS's own to Do Nothing, so the two don't both switch, and puts it back when you turn this off.")
                     .font(.caption).foregroundStyle(.secondary)
                 Link("macOS's own Fn setting: System Settings → Keyboard → «Press 🌐 key to»",
@@ -35,7 +32,7 @@ struct KeyboardView: View {
                     Label("Accessibility access: allowed", systemImage: "checkmark.circle").foregroundStyle(.secondary)
                 } else {
                     HStack {
-                        Text("To hear Shift and retype text in other apps, Clodex needs macOS's Accessibility access. macOS asks once; then turn Clodex on in System Settings → Privacy & Security → Accessibility.")
+                        Text("To hear Shift and Fn and retype text in other apps, Clodex needs macOS's Accessibility access: turn Clodex on in System Settings → Privacy & Security → Accessibility. The switches above stay off until then. After an update of Clodex macOS may need it once more.")
                         Spacer()
                         Button("Allow access…") { keyboard.requestAccess() }
                     }
@@ -51,5 +48,15 @@ struct KeyboardView: View {
         .formStyle(.grouped)
         .textSelection(.enabled)
         .onAppear { KeyboardSwitch.shared.apply() }
+    }
+
+    /// A switch shown on only while it is on and Clodex has Accessibility access; turned on without it, it stays off
+    /// and says what to allow (KeyboardSwitch.allowed).
+    private func gated(_ value: Binding<Bool>, _ feature: String) -> Binding<Bool> {
+        Binding(get: { value.wrappedValue && keyboard.trusted },
+                set: { on in
+                    if on && !KeyboardSwitch.allowed(feature) { return }
+                    value.wrappedValue = on
+                })
     }
 }
