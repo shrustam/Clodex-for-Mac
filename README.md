@@ -10,7 +10,7 @@ What works today:
 - live subtitles of what you say, recognized on the Mac by macOS or by a local speech model (GigaAM, Parakeet and
   others); a stop word at the end of a phrase (one for your system language: «over», «приём», «cambio»… — or press Send) sends it to Clodex;
 - talking over Clodex: macOS's echo cancellation lets you interrupt him; his own voice is never taken for yours;
-- Clodex's replies through your ChatGPT subscription, said by whole sentences; the conversation's context survives a
+- Clodex's replies through your Claude or ChatGPT subscription, said by whole sentences; the conversation's context survives a
   restart and is compacted into a summary when it grows long;
 - the bubble: an editable draft (⌘V pastes a picture, which goes with the request), Correct — a small model fixes
   recognition mistakes, by hand or before every request;
@@ -26,7 +26,7 @@ What works today:
 - executors: which AI agent session leads the work in which folders; every new Claude and Codex session can be told;
 - the voice reads numbers, dates, money and abbreviations («MCP», «USB») as people say them.
 
-Not yet: Claude as Clodex's own model (only the ChatGPT subscription for now), the Chats and Tasks windows. Clodex's
+Not yet: the Chats and Tasks windows. Clodex's
 own Piper voice needs the pronunciation packs, not yet published: until then it speaks with macOS's own voice.
 
 ## Install
@@ -82,9 +82,10 @@ run locally (ad hoc), not notarized: downloaded with `gh` or `curl` it opens dir
 ### First run (the user does these: they need sign-ins and permissions)
 
 1. **Sign in to your AI subscription:** Clodex window → AI → Provider → Sign in… on its row (a browser window).
-   Clodex's replies and the corrector use it; the ✓ shows which subscription answers. Today the ChatGPT subscription
-   answers; Claude's row is there for Claude as Clodex's model, not wired yet. Without a sign-in Clodex opens this
-   tab by itself at the first request.
+   Clodex's replies and the corrector use it; the ✓ shows which subscription answers, and with both signed in «Use»
+   picks the other. Claude answers through the Claude Code CLI that the Claude app installs (`claude -p` with the
+   token of `claude setup-token`, Claude Haiku, no tools of its own), the way Anthropic allows a plan to be used by
+   another app. Without a sign-in Clodex opens this tab by itself at the first request.
 2. **The first conversation:** click the round button. Clodex greets you in your system's language and says what it
    can do; then it asks for the microphone (nothing is asked before that) and listens with macOS's own speech recognizer; where
    macOS has none for your language it downloads a speech model
