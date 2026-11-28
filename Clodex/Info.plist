@@ -23,7 +23,7 @@
 	<key>ClodexSource</key>
 	<string>$(SRCROOT)</string>
 	<key>LSUIElement</key>
-	<true/>
+	<false/>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Clodex hears you while you talk to it or dictate (🎤) and turns your speech into text on this Mac.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
