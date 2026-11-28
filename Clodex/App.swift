@@ -480,6 +480,13 @@ struct GeneralView: View {
                 Text("To remove Clodex, move it from Applications to the Trash: it leaves the login items, signs out of Claude and ChatGPT and quits. Settings and downloaded models in ~/Library/Application Support/Clodex stay.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            // owner 28.11.2026: moved from the Speech tab — they belong to talking with Clodex
+            LitSection("Conversation") {
+                TextField("Stop words", text: $settings.stopWords, prompt: Text(StopWords.DEFAULT))
+                Text("Said at the end of a phrase, a stop word sends what you said to Clodex. Variants separated by «;»; the first one shows in the bubble.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Toggle("Metronome while Clodex thinks", isOn: $settings.metronome)
+            }
             PermissionsSection()
             ForEach(Array(Extensions.all.enumerated()), id: \.offset) { _, e in
                 if let section = e.generalSection { section }
