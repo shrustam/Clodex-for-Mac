@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import AVFoundation
+import Carbon
 import Speech
 import SwiftUI
 
@@ -58,6 +59,7 @@ final class Dictation: ObservableObject {
     private var unload: DispatchWorkItem?
     private let paste = Paste()
     private var system: SystemSpeech?   // macOS's recognizer while it dictates
+    private var recordingEngine = ""    // the recognizer the dictation started with
 
     private init() {
         enabled = UserDefaults.standard.bool(forKey: "dictation_enabled")
@@ -73,6 +75,13 @@ final class Dictation: ObservableObject {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self?.apply() }
         }
         NotificationCenter.default.addObserver(forName: SpeechStore.changed, object: nil, queue: .main) { [weak self] _ in self?.apply() }
+        // another layout: macOS's recognizer follows its language, so a dictation or conversation hearing with it restarts
+        DistributedNotificationCenter.default().addObserver(
+            forName: NSNotification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String), object: nil, queue: .main
+        ) { [weak self] _ in
+            _ = Layouts.language   // read anew on the main thread
+            if self?.recording == true { self?.apply() } else { Conversation.shared.recheckRecognizer() }
+        }
     }
 
     /// The chosen engine's model when it is a downloaded one.
@@ -93,7 +102,7 @@ final class Dictation: ObservableObject {
         let on = replaceSystem && engineReady   // the keys only while it replaces macOS's dictation
         // macOS's own dictation shortcut (owner 28.11.2026: Control twice): Clodex's while it replaces macOS's
         if on { DictationShortcut.take() } else { DictationShortcut.giveBack() }
-        tap.twice = on ? DictationShortcut.modifier.map { CGEventFlags(rawValue: UInt64($0.rawValue)) } : nil
+        tap.twice = on ? DictationShortcut.caught.map { CGEventFlags(rawValue: UInt64($0.rawValue)) } : nil
         if on {
             if !tap.running {
                 if tap.start(key: Self.KEY, onPress: { [weak self] in DispatchQueue.main.async { self?.toggle() } }) {
@@ -101,6 +110,13 @@ final class Dictation: ObservableObject {
                 } else if keyCaught || problem == nil {
                     Log.warn("dictation", "key tap not made: no Accessibility", ["trusted": AXIsProcessTrusted()])
                 }
+            }
+            // owner 28.11.2026: a setting that changes the recognizer while dictating restarts it with the new one (a
+            // model chosen, macOS | Custom, the layout's language for macOS's recognizer)
+            if recording && engineName != recordingEngine {
+                Log.info("dictation", "recognizer changed: restarted", ["from": recordingEngine, "to": engineName])
+                stop("recognizer changed", quiet: true)
+                DispatchQueue.main.async { self.start() }
             }
             if let model, !loadedId.isEmpty && loadedId != model.id && !recording { unloadModel("another model chosen") }
             if usesSystem && !recording { unloadModel("macOS recognizes") }
@@ -110,6 +126,7 @@ final class Dictation: ObservableObject {
             unloadModel(replaceSystem ? "no engine" : "macOS dictation kept")
         }
         keyCaught = tap.running
+        DispatchQueue.main.async { Conversation.shared.recheckRecognizer() }
         problem = on && !tap.running ? "Allow Clodex in Accessibility: until then 🎤 starts macOS dictation." : nil
     }
 
@@ -173,6 +190,7 @@ final class Dictation: ObservableObject {
             return
         }
         recording = true
+        recordingEngine = engineName
         if colorPointer { PointerColors.dictating() }   // owner 28.11.2026: the pointer itself, no badge by it
         Conversation.shared.dictationStarted()
         phrases = 0
