@@ -36,7 +36,7 @@ enum Log {
 }
 
 /// The iPhone's database for the Mac: its settings are the app's defaults (speech_model — empty is the built-in engine,
-/// macOS dictation — the same keys as the iPhone's and the phone app's); its tables (model_usage, the same schema as the assistant's,
+/// macOS dictation — the same keys as the iPhone's and the phone app's); its tables (model_usage, phrases and dialog — the same schema as the assistant's,
 /// the phone app's and the reference: owner 24.11.2026) live in ~/Library/Application Support/Clodex/database.db.
 final class Database {
     static let shared = Database()
@@ -58,17 +58,49 @@ final class Database {
                 output_tokens INTEGER NOT NULL DEFAULT 0, web_search_calls INTEGER NOT NULL DEFAULT 0, cost_usd REAL,
                 estimated INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '');
             CREATE INDEX IF NOT EXISTS model_usage_at ON model_usage(at);
+            CREATE TABLE IF NOT EXISTS phrases (
+                id INTEGER PRIMARY KEY, at INTEGER NOT NULL, end_at INTEGER NOT NULL, text TEXT NOT NULL, kind TEXT NOT NULL,
+                words TEXT NOT NULL DEFAULT '[]');
+            CREATE INDEX IF NOT EXISTS phrases_at ON phrases(at);
+            CREATE TABLE IF NOT EXISTS dialog (
+                id INTEGER PRIMARY KEY, at INTEGER NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', text TEXT NOT NULL,
+                phrase_at TEXT NOT NULL DEFAULT '[]');
+            CREATE INDEX IF NOT EXISTS dialog_at ON dialog(at);
+            CREATE TABLE IF NOT EXISTS confirmations (
+                tool TEXT PRIMARY KEY, ids TEXT NOT NULL, asked_at INTEGER NOT NULL);
             """, nil, nil, nil)
     }
 
-    /// A statement with its arguments (nil, Int, Int64, Double, String); the last inserted row's id.
-    @discardableResult func run(_ sql: String, _ args: [Any?] = []) -> Int64 {
+    /// The rows of a query, column name to value (Int64, Double, String, Data or NSNull).
+    func query(_ sql: String, _ args: [Any?] = []) -> [[String: Any]] {
         lock.lock(); defer { lock.unlock() }
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else {
-            Log.error("database", "bad statement", ["error": String(cString: sqlite3_errmsg(db))]); return 0
+            Log.error("database", "bad statement", ["error": String(cString: sqlite3_errmsg(db))]); return []
         }
         defer { sqlite3_finalize(statement) }
+        bind(statement, args)
+        var rows: [[String: Any]] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            var row: [String: Any] = [:]
+            for i in 0..<sqlite3_column_count(statement) {
+                let name = String(cString: sqlite3_column_name(statement, i))
+                switch sqlite3_column_type(statement, i) {
+                case SQLITE_INTEGER: row[name] = sqlite3_column_int64(statement, i)
+                case SQLITE_FLOAT: row[name] = sqlite3_column_double(statement, i)
+                case SQLITE_TEXT: row[name] = String(cString: sqlite3_column_text(statement, i))
+                case SQLITE_BLOB:
+                    let count = Int(sqlite3_column_bytes(statement, i))
+                    row[name] = count > 0 ? Data(bytes: sqlite3_column_blob(statement, i), count: count) : Data()
+                default: row[name] = NSNull()
+                }
+            }
+            rows.append(row)
+        }
+        return rows
+    }
+
+    private func bind(_ statement: OpaquePointer?, _ args: [Any?]) {
         let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
         for (i, arg) in args.enumerated() {
             let n = Int32(i + 1)
@@ -80,6 +112,17 @@ final class Database {
             default: sqlite3_bind_null(statement, n)
             }
         }
+    }
+
+    /// A statement with its arguments (nil, Int, Int64, Double, String); the last inserted row's id.
+    @discardableResult func run(_ sql: String, _ args: [Any?] = []) -> Int64 {
+        lock.lock(); defer { lock.unlock() }
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else {
+            Log.error("database", "bad statement", ["error": String(cString: sqlite3_errmsg(db))]); return 0
+        }
+        defer { sqlite3_finalize(statement) }
+        bind(statement, args)
         if sqlite3_step(statement) != SQLITE_DONE { Log.warn("database", "step failed", ["error": String(cString: sqlite3_errmsg(db))]) }
         return sqlite3_last_insert_rowid(db)
     }

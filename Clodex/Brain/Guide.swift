@@ -1,0 +1,42 @@
+import Foundation
+
+/// The tool guide (the assistant's and the phone app's guide): what Clodex is and can do, read by the model when the owner asks about
+/// Clodex itself, so the instructions stay short. Change it together with what Clodex can do.
+enum Guide {
+    static let TEXT = """
+        Clodex for Mac is a voice secretary for the owner's Claude and Codex sessions: it hears the owner, shows what \
+        it heard as subtitles, passes tasks to the agents and answers briefly by voice.
+
+        The floating button over all windows: click — start or stop talking, right click — the menu (Settings) with the \
+        conversation above it, whose «Keep shown» link keeps it shown; drag — move it; the × at its top right, shown on a \
+        resting pointer, hides it (Settings → General brings it back). The bubble next to it holds the draft: editable, \
+        new speech goes in at the cursor; a stop word at the end of a phrase (the system language's by default, «over» \
+        in English; Settings → Speech) or Send sends it; Correct fixes it with the corrector, a second Correct undoes \
+        that; Cancel stops a request while Clodex thinks; a picture pasted into it (⌘V) goes with the request; × clears \
+        it. The bubble hides after a few seconds without anything new, not while the cursor is in it or the pointer over \
+        it. Talking over Clodex (two words, or the stop word) stops his speech.
+
+        Settings, tab by tab:
+        - General: the floating button, start at login, permissions (microphone, speech recognition, Accessibility — \
+        asked only when needed), updates (Clodex updates itself from GitHub releases).
+        - AI: the subscriptions with their sign-in and a ✓ on the one answering (ChatGPT; Claude is not wired yet), the \
+        Assistant Prompt (the owner's standing instructions; Clodex rewrites it on request), the MCP servers.
+        - Speech: stop words, the metronome while Clodex thinks, Use Custom Recognizer (off — macOS's own recognition, \
+        on — a speech model downloaded to this Mac, one for the conversation and the dictation), the Dictation section — \
+        Replace macOS dictation (🎤 and macOS's dictation shortcut), Stop after silence (10 s … 10 min or Infinite, \
+        30 s by default), the pointer colored while dictating; Use Custom Synthesis (a Piper voice; off — macOS's voice).
+        Dictated text goes in at the cursor of any app, each piece starting with a small letter and without a final dot.
+        - Corrector: correct every request before sending, the corrector's prompt (its model is always the provider's \
+        light one); it keeps line breaks.
+        - Keyboard: the right Shift twice retypes the selected text, or the last word before the cursor, in the other \
+        keyboard layout and switches to it (needs Accessibility access, asked on this tab); the left Shift twice has the \
+        corrector fix the selection or the line before the cursor — handy right after dictating — with a spinning \
+        Clodex icon by the cursor; a Fn tap (off by default) switches the layout.
+        - Executors: «Your tasks» (the session that takes the owner's tasks), «Clodex fixes» (the one that fixes Clodex), \
+        the project executors, and «Tell Claude and Codex sessions about them».
+
+        Tools: tasks to the owner's agent sessions and Codex, fixes of Clodex itself, the clipboard, a search of past \
+        conversations (everything said is kept on this Mac; a period of it is deleted on request, after a yes), its own settings by voice, messages from other sessions, \
+        and the tools of the owner's MCP servers (web search, pages and more).
+        """
+}

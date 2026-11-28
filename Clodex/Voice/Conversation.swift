@@ -247,7 +247,9 @@ final class Conversation: ObservableObject {
             DispatchQueue.main.async {
                 guard let self, self.systemRequest === request else { return }
                 if let result {
+                    if self.systemText.isEmpty { self.systemStart = Date().timeIntervalSince1970 }
                     self.systemText = result.bestTranscription.formattedString
+                    self.systemLast = Date().timeIntervalSince1970
                     self.partialHeard(self.systemText)
                     self.armPhraseEnd()
                     if result.isFinal { self.endSystemPhrase() }
@@ -257,6 +259,9 @@ final class Conversation: ObservableObject {
             }
         }
     }
+
+    /// when the macOS recognizer's current phrase began and last grew (unix s): the phrase's times in `phrases`
+    private var systemStart = 0.0, systemLast = 0.0
 
     private func armPhraseEnd() {
         phraseEnd?.cancel()
@@ -268,8 +273,9 @@ final class Conversation: ObservableObject {
     private func endSystemPhrase() {
         phraseEnd?.cancel()
         let text = systemText.trimmingCharacters(in: .whitespaces)
+        let start = systemStart, end = systemLast
         newSystemRequest()
-        if !text.isEmpty { phrase(text) }
+        if !text.isEmpty { phrase(text, start: start, end: end) }
     }
 
     private func deniedSpeech() {
@@ -460,6 +466,7 @@ final class Conversation: ObservableObject {
     }
 
     private func add(_ m: Message) {
+        Transcript.line(m.who == .me ? "user" : m.who == .clodex ? "assistant" : "tool", m.text)
         history.append(m)
         if history.count > Self.HISTORY { history.removeFirst(history.count - Self.HISTORY) }
         save()
@@ -510,7 +517,7 @@ final class Conversation: ObservableObject {
             let started = Date()
             do {
                 let s = try OnnxSpeech(model)
-                s.onPhrase = { [weak self] phrase in self?.phrase(phrase.text) }
+                s.onPhrase = { [weak self] phrase in self?.phrase(phrase.text, start: phrase.start, end: phrase.end) }
                 s.partialEvery = 0.3
                 s.onPartial = { [weak self] text in self?.partialHeard(text) }
                 speech = s
@@ -649,13 +656,14 @@ final class Conversation: ObservableObject {
         return Double(row[y.count]) <= Double(max(x.count, y.count)) / 3
     }
 
-    private func phrase(_ text: String) {
+    private func phrase(_ text: String, start: Double, end: Double) {
         guard active, !Dictation.shared.recording else { return }
         // while he speaks (or just spoke), what does not talk over him is his own echo too («Витать», 28.11.2026)
         let duringHim = Speaker.shared.speaking || Date().timeIntervalSince(spokeAt) < 1.5
         if echo(text) || (Speaker.shared.speaking && !settled && text.count <= 3) || (duringHim && !overHim(text)) {
             partial = ""
             Log.info("conversation", "echo dropped", ["chars": text.count])
+            Transcript.phrase(text, kind: "echo", start: start, end: end)
             return
         }
         // a whole phrase said over Clodex stops him too (28.11.2026: «Да, передай» said again and again ended before
@@ -671,6 +679,7 @@ final class Conversation: ObservableObject {
         // middle of a phrase started a turn); send() takes it off the end
         let stop = StopWords.ends(text)
         Log.info("conversation", "phrase", ["chars": text.count, "stop_word": stop])
+        Transcript.phrase(text, kind: stop ? "request" : "talk", start: start, end: end)
         insert(text)
         if stop { send() }
     }
