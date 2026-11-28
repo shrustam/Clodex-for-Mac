@@ -69,15 +69,31 @@ final class ClaudeSignIn: ObservableObject {
         do { try p.run(); process = p } catch { finish("Could not start Claude sign-in: \(error)", finished) }
     }
 
-    /// The token the CLI prints, also when its frame wraps it over lines (spaces, line breaks and frame characters out).
-    static func token(in text: String) -> String? {
-        let compact = text.unicodeScalars.filter { !CharacterSet.whitespacesAndNewlines.contains($0) && !"│┃|╭╮╰╯─━".unicodeScalars.contains($0) }
-        return first(#"sk-ant-oat[0-9]{2}-[0-9A-Za-z_\-]{40,}"#, in: String(String.UnicodeScalarView(compact)))
+    /// The token the CLI prints. The pseudo-terminal is 80 columns, so the token comes wrapped over lines: the lines
+    /// after it made only of token characters (frame and padding out) join it. It counts only once a blank line or a
+    /// line of other text ends it: the CLI's next line «Store this token securely…» must not join it (squeezing all
+    /// spaces out glued its words to the token, and the API answered 401), and a token still arriving is not taken cut.
+    /// `whole`: the text is complete (a pasted token), so its end ends the token too.
+    static func token(in text: String, whole: Bool = false) -> String? {
+        let edge = CharacterSet(charactersIn: "│┃|╭╮╰╯─━").union(.whitespaces)
+        var lines = text.replacingOccurrences(of: "\r", with: "").components(separatedBy: "\n")
+        if whole { lines.append("") } else { lines.removeLast() }      // the last one may be a line still arriving
+        for (i, line) in lines.enumerated() {
+            guard let start = line.range(of: "sk-ant-oat") else { continue }
+            var token = String(line[start.lowerBound...]).trimmingCharacters(in: edge)
+            var ended = false
+            for next in lines[(i + 1)...].map({ $0.trimmingCharacters(in: edge) }) {
+                if next.isEmpty || next.range(of: #"^[0-9A-Za-z_\-]+$"#, options: .regularExpression) == nil { ended = true; break }
+                token += next
+            }
+            if ended, token.range(of: #"^sk-ant-oat[0-9]{2}-[0-9A-Za-z_\-]{40,}$"#, options: .regularExpression) != nil { return token }
+        }
+        return nil
     }
 
     /// A token the owner copied from the CLI's output himself (when it was not recognised).
     func save(token: String) -> String? {
-        guard let t = Self.token(in: token) else { return "This does not look like a Claude token (sk-ant-oat…)." }
+        guard let t = Self.token(in: token.trimmingCharacters(in: .whitespacesAndNewlines), whole: true) else { return "This does not look like a Claude token (sk-ant-oat…)." }
         Keys.set("claude_token", t)
         if running { cancel() }
         failure = nil
