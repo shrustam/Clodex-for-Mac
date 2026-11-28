@@ -62,7 +62,7 @@ Dragging Clodex to the Trash signs it out and removes its login item and its hoo
 ## Local messages
 
 `Clodex --message` and `Clodex --send-to` let other programs and agent sessions on your Mac talk to Clodex, and
-`Clodex --show-settings` brings its settings window forward. Any
+`Clodex --show-settings` and `--show-welcome` bring its windows forward. Any
 program running as you can use them, as it could talk to those sessions directly. A message is shown and may be
 answered, but it cannot by itself start a task, change a setting or delete anything (see above).
 

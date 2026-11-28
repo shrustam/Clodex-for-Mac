@@ -146,6 +146,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
         Executors.suggestOnce()   // «Clodex fixes»: the session that installed Clodex, on a new install
         StatusIcon.shared.apply()
         DistributedNotificationCenter.default().addObserver(forName: Self.SHOW, object: nil, queue: .main) { note in
+            if note.userInfo?["welcome"] != nil { Welcome.show(); return }
             if let section = note.userInfo?["section"] as? String, let tab = note.userInfo?["tab"] as? String {
                 Highlight.shared.show(section, tab: tab)
             } else { Self.showMain() }
