@@ -40,7 +40,7 @@ final class FloatingUI {
     private var historyVisible: Bool {
         let talk = Conversation.shared
         // the menu shows it too (owner 27.11.2026: a right click shows the conversation above the button and bubble)
-        return !DialogFeed.shared.lines.isEmpty && (!menu.isEmpty || (talk.active ? showsHistory : historyOpen))
+        return !DialogFeed.shared.lines.isEmpty && (!menu.isEmpty || historyPeek || (talk.active ? showsHistory : historyOpen))
     }
 
     /// Shows or hides everything by the setting; called on launch and when the setting changes.
@@ -125,10 +125,11 @@ final class FloatingUI {
             self.dragging = false
             self.layout()
             self.hoverChanged()   // the hide timer starts again only now
+            self.historyHoverChanged()
         }
         view.onDrag = { [weak self] in
             // owner 27.11.2026: the bubble moves with the button and no hide timer runs while it is dragged
-            if let self, !self.dragging { self.dragging = true; self.unpeek?.cancel() }
+            if let self, !self.dragging { self.dragging = true; self.unpeek?.cancel(); self.historyUnpeek?.cancel() }
             self?.placeMenu()
             self?.layout()
             // a menu being moved stays open: its five seconds start again
@@ -320,6 +321,7 @@ final class FloatingUI {
     private var hoverDialog = false
     func dialogHover(_ inside: Bool) {
         hoverDialog = inside
+        historyHoverChanged()
         guard !menu.isEmpty else { return }
         if inside { menuClose?.cancel() } else { armMenuClose() }
     }
@@ -454,6 +456,7 @@ final class FloatingUI {
     private func hideAfterStop() {
         quiet = true; quietLeft = false
         peek = false
+        historyPeek = false; historyUnpeek?.cancel()
         unpeek?.cancel()
         stack?.makeFirstResponder(nil)
         layout()
@@ -463,9 +466,28 @@ final class FloatingUI {
         if quiet { if !inside { quietLeft = true } else if quietLeft { quiet = false } }
         hoverButton = inside
         hoverChanged()
+        historyHoverChanged()
         layout()
     }
-    func bubbleHover(_ inside: Bool) { hoverBubble = inside; hoverChanged(); layout() }
+    func bubbleHover(_ inside: Bool) { hoverBubble = inside; hoverChanged(); historyHoverChanged(); layout() }
+
+    /// The dialog shown while the pointer is on the button (owner 29.11.2026), and BUBBLE_HIDE_S more after it
+    /// leaves the button, the bubble and the dialog; on the dialog it stays, to be read and scrolled.
+    private var historyPeek = false
+    private var historyUnpeek: DispatchWorkItem?
+    private func historyHoverChanged() {
+        historyUnpeek?.cancel()
+        if dragging { return }
+        if hoverButton && !quiet { if !historyPeek { historyPeek = true; layout() }; return }
+        guard historyPeek, !hoverBubble, !hoverDialog else { return }
+        let item = DispatchWorkItem { [weak self] in
+            guard let self, self.historyPeek, !self.hoverButton, !self.hoverBubble, !self.hoverDialog else { return }
+            self.historyPeek = false
+            self.layout()
+        }
+        historyUnpeek = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.BUBBLE_HIDE_S, execute: item)
+    }
 
     /// A menu button pressed (owner 27.11.2026): the bubble takes the menu's place at once and stays a few seconds,
     /// longer while the pointer is on it or on the button.
