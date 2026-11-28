@@ -538,8 +538,6 @@ enum PointerColors {
         }
         color(cid)
         Log.info("dictation", "pointer colored", ["cursors": originals.count])
-        // owner 28.11.2026: colored by the log, yet the shown pointer stayed the system's; drawn again a moment later
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { if watch != nil { redraw(cid) } }
         // owner 28.11.2026: colored the whole dictation — a display change or macOS itself may put the system's back
         watch?.invalidate()
         watch = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
