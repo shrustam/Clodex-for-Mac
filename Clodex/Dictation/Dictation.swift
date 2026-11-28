@@ -323,7 +323,7 @@ final class Dictation: ObservableObject {
 }
 
 /// The text in by the clipboard and ⌘V (keyCode 9: the same key in the Russian layout), not typed letter by letter
-/// (the owner's KeyboardSwitcher watches typed letters). What the clipboard held comes back after RESTORE_S unless
+/// (a keyboard switcher would watch typed letters). What the clipboard held comes back after RESTORE_S unless
 /// someone changed it meanwhile; phrases close together keep the first one's saved content. Our text is marked
 /// org.nspasteboard.TransientType: clipboard managers skip it.
 final class Paste {

@@ -3,19 +3,16 @@ import AppKit
 import ApplicationServices
 import Carbon
 
-/// KeyboardSwitcher inside Clodex (owner 27.11.2026): a double Shift retypes the selected text, or the last word before
+/// The layout switch (owner 27.11.2026): a double Shift retypes the selected text, or the last word before
 /// the cursor, in the other keyboard layout and switches the Mac to it; a triple Shift (a setting) has the corrector fix
 /// the selection or the line before the cursor. On by default, yet nothing is asked at launch: macOS's Accessibility
 /// access (to hear Shift and edit the text) is requested only when the user turns the switch on or presses Allow on the
 /// Keyboard tab. The text is edited through Accessibility and read back (some apps accept a write and ignore it), else
-/// through the clipboard with ⌘C/⌘V, the clipboard put back afterwards. Waits while the old keyboard_switcher.py runs,
-/// which would retype the same text a second time. No text goes into the journal, only lengths.
+/// through the clipboard with ⌘C/⌘V, the clipboard put back afterwards. No text goes into the journal, only lengths.
 final class KeyboardSwitch: ObservableObject {
     static let shared = KeyboardSwitch()
 
     @Published private(set) var trusted = AXIsProcessTrusted()
-    /// keyboard_switcher.py is running.
-    @Published private(set) var conflict = false
     @Published private(set) var pairText = ""
     @Published private(set) var busyText = ""
 
@@ -77,16 +74,7 @@ final class KeyboardSwitch: ObservableObject {
         trusted = AXIsProcessTrusted()
         readPair()
         guard on else { return }
-        queue.async {
-            let running = Self.pythonSwitcherRunning()
-            DispatchQueue.main.async {
-                if running != self.conflict {
-                    self.conflict = running
-                    Log.info("keyboard", running ? "keyboard_switcher.py runs: waiting" : "keyboard_switcher.py gone")
-                }
-                if self.trusted && !self.conflict { self.startTap() } else { self.stopTap() }
-            }
-        }
+        if trusted { startTap() } else { stopTap() }
     }
 
     /// On the main thread (Text Input Sources).
@@ -94,22 +82,6 @@ final class KeyboardSwitch: ObservableObject {
         let p = Layouts.pair()
         pairText = p.map { "\($0.0.name) ⇄ \($0.1.name)" } ?? ""
         state.async { self.pair = p }
-    }
-
-    static func pythonSwitcherRunning() -> Bool {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/bin/ps")
-        p.arguments = ["-axo", "command="]
-        let out = Pipe()
-        p.standardOutput = out
-        p.standardError = FileHandle.nullDevice
-        guard (try? p.run()) != nil else { return false }
-        let data = out.fileHandleForReading.readDataToEndOfFile()
-        p.waitUntilExit()
-        return String(decoding: data, as: UTF8.self).split(separator: "\n").contains {
-            // the Python interpreter running it: not a grep or an agent's command that names it
-            $0.contains("keyboard_switcher.py") && $0.contains("ython") && !$0.contains("grep") && !$0.contains("--selftest")
-        }
     }
 
     // ---------------------------------------------------------------- listening

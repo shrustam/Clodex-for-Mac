@@ -1,6 +1,6 @@
 import Foundation
 
-/// Double and triple Shift from raw key events, by KeyboardSwitcher's rules of a "clean" tap (so capitals, Shift+click
+/// Double and triple Shift from raw key events, by the rules of a "clean" tap (so capitals, Shift+click
 /// and Shift+hotkeys never fire it): held no longer than TAP_MAX; nothing else held when Shift goes down; no other key
 /// pressed or released and no mouse click or scroll while it is down. Taps count when each starts within GAP of the
 /// previous one's release. The double fires at the second tap at once (owner 27.11.2026: as fast as possible); with the
