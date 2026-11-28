@@ -7,8 +7,19 @@ final class CodexJobs {
     static let CANDIDATES = ["/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
                              "/Applications/Codex.app/Contents/Resources/codex", "/opt/homebrew/bin/codex", "/usr/local/bin/codex",
                              "~/.local/bin/codex"]
-    private var next = 1
+    /// Job numbers go on across restarts: a new job never takes an earlier one's log.
+    private var next = max(1, UserDefaults.standard.integer(forKey: "codex_next_job")) {
+        didSet { UserDefaults.standard.set(next, forKey: "codex_next_job") }
+    }
     private var running: [Int: Process] = [:]
+    /// The jobs running, job → pid, kept across restarts (29.11.2026: a rebuild's restart killed a job three minutes
+    /// before its end): Codex goes on when Clodex quits, and the next launch watches it to its end.
+    static let KEPT = "codex_jobs"
+    private static var kept: [String: Int] {
+        get { UserDefaults.standard.dictionary(forKey: KEPT) as? [String: Int] ?? [:] }
+        set { UserDefaults.standard.set(newValue, forKey: KEPT) }
+    }
+    private var watch: Timer?
 
     static var binary: String? {
         CANDIDATES.map { ($0 as NSString).expandingTildeInPath }.first { FileManager.default.isExecutableFile(atPath: $0) }
@@ -45,6 +56,7 @@ final class CodexJobs {
         if let handle = try? FileHandle(forWritingTo: log) { p.standardOutput = handle; p.standardError = handle }
         let started = Date()
         p.terminationHandler = { [weak self] proc in
+            DispatchQueue.main.async { Self.kept[String(job)] = nil }
             let text = (try? String(contentsOf: last, encoding: .utf8)) ?? ""
             let ok = proc.terminationStatus == 0
             Log.info("codex", "job ended", ["job": job, "status": proc.terminationStatus, "min": Int(Date().timeIntervalSince(started) / 60),
@@ -59,6 +71,7 @@ final class CodexJobs {
             input.fileHandleForWriting.write(Data(task.utf8))
             try? input.fileHandleForWriting.close()
             running[job] = p
+            Self.kept[String(job)] = Int(p.processIdentifier)
             Log.info("codex", "job started", ["job": job, "folder": path, "task_chars": task.count, "log": log.path])
         } catch {
             Log.warn("codex", "job did not start", ["job": job, "error": "\(error)"])
@@ -74,7 +87,30 @@ final class CodexJobs {
         return String(text[r].dropFirst(12))
     }
 
-    func stopAll() { running.values.forEach { $0.terminate() } }
+    /// At quit the jobs run on (they are told at the next launch); nothing is stopped.
+    func stopAll() { if !running.isEmpty { Log.info("codex", "jobs left running at quit", ["count": running.count]) } }
+
+    /// At launch: the jobs a previous run left — watched until they end, then done(job, ok, last message) as usual.
+    func adopt(done: @escaping (Int, Bool, String) -> Void) {
+        let numbers = (try? FileManager.default.contentsOfDirectory(atPath: Self.dir.path)) ?? []
+        let highest = numbers.compactMap { name -> Int? in
+            guard name.hasPrefix("job-"), name.hasSuffix(".log") else { return nil }
+            return Int(name.dropFirst(4).dropLast(4))
+        }.max() ?? 0
+        if next <= highest { next = highest + 1 }
+        guard !Self.kept.isEmpty else { return }
+        Log.info("codex", "jobs from before the restart", ["count": Self.kept.count])
+        watch = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] timer in
+            for (key, pid) in Self.kept {
+                guard let job = Int(key), !(kill(pid_t(pid), 0) == 0 || errno == EPERM) else { continue }
+                Self.kept[key] = nil
+                let text = (try? String(contentsOf: Self.dir.appendingPathComponent("job-\(job).last.md"), encoding: .utf8)) ?? ""
+                Log.info("codex", "job ended (adopted)", ["job": job, "last_chars": text.count])
+                done(job, !text.isEmpty, text.isEmpty ? "(no last message; see \(Self.dir.appendingPathComponent("job-\(job).log").path))" : String(text.suffix(4000)))
+            }
+            if Self.kept.isEmpty { timer.invalidate(); self?.watch = nil }
+        }
+    }
 }
 
 /// Messages to Clodex from other sessions and tools on this Mac (owner 27.11.2026: other sessions must be able to send
