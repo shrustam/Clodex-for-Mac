@@ -162,10 +162,10 @@ final class Notices {
         guard Date().timeIntervalSince(talk.spokeAt) > Self.GAP_S, Date().timeIntervalSince(talk.requestAt) > Self.GAP_S,
               Date().timeIntervalSince(talk.heardAt) > Self.GAP_S else { return }
         // nor while the owner is saying a request (a draft not sent yet; owner 28.11.2026: it came between two parts),
-        // nor while a sound says he began one, nor while Clodex's own question waits for his answer (up to 45 s)
+        // nor while a sound says he began one, nor while Clodex's own question waits for his answer (up to 10 s)
         guard !(talk.active && !talk.pending.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty), !talk.ownerSpeaking else { return }
         if talk.active, talk.reply.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("?"),
-           talk.requestAt < talk.spokeAt, Date().timeIntervalSince(talk.spokeAt) < 45 { return }
+           talk.requestAt < talk.spokeAt, Date().timeIntervalSince(talk.spokeAt) < 10 { return }   // 45 s kept an awaited reply back (28.11.2026)
         let list = waiting()
         guard !list.isEmpty else { return }
         asking = true
