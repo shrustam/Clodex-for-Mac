@@ -86,7 +86,7 @@ run locally (ad hoc), not notarized: downloaded with `gh` or `curl` it opens dir
    can do; then it asks for the microphone (nothing is asked before that) and listens with macOS's own speech recognizer; where
    macOS has none for your language it downloads a speech model
    for the system's language (Parakeet TDT 0.6B v3 for 25 European languages unless the catalog has one made for
-   it) — the bubble shows the progress — and starts listening. Other models: Speech tab → Recognizer → «Model on this Mac»
+   it) — the bubble shows the progress — and starts listening. Other models: Speech tab → «Use Custom Recognizer»
    → More models.
 3. **Permissions:** the microphone is asked at the first conversation. For the 🎤 dictation key and the double
    Shift, allow Clodex in System Settings → Privacy & Security → Accessibility (Settings → General → Permissions and the Keyboard tab show the
