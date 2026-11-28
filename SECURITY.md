@@ -64,6 +64,9 @@ Dragging Clodex to the Trash signs it out and removes its login item and its hoo
   What it reads goes to your AI subscription, like the conversation, and counts as text from outside: tasks to agents
   in that turn wait for your yes.
 - **Changing its settings and deleting history** happen only in a turn your own request began.
+- **Closed Claude chats.** A task or an answer for a chat that is not open waits on this Mac; Clodex opens that chat
+  with Claude Desktop's own link (`claude://code/continue?session=…`) to deliver it — at most twice per chat in 6 hours,
+  never while Claude Desktop runs no chat (not running or signed out) — and tells you once when it cannot.
 - **Claude Desktop's channel.** To hand a task to an open Claude chat Clodex uses Claude Desktop's local channel: it
   reads that chat's socket address and key from `~/.claude/sessions` (your own files) and refuses chats in Bypass
   permissions mode.
