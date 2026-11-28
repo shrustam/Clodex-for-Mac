@@ -193,7 +193,7 @@ final class Brain {
         do {
             let queued = try Executors.send(text, to: session, strongOnly: false)
             Conversation.shared.note("→ \(e.title) · task" + (queued ? " · queued" : ""))
-            return queued ? "\(e.title) is busy: the task waits in its queue. Say so." : "Sent to \(e.title)."
+            return queued ? Self.queuedText(e.title, session) : "Sent to \(e.title)."
         } catch {
             return "Not sent: \(error)"
         }
@@ -459,6 +459,16 @@ final class Brain {
         ask(["role": "developer", "content": "\(Self.CLICK_HEAD) the notices one after another until they stop you: tell the next one now (notices tell)."])
     }
 
+    /// A task queued in a chat: busy, or held by its own question form, which only the owner's click there clears
+    /// (29.11.2026: «the executor is busy» was said of a chat waiting for the owner's answer in its form).
+    static func queuedText(_ title: String, _ s: AgentSession) -> String {
+        guard s.kind == .claude, ClaudeDesktop.heldByForm(s.id) else {
+            return "\(title) is busy: the task waits in its queue and it takes it after its current work. Say so."
+        }
+        Outbox.open(s.id)
+        return "\(title) waits for the owner's answer in its own question form in Claude Desktop (opened now): the task goes after that. Say so in a sentence."
+    }
+
     /// A failure said in a sentence (29.11.2026: a timeout was read out with its whole error domain and user info);
     /// the details stay in the log.
     static func plain(_ error: Error) -> String {
@@ -541,7 +551,7 @@ final class Brain {
         do {
             let queued = try Executors.send(Executors.fixTask(problem: problem, details: details, session: session), to: session)
             Conversation.shared.note("→ \(session.title) · fix" + (queued ? " · queued" : ""))
-            return queued ? "\(session.title) is busy: the task waits in its queue and it takes it after its current work. Say so." : "Sent to \(session.title)."
+            return queued ? Self.queuedText(session.title, session) : "Sent to \(session.title)."
         } catch {
             if !session.open && session.kind == .claude { Highlight.shared.show("fixes") }
             return "Not sent: \(error)"
