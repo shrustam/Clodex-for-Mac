@@ -18,16 +18,28 @@ enum Welcome {
         if window == nil {
             let host = NSHostingController(rootView: WelcomeView(close: { Welcome.window?.close() })
                 .environmentObject(Settings.shared).environmentObject(ClaudeSignIn.shared))
-            let w = NSWindow(contentViewController: host)
+            // a panel, as the settings window (owner 28.11.2026): seen over another app's full-screen Space too
+            let w = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 560, height: 460),
+                            styleMask: [.titled, .closable, .nonactivatingPanel], backing: .buffered, defer: false)
+            w.contentViewController = host
             w.title = "Welcome to Clodex"
-            w.styleMask = [.titled, .closable]
+            w.hidesOnDeactivate = false
+            w.isFloatingPanel = false
+            w.becomesKeyOnlyIfNeeded = false
             w.isReleasedWhenClosed = false
             w.setContentSize(host.view.fittingSize)   // its size first: centered by it, not by an empty window's
             w.center()
             window = w
         }
-        NSApp.activate()
-        window?.makeKeyAndOrderFront(nil)
+        guard let window else { return }
+        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        window.level = .floating
+        window.makeKeyAndOrderFront(nil)
+        window.orderFrontRegardless()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+            window.level = .normal
+            window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]   // now it stays on this Space
+        }
         Log.info("welcome", "shown")
     }
 }

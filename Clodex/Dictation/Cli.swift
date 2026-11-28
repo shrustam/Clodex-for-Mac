@@ -235,6 +235,10 @@ enum Cli {
             say("given back")
             exit(0)
         }
+        if args.contains("--show-welcome") {   // the running Clodex shows its welcome window
+            DistributedNotificationCenter.default().postNotificationName(Delegate.SHOW, object: nil, userInfo: ["welcome": "1"], deliverImmediately: true)
+            exit(0)
+        }
         if args.contains("--show-settings") {   // the running Clodex shows its settings window
             // --show-settings <tab> <section>: that tab, the section lit (e.g. AI provider)
             var info: [String: String]?
