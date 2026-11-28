@@ -277,6 +277,8 @@ struct AIView: View {
                             ChatGptSignIn.shared.start(from: NSApp.keyWindow) { reason in
                                 chatgptError = reason
                                 chatgptAccount = ChatGptSignIn.shared.account
+                                // owner 28.11.2026: the subscription just signed in to answers
+                                if chatgptAccount != nil { settings.provider = "chatgpt_subscription" }
                                 apply()
                             }
                         }
@@ -314,7 +316,12 @@ struct AIView: View {
                     if claude.signedIn && !claude.running {
                         Button("Sign out") { claude.signOut(); apply() }
                     } else if !claude.running {
-                        Button("Sign in…") { claude.start { _ in apply() } }
+                        Button("Sign in…") {
+                            claude.start { _ in
+                                if claude.signedIn { settings.provider = "claude_subscription" }   // owner 28.11.2026
+                                apply()
+                            }
+                        }
                     }
                 }
                 .highlighted("provider")
@@ -356,6 +363,7 @@ struct AIView: View {
         guard !pastedToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         tokenError = claude.save(token: pastedToken)
         pastedToken = ""
+        if tokenError == nil && claude.signedIn { settings.provider = "claude_subscription" }   // owner 28.11.2026
         apply()
     }
 }
