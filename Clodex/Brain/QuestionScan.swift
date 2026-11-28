@@ -19,7 +19,8 @@ final class QuestionScan {
     static let PROMPT = """
         Below are an AI agent's last messages to its user, after the user's last message. List the questions and \
         decisions the agent waits for from the user: only what the user must answer or decide for the work to go on, \
-        not rhetorical questions, not optional offers. Each question self-contained: what is asked and what the user \
+        not rhetorical questions, not optional offers, and only those still open at the end: a question a later \
+        message settles (done, decided, no longer needed) is left out. Each question self-contained: what is asked and what the user \
         needs to decide it, in the agent's language, at most 300 characters. priority: 2 — the work waits on it, 1 — \
         normal, 0 — minor. Reply with JSON only: {"questions": [{"text": "...", "options": ["..."], "priority": 1}]}; \
         none — {"questions": []}.
@@ -31,6 +32,8 @@ final class QuestionScan {
     func start() {
         DispatchQueue.main.asyncAfter(deadline: .now() + 120) { [weak self] in self?.run() }
         timer = Timer.scheduledTimer(withTimeInterval: Self.PERIOD_S, repeats: true) { [weak self] _ in self?.run() }
+        // the answers kept for chats that could not take them
+        Timer.scheduledTimer(withTimeInterval: 120, repeats: true) { _ in Questions.deliverKept() }
     }
 
     /// One look over the changed sessions, in the background; told as one notice when new questions came.
@@ -43,14 +46,14 @@ final class QuestionScan {
                 self.running = false
                 done?(report.summary)
                 if report.added > 0 {
-                    Notices.shared.add("\(report.added) new open questions from agent sessions (\(report.sessions.joined(separator: ", "))): open_questions has them.",
+                    Notices.shared.add("\(report.added) new open questions from agent sessions (\(report.sessions.joined(separator: ", "))), question ids \(report.ids.map(String.init).joined(separator: ", ")): open_questions has them.",
                                        cause: "Open questions gathered from the sessions")
                 }
             }
         }
     }
 
-    struct Report { var looked = 0, added = 0, closed = 0, calls = 0; var sessions: [String] = []; var summary: String {
+    struct Report { var looked = 0, added = 0, closed = 0, calls = 0; var sessions: [String] = []; var ids: [Int64] = []; var summary: String {
         "looked at \(looked) changed sessions, \(calls) model calls, \(added) new questions, \(closed) closed"
     } }
 
@@ -67,7 +70,11 @@ final class QuestionScan {
             let updated = Int64(session.updated.timeIntervalSince1970 * 1000)
             if let last = seen[session.id], last >= updated { continue }
             report.looked += 1
+            let first = Database.shared.query("SELECT COALESCE(MAX(id), 0) AS n FROM questions").first?["n"] as? Int64 ?? 0
             let (added, closed, called) = await scan(session, updated: updated)
+            if added > 0 {
+                report.ids += Database.shared.query("SELECT id FROM questions WHERE id > ? AND session = ?", [first, session.id]).compactMap { $0["id"] as? Int64 }
+            }
             report.added += added; report.closed += closed; report.calls += called ? 1 : 0
             if added > 0 { report.sessions.append(session.title) }
         }
@@ -100,8 +107,11 @@ final class QuestionScan {
                    [Int64(Date().timeIntervalSince1970 * 1000), s.id, newOwnerAt])
             ownerAt = newOwnerAt
         }
-        // the agent's lines after the user's last message, not looked at before
-        let after = lines[((lastOwner ?? -1) + 1)...].filter { !$0.user && $0.at > until }
+        // the agent's lines after the user's last message, not looked at before, and not older than the days of
+        // Settings → Executors → Open questions (owner 28.11.2026: questions of 22.11 came long settled)
+        let days = await MainActor.run { Settings.shared.questionDays }
+        let oldest = Int64(Date().addingTimeInterval(-Double(days) * 86400).timeIntervalSince1970 * 1000)
+        let after = lines[((lastOwner ?? -1) + 1)...].filter { !$0.user && $0.at > until && $0.at >= oldest }
         guard !after.isEmpty else { return (0, closed, false) }
         until = after.map(\.at).max() ?? until
         // the agent sent its questions to Clodex itself (Clodex --ask) after the user's last message: they are here

@@ -68,11 +68,13 @@ final class Notices {
             guard let id = row["id"] as? Int64, let text = row["text"] as? String else { return nil }
             return Notice(id: id, at: row["at"] as? Int64 ?? 0, cause: row["cause"] as? String ?? "", text: text)
         }
-        // a notice of a question no longer open (answered, dropped, or settled in its session) is not news
+        // a notice of questions no longer open (answered, dropped, or settled in their session) is not news
         let stale = list.filter { n in
-            guard let r = n.text.range(of: #"question id (\d+)"#, options: .regularExpression),
-                  let q = Int64(n.text[r].split(separator: " ").last ?? "") else { return false }
-            return Database.shared.query("SELECT state FROM questions WHERE id = ?", [q]).first?["state"] as? String != "open"
+            guard let r = n.text.range(of: #"question ids? [\d, ]+"#, options: .regularExpression) else { return false }
+            let ids = n.text[r].components(separatedBy: CharacterSet.decimalDigits.inverted).compactMap { Int64($0) }
+            return !ids.isEmpty && ids.allSatisfy { q in
+                Database.shared.query("SELECT state FROM questions WHERE id = ?", [q]).first?["state"] as? String != "open"
+            }
         }
         if !stale.isEmpty {
             for n in stale { Database.shared.run("UPDATE notices SET told_at = ? WHERE id = ?", [Int64(Date().timeIntervalSince1970 * 1000), n.id]) }
@@ -114,7 +116,9 @@ final class Notices {
         guard talk.state == .listening, talk.partial.isEmpty, !Dictation.shared.recording else { return }
         // notices come before the open questions being talked over (owner 28.11.2026), but between the turns: a few
         // seconds after Clodex spoke and after the owner's last request, not over the owner's answer being thought of
-        guard Date().timeIntervalSince(talk.spokeAt) > Self.GAP_S, Date().timeIntervalSince(talk.requestAt) > Self.GAP_S else { return }
+        // (owner 28.11.2026: one came 2 s after the owner began saying an answer)
+        guard Date().timeIntervalSince(talk.spokeAt) > Self.GAP_S, Date().timeIntervalSince(talk.requestAt) > Self.GAP_S,
+              Date().timeIntervalSince(talk.heardAt) > Self.GAP_S else { return }
         let list = waiting()
         guard !list.isEmpty else { return }
         asking = true

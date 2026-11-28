@@ -607,13 +607,19 @@ enum Models {
 /// own prompt — a note the owner and Clodex edit (Application Support/Clodex/corrector.md), read anew for every phrase.
 enum Corrector {
     static let DEFAULT = """
-        Fix the speech recognizer's mistakes, spelling and punctuation in the owner's phrase. Keep its meaning, words \
-        and order; change only what was misheard or misspelt. Reply with the fixed phrase only.
+        Fix the speech recognizer's mistakes, spelling, grammar and punctuation in the owner's text, and make it clear: \
+        where a thought is put clumsily or ambiguously, say it more plainly and precisely. Keep the meaning, every fact, \
+        name and number, the owner's voice and language; add nothing and leave nothing out. Reply with the text only.
         Keep every line break and paragraph exactly where it is: never join lines or paragraphs into one.
         Names the owner uses: Claude, Codex, Clodex. Write them so even when the recognizer heard similar words.
         """
     /// Earlier defaults: a prompt never edited is brought up to the current one (owner 28.11.2026: the line breaks).
     private static let OLD_DEFAULTS = ["""
+        Fix the speech recognizer's mistakes, spelling and punctuation in the owner's phrase. Keep its meaning, words \
+        and order; change only what was misheard or misspelt. Reply with the fixed phrase only.
+        Keep every line break and paragraph exactly where it is: never join lines or paragraphs into one.
+        Names the owner uses: Claude, Codex, Clodex. Write them so even when the recognizer heard similar words.
+        """, """
         Fix the speech recognizer's mistakes, spelling and punctuation in the owner's phrase. Keep its meaning, words \
         and order; change only what was misheard or misspelt. Reply with the fixed phrase only.
         Names the owner uses: Claude, Codex, Clodex. Write them so even when the recognizer heard similar words.
@@ -632,7 +638,26 @@ enum Corrector {
     /// kept for it, a refused one (400 about the effort) gives way to the next.
     static let EFFORTS = ["none", "minimal", "low"]
 
-    static func correct(_ text: String) async throws -> String {
+    /// Each correction kept with its text before (owner 28.11.2026: «to look at the corrections later»): table corrections.
+    static func correct(_ text: String, source: String = "conversation") async throws -> String {
+        let started = Date()
+        do {
+            let fixed = try await run(text)
+            record(source, text, fixed, started: started, error: "")
+            return fixed
+        } catch {
+            record(source, text, "", started: started, error: "\(error)")
+            throw error
+        }
+    }
+
+    private static func record(_ source: String, _ original: String, _ corrected: String, started: Date, error: String) {
+        Database.shared.run("INSERT INTO corrections (at, source, original, corrected, ms, error) VALUES (?, ?, ?, ?, ?, ?)",
+                            [Int64(started.timeIntervalSince1970 * 1000), source, original, corrected,
+                             Int64(Date().timeIntervalSince(started) * 1000), String(error.prefix(300))])
+    }
+
+    private static func run(_ text: String) async throws -> String {
         if Models.usesClaude { return try await ClaudeCli.text(system: prompt, user: text, source: "corrector", warm: true, timeout: 30) }
         let base = try await Models.profile(for: .corrector)
         let kept = "corrector_effort." + base.model

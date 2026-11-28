@@ -38,7 +38,7 @@ No analytics, no telemetry, no server of the authors.
 ## What is kept on the Mac
 
 - `~/Library/Application Support/Clodex`: the conversation history and its search index (`database.db`,
-  `history.json`, `brain.json`), each model call's token counts (no text), the notices waiting to be told, your agent sessions' open questions and your answers to them, your prompts, settings files, downloaded
+  `history.json`, `brain.json`), each model call's token counts (no text), the notices waiting to be told, your agent sessions' open questions and your answers to them, the corrector's text before and after each correction, your prompts, settings files, downloaded
   models and voices. Clodex can delete a period of the history on request, after your yes.
 - Keychain (service `Clodex`): sign-in tokens and MCP keys.
 - `~/Library/Logs/Clodex`: the app's and the updater's logs — events and lengths, not your words.

@@ -49,6 +49,26 @@ enum Questions {
             """, [at ?? now(), session, title, agent, project, text, json, Int64(priority)])
     }
 
+    /// An answer kept for its session goes there; nil — sent, else why not yet.
+    @discardableResult
+    static func deliver(_ id: Int64) -> String? {
+        guard let q = Database.shared.query("SELECT session, title, message FROM questions WHERE id = ? AND state = 'sending'", [id]).first,
+              let session = q["session"] as? String, let message = q["message"] as? String else { return nil }
+        guard let s = Executors.find(session) else { return "the session is not among this Mac's sessions now" }
+        do { _ = try Executors.send(message, to: s, strongOnly: false) } catch { return "\(error)" }
+        Database.shared.run("UPDATE questions SET state = 'answered' WHERE id = ?", [id])
+        Log.info("questions", "answered", ["id": id, "chars": message.count])
+        return nil
+    }
+
+    /// The kept answers again (every 2 minutes): each that goes now is noted in the dialog.
+    static func deliverKept() {
+        for row in Database.shared.query("SELECT id, title FROM questions WHERE state = 'sending' ORDER BY id") {
+            guard let id = row["id"] as? Int64 else { continue }
+            if deliver(id) == nil { Conversation.shared.note("→ answer · \(row["title"] as? String ?? "") · sent") }
+        }
+    }
+
     /// An agent's question (`Clodex --ask`): kept, and told as a notice — asked about first, like any other.
     static func received(session: String, text: String, options: [String]) {
         let s = Executors.find(session)
@@ -94,14 +114,18 @@ enum Questions {
             guard let q = Database.shared.query("SELECT session, title, text, state FROM questions WHERE id = ?", [id]).first,
                   q["state"] as? String == "open" else { return "No open question \(id)." }
             let session = q["session"] as? String ?? "", title = q["title"] as? String ?? ""
-            if session != TEST {
-                guard let s = Executors.find(session) else { return "«\(title)» is not among this Mac's agent sessions now: the answer was not sent." }
-                let message = "The user's answer to your question, passed on by Clodex (their voice secretary).\n\nYour question: \(q["text"] as? String ?? "")\nThe user's words: «\(words)»" + (decision.isEmpty ? "" : "\nIn short: \(decision)")
-                do { _ = try Executors.send(message, to: s, strongOnly: false) } catch { return "Not sent: \(error)" }
+            let message = "The user's answer to your question, passed on by Clodex (their voice secretary).\n\nYour question: \(q["text"] as? String ?? "")\nThe user's words: «\(words)»" + (decision.isEmpty ? "" : "\nIn short: \(decision)")
+            Database.shared.run("UPDATE questions SET state = 'sending', answer = ?, answered_at = ?, message = ? WHERE id = ?", [answer, now(), message, id])
+            if session == TEST {
+                Database.shared.run("UPDATE questions SET state = 'answered' WHERE id = ?", [id])
+                return "A test question: the answer is kept, not sent. \(open().count) open questions left."
             }
-            Database.shared.run("UPDATE questions SET state = 'answered', answer = ?, answered_at = ? WHERE id = ?", [answer, now(), id])
-            Log.info("questions", "answered", ["id": id, "test": session == TEST, "chars": answer.count])
-            return (session == TEST ? "A test question: the answer is kept, not sent. " : "Sent to «\(title)». ") + "\(open().count) open questions left."
+            // owner 28.11.2026: an answer to a closed chat was lost; now it waits and goes when the chat can take it
+            if let failure = deliver(id) {
+                Log.info("questions", "answer waits", ["id": id, "why": failure])
+                return "Kept: it cannot go to «\(title)» now (\(failure)); Clodex sends it by itself as soon as it can, trying every 2 minutes. Say so in a few words. \(open().count) open questions left."
+            }
+            return "Sent to «\(title)». \(open().count) open questions left."
         default:
             return "Unknown action."
         }
