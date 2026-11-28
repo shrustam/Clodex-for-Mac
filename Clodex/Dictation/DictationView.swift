@@ -32,7 +32,7 @@ struct DictationView: View {
             }
             // owner 27.11.2026: the switch and its model in one section — they are one setting
             Section("Recognizer") {
-                // owner 28.11.2026 (variant C): macOS's own recognizer or a model on this Mac, for conversations and the
+                // owner 28.11.2026: macOS's own recognizer or a model on this Mac, for conversations and the
                 // dictation alike; the models are chosen only on the model's side
                 // owner 28.11.2026: a switch as Use Custom Synthesis; off — macOS's own recognizer, and no models shown
                 Toggle("Use Custom Recognizer", isOn: $dictation.enabled)
@@ -129,14 +129,20 @@ struct DictationView: View {
     }
 
     /// What the person needs to know now, in plain words.
+    /// The dictation's keys by name (owner 28.11.2026: «press a key below» named none): Control twice, 🎤 (F5).
+    private var keys: String {
+        let names = DictationShortcut.taken.map { String($0.split(separator: " —").first ?? "") }.filter { !$0.isEmpty }
+        return names.isEmpty ? "🎤" : names.joined(separator: " or ")
+    }
+
     private func state(_ chosen: SpeechModel) -> String {
         if !dictation.enabled {
             if Conversation.systemRecognizer == nil { return "macOS has no on-device recognizer for your language: switch on Use Custom Recognizer." }
-            return dictation.recording ? "● Listening…" : "Ready: press a key below and speak."
+            return dictation.recording ? "● Listening…" : "Ready: press \(keys) and speak."
         }
         if chosen.builtIn { return "Download a model below to dictate with it." }
         if dictation.recording { return "● Listening…" }
-        return "Ready: press a key below and speak."
+        return "Ready: press \(keys) and speak."
     }
 
     /// On with macOS dictation still chosen (or the chosen model deleted): the recommended or the first downloaded model.
