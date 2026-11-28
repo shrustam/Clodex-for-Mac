@@ -31,6 +31,12 @@ import SwiftUI
 ///       questions' estimate, the executor that would be offered for each folder, the routes of undelivered answers
 ///       (read only: nothing is saved, sent or started)
 ///   Clodex.app/Contents/MacOS/Clodex --keyboard-test     the double/triple Shift's gesture rules and layout mirror
+///   Clodex.app/Contents/MacOS/Clodex --codex-check [folder] [--thread id]   a tiny Codex task («reply with the single
+///       word: ok») in a scratch folder (/tmp/clodex-codex-check): a new thread the Codex app lists, or the next turn
+///       of that thread, through the detached helper as a Codex job; waits for the turn, prints the thread, the last
+///       message and whether Codex's session index lists it (its files in the folder; no job, the running Clodex not told)
+///   Clodex.app/Contents/MacOS/Clodex --codex-turn <prefix> --cwd <folder> [--thread id] [--name n]   a Codex job's
+///       detached helper (CodexTurn; CodexJobs starts it, the task on stdin)
 /// --transcribe prints the phrases Silero VAD + the model hear in the file (OnnxSpeech, as the dictation), the load and recognition
 /// times and the memory; --whole also the model on the whole file at once.
 enum Cli {
@@ -39,6 +45,13 @@ enum Cli {
         func value(_ flag: String) -> String? {
             guard let i = args.firstIndex(of: flag), i + 1 < args.count else { return nil }
             return args[i + 1]
+        }
+        if let prefix = value(CodexTurn.FLAG) {
+            exit(CodexTurn.run(prefix: prefix, cwd: value("--cwd") ?? NSHomeDirectory(), thread: value("--thread"), name: value("--name")))
+        }
+        if args.contains("--codex-check") {
+            let folder = value("--codex-check").flatMap { $0.hasPrefix("--") ? nil : $0 } ?? "/tmp/clodex-codex-check"
+            exit(codexCheck(folder, thread: value("--thread")))
         }
         if let agent = value(HookInstaller.FLAG) { exit(ExecutorMap.runHook(agent: agent)) }
         if args.contains("--compact-check") {
@@ -379,6 +392,33 @@ enum Cli {
     }
 
     private static func say(_ text: String) { FileHandle.standardOutput.write(Data((text + "\n").utf8)) }
+
+    /// A tiny task as a Codex job would run it (CodexJobs.spawn, the detached helper), its files in the folder.
+    private static func codexCheck(_ folder: String, thread: String?) -> Int32 {
+        try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        let prefix = folder + "/.clodex-check-\(Int(Date().timeIntervalSince1970))"
+        let pid: pid_t
+        do {
+            pid = try CodexJobs.spawn(prefix: prefix, task: "Reply with the single word: ok", cwd: folder, thread: thread,
+                                      name: thread == nil ? "Clodex check" : nil)
+        } catch { say("not started: \(error)"); return 1 }
+        say("helper \(pid) started; its files: \(prefix).*")
+        var status: Int32 = 0, ended = false
+        let started = Date()
+        wait(600) { ended = waitpid(pid, &status, WNOHANG) == pid; return ended }
+        guard ended else { say("the turn did not end in 10 min"); return 1 }
+        let id = ((try? String(contentsOfFile: prefix + ".thread", encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let end = (try? Data(contentsOf: URL(fileURLWithPath: prefix + ".status"))).flatMap(JSON.object) ?? [:]
+        let last = (try? String(contentsOfFile: prefix + ".last.md", encoding: .utf8)) ?? ""
+        let index = (try? String(contentsOf: Executors.codexHome.appendingPathComponent("session_index.jsonl"), encoding: .utf8)) ?? ""
+        let listed = !id.isEmpty && index.contains("\"id\":\"\(id)\"")
+        say("helper exit \(status >> 8) after \(Int(Date().timeIntervalSince(started))) s")
+        say("thread: \(id.isEmpty ? "(none)" : id)")
+        say("turn: \(end["status"] as? String ?? "(no status)")" + ((end["error"] as? String).map { $0.isEmpty ? "" : " — \($0)" } ?? ""))
+        say("last message: \(last)")
+        say(listed ? "listed in ~/.codex/session_index.jsonl (the Codex app's list)" : "NOT in ~/.codex/session_index.jsonl")
+        return end["status"] as? String == "completed" && listed ? 0 : 1
+    }
 
     /// The run loop until done() or the limit.
     private static func wait(_ limit: Double, _ done: () -> Bool) {
