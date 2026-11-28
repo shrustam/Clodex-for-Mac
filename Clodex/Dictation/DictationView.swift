@@ -34,31 +34,25 @@ struct DictationView: View {
             Section("Recognizer") {
                 // owner 28.11.2026 (variant C): macOS's own recognizer or a model on this Mac, for conversations and the
                 // dictation alike; the models are chosen only on the model's side
-                Picker("Recognizer", selection: $dictation.enabled) {
-                    Text("macOS").tag(false)
-                    Text("Model on this Mac").tag(true)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
+                // owner 28.11.2026: a switch as Use Custom Synthesis; off — macOS's own recognizer, and no models shown
+                Toggle("Use Custom Recognizer", isOn: $dictation.enabled)
                 Text(dictation.enabled
                      ? "Conversations and the dictation are recognized on this Mac by the model below."
                      : Conversation.systemRecognizer != nil
-                        ? "macOS's own on-device recognizer, in your system's language, for conversations and the dictation."
-                        : "macOS has no on-device recognizer for your language: a conversation downloads a model, and the dictation needs one — choose «Model on this Mac».")
+                        ? "Off: macOS's own on-device recognizer, in your system's language, for conversations and the dictation."
+                        : "Off: macOS has no on-device recognizer for your language — a conversation downloads a model, and the dictation needs this switch on.")
                     .font(.callout).foregroundStyle(.secondary)
-                let models = SpeechStore.downloaded()
-                Group {
+                if dictation.enabled {
+                    let models = SpeechStore.downloaded()
                     if models.isEmpty { Text("No model on this Mac yet: download one below.").font(.callout).foregroundStyle(.secondary) }
-                    ForEach(models, id: \.id) { model in engineRow(model, selected: dictation.enabled && model.id == chosen.id) }
-                    DisclosureGroup(isExpanded: Binding(get: { more || (dictation.enabled && models.isEmpty) }, set: { more = $0 })) { moreModels() }
+                    ForEach(models, id: \.id) { model in engineRow(model, selected: model.id == chosen.id) }
+                    DisclosureGroup(isExpanded: Binding(get: { more || models.isEmpty }, set: { more = $0 })) { moreModels() }
                         label: {
                             // the whole row opens it, not only the small arrow (owner 27.11.2026)
                             Text("More models").font(.callout).frame(maxWidth: .infinity, alignment: .leading)
                                 .contentShape(Rectangle()).onTapGesture { withAnimation { more.toggle() } }
                         }
                 }
-                .disabled(!dictation.enabled)
-                .opacity(dictation.enabled ? 1 : 0.45)
             }
             Section("Dictation") {
                 // owner 28.11.2026: replacing macOS's dictation is a setting of its own; it uses the recognizer above
@@ -137,7 +131,7 @@ struct DictationView: View {
     /// What the person needs to know now, in plain words.
     private func state(_ chosen: SpeechModel) -> String {
         if !dictation.enabled {
-            if Conversation.systemRecognizer == nil { return "macOS has no on-device recognizer for your language: choose a model above." }
+            if Conversation.systemRecognizer == nil { return "macOS has no on-device recognizer for your language: switch on Use Custom Recognizer." }
             return dictation.recording ? "● Listening…" : "Ready: press a key below and speak."
         }
         if chosen.builtIn { return "Download a model below to dictate with it." }
