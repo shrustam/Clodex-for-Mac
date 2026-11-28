@@ -80,10 +80,12 @@ final class Dictation: ObservableObject {
 
     /// macOS's own on-device recognizer is the engine (owner 28.11.2026: «macOS | Model on this Mac»; enabled is the
     /// model side), for the dictation as for conversations.
-    var usesSystem: Bool { !enabled }
+    /// With the custom recognizer on and no model downloaded yet, macOS's recognizer too, as in conversations (owner
+    /// 28.11.2026: «without a downloaded model the dictation can work on the default recognizer»; it stayed macOS's).
+    var usesSystem: Bool { !enabled || (model == nil && Conversation.systemRecognizer != nil) }
     /// The chosen engine can recognize now: the downloaded model, or macOS's recognizer for the system's language.
-    var engineReady: Bool { enabled ? model != nil : Conversation.systemRecognizer != nil }
-    private var engineName: String { enabled ? model?.id ?? "" : "macOS " + (Conversation.systemRecognizer?.locale.identifier ?? "") }
+    var engineReady: Bool { (enabled && model != nil) || Conversation.systemRecognizer != nil }
+    private var engineName: String { usesSystem ? "macOS " + (Conversation.systemRecognizer?.locale.identifier ?? "") : model?.id ?? "" }
 
     /// The key is caught only while it replaces macOS's dictation with an engine that can recognize; else no tap, no
     /// model, no recording.

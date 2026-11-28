@@ -252,8 +252,17 @@ final class KeyboardSwitch: ObservableObject {
         if down { fnDownAt = t; fnDirty = others; return }
         defer { fnDownAt = nil }
         guard fnOn, let at = fnDownAt, !fnDirty, !others, t - at <= Self.FN_MAX, let pair else { return }
-        DispatchQueue.main.async { Layouts.select(pair.1) }
-        Log.info("keyboard", "fn switched", ["to": pair.1.id])
+        // the pair as it is now, not as the late notice left it (two quick taps chose the same layout twice)
+        DispatchQueue.main.async {
+            let to = (Layouts.pair() ?? pair).1
+            self.select(to)
+            Log.info("keyboard", "fn switched", ["to": to.id])
+        }
+    }
+
+    /// On any thread: the layout selected and the pair read again at once (macOS's notice comes late in the background).
+    private func select(_ layout: Layout) {
+        DispatchQueue.main.async { Layouts.select(layout); self.readPair() }
     }
 
 
@@ -275,7 +284,7 @@ final class KeyboardSwitch: ObservableObject {
         switch OwnField.retype(convert) {
         case .notOurs: break
         case .done(let to):
-            DispatchQueue.main.async { Layouts.select(to) }
+            select(to)
             Log.info("keyboard", undo ? "retype undone" : "retyped", ["via": "own field", "ms": ms()])
             return true
         case .nothing:
@@ -286,7 +295,7 @@ final class KeyboardSwitch: ObservableObject {
         if field == nil { Trace.note("ax: no element") }
         if field?.secure == true { return false }
         if let field, let to = field.replaceSelectionOrLastWord(convert) {
-            DispatchQueue.main.async { Layouts.select(to) }
+            select(to)
             Log.info("keyboard", undo ? "retype undone" : "retyped", ["via": "ax", "app": Trace.app, "ms": ms()])
             return true
         }
@@ -294,7 +303,7 @@ final class KeyboardSwitch: ObservableObject {
         // selected on the page, and ⌘C copied it — the quote was retyped, 28.11.2026); then ⌘C is not asked
         let noSelection = field?.range.map { $0.length == 0 } ?? false
         if let to = Pasting.replaceSelectionOrLastWord(convert, noSelection: noSelection) {
-            DispatchQueue.main.async { Layouts.select(to) }
+            select(to)
             Log.info("keyboard", undo ? "retype undone" : "retyped", ["via": "clipboard", "app": Trace.app, "ms": ms(), "steps": Trace.steps])
             return true
         }
