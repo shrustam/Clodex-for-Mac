@@ -48,7 +48,10 @@ enum SelfSettings {
             Item(id: "corrector_prompt", label: "The corrector's prompt, rewritten whole", confirm: false,
                  get: { Corrector.prompt }, set: { try "\($0)".write(to: Corrector.url, atomically: true, encoding: .utf8); return Corrector.prompt }),
             Item(id: "custom_synthesis", label: "Clodex's own Piper voice (off: macOS's voice)", confirm: false,
-                 get: { s.customSynthesis }, set: { s.customSynthesis = try bool($0); return s.customSynthesis }),
+                 get: { s.customSynthesis }, set: { v in
+                     let on = try bool(v)
+                     if on && !Speaker.synthesisPossible { throw Failure(description: "not available in this build: no pronunciation packs for Piper's voices; macOS's voice speaks") }
+                     s.customSynthesis = on; return s.customSynthesis }),
             Item(id: "voice", label: "Piper voice id: " + VoiceStore.catalog.map(\.id).joined(separator: ", "), confirm: false,
                  get: { s.voice },
                  set: { v in
