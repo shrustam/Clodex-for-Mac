@@ -330,7 +330,10 @@ struct AIView: View {
         .formStyle(.grouped)
     }
 
-    private func apply() { Extensions.settingsChanged() }
+    private func apply() {
+        Extensions.settingsChanged()
+        Brain.shared.prewarmClaude()
+    }
 
     /// The subscription that answers: the chosen one when signed in, else the other (Models.answering); read here so
     /// the rows follow a sign-in, a sign-out and «Use».
