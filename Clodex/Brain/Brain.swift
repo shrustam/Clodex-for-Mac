@@ -274,7 +274,17 @@ final class Brain {
         } catch {
             guard g == generation else { return }
             Log.warn("brain", "turn failed", ["error": "\(error)"])
-            await MainActor.run { Conversation.shared.answer("Something went wrong: \(error)".prefix(300).description) }
+            // no subscription signed in, or its sign-in no longer works (owner 28.11.2026): Settings open at AI with the
+            // provider rows lit, and the answer says so
+            let signIn = error is Models.NotSignedIn || error is ChatGptSignIn.Failure || ((error as? ModelApi.ServiceError).map { $0.code == 401 || $0.code == 403 } ?? false)
+            await MainActor.run {
+                if signIn {
+                    Highlight.shared.show("provider", tab: "AI")
+                    Conversation.shared.answer("Sign in to your AI subscription first: Settings → AI, opened for you.")
+                } else {
+                    Conversation.shared.answer("Something went wrong: \(error)".prefix(300).description)
+                }
+            }
         }
         guard g == generation else { return }
         if input.count > Self.LIMIT { await compact() }
@@ -418,6 +428,11 @@ enum Models {
         "claude_subscription": ["economy": "claude-sonnet-5-5", "standard": "claude-opus-5-5", "premium": "claude-fable-5-2"],
     ]
 
+    /// No AI subscription Clodex can answer through is signed in.
+    struct NotSignedIn: Error, CustomStringConvertible {
+        var description: String { "no AI subscription is signed in: sign in to one in Settings → AI" }
+    }
+
     static func profile(for job: Job) async throws -> AiProfile {
         // Claude through the claude CLI is the next step; until then Clodex's own replies go through the ChatGPT
         // subscription when it is signed in, whatever the provider chosen
@@ -430,8 +445,7 @@ enum Models {
             // the light end for the voice: fast and enough for short replies and routing
             return AiProfile(provider: .chatgpt_subscription, model: "gpt-6.1-terra", effort: "low", base: ChatGptSignIn.RESOURCE, key: token)
         default:
-            throw ModelApi.ServiceError(description: "Clodex talks through the ChatGPT subscription for now: sign in to ChatGPT in Settings → AI.",
-                                        body: "", code: 400)
+            throw NotSignedIn()
         }
     }
 }

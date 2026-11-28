@@ -249,6 +249,7 @@ struct AIView: View {
                         }
                     }
                 }
+                .highlighted("provider")
                 HStack(alignment: .firstTextBaseline) {
                     Image(systemName: "circle").foregroundStyle(.secondary)
                     VStack(alignment: .leading, spacing: 2) {
@@ -279,6 +280,7 @@ struct AIView: View {
                         Button("Sign in…") { claude.start { _ in apply() } }
                     }
                 }
+                .highlighted("provider")
                 if claude.running {
                     Text("Finish signing in in the browser. If Claude shows a code, paste it here.").font(.callout)
                     HStack {

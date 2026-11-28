@@ -811,7 +811,8 @@ struct BubbleView: View {
         .environment(\.colorScheme, .light)
     }
 
-    private var placeholder: String { talk.active ? "Speak — I'm listening…" : "Type a request here…" }
+    // owner 28.11.2026: the empty draft says both ways in — typing and talking
+    private var placeholder: String { talk.active ? "Speak — I'm listening…" : "Type a request, or click the round button to talk…" }
 
     /// The text part's width: the text's own width on one line, between 160 and 560 pt (two lines then).
     private func width(_ text: String) -> CGFloat {
@@ -837,7 +838,7 @@ struct BubbleView: View {
                                     .lineLimit(1).allowsHitTesting(false)
                             }
                         }
-                    Text(talk.active ? "say «\(StopWords.first)» to send" : "a draft · click the button to talk")
+                    Text(talk.active ? "say «\(StopWords.first)» to send" : "a draft · ⌘V adds a picture")
                         .font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
                         .frame(width: width(talk.pending + talk.partial), alignment: .leading)
                 case .thinking:

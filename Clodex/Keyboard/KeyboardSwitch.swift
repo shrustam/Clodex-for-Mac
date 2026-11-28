@@ -49,8 +49,10 @@ final class KeyboardSwitch: ObservableObject {
             ) { [weak self] _ in self?.readPair() }
         }
         let triple = Settings.shared.tripleShift, double = Settings.shared.doubleShift, fn = Settings.shared.fnSwitch
-        // at launch too: macOS's own Fn use may have been turned on since (both would switch, back to the same layout)
-        if fn && Self.systemFnUsage != 0 { Self.systemFn(off: true) }
+        // at launch too: macOS's own Fn use may have been turned on since (both would switch, back to the same layout);
+        // without Accessibility Clodex hears no Fn, so macOS keeps its own (owner 28.11.2026: Fn did nothing at all)
+        if fn && AXIsProcessTrusted() && Self.systemFnUsage != 0 { Self.systemFn(off: true) }
+        if fn && !AXIsProcessTrusted() { Self.systemFn(off: false) }
         state.async { self.doubleOn = double; self.fixOn = triple; self.fnOn = fn }
         refresh()
         poll?.invalidate()
@@ -59,8 +61,20 @@ final class KeyboardSwitch: ObservableObject {
         poll = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in self?.refresh() }
     }
 
-    /// Asks macOS for Accessibility access (its own dialog, once) and opens the pane where it is turned on.
+    /// Asks macOS for Accessibility access (its own dialog, once) and opens the pane where it is turned on. Clodex's own
+    /// entry that no longer works goes first (owner 28.11.2026, the second Mac): macOS ties the access to the build, so
+    /// after an update or a rebuild the list still shows Clodex on while the new build is not allowed, and macOS asks
+    /// nothing; without the stale entry it asks again and the user turns the new one on.
     func requestAccess() {
+        if !AXIsProcessTrusted(), let id = Bundle.main.bundleIdentifier {
+            let reset = Process()
+            reset.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+            reset.arguments = ["reset", "Accessibility", id]
+            reset.standardOutput = FileHandle.nullDevice
+            reset.standardError = FileHandle.nullDevice
+            if (try? reset.run()) != nil { reset.waitUntilExit() }
+            Log.info("keyboard", "accessibility entry reset", ["status": reset.isRunning ? -1 : Int(reset.terminationStatus)])
+        }
         let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
         trusted = AXIsProcessTrustedWithOptions(options)
         if !trusted, let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
@@ -130,6 +144,29 @@ final class KeyboardSwitch: ObservableObject {
     static var systemFnUsage: Int { UserDefaults(suiteName: "com.apple.HIToolbox")?.integer(forKey: "AppleFnUsageType") ?? 0 }
     /// Clodex's Fn switch on: macOS's own use of Fn goes to Do Nothing (both would switch, back to the same layout),
     /// the old value kept; off: it comes back (owner 27.11.2026: «can Clodex turn it off itself?»).
+    /// A switch that needs Accessibility, turned on without it (owner 28.11.2026): it stays off, and a short note says
+    /// what to allow and where; «Open System Settings» asks macOS (requestAccess). False when access is missing.
+    @discardableResult
+    static func allowed(_ feature: String) -> Bool {
+        if AXIsProcessTrusted() { return true }
+        DispatchQueue.main.async {
+            NSApp.activate(ignoringOtherApps: true)
+            let alert = NSAlert()
+            alert.messageText = "Clodex needs Accessibility access"
+            alert.informativeText = "\(feature) needs macOS's Accessibility access, which Clodex doesn't have yet.\n\n"
+                + "1. Click Open System Settings (macOS may ask first: allow it).\n"
+                + "2. In Privacy & Security → Accessibility, turn Clodex on.\n"
+                + "3. Come back and turn this switch on again.\n\n"
+                + "After an update of Clodex macOS may ask for it once more."
+            alert.addButton(withTitle: "Open System Settings")
+            alert.addButton(withTitle: "Not Now")
+            let answer = alert.runModal()
+            Log.info("keyboard", "accessibility needed", ["feature": feature, "open": answer == .alertFirstButtonReturn])
+            if answer == .alertFirstButtonReturn { shared.requestAccess() }
+        }
+        return false
+    }
+
     static func systemFn(off: Bool) {
         let domain = "com.apple.HIToolbox" as CFString, key = "AppleFnUsageType" as CFString
         let keep = UserDefaults.standard
