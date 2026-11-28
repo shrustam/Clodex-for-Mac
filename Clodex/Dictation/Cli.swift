@@ -9,6 +9,7 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --transcribe file.wav [--model id] [--whole]
 ///   Clodex.app/Contents/MacOS/Clodex --snapshot dictation.png     the Dictation tab drawn off screen
 ///   Clodex.app/Contents/MacOS/Clodex --transcript-search "<words>" [--from T --to T]   the kept history searched
+///   Clodex.app/Contents/MacOS/Clodex --crash-test exception|trap   a crash's records (last-crash.txt, its .signal file)
 ///   Clodex.app/Contents/MacOS/Clodex --tts-golden <TtsService/tests>   TextNorm and G2p against the shared golden files
 ///   Clodex.app/Contents/MacOS/Clodex --say-to-file "text" out.wav [--show-phonemes]   the chosen voice into a file
 ///   Clodex.app/Contents/MacOS/Clodex --session-start-hook claude|codex   the agents' SessionStart hook (ExecutorMap)
@@ -186,6 +187,12 @@ enum Cli {
         }
         if let i = args.firstIndex(of: "--say-to-file"), i + 2 < args.count { exit(sayToFile(args[i + 1], args[i + 2])) }
         if let dir = value("--tts-golden") { exit(ttsGolden(dir)) }
+        if let kind = value("--crash-test") {   // the crash records: «exception» or «trap»; check last-crash.txt after
+            Crashes.install()
+            if kind == "exception" { NSException(name: .genericException, reason: "crash test", userInfo: nil).raise() }
+            let none: Int? = nil
+            print(none!)
+        }
         if let query = value("--transcript-search") {   // the model's transcript_search on the kept history
             var call: [String: Any] = ["query": query]
             if let from = value("--from") { call["from_local"] = from }

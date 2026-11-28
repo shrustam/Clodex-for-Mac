@@ -83,9 +83,12 @@ final class Delegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        Crashes.keepPreviousSignal()
+        Crashes.install()   // a crash writes its cause; the next launch tells the owner (owner 28.11.2026)
         Extensions.all.forEach { $0.start() }
         Busy.shared.start()
         PointerColors.giveBack()   // the user's pointer colors, if a crash left Clodex's on
+        Crashes.reportPrevious()
         FloatingUI.watchCopy()   // ⌘C/⌘A in the settings and the bubbles: the app has no Edit menu
         // a conversation that was on before a restart (a build, an update) comes back by itself
         let window = UserDefaults.standard.double(forKey: "resume_window")
