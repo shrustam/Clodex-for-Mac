@@ -28,7 +28,7 @@ struct DictationView: View {
         let chosen = SpeechStore.chosen()
         Form {
             // owner 28.11.2026 (variant A of the mockups): Dictation first, then Speech to text and Text to speech, each
-            // chosen the same way — macOS | Custom, the models or voices on this Mac, More models / More voices with
+            // chosen the same way — macOS | Custom, the models or voices on this Mac, More models with
             // Add by link inside; stop words and the metronome went to General
             LitSection("Dictation") {
                 // owner 28.11.2026: replacing macOS's dictation is a setting of its own; it uses Speech to text below
@@ -43,6 +43,7 @@ struct DictationView: View {
                      ? "Not working yet: Speech to text below cannot recognize, so your dictation keys stay macOS's."
                      : dictation.replaceSystem
                      ? "Your dictation keys start Clodex's dictation with Speech to text below: each phrase is pasted where the cursor is; the same key again stops it, or silence. Clodex takes from macOS:\n" + taken.map { "• " + $0 }.joined(separator: "\n")
+                       + (DictationShortcut.fnTaken ? "\nmacOS's shortcut Fn twice is off meanwhile and does not dictate: a Fn tap switches the layout (Keyboard tab)." : "")
                      : "Off: macOS's dictation and its keys (\(taken.isEmpty ? "🎤" : taken.map { String($0.split(separator: " —").first ?? "") }.joined(separator: ", "))) stay as they are.")
                     .font(.caption).foregroundStyle(.secondary)
                 if dictation.replaceSystem {
@@ -95,13 +96,22 @@ struct DictationView: View {
                 let models = SpeechStore.downloaded()
                 if dictation.enabled {
                     ForEach(models, id: \.id) { model in engineRow(model, selected: model.id == chosen.id) }
-                }
-                DisclosureGroup(isExpanded: Binding(get: { more ?? (dictation.enabled && models.isEmpty) }, set: { more = $0 })) { moreModels() }
-                    label: {
-                        // the whole row opens it, not only the small arrow (owner 27.11.2026)
-                        Text("More models").font(.callout).frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(Rectangle()).onTapGesture { withAnimation { more = !(more ?? (dictation.enabled && models.isEmpty)) } }
+                    // owner 28.11.2026: More models only with Custom, where they are used
+                    DisclosureGroup(isExpanded: Binding(get: { more ?? models.isEmpty }, set: { more = $0 })) { moreModels() }
+                        label: {
+                            // the whole row opens it, not only the small arrow (owner 27.11.2026)
+                            Text("More models").font(.callout).frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle()).onTapGesture { withAnimation { more = !(more ?? models.isEmpty) } }
+                        }
+                } else {
+                    // owner 28.11.2026: with macOS chosen, where macOS's own is set (its languages come from the dictation's)
+                    HStack {
+                        Spacer()
+                        Link("Languages in macOS's dictation settings…",
+                             destination: URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension?Dictation")!)
+                            .font(.callout)
                     }
+                }
             }
             VoiceSection()
             // owner 27.11.2026: the licenses of what is in use only — a downloaded recognizer's model, a Piper voice
@@ -248,18 +258,22 @@ struct DictationView: View {
     }
 }
 
-/// Speech → Text to speech (owner 28.11.2026, variant A): «macOS | Custom» as Speech to text; Custom is Clodex's own
-/// Piper voice, chosen among the voices on this Mac and downloaded from More voices (Add by link inside), and can be
-/// chosen only once a voice is downloaded and can speak; macOS — a choice of macOS's own voices.
+/// Speech → Text to speech (owner 28.11.2026, variant A, then his remarks): Speed first (it is every voice's), then
+/// «macOS | Custom». macOS: macOS's voices installed on this Mac and his Personal Voice, with links to System Settings
+/// where voices are downloaded and a Personal Voice is made. Custom: Clodex's own Piper voices on this Mac and More models
+/// (Add by link inside); Custom speaks only once a voice is downloaded and can speak, until then macOS's voice does.
 struct VoiceSection: View {
     @ObservedObject private var settings = Settings.shared
     @ObservedObject private var speaker = Speaker.shared
     private var downloads: ModelDownloads { .shared }
-    @State private var tick = 0   // a download's progress or a voice deleted: drawn again
+    @State private var tick = 0   // a download's progress, a voice deleted, Personal Voice allowed: drawn again
     @State private var link = ""
     @State private var linkNote = ""
     @State private var more: Bool?
     @State private var askDelete: VoicePack?
+    /// The Custom tab shown though no voice can speak yet (to download one); nil — as the setting is.
+    @State private var customTab: Bool?
+    @State private var personal = AVSpeechSynthesizer.personalVoiceAuthorizationStatus
 
     /// Downloaded voices that can speak here (a pronunciation pack for their language).
     private var speakable: [VoicePack] { VoiceStore.all().filter { G2pPacks.supported($0.language) } }
@@ -269,81 +283,55 @@ struct VoiceSection: View {
         let _ = tick
         let installed = VoiceStore.all()
         let offered = VoiceStore.catalog.filter { c in !installed.contains { $0.sameFiles(c) } }
-        let custom = settings.customSynthesis && customAvailable
+        let speaks = settings.customSynthesis && customAvailable
+        let custom = customTab ?? speaks
         LitSection("Text to speech") {
-            Picker("Voice", selection: Binding(get: { custom }, set: { on in
-                // owner 28.11.2026: Custom only with a voice downloaded that can speak
-                if on && !customAvailable { return }
-                if on && VoiceStore.find(settings.voice) == nil, let first = speakable.first { settings.voice = first.id }
-                settings.customSynthesis = on
-            })) {
-                Text("macOS").tag(false)
-                Text("Custom").tag(true)
-            }
-            .pickerStyle(.segmented)
-            if !Speaker.synthesisPossible {
-                Text("Custom is not available in this build yet: Piper's voices need pronunciation packs, which have no public download yet. macOS's voice speaks.")
-                    .font(.caption).foregroundStyle(.secondary)
-            } else if speakable.isEmpty {
-                Text("Custom: download a voice in More voices first. Until then macOS's voice speaks.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            // owner 28.11.2026: one speed for macOS's voice and Piper, here rather than in System Settings
+            // owner 28.11.2026: one speed for macOS's voice and Piper, above the choice of voice
             LabeledContent("Speed") {
                 HStack {
                     Slider(value: $settings.speechRate, in: Settings.speechRates, step: 0.1)
                     Text(String(format: "%.1f×", settings.speechRate)).monospacedDigit().frame(width: 36, alignment: .trailing)
                 }
             }
-            if custom {
-                ForEach(installed, id: \.id) { voice in installedRow(voice) }
-                if !speaker.status.isEmpty { Text(speaker.status).font(.caption).foregroundStyle(.secondary) }
-            } else {
-                // macOS's own voices
-                HStack {
-                    Picker("macOS voice", selection: $settings.systemVoice) {
-                        Text("The system's default for the language").tag("")
-                        ForEach(Self.systemVoices, id: \.identifier) { v in
-                            Text("\(v.name) · \(Locale.current.localizedString(forIdentifier: v.language) ?? v.language)\(v.quality == .enhanced || v.quality == .premium ? " · enhanced" : "")")
-                                .tag(v.identifier)
-                        }
-                    }
-                    Button(speaker.speaking ? "Stop" : "Listen") {
-                        if speaker.speaking { speaker.stop(); return }
-                        let voice = AVSpeechSynthesisVoice(identifier: settings.systemVoice)
-                        speaker.speak(Greeting.text(for: voice?.language ?? Defaults.language)) {}
-                    }
-                }
-                Text("More macOS voices: System Settings → Accessibility → Spoken Content → System voice → Manage Voices.")
-                    .font(.caption).foregroundStyle(.secondary)
+            Picker("Voice", selection: Binding(get: { custom }, set: { on in
+                customTab = on
+                // owner 28.11.2026: Custom speaks only with a voice downloaded that can speak
+                if on && customAvailable {
+                    if VoiceStore.find(settings.voice) == nil, let first = speakable.first { settings.voice = first.id }
+                    settings.customSynthesis = true
+                } else { settings.customSynthesis = false }
+            })) {
+                Text("macOS").tag(false)
+                Text("Custom").tag(true)
             }
-            DisclosureGroup(isExpanded: Binding(get: { more ?? false }, set: { more = $0 })) {
-                ForEach(offered, id: \.id) { voice in offeredRow(voice) }
-                HStack {
-                    TextField("Add by link", text: $link, prompt: Text("https://… model.json"))
-                    Button("Download") {
-                        linkNote = "Downloading…"
-                        ModelDownloads.shared.voice(link: link.trimmingCharacters(in: .whitespaces)) { got in
-                            if let got {
-                                settings.voice = got.id
-                                PiperVoice.downloadLanguageFiles(got.language)
-                                linkNote = "Added: \(got.name)."
-                                link = ""
-                            } else { linkNote = ModelDownloads.shared.progress[ModelDownloads.VOICE_LINK]?.text ?? "Not added." }
-                        }
+            .pickerStyle(.segmented)
+            if custom {
+                if !Speaker.synthesisPossible {
+                    Text("Custom is not available in this build: Piper's voices need pronunciation packs, which have no public download yet. macOS's voice speaks.")
+                        .font(.caption).foregroundStyle(.secondary)
+                } else {
+                    if speakable.isEmpty {
+                        Text("No voice on this Mac yet: download one in More models. Until then macOS's voice speaks.")
+                            .font(.caption).foregroundStyle(.secondary)
                     }
-                    .disabled(!link.hasPrefix("https://"))
+                    ForEach(installed, id: \.id) { voice in installedRow(voice) }
+                    if !speaker.status.isEmpty { Text(speaker.status).font(.caption).foregroundStyle(.secondary) }
+                    DisclosureGroup(isExpanded: Binding(get: { more ?? speakable.isEmpty }, set: { more = $0 })) {
+                        moreModels(offered)
+                    } label: {
+                        Text("More models").font(.callout).frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle()).onTapGesture { withAnimation { more = !(more ?? speakable.isEmpty) } }
+                    }
                 }
-                if !linkNote.isEmpty { Text(linkNote).font(.caption).foregroundStyle(.secondary) }
-                Text("Clodex's own voices (Piper), on this Mac. A voice of your own: its model.json link.")
-                    .font(.caption).foregroundStyle(.secondary)
-            } label: {
-                Text("More voices").font(.callout).frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle()).onTapGesture { withAnimation { more = !(more ?? false) } }
+            } else {
+                systemVoices()
             }
         }
         .onChange(of: settings.voice) { _, _ in speaker.voiceChanged() }
-        .onAppear { if settings.customSynthesis && !customAvailable { settings.customSynthesis = false } }
+        .onAppear {
+            if settings.customSynthesis && !customAvailable { settings.customSynthesis = false }
+            personal = AVSpeechSynthesizer.personalVoiceAuthorizationStatus
+        }
         .onReceive(NotificationCenter.default.publisher(for: ModelDownloads.changed)) { _ in tick += 1 }
         .alert(item: Binding(get: { askDelete.map { IdentifiedVoice(voice: $0) } }, set: { askDelete = $0?.voice })) { item in
             Alert(title: Text("Delete \(item.voice.name)?"), message: Text("Its files are removed from this Mac."),
@@ -356,9 +344,125 @@ struct VoiceSection: View {
         }
     }
 
+    /// macOS's voices: the installed ones by language (his languages first), his Personal Voice, the links to System
+    /// Settings.
+    @ViewBuilder private func systemVoices() -> some View {
+        let voices = Self.installedSystemVoices()
+        let mine = voices.filter { $0.voiceTraits.contains(.isPersonalVoice) }
+        let groups = Self.byLanguage(voices.filter { !$0.voiceTraits.contains(.isPersonalVoice) })
+        HStack {
+            Picker("macOS voice", selection: $settings.systemVoice) {
+                Text("The system's default for the language").tag("")
+                if !mine.isEmpty {
+                    Section("Personal Voice") {
+                        ForEach(mine, id: \.identifier) { v in Text("\(v.name) · \(Self.languageName(v.language))").tag(v.identifier) }
+                    }
+                }
+                ForEach(groups, id: \.language) { group in
+                    Section(Self.languageName(group.language)) {
+                        ForEach(group.voices, id: \.identifier) { v in
+                            Text(v.name + (v.quality == .premium ? " · premium" : v.quality == .enhanced ? " · enhanced" : "")).tag(v.identifier)
+                        }
+                    }
+                }
+            }
+            Button(speaker.speaking ? "Stop" : "Listen") {
+                if speaker.speaking { speaker.stop(); return }
+                let voice = AVSpeechSynthesisVoice(identifier: settings.systemVoice)
+                speaker.speak(Greeting.text(for: voice?.language ?? Defaults.language)) {}
+            }
+        }
+        // owner 28.11.2026: where macOS's voices are downloaded
+        HStack {
+            Text("More voices are downloaded in System Settings → Accessibility → Spoken Content → System voice → Manage Voices.")
+                .font(.caption).foregroundStyle(.secondary)
+            Spacer()
+            Link("Spoken Content…", destination: URL(string: "x-apple.systempreferences:com.apple.Accessibility-Settings.extension?SpokenContent")!)
+                .font(.callout)
+        }
+        // owner 28.11.2026: a voice of his own — macOS's Personal Voice, made in System Settings
+        HStack {
+            Text(personalNote(found: !mine.isEmpty)).font(.caption).foregroundStyle(.secondary)
+            Spacer()
+            if personal == .notDetermined {
+                Button("Allow…") {
+                    AVSpeechSynthesizer.requestPersonalVoiceAuthorization { status in
+                        DispatchQueue.main.async {
+                            personal = status
+                            Log.info("voice", "personal voice", ["status": status.rawValue])
+                            tick += 1
+                        }
+                    }
+                }
+            }
+            Link("Personal Voice…", destination: URL(string: "x-apple.systempreferences:com.apple.Accessibility-Settings.extension?PersonalVoice")!)
+                .font(.callout)
+        }
+    }
+
+    private func personalNote(found: Bool) -> String {
+        let make = "You can make a voice that sounds like you: System Settings → Accessibility → Personal Voice, reading phrases aloud for about 15 minutes; macOS then prepares it on this Mac."
+        switch personal {
+        case .authorized:
+            return found ? "Your Personal Voice is in the list above. " + "A new one: System Settings → Accessibility → Personal Voice."
+                : make + " A ready voice shows in the list above."
+        case .denied:
+            return make + " Clodex is not allowed to use it: in Personal Voice, turn on «Allow applications to use your Personal Voice», then allow Clodex."
+        case .unsupported:
+            return "Personal Voice is not supported on this Mac."
+        default:
+            return make + " Then Allow lets Clodex speak with it."
+        }
+    }
+
+    /// The voices on this Mac: not the hidden fallback ones macOS keeps for every language (super-compact) nor the
+    /// novelty ones (Bells, Bubbles…); a Personal Voice once Clodex may use it.
+    static func installedSystemVoices() -> [AVSpeechSynthesisVoice] {
+        AVSpeechSynthesisVoice.speechVoices()
+            .filter { !$0.identifier.contains(".super-compact.") && !$0.voiceTraits.contains(.isNoveltyVoice) }
+            .sorted { ($0.language, $0.name) < ($1.language, $1.name) }
+    }
+
+    /// The voices by language: the user's languages (System Settings' and the keyboard layouts') first, then the rest.
+    struct LanguageVoices { let language: String; let voices: [AVSpeechSynthesisVoice] }
+    static func byLanguage(_ voices: [AVSpeechSynthesisVoice]) -> [LanguageVoices] {
+        let mine = Locale.preferredLanguages.map { String($0.prefix(2)) } + [Layouts.language ?? ""]
+        let groups = Dictionary(grouping: voices, by: \.language)
+        return groups.keys.sorted { a, b in
+            let ia = mine.firstIndex(of: String(a.prefix(2))) ?? Int.max, ib = mine.firstIndex(of: String(b.prefix(2))) ?? Int.max
+            return ia != ib ? ia < ib : languageName(a) < languageName(b)
+        }.map { LanguageVoices(language: $0, voices: groups[$0]!) }
+    }
+
+    /// «Russian (Russia)» in English, as the whole interface is.
+    static func languageName(_ id: String) -> String { Locale(identifier: "en").localizedString(forIdentifier: id) ?? id }
+
+    @ViewBuilder private func moreModels(_ offered: [VoicePack]) -> some View {
+        ForEach(offered, id: \.id) { voice in offeredRow(voice) }
+        HStack {
+            TextField("Add by link", text: $link, prompt: Text("https://… model.json"))
+            Button("Download") {
+                linkNote = "Downloading…"
+                ModelDownloads.shared.voice(link: link.trimmingCharacters(in: .whitespaces)) { got in
+                    if let got {
+                        settings.voice = got.id
+                        PiperVoice.downloadLanguageFiles(got.language)
+                        if G2pPacks.supported(got.language) { settings.customSynthesis = true }
+                        linkNote = "Added: \(got.name)."
+                        link = ""
+                    } else { linkNote = ModelDownloads.shared.progress[ModelDownloads.VOICE_LINK]?.text ?? "Not added." }
+                }
+            }
+            .disabled(!link.hasPrefix("https://"))
+        }
+        if !linkNote.isEmpty { Text(linkNote).font(.caption).foregroundStyle(.secondary) }
+        Text("Clodex's own voices (Piper), on this Mac. A voice of your own: its model.json link.")
+            .font(.caption).foregroundStyle(.secondary)
+    }
+
     private struct IdentifiedVoice: Identifiable { let voice: VoicePack; var id: String { voice.id } }
 
-    private func language(_ v: VoicePack) -> String { Locale.current.localizedString(forLanguageCode: v.language) ?? v.language }
+    private func language(_ v: VoicePack) -> String { Locale(identifier: "en").localizedString(forLanguageCode: v.language) ?? v.language }
 
     /// A voice on this Mac: chosen by a click, Listen, Delete.
     private func installedRow(_ voice: VoicePack) -> some View {
@@ -410,9 +514,6 @@ struct VoiceSection: View {
             }
         }
     }
-
-    static let systemVoices = AVSpeechSynthesisVoice.speechVoices()
-        .sorted { ($0.language, $0.name) < ($1.language, $1.name) }
 
     /// The Listen sample: the greeting in the voice's language.
     static func sample(_ voice: String) -> String {

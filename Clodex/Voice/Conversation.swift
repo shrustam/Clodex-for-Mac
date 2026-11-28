@@ -29,6 +29,7 @@ final class Conversation: ObservableObject {
     @Published private(set) var active = false
     @Published private(set) var state = State.listening {
         didSet {
+            if state == .listening && oldValue != .listening && staleRecognizer { DispatchQueue.main.async { self.recheckRecognizer() } }
             // the metronome plays past the echo cancelling: the microphone is deaf while Clodex thinks with it
             // (owner 28.11.2026: its ticks were heard as a word, «нормально», right after a request)
             guard state != oldValue, Settings.shared.metronome else { return }
@@ -199,6 +200,8 @@ final class Conversation: ObservableObject {
         // loading first; the microphone — Voice Processing takes 0.8 s, 1.8 s the first time — on the next turn of the
         // main loop, so the button and the bubble are already shown
         let began = Date()
+        recognizerKey = recognizer.map { "macOS " + $0.locale.identifier } ?? model?.id ?? ""
+        staleRecognizer = false
         active = true
         state = .listening
         problem = nil
@@ -235,6 +238,31 @@ final class Conversation: ObservableObject {
                 self.stop("no microphone")
             }
         }
+    }
+
+    /// The recognizer the conversation started with ("macOS ru-RU" or a model's id).
+    private var recognizerKey = ""
+    /// The recognizer changed while Clodex thought or spoke: restarted once he listens again.
+    private var staleRecognizer = false
+
+    /// The recognizer the settings choose now, as start() picks it.
+    private var wantedRecognizer: String {
+        if !(Dictation.shared.enabled && model != nil), let r = Self.systemRecognizer,
+           SFSpeechRecognizer.authorizationStatus() == .authorized { return "macOS " + r.locale.identifier }
+        return model?.id ?? ""
+    }
+
+    /// owner 28.11.2026: a setting that changes the recognizer (macOS | Custom, a model chosen, the layout's language
+    /// for macOS's) restarts a conversation that is on — at once while it listens, else when it listens again.
+    func recheckRecognizer() {
+        guard active, !greeting, !recognizerKey.isEmpty else { staleRecognizer = false; return }
+        let wanted = wantedRecognizer
+        guard !wanted.isEmpty, wanted != recognizerKey else { staleRecognizer = false; return }
+        guard state == .listening, partial.isEmpty else { staleRecognizer = true; return }
+        staleRecognizer = false
+        Log.info("conversation", "recognizer changed: restarted", ["from": recognizerKey, "to": wanted])
+        stop("recognizer changed")
+        DispatchQueue.main.async { self.start() }
     }
 
     // MARK: macOS's own recognizer (Speech framework, on this Mac only)
