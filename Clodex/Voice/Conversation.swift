@@ -31,8 +31,14 @@ final class Conversation: ObservableObject {
     /// 27.11.2026: speech begun, the conversation closed and opened again — the speech goes on), and the owner may
     /// edit it in the bubble; a new phrase goes in at the cursor when one is set there, else at the end.
     @Published var pending = UserDefaults.standard.string(forKey: "draft") ?? "" {
-        didSet { if pending != oldValue { UserDefaults.standard.set(pending, forKey: "draft") } }
+        didSet {
+            if pending != oldValue { UserDefaults.standard.set(pending, forKey: "draft") }
+            // owner 28.11.2026: Undo gives back only the last correction as it came; once the draft changed, nothing
+            if let c = corrected, pending != c { corrected = nil; beforeCorrection = nil }
+        }
     }
+    /// The corrector's text as it came: Undo works while the draft is still exactly it.
+    private var corrected: String?
     @Published private(set) var partial = ""        // the phrase still being said
     /// The draft before the corrector changed it: Correct pressed again gives it back.
     @Published private(set) var beforeCorrection: String?
@@ -392,7 +398,7 @@ final class Conversation: ObservableObject {
             Log.info("conversation", "correction cancelled")
             return
         }
-        if let before = beforeCorrection { pending = before; beforeCorrection = nil; return }
+        if let before = beforeCorrection { corrected = nil; beforeCorrection = nil; pending = before; return }
         guard let corrector, !pending.isEmpty else { return }
         let asked = StopWords.strip(pending)
         correction += 1
@@ -403,8 +409,10 @@ final class Conversation: ObservableObject {
                 guard let self, self.correction == mine else { return }
                 self.correcting = false
                 guard let text, !text.isEmpty, StopWords.strip(self.pending) == asked else { return }
-                self.beforeCorrection = self.pending
+                let before = self.pending
+                self.corrected = text
                 self.pending = text
+                self.beforeCorrection = before
             }
         }
     }

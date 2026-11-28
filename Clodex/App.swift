@@ -263,13 +263,15 @@ struct AIView: View {
                         if !claude.signedIn && !claude.running {
                             Text("Or paste the token that `claude setup-token` printed in Terminal:").font(.caption).foregroundStyle(.secondary)
                                 .padding(.top, 4)
-                            HStack {
-                                SecureField("", text: $pastedToken, prompt: Text("sk-ant-oat01-…"))
-                                    .labelsHidden().textFieldStyle(.roundedBorder)
-                                    .onChange(of: pastedToken) { _, _ in tokenError = nil }
-                                Button("Save") { tokenError = claude.save(token: pastedToken); pastedToken = ""; apply() }
-                                    .disabled(pastedToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                            }
+                            // owner 28.11.2026: no Save button — a pasted token is kept at once, a typed one on Return
+                            SecureField("", text: $pastedToken, prompt: Text("sk-ant-oat01-…"))
+                                .labelsHidden().textFieldStyle(.roundedBorder)
+                                .onSubmit { saveToken() }
+                                .onChange(of: pastedToken) { old, now in
+                                    tokenError = nil
+                                    let t = now.trimmingCharacters(in: .whitespacesAndNewlines)
+                                    if t.count - old.count > 20 && t.hasPrefix("sk-ant-") { saveToken() }   // a paste
+                                }
                             if let e = tokenError { Text(e).foregroundStyle(.red).font(.caption) }
                         }
                     }
@@ -298,6 +300,13 @@ struct AIView: View {
     }
 
     private func apply() { Extensions.settingsChanged() }
+
+    private func saveToken() {
+        guard !pastedToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        tokenError = claude.save(token: pastedToken)
+        pastedToken = ""
+        apply()
+    }
 }
 
 struct GeneralView: View {
