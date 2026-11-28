@@ -389,7 +389,15 @@ final class Brain {
                                           "include": ["reasoning.encrypted_content"]]
             let started = Date()
             // a minute, not three: a request that hangs keeps the owner waiting with no answer (28.11.2026)
-            let response = try await ModelApi.responses(payload, profile: profile, source: "clodex", timeout: 60)
+            // a dropped or unanswered connection is tried once more before the owner hears of it (29.11.2026: two
+            // connect timeouts in four minutes, the turn lost)
+            let response: [String: Any]
+            do { response = try await ModelApi.responses(payload, profile: profile, source: "clodex", timeout: 60) }
+            catch let e as URLError where [.timedOut, .networkConnectionLost, .cannotConnectToHost].contains(e.code) {
+                Log.warn("brain", "model call failed, tried again", ["error": "\(e.code.rawValue)"])
+                try await Task.sleep(nanoseconds: 1_000_000_000)
+                response = try await ModelApi.responses(payload, profile: profile, source: "clodex", timeout: 60)
+            }
             if Task.isCancelled { return "" }   // cancelled meanwhile: nothing of it goes into the input
             let output = response["output"] as? [[String: Any]] ?? []
             let calls = output.filter { $0["type"] as? String == "function_call" }
