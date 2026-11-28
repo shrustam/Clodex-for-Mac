@@ -8,8 +8,8 @@ import Foundation
 /// (Brain's input) and runs the tools itself. A turn's answer is JSON by a schema — what to say and the tool calls —
 /// so the brain's loop stays the same as with ChatGPT.
 /// The CLI stays running (owner 28.11.2026: «keep it running»): the conversation's process lives between turns and is
-/// sent only what is new (ClaudeDialog); the corrector takes a process started in advance (ClaudeSpare). An idle
-/// process holds about 200 MB.
+/// sent only what is new (ClaudeDialog); the corrector takes a process started after its previous answer (ClaudeSpare).
+/// Both start lazily, at the first request that needs them (owner 28.11.2026); an idle process holds about 200 MB.
 enum ClaudeCli {
     /// The light end for the voice, as gpt-6.1-terra with ChatGPT: fast and enough for short replies and routing.
     static let MODEL = "claude-haiku-5-5"
@@ -283,11 +283,6 @@ actor ClaudeDialog {
     private var sent = 0            // the brain's items the process has seen
     private var sentPrint = ""      // and their print: the same items, unchanged
 
-    /// Starts the process ahead of the first turn (the CLI takes a second or two to start).
-    func prewarm(system: String, schema: [String: Any]) {
-        _ = try? running(system: system, schema: schema)
-    }
-
     func stop() {
         process?.terminate()
         process = nil
@@ -321,9 +316,8 @@ actor ClaudeDialog {
             sentPrint = ClaudeCli.sha(items)
             return answer
         } catch {
-            // a failed or cancelled turn: the next one starts over with the whole context, in a process started now
+            // a failed or cancelled turn: the next one starts over with the whole context, in a new process
             stop()
-            _ = try? running(system: system, schema: schema)
             throw error
         }
     }
@@ -350,12 +344,6 @@ actor ClaudeSpare {
         let started = Date()
         return try ClaudeCli.answer(try await p.ask([["type": "text", "text": user]], timeout: timeout), schema: false,
                                     source: source, started: started).text
-    }
-
-    func prewarm(system: String) {
-        if let s = spare, s.alive, let token = Keys.get("claude_token"), s.key == ClaudeCli.key(system: system, schema: nil, token: token) { return }
-        spare?.terminate()
-        spare = try? ClaudeProcess(system: system, schema: nil)
     }
 
     func stop() { spare?.terminate(); spare = nil }
