@@ -76,7 +76,9 @@ enum SessionReader {
         // Codex: a task Clodex handed over runs as «codex exec resume <thread>» until it ends
         guard s.kind == .claude else { return Self.codexRunning(s.id) ? "working now" : "idle now" }
         guard let row = ClaudeDesktop.live().first(where: { $0["sessionId"] as? String == s.cli }) else { return "its chat is not open now" }
-        if let waiting = row["waitingFor"] as? String, !waiting.isEmpty { return "waiting for the user (\(waiting))" }
+        if let waiting = row["waitingFor"] as? String, !waiting.isEmpty {
+            return "waiting for the owner's own answer in its chat (\(waiting)), a question form in Claude Desktop: messages, Clodex's answers too, wait behind it"
+        }
         return row["status"] as? String == "idle" ? "idle now" : "working now"
     }
 

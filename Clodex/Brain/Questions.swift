@@ -158,6 +158,10 @@ enum Questions {
                 Log.info("questions", "answer waits", ["id": id, "why": failure])
                 return "Not sent yet to «\(title)» (\(failure)); Clodex sends it by itself as soon as it can. Say so in a few words. \(open().count) open questions left."
             }
+            if ClaudeDesktop.heldByForm(session) {
+                Outbox.open(session)   // the owner's own click is needed there: the chat is put in front, once
+                return "Sent to «\(title)», but its chat waits for the owner's click in its own question form in Claude Desktop (opened now): the answer is taken only after that. Say so in a sentence. \(open().count) open questions left."
+            }
             return "Sent to «\(title)». \(open().count) open questions left."
         default:
             return "Unknown action."
