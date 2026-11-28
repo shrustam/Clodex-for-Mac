@@ -226,16 +226,17 @@ enum Cli {
         }
         if args.contains("--notices-test") {   // the notices' queue in the database: kept, waiting, told (its rows removed)
             let before = Notices.shared.waiting()
-            Notices.shared.add("A test notice.", cause: "notices test")
+            Notices.shared.add("A test notice.", cause: "notices test", priority: 0)
             var failed: [String] = []
-            let added = Notices.shared.waiting().last
+            let added = Notices.shared.waiting().first { $0.text == "A test notice." }
             if added?.text != "A test notice." { failed.append("not kept") }
             if before.isEmpty {   // told only when no real notice waits: tell marks all waiting told
                 let told = Notices.shared.tool(["action": "tell"])
                 if !told.contains("A test notice.") { failed.append("tell gave: \(told)") }
                 if !Notices.shared.waiting().isEmpty { failed.append("still waiting after tell") }
             }
-            if let added { Database.shared.run("DELETE FROM notices WHERE id = ?", [added.id]) }
+            // its rows go whatever happened (28.11.2026: a failed check left one, and Clodex told it to the owner)
+            Database.shared.run("DELETE FROM notices WHERE cause = 'notices test'")
             failed.forEach { say("FAIL \($0)") }
             say(failed.isEmpty ? "notices: all checks passed" + (before.isEmpty ? "" : " (tell skipped: \(before.count) real waiting)") : "notices: \(failed.count) failed")
             exit(failed.isEmpty ? 0 : 1)
@@ -291,10 +292,12 @@ enum Cli {
             guard rest.count >= 2 else { say("usage: --message [--session <id>] \"<from>\" \"<text>\""); exit(2) }
             Inbox.send(from: rest[0], text: rest[1], session: session); say("sent to the running Clodex"); exit(0)
         }
-        if let i = args.firstIndex(of: "--ask") {   // --ask <session id> "<question>" ["<option>" …]: an agent's question
-            let rest = Array(args[(i + 1)...])
-            guard rest.count >= 2 else { say("usage: --ask <session id> \"<question>\" [\"<option>\" …]"); exit(2) }
-            Inbox.ask(session: rest[0], text: rest[1], options: Array(rest.dropFirst(2))); say("asked: Clodex tells the user and sends the answer back"); exit(0)
+        if let i = args.firstIndex(of: "--ask") {   // --ask <session id> [--priority 0|1|2] "<question>" ["<option>" …]
+            var rest = Array(args[(i + 1)...]), priority = 1
+            if rest.count >= 3, rest[1] == "--priority" { priority = Int(rest[2]) ?? 1; rest.removeSubrange(1...2) }
+            guard rest.count >= 2 else { say("usage: --ask <session id> [--priority 0|1|2] \"<question>\" [\"<option>\" …]"); exit(2) }
+            Inbox.ask(session: rest[0], text: rest[1], options: Array(rest.dropFirst(2)), priority: priority)
+            say("asked: Clodex tells the user and sends the answer back"); exit(0)
         }
         if let path = value("--transcribe") { exit(transcribe(path, model: value("--model"), whole: args.contains("--whole"))) }
         return false

@@ -68,7 +68,7 @@ final class Database {
             CREATE INDEX IF NOT EXISTS dialog_at ON dialog(at);
             CREATE TABLE IF NOT EXISTS notices (
                 id INTEGER PRIMARY KEY, at INTEGER NOT NULL, cause TEXT NOT NULL, text TEXT NOT NULL, told_at INTEGER,
-                session TEXT NOT NULL DEFAULT '');
+                session TEXT NOT NULL DEFAULT '', priority INTEGER NOT NULL DEFAULT 1);
             CREATE TABLE IF NOT EXISTS questions (
                 id INTEGER PRIMARY KEY, at INTEGER NOT NULL, session TEXT NOT NULL, title TEXT NOT NULL DEFAULT '',
                 agent TEXT NOT NULL DEFAULT '', project TEXT NOT NULL DEFAULT '', text TEXT NOT NULL, options TEXT NOT NULL DEFAULT '[]',
@@ -94,6 +94,7 @@ final class Database {
         }
         sqlite3_finalize(statement)
         if !columns.contains("session") { sqlite3_exec(db, "ALTER TABLE notices ADD COLUMN session TEXT NOT NULL DEFAULT ''", nil, nil, nil) }
+        if !columns.contains("priority") { sqlite3_exec(db, "ALTER TABLE notices ADD COLUMN priority INTEGER NOT NULL DEFAULT 1", nil, nil, nil) }
         // the answer as it goes to the session, kept while it cannot go (owner 28.11.2026)
         columns = []
         if sqlite3_prepare_v2(db, "PRAGMA table_info(questions)", -1, &statement, nil) == SQLITE_OK {

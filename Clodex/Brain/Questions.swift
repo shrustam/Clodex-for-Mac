@@ -77,14 +77,14 @@ enum Questions {
     }
 
     /// An agent's question (`Clodex --ask`): kept, and told as a notice — asked about first, like any other.
-    static func received(session: String, text: String, options: [String]) {
+    static func received(session: String, text: String, options: [String], priority: Int = 1) {
         let s = Executors.find(session)
         let title = s?.title ?? session
         let id = add(session: session, title: title, agent: s?.kind.rawValue ?? "", project: ((s?.cwd ?? "") as NSString).lastPathComponent,
-                     priority: 1, text: text, options: options)
+                     priority: priority, text: text, options: options)
         Log.info("questions", "asked by a session", ["id": id, "known": s != nil, "chars": text.count, "options": options.count])
         Notices.shared.add("«\(title)» asks (question id \(id)): \(text)" + (options.isEmpty ? "" : " Options: " + options.joined(separator: "; ")),
-                           cause: "A question from the session «\(title)» (session id \(session))", session: session)
+                           cause: "A question from the session «\(title)» (session id \(session))", session: session, priority: priority)
     }
 
     /// The model's tool; send — the answer into the session (gated by the brain before).

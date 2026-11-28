@@ -55,11 +55,13 @@ final class Notices {
 
     /// A turn without the owner's request ended with this to say.
     /// session — the agent session it came from (read_session may read it), from the cause's «(session id …)».
-    func add(_ text: String, cause: String, session: String? = nil) {
+    /// priority (owner 28.11.2026: «as with the questions»): 2 — the owner has to act (a delivery failed), 1 — an
+    /// agent's question or result, 0 — a summary; told the most important first, then the newest.
+    func add(_ text: String, cause: String, session: String? = nil, priority: Int = 1) {
         let id = session ?? cause.range(of: #"\(session id ([^)\s]+)\)"#, options: .regularExpression)
             .map { String(cause[$0].dropFirst(12).dropLast()) } ?? ""
-        Database.shared.run("INSERT INTO notices (at, cause, text, session) VALUES (?, ?, ?, ?)",
-                            [Int64(Date().timeIntervalSince1970 * 1000), cause, text, id])
+        Database.shared.run("INSERT INTO notices (at, cause, text, session, priority) VALUES (?, ?, ?, ?, ?)",
+                            [Int64(Date().timeIntervalSince1970 * 1000), cause, text, id, Int64(priority)])
         Log.info("notices", "kept", ["chars": text.count, "waiting": waiting().count, "locked": locked])
         // a new notice is asked about at the next quiet moment: «later» put off the ones the owner had heard of
         // (owner 28.11.2026: the answer to a request just given waited ten minutes)
@@ -67,7 +69,7 @@ final class Notices {
     }
 
     func waiting() -> [Notice] {
-        let list = Database.shared.query("SELECT id, at, cause, text FROM notices WHERE told_at IS NULL ORDER BY id").compactMap { row -> Notice? in
+        let list = Database.shared.query("SELECT id, at, cause, text FROM notices WHERE told_at IS NULL ORDER BY priority DESC, id DESC").compactMap { row -> Notice? in
             guard let id = row["id"] as? Int64, let text = row["text"] as? String else { return nil }
             return Notice(id: id, at: row["at"] as? Int64 ?? 0, cause: row["cause"] as? String ?? "", text: text)
         }

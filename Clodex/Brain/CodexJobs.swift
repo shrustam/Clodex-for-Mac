@@ -96,7 +96,8 @@ final class Inbox {
             let session = note.userInfo?["session"] as? String ?? "", text = note.userInfo?["text"] as? String ?? ""
             let options = (note.userInfo?["options"] as? String).flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String] } ?? []
             guard !session.isEmpty, !text.isEmpty else { return }
-            Questions.received(session: session, text: text, options: options)
+            let priority = min(2, max(0, Int(note.userInfo?["priority"] as? String ?? "") ?? 1))
+            Questions.received(session: session, text: text, options: options, priority: priority)
         }
     }
 
@@ -106,10 +107,10 @@ final class Inbox {
                                                                      deliverImmediately: true)
     }
 
-    static func ask(session: String, text: String, options: [String]) {
+    static func ask(session: String, text: String, options: [String], priority: Int = 1) {
         let json = (try? JSONSerialization.data(withJSONObject: options)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
         DistributedNotificationCenter.default().postNotificationName(QUESTION, object: nil,
-                                                                     userInfo: ["session": session, "text": text, "options": json],
+                                                                     userInfo: ["session": session, "text": text, "options": json, "priority": String(priority)],
                                                                      deliverImmediately: true)
     }
 }

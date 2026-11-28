@@ -27,7 +27,18 @@ final class Conversation: ObservableObject {
     enum State { case listening, thinking, speaking }
 
     @Published private(set) var active = false
-    @Published private(set) var state = State.listening
+    @Published private(set) var state = State.listening {
+        didSet {
+            // the metronome plays past the echo cancelling: the microphone is deaf while Clodex thinks with it
+            // (owner 28.11.2026: its ticks were heard as a word, «нормально», right after a request)
+            guard state != oldValue, Settings.shared.metronome else { return }
+            if state == .thinking { work.async { self.muteUntil = .infinity } }
+            else if oldValue == .thinking && state == .listening {
+                let now = Date().timeIntervalSince1970
+                work.async { if self.muteUntil == .infinity { self.muteUntil = now + Self.TAIL_S } }
+            }
+        }
+    }
     /// The draft: said (whole phrases) and typed since the last request. It outlives a conversation and the app (owner
     /// 27.11.2026: speech begun, the conversation closed and opened again — the speech goes on), and the owner may
     /// edit it in the bubble; a new phrase goes in at the cursor when one is set there, else at the end.
