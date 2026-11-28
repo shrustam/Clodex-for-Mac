@@ -86,6 +86,34 @@ final class Notices {
         return list.filter { n in !stale.contains { $0.id == n.id } }
     }
 
+    /// The telling made ready with the question (owner 28.11.2026: «prepare it first, then on my yes speak at once»).
+    static let TELL_MARK = "---TELL---"
+    static let YES: Set<String> = ["да", "давай", "расскажи", "рассказывай", "говори", "ага", "угу", "конечно", "ну", "ок", "окей",
+                                   "yes", "yeah", "sure", "ok", "okay", "go", "tell", "please"]
+    private var prepared: (text: String, at: Date)?
+    private var askedIds: [Int64] = []
+
+    /// The question's turn ended: its telling kept for a yes.
+    func prepare(_ text: String) {
+        guard asking, !text.isEmpty else { return }
+        prepared = (text, Date())
+        Log.info("notices", "telling prepared", ["chars": text.count])
+    }
+
+    /// The owner's short yes to the question, the telling ready and its notices still the waiting ones: the telling to
+    /// say at once (the notices marked told); else nil, and the request goes to the model as usual.
+    func quickYes(_ request: String) -> String? {
+        guard asking, let ready = prepared, Date().timeIntervalSince(ready.at) < 120 else { return nil }
+        let words = request.lowercased().components(separatedBy: CharacterSet.letters.inverted).filter { !$0.isEmpty }
+        guard !words.isEmpty, words.count <= 4, words.allSatisfy({ Self.YES.contains($0) }) else { return nil }
+        guard waiting().map(\.id) == askedIds else { return nil }   // another came meanwhile: the model tells them all
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        for id in askedIds { Database.shared.run("UPDATE notices SET told_at = ? WHERE id = ?", [now, id]) }
+        prepared = nil
+        Log.info("notices", "told at once", ["count": askedIds.count])
+        return ready.text
+    }
+
     /// The model's tool.
     func tool(_ args: [String: Any]) -> String {
         if args["action"] as? String == "later" {
@@ -129,13 +157,16 @@ final class Notices {
         asking = true
         quietSince = nil
         lastDraft = talk.pending
+        prepared = nil
+        askedIds = list.map(\.id)
         Log.info("notices", "asking", ["count": list.count, "conversation_on": talk.active])
         Brain.shared.ask(["role": "developer", "content": """
             \(Self.ASK_HEAD) (\(list.count)):
             \(Self.lines(list))
             Do not tell them yet. Ask the owner in one short sentence whether to tell them now, naming briefly what they \
-            are about (from whom, the topic). Then: yes — call notices with action tell and tell them; later or no — call \
-            notices with action later. A question in them is answered with open_questions (its id); details of any are in \
+            are about (from whom, the topic). After the question write a line \(Self.TELL_MARK) and then what you will say \
+            if they say yes: the notices told briefly, as you would say them (it is not spoken now). Then: yes — call \
+            notices with action tell and tell them; later or no — call notices with action later. A question in them is answered with open_questions (its id); details of any are in \
             its session (read_session with its session id). If you were going through open questions with the owner, \
             go back to the one you were on afterwards.
             """])
