@@ -229,7 +229,11 @@ final class FloatingUI {
         stackModel.set(right: onRightHalf, top: down, bubble: showBubble, dialog: showDialog, dialogHeight: dialogHeight)
         let frame = NSRect(x: x, y: down ? near - height : near, width: width, height: height)
         if stack.frame != frame { stack.setFrame(frame, display: true) }
-        if !stack.isVisible {
+        // ordered out, or «visible» to AppKit while macOS does not show it on this screen (29.11.2026: the dialog was
+        // reported shown and stayed unseen until a restart): put in front again
+        let unseen = stack.isVisible && (!stack.isOnActiveSpace || !stack.occlusionState.contains(.visible))
+        if !stack.isVisible || unseen {
+            if unseen { Log.warn("dialog", "panel not on screen: put in front again", ["space": stack.isOnActiveSpace]) }
             stack.orderFrontRegardless()
             button?.orderFrontRegardless()   // the button stays over the panel's empty corner beside the bubble
         }
