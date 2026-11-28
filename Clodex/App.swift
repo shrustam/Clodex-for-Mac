@@ -91,6 +91,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         Extensions.all.forEach { $0.start() }
         Busy.shared.start()
+        PointerColors.giveBack()   // the user's pointer colors, if a crash left Clodex's on
         FloatingUI.watchCopy()   // ⌘C/⌘A in the settings and the bubbles: the app has no Edit menu
         // a conversation that was on before a restart (a build, an update) comes back by itself
         let window = UserDefaults.standard.double(forKey: "resume_window")
