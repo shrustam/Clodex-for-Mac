@@ -17,15 +17,16 @@ enum Guide {
         it. Talking over Clodex (two words, or the stop word) stops his speech.
 
         Settings, tab by tab:
-        - General: the floating button, start at login, permissions (microphone, speech recognition, Accessibility — \
+        - General: the floating button, start at login, Conversation (stop words, the metronome while Clodex thinks), permissions (microphone, speech recognition, Accessibility — \
         asked only when needed), updates (Clodex says when a GitHub release is out; it installs one on Check now, or by itself when that is turned on).
         - AI: the subscriptions with their sign-in and a ✓ on the one answering (Claude or ChatGPT: the one signed in to last; «Use» picks the other), the \
         Assistant Prompt (the owner's standing instructions; Clodex rewrites it on request), the MCP servers.
-        - Speech: stop words, the metronome while Clodex thinks, Use Custom Recognizer (off — macOS's own recognition, \
-        on — a speech model downloaded to this Mac, one for the conversation and the dictation), the Dictation section — \
-        Replace macOS dictation (🎤 and macOS's dictation shortcut), Stop after silence (10 s … 10 min or Infinite, \
-        30 s by default), the pointer colored while dictating; Use Custom Synthesis (a Piper voice; off — macOS's voice); \
-        Speed (0.5–2×, for both voices; Clodex changes it by voice too).
+        - Speech: Dictation — Replace macOS dictation (🎤 and macOS's dictation shortcut), Stop after silence (10 s … 10 \
+        min or Infinite, 30 s by default), the pointer colored while dictating, a link to macOS's dictation settings; \
+        Speech to text — macOS | Custom (macOS: its own recognizer in the keyboard layout's language; Custom: a speech \
+        model on this Mac, one for the conversation and the dictation; More models to download, Add by link inside); \
+        Text to speech — macOS | Custom (Custom: a Piper voice on this Mac, only once one is downloaded and can speak; \
+        More voices), Speed (0.5–2×, for both voices; Clodex changes it by voice too).
         Dictated text goes in at the cursor of any app, each piece starting with a small letter and without a final dot.
         Two modes: the dictation (the button's crescents side by side) and the dialog (top and bottom). A click on the \
         button during the dictation switches to the dialog; in the dialog a click ends it. The dictation key during the \

@@ -27,60 +27,22 @@ struct DictationView: View {
         let _ = tick
         let chosen = SpeechStore.chosen()
         Form {
-            // owner 27.11.2026: the conversation first, then the recognizer and the voice
-            LitSection("Conversation") {
-                TextField("Stop words", text: $settings.stopWords, prompt: Text(StopWords.DEFAULT))
-                Text("Said at the end of a phrase, a stop word sends what you said to Clodex. Variants separated by «;»; the first one shows in the bubble.")
-                    .font(.caption).foregroundStyle(.secondary)
-                Toggle("Metronome while Clodex thinks", isOn: $settings.metronome)
-                if let p = talk.problem { Text(p).font(.callout).foregroundStyle(.red) }
-            }
-            // owner 27.11.2026: the switch and its model in one section — they are one setting
-            LitSection("Recognizer") {
-                // owner 28.11.2026: macOS's own recognizer or a model on this Mac, for conversations and the
-                // dictation alike; the models are chosen only on the model's side
-                // owner 28.11.2026: a switch as Use Custom Synthesis; off — macOS's own recognizer, and no models shown
-                Toggle("Use Custom Recognizer", isOn: $dictation.enabled)
-                Text(dictation.enabled
-                     ? "Conversations and the dictation are recognized on this Mac by the model below."
-                     : Conversation.systemRecognizer != nil
-                        ? "Off: macOS's own on-device recognizer, in the language of your keyboard layout (else your system's), for conversations and the dictation."
-                        : "Off: macOS has no on-device recognizer for your language — a conversation downloads a model, and the dictation needs this switch on.")
-                    .font(.callout).foregroundStyle(.secondary)
-                if dictation.enabled {
-                    let models = SpeechStore.downloaded()
-                    if models.isEmpty {
-                        Text(Conversation.systemRecognizer != nil
-                             ? "No model on this Mac yet: download one below. Until then conversations and the dictation use macOS's recognizer."
-                             : "No model on this Mac yet: download one below.")
-                            .font(.callout).foregroundStyle(.secondary)
-                    }
-                    ForEach(models, id: \.id) { model in engineRow(model, selected: model.id == chosen.id) }
-                    DisclosureGroup(isExpanded: Binding(get: { more ?? models.isEmpty }, set: { more = $0 })) { moreModels() }
-                        label: {
-                            // the whole row opens it, not only the small arrow (owner 27.11.2026)
-                            Text("More models").font(.callout).frame(maxWidth: .infinity, alignment: .leading)
-                                .contentShape(Rectangle()).onTapGesture { withAnimation { more = !(more ?? models.isEmpty) } }
-                        }
-                }
-            }
+            // owner 28.11.2026 (variant A of the mockups): Dictation first, then Speech to text and Text to speech, each
+            // chosen the same way — macOS | Custom, the models or voices on this Mac, More models / More voices with
+            // Add by link inside; stop words and the metronome went to General
             LitSection("Dictation") {
-                // owner 28.11.2026: replacing macOS's dictation is a setting of its own; it uses the recognizer above
+                // owner 28.11.2026: replacing macOS's dictation is a setting of its own; it uses Speech to text below
                 Toggle("Replace macOS dictation", isOn: Binding(
                     get: { dictation.replaceSystem && keyboard.trusted },
                     set: { on in
                         if on && !KeyboardSwitch.allowed("Replacing macOS dictation") { return }
                         dictation.replaceSystem = on
                     }))
-                // owner 28.11.2026: where macOS's own dictation (its keys, language, microphone) is set
-                Link("macOS's dictation settings: System Settings → Keyboard → Dictation",
-                     destination: URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension?Dictation")!)
-                    .font(.caption)
                 let taken = DictationShortcut.taken
                 Text(dictation.replaceSystem && !dictation.engineReady
-                     ? "Not working yet: the recognizer above cannot recognize, so your dictation keys stay macOS's."
+                     ? "Not working yet: Speech to text below cannot recognize, so your dictation keys stay macOS's."
                      : dictation.replaceSystem
-                     ? "Your dictation keys start Clodex's dictation with the recognizer above: each phrase is pasted where the cursor is; the same key again stops it, or silence (below). Clodex takes from macOS:\n" + taken.map { "• " + $0 }.joined(separator: "\n")
+                     ? "Your dictation keys start Clodex's dictation with Speech to text below: each phrase is pasted where the cursor is; the same key again stops it, or silence. Clodex takes from macOS:\n" + taken.map { "• " + $0 }.joined(separator: "\n")
                      : "Off: macOS's dictation and its keys (\(taken.isEmpty ? "🎤" : taken.map { String($0.split(separator: " —").first ?? "") }.joined(separator: ", "))) stay as they are.")
                     .font(.caption).foregroundStyle(.secondary)
                 if dictation.replaceSystem {
@@ -98,10 +60,48 @@ struct DictationView: View {
                         }
                       }
                     }
-                    if let p = dictation.problem ?? (dictation.engineReady ? nil : state(chosen)) {
-                        Text(p).font(.callout).foregroundStyle(.red)
-                    } else { Text(state(chosen)).font(.callout) }
                 }
+                HStack {
+                    if dictation.replaceSystem {
+                        if let p = dictation.problem ?? (dictation.engineReady ? nil : state(chosen)) {
+                            Text(p).font(.callout).foregroundStyle(.red)
+                        } else { Text(state(chosen)).font(.callout) }
+                    }
+                    Spacer()
+                    // owner 28.11.2026: where macOS's own dictation (its keys, language, microphone) is set
+                    Link("macOS's dictation settings…",
+                         destination: URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension?Dictation")!)
+                        .font(.callout)
+                }
+            }
+            LitSection("Speech to text") {
+                // owner 28.11.2026: «macOS | Custom», as Text to speech; Custom without a model still hears with macOS's
+                Picker("Recognizer", selection: $dictation.enabled) {
+                    Text("macOS").tag(false)
+                    Text("Custom").tag(true)
+                }
+                .pickerStyle(.segmented)
+                Text(dictation.enabled
+                     ? (SpeechStore.downloaded().isEmpty
+                        ? (Conversation.systemRecognizer != nil
+                           ? "No model on this Mac yet: download one in More models. Until then conversations and the dictation use macOS's recognizer."
+                           : "No model on this Mac yet: download one in More models.")
+                        : "Conversations and the dictation are recognized on this Mac by the model chosen below.")
+                     : Conversation.systemRecognizer != nil
+                        ? "macOS's own on-device recognizer, in the language of your keyboard layout (else your system's), for conversations and the dictation."
+                        : "macOS has no on-device recognizer for your language: a conversation downloads a model, and the dictation needs Custom.")
+                    .font(.caption).foregroundStyle(.secondary)
+                if let p = talk.problem { Text(p).font(.callout).foregroundStyle(.red) }
+                let models = SpeechStore.downloaded()
+                if dictation.enabled {
+                    ForEach(models, id: \.id) { model in engineRow(model, selected: model.id == chosen.id) }
+                }
+                DisclosureGroup(isExpanded: Binding(get: { more ?? (dictation.enabled && models.isEmpty) }, set: { more = $0 })) { moreModels() }
+                    label: {
+                        // the whole row opens it, not only the small arrow (owner 27.11.2026)
+                        Text("More models").font(.callout).frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle()).onTapGesture { withAnimation { more = !(more ?? (dictation.enabled && models.isEmpty)) } }
+                    }
             }
             VoiceSection()
             // owner 27.11.2026: the licenses of what is in use only — a downloaded recognizer's model, a Piper voice
@@ -180,8 +180,8 @@ struct DictationView: View {
     private struct Identified: Identifiable { let model: SpeechModel; var id: String { model.id } }
 
     private func engineRow(_ model: SpeechModel, selected: Bool) -> some View {
-        let title = model.name
-        let details = [model.language, "on this Mac", SpeechStore.mb(SpeechStore.size(model)), model.license]
+        let title = model.name + " · " + model.language
+        let details = [SpeechStore.mb(SpeechStore.size(model)), model.license]
             .filter { !$0.isEmpty }.joined(separator: " · ")
         return HStack(alignment: .firstTextBaseline) {
             Image(systemName: selected ? "largecircle.fill.circle" : "circle").foregroundStyle(selected ? Color.accentColor : .secondary)
@@ -210,7 +210,7 @@ struct DictationView: View {
             Button(ModelDownloads.shared.busy(ModelDownloads.LINK) ? "Cancel" : "Download") {
                 if ModelDownloads.shared.busy(ModelDownloads.LINK) { ModelDownloads.shared.cancel(ModelDownloads.LINK); return }
                 ModelDownloads.shared.add(link: link.trimmingCharacters(in: .whitespaces)) { got in
-                    if let got { SpeechStore.choose(got.id); link = "" }
+                    if let got { SpeechStore.choose(got.id); Dictation.shared.enabled = true; link = "" }
                 }
             }
         }
@@ -223,14 +223,15 @@ struct DictationView: View {
         return VStack(alignment: .leading, spacing: 2) {
             HStack {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(model.language + (model.id == Self.DEFAULT ? " — matches your Mac's language" : "")).bold()
-                    Text("\(model.name) · \(SpeechStore.mb(model.downloadBytes)) · \(model.license)").font(.caption).foregroundStyle(.secondary)
+                    Text(model.name + " · " + model.language)
+                    Text("\(SpeechStore.mb(model.downloadBytes)) · \(model.license)" + (model.id == Self.DEFAULT ? " · matches your Mac's language" : ""))
+                        .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
                 Button(busy ? "Cancel" : "Download") {
                     if busy { ModelDownloads.shared.cancel(key); return }
                     guard let json = Cli.catalogJson(model.id) else { return }
-                    ModelDownloads.shared.install(model, json: json) { got in if let got { SpeechStore.choose(got.id) } }
+                    ModelDownloads.shared.install(model, json: json) { got in if let got { SpeechStore.choose(got.id); Dictation.shared.enabled = true } }
                 }
             }
             progress(key)
@@ -247,27 +248,44 @@ struct DictationView: View {
     }
 }
 
-/// Speech → Use Custom Synthesis (owner 27.11.2026): Clodex's own Piper voice,
-/// chosen from the catalog, downloaded with its pronunciation pack and stress files; off — macOS's own voice.
+/// Speech → Text to speech (owner 28.11.2026, variant A): «macOS | Custom» as Speech to text; Custom is Clodex's own
+/// Piper voice, chosen among the voices on this Mac and downloaded from More voices (Add by link inside), and can be
+/// chosen only once a voice is downloaded and can speak; macOS — a choice of macOS's own voices.
 struct VoiceSection: View {
     @ObservedObject private var settings = Settings.shared
     @ObservedObject private var speaker = Speaker.shared
+    private var downloads: ModelDownloads { .shared }
+    @State private var tick = 0   // a download's progress or a voice deleted: drawn again
     @State private var link = ""
     @State private var linkNote = ""
+    @State private var more: Bool?
+    @State private var askDelete: VoicePack?
 
-    /// The installed voices (the catalog's and ones added by link) and the catalog's others.
-    private var voices: [VoicePack] {
-        let installed = VoiceStore.all()
-        return installed + VoiceStore.catalog.filter { c in !installed.contains { $0.id == c.id } }
-    }
+    /// Downloaded voices that can speak here (a pronunciation pack for their language).
+    private var speakable: [VoicePack] { VoiceStore.all().filter { G2pPacks.supported($0.language) } }
+    private var customAvailable: Bool { Speaker.synthesisPossible && !speakable.isEmpty }
 
     var body: some View {
-        LitSection("Voice") {
-            Toggle("Use Custom Synthesis", isOn: Binding(get: { settings.customSynthesis && Speaker.synthesisPossible },
-                                                        set: { settings.customSynthesis = $0 && Speaker.synthesisPossible }))
-                .disabled(!Speaker.synthesisPossible)
+        let _ = tick
+        let installed = VoiceStore.all()
+        let offered = VoiceStore.catalog.filter { c in !installed.contains { $0.sameFiles(c) } }
+        let custom = settings.customSynthesis && customAvailable
+        LitSection("Text to speech") {
+            Picker("Voice", selection: Binding(get: { custom }, set: { on in
+                // owner 28.11.2026: Custom only with a voice downloaded that can speak
+                if on && !customAvailable { return }
+                if on && VoiceStore.find(settings.voice) == nil, let first = speakable.first { settings.voice = first.id }
+                settings.customSynthesis = on
+            })) {
+                Text("macOS").tag(false)
+                Text("Custom").tag(true)
+            }
+            .pickerStyle(.segmented)
             if !Speaker.synthesisPossible {
-                Text("Not available in this build yet: Piper's voices need pronunciation packs, which have no public download yet. macOS's voice speaks.")
+                Text("Custom is not available in this build yet: Piper's voices need pronunciation packs, which have no public download yet. macOS's voice speaks.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else if speakable.isEmpty {
+                Text("Custom: download a voice in More voices first. Until then macOS's voice speaks.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             // owner 28.11.2026: one speed for macOS's voice and Piper, here rather than in System Settings
@@ -277,25 +295,33 @@ struct VoiceSection: View {
                     Text(String(format: "%.1f×", settings.speechRate)).monospacedDigit().frame(width: 36, alignment: .trailing)
                 }
             }
-            if settings.customSynthesis {
-                Picker("Voice", selection: $settings.voice) {
-                    ForEach(voices, id: \.id) { v in
-                        Text("\(v.name) · \(Locale.current.localizedString(forLanguageCode: v.language) ?? v.language)").tag(v.id)
-                    }
-                }
+            if custom {
+                ForEach(installed, id: \.id) { voice in installedRow(voice) }
+                if !speaker.status.isEmpty { Text(speaker.status).font(.caption).foregroundStyle(.secondary) }
+            } else {
+                // macOS's own voices
                 HStack {
-                    Text(speaker.ready ? "Ready on this Mac." : (speaker.status.isEmpty ? "Downloads the first time Clodex speaks." : speaker.status))
-                        .font(.caption).foregroundStyle(.secondary)
-                    Spacer()
-                    if !speaker.ready { Button("Download") { speaker.prepare() } }
-                    // owner 27.11.2026: pressed again, it stops the sample
-                    Button(speaker.speaking ? "■ Stop" : "▶ Listen") {
-                        if speaker.speaking { speaker.stop() } else { speaker.speak(Self.sample(settings.voice)) {} }
+                    Picker("macOS voice", selection: $settings.systemVoice) {
+                        Text("The system's default for the language").tag("")
+                        ForEach(Self.systemVoices, id: \.identifier) { v in
+                            Text("\(v.name) · \(Locale.current.localizedString(forIdentifier: v.language) ?? v.language)\(v.quality == .enhanced || v.quality == .premium ? " · enhanced" : "")")
+                                .tag(v.identifier)
+                        }
+                    }
+                    Button(speaker.speaking ? "Stop" : "Listen") {
+                        if speaker.speaking { speaker.stop(); return }
+                        let voice = AVSpeechSynthesisVoice(identifier: settings.systemVoice)
+                        speaker.speak(Greeting.text(for: voice?.language ?? Defaults.language)) {}
                     }
                 }
+                Text("More macOS voices: System Settings → Accessibility → Spoken Content → System voice → Manage Voices.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            DisclosureGroup(isExpanded: Binding(get: { more ?? false }, set: { more = $0 })) {
+                ForEach(offered, id: \.id) { voice in offeredRow(voice) }
                 HStack {
                     TextField("Add by link", text: $link, prompt: Text("https://… model.json"))
-                    Button("Add") {
+                    Button("Download") {
                         linkNote = "Downloading…"
                         ModelDownloads.shared.voice(link: link.trimmingCharacters(in: .whitespaces)) { got in
                             if let got {
@@ -309,31 +335,80 @@ struct VoiceSection: View {
                     .disabled(!link.hasPrefix("https://"))
                 }
                 if !linkNote.isEmpty { Text(linkNote).font(.caption).foregroundStyle(.secondary) }
-                Text("Clodex's own voice (Piper), on this Mac. A voice of your own: its model.json link. Until a voice is ready, and wherever a language has no pronunciation pack, macOS's voice speaks.")
+                Text("Clodex's own voices (Piper), on this Mac. A voice of your own: its model.json link.")
                     .font(.caption).foregroundStyle(.secondary)
-            } else {
-                // owner 27.11.2026: without Custom Synthesis, a choice of macOS's own voices
-                Picker("macOS voice", selection: $settings.systemVoice) {
-                    Text("The system's default for the language").tag("")
-                    ForEach(Self.systemVoices, id: \.identifier) { v in
-                        Text("\(v.name) · \(Locale.current.localizedString(forIdentifier: v.language) ?? v.language)\(v.quality == .enhanced || v.quality == .premium ? " · enhanced" : "")")
-                            .tag(v.identifier)
-                    }
-                }
-                HStack {
-                    Text("More voices: System Settings → Accessibility → Spoken Content → System voice → Manage Voices.")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Spacer()
-                    Button(speaker.speaking ? "■ Stop" : "▶ Listen") {
-                        if speaker.speaking { speaker.stop(); return }
-                        let voice = AVSpeechSynthesisVoice(identifier: settings.systemVoice)
-                        speaker.speak(Greeting.text(for: voice?.language ?? Defaults.language)) {}
-                    }
-                }
+            } label: {
+                Text("More voices").font(.callout).frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle()).onTapGesture { withAnimation { more = !(more ?? false) } }
             }
         }
         .onChange(of: settings.voice) { _, _ in speaker.voiceChanged() }
-        .onAppear { if settings.customSynthesis && !Speaker.synthesisPossible { settings.customSynthesis = false } }
+        .onAppear { if settings.customSynthesis && !customAvailable { settings.customSynthesis = false } }
+        .onReceive(NotificationCenter.default.publisher(for: ModelDownloads.changed)) { _ in tick += 1 }
+        .alert(item: Binding(get: { askDelete.map { IdentifiedVoice(voice: $0) } }, set: { askDelete = $0?.voice })) { item in
+            Alert(title: Text("Delete \(item.voice.name)?"), message: Text("Its files are removed from this Mac."),
+                  primaryButton: .destructive(Text("Delete")) {
+                      VoiceStore.delete(item.voice)
+                      if item.voice.id == settings.voice { speaker.voiceChanged() }
+                      if !customAvailable { settings.customSynthesis = false }
+                      tick += 1
+                  }, secondaryButton: .cancel())
+        }
+    }
+
+    private struct IdentifiedVoice: Identifiable { let voice: VoicePack; var id: String { voice.id } }
+
+    private func language(_ v: VoicePack) -> String { Locale.current.localizedString(forLanguageCode: v.language) ?? v.language }
+
+    /// A voice on this Mac: chosen by a click, Listen, Delete.
+    private func installedRow(_ voice: VoicePack) -> some View {
+        let selected = voice.id == settings.voice
+        return HStack(alignment: .firstTextBaseline) {
+            Image(systemName: selected ? "largecircle.fill.circle" : "circle").foregroundStyle(selected ? Color.accentColor : .secondary)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("\(voice.name) · \(language(voice))")
+                Text("\(SpeechStore.mb(voice.bytes)) · \(voice.license.isEmpty ? "its author's license" : voice.license)")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if selected {
+                Button(speaker.speaking ? "Stop" : "Listen") {
+                    if speaker.speaking { speaker.stop() } else { speaker.speak(Self.sample(voice.id)) {} }
+                }.buttonStyle(.link)
+            }
+            Button("Delete") { askDelete = voice }.buttonStyle(.link)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { if !selected { settings.voice = voice.id } }
+    }
+
+    /// A catalog voice to download, its progress under it.
+    private func offeredRow(_ voice: VoicePack) -> some View {
+        let key = ModelDownloads.key(voice)
+        let busy = downloads.busy(key)
+        return VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("\(voice.name) · \(language(voice))")
+                    Text("\(SpeechStore.mb(voice.bytes)) · \(voice.license)").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button(busy ? "Cancel" : "Download") {
+                    if busy { ModelDownloads.shared.cancel(key); return }
+                    ModelDownloads.shared.install(voice) { got in
+                        guard let got else { return }
+                        PiperVoice.downloadLanguageFiles(got.language)
+                        settings.voice = got.id
+                        if Speaker.synthesisPossible && G2pPacks.supported(got.language) { settings.customSynthesis = true }
+                    }
+                }
+                .disabled(!Speaker.synthesisPossible)
+            }
+            if let p = downloads.progress[key], busy || p.failed {
+                if busy && p.total > 0 { ProgressView(value: Double(p.done), total: Double(max(p.total, 1))) }
+                Text(p.text).font(.caption).foregroundStyle(p.failed ? .red : .secondary)
+            }
+        }
     }
 
     static let systemVoices = AVSpeechSynthesisVoice.speechVoices()
@@ -341,7 +416,7 @@ struct VoiceSection: View {
 
     /// The Listen sample: the greeting in the voice's language.
     static func sample(_ voice: String) -> String {
-        Greeting.text(for: VoiceStore.catalog.first { $0.id == voice }?.language ?? Defaults.language)
+        Greeting.text(for: VoiceStore.find(voice)?.language ?? VoiceStore.catalog.first { $0.id == voice }?.language ?? Defaults.language)
     }
 }
 
