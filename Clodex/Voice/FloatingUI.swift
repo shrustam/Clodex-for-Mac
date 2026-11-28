@@ -307,10 +307,19 @@ final class FloatingUI {
         armMenuClose()
     }
 
+    /// The pointer on the dialog: the menu (and the dialog it shows) stays; leaving it gives the five seconds again.
+    private var hoverDialog = false
+    func dialogHover(_ inside: Bool) {
+        hoverDialog = inside
+        guard !menu.isEmpty else { return }
+        if inside { menuClose?.cancel() } else { armMenuClose() }
+    }
+
     /// The menu closes by itself after five seconds.
     private func armMenuClose() {
         menuClose?.cancel()
-        let item = DispatchWorkItem { [weak self] in self?.closeMenu() }
+        // not while the pointer is on the dialog the menu shows (owner 28.11.2026: it went away while being scrolled)
+        let item = DispatchWorkItem { [weak self] in if self?.hoverDialog == false { self?.closeMenu() } }
         menuClose = item
         DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: item)
     }
@@ -1187,7 +1196,10 @@ struct HistoryView: View {
         .background(Color.white.opacity(0.012))
         // owner 28.11.2026 (variant B): a quiet link over the dialog's top right, while the pointer is on the dialog
         .overlay(alignment: .topTrailing) { pinLink }
-        .onHover { h in withAnimation(.easeInOut(duration: 0.15)) { hover = h } }
+        .onHover { h in
+            withAnimation(.easeInOut(duration: 0.15)) { hover = h }
+            FloatingUI.shared.dialogHover(h)
+        }
         .environment(\.colorScheme, .light)
     }
 

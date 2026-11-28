@@ -42,7 +42,8 @@ final class Brain {
         it waits as a notice, and you ask the owner first whether to tell it (notices); the owner asking what is new — \
         notices with action tell.
         Questions the owner's agent sessions asked and wait for: open_questions — one question at a time, the most \
-        important first (next), never a list; the owner's decision goes back with answer.
+        important first (next), never a list; the owner's decision goes back with answer. read_session gives a session's \
+        conversation: for the details of a question or a notice, or what an agent is doing.
         When something of Clodex itself does not work (a tool or a download failed, an update failed, the owner says \
         it is broken), say so in a sentence and ask whether to hand the fix to their AI agent. With a yes, call \
         hand_fix_to_agent with what happened and the details; then tell the owner where it went.
@@ -93,6 +94,7 @@ final class Brain {
             "section": ["type": "string", "description": "The section's title as listed; empty — only the tab."]]]],
         Notices.TOOL,
         Questions.TOOL,
+        SessionReader.TOOL,
         ["type": "function", "name": "guide", "description": "What Clodex is and can do: the button and bubble, the settings tab by tab, the dictation, the keyboard gestures, the tools.",
          "parameters": ["type": "object", "additionalProperties": false, "properties": [String: Any]()]],
     ]
@@ -190,7 +192,7 @@ final class Brain {
             return "\(e.title)'s session (\(e.agent)) is not among this Mac's sessions of the last 30 days: the user should choose another in Settings → Executors."
         }
         do {
-            let queued = try Executors.send(Executors.userTask(task: task, details: details), to: session, strongOnly: false)
+            let queued = try Executors.send(Executors.userTask(task: task, details: details, session: session), to: session, strongOnly: false)
             Conversation.shared.note("→ \(e.title) · task" + (queued ? " · queued" : ""))
             return queued ? "\(e.title) is busy: the task waits in its queue. Say so." : "Sent to \(e.title)."
         } catch {
@@ -257,8 +259,9 @@ final class Brain {
         Conversation.shared.corrector = { text, done in
             Task { done(try? await Corrector.correct(text)) }
         }
-        Inbox.shared.start { [weak self] from, text in
-            self?.ask(["role": "developer", "content": "A message from the session «\(from)»:\n\(text)"])
+        Inbox.shared.start { [weak self] from, text, session in
+            let id = session.isEmpty ? "" : " (session id \(session))"
+            self?.ask(["role": "developer", "content": "A message from the session «\(from)»\(id):\n\(text)"])
         }
     }
 
@@ -437,7 +440,7 @@ final class Brain {
             return "Not sent: «\(session.title)» runs \(Executors.short(session.model)), and changing Clodex's code needs Opus or a stronger model. Ask the owner to switch that session's model to Opus or stronger (Claude: the chat's model menu; Codex: /model), then hand the fix again."
         }
         do {
-            let queued = try Executors.send(Executors.fixTask(problem: problem, details: details), to: session)
+            let queued = try Executors.send(Executors.fixTask(problem: problem, details: details, session: session), to: session)
             Conversation.shared.note("→ \(session.title) · fix" + (queued ? " · queued" : ""))
             return queued ? "\(session.title) is busy: the task waits in its queue and it takes it after its current work. Say so." : "Sent to \(session.title)."
         } catch {
@@ -507,6 +510,11 @@ final class Brain {
             return (Guide.TEXT, nil)
         case "notices":
             return (await MainActor.run { Notices.shared.tool(args) }, nil)
+        case "read_session":
+            readOutside = true   // an agent's text: tasks in this turn wait for the owner's yes
+            let (title, text) = await MainActor.run { SessionReader.tool(args) }
+            if !title.isEmpty { await MainActor.run { Conversation.shared.note("📖 " + title) } }
+            return (text, nil)
         case "open_questions":
             // the answer goes into an agent's session: as a task, only by the owner's own will (TaskGate)
             if args["action"] as? String == "answer",

@@ -78,20 +78,38 @@ final class Inbox {
     static let NAME = Notification.Name("com.robrogurus.clodex.message")
     private var observer: NSObjectProtocol?
 
-    func start(_ received: @escaping (String, String) -> Void) {
+    static let QUESTION = Notification.Name("com.robrogurus.clodex.question")
+    private var questions: NSObjectProtocol?
+
+    func start(_ received: @escaping (String, String, String) -> Void) {
         guard observer == nil else { return }
         observer = DistributedNotificationCenter.default().addObserver(forName: Self.NAME, object: nil, queue: .main) { note in
             let from = note.userInfo?["from"] as? String ?? "?"
             let text = note.userInfo?["text"] as? String ?? ""
+            let session = note.userInfo?["session"] as? String ?? ""
             guard !text.isEmpty else { return }
-            Log.info("inbox", "message", ["from": from, "chars": text.count])
-            received(from, text)
+            Log.info("inbox", "message", ["from": from, "chars": text.count, "session": !session.isEmpty])
+            received(from, text, session)
+        }
+        // an agent's question (Clodex --ask): kept with its session, and told as a notice
+        questions = DistributedNotificationCenter.default().addObserver(forName: Self.QUESTION, object: nil, queue: .main) { note in
+            let session = note.userInfo?["session"] as? String ?? "", text = note.userInfo?["text"] as? String ?? ""
+            let options = (note.userInfo?["options"] as? String).flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String] } ?? []
+            guard !session.isEmpty, !text.isEmpty else { return }
+            Questions.received(session: session, text: text, options: options)
         }
     }
 
     /// The sender's side (the CLI).
-    static func send(from: String, text: String) {
-        DistributedNotificationCenter.default().postNotificationName(NAME, object: nil, userInfo: ["from": from, "text": text],
+    static func send(from: String, text: String, session: String = "") {
+        DistributedNotificationCenter.default().postNotificationName(NAME, object: nil, userInfo: ["from": from, "text": text, "session": session],
+                                                                     deliverImmediately: true)
+    }
+
+    static func ask(session: String, text: String, options: [String]) {
+        let json = (try? JSONSerialization.data(withJSONObject: options)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
+        DistributedNotificationCenter.default().postNotificationName(QUESTION, object: nil,
+                                                                     userInfo: ["session": session, "text": text, "options": json],
                                                                      deliverImmediately: true)
     }
 }

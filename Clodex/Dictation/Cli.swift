@@ -24,6 +24,7 @@ import SwiftUI
 ///   MCP_KEY=… Clodex.app/Contents/MacOS/Clodex --mcp-add ID URL           an MCP server into the app's list
 ///   Clodex.app/Contents/MacOS/Clodex --mcp-check                          the MCP tools the model gets
 ///   Clodex.app/Contents/MacOS/Clodex --questions-test add|check|clear|list   test open questions (answers never sent)
+///   Clodex.app/Contents/MacOS/Clodex --read-session <executor|session id> [words]   what read_session gives the model
 ///   Clodex.app/Contents/MacOS/Clodex --notices-test     the notices' queue: kept, waiting, told
 ///   Clodex.app/Contents/MacOS/Clodex --keyboard-test     the double/triple Shift's gesture rules and layout mirror
 /// --transcribe prints the phrases Silero VAD + the model hear in the file (OnnxSpeech, as the dictation), the load and recognition
@@ -204,6 +205,9 @@ enum Cli {
             }
             exit(0)
         }
+        if let i = args.firstIndex(of: "--read-session"), i + 1 < args.count {   // <executor key or session id> [words]
+            say(SessionReader.tool(["session": args[i + 1], "query": i + 2 < args.count ? args[i + 2] : ""]).text); exit(0)
+        }
         if let what = value("--questions-test") {   // add | clear | list: test questions (their answers are never sent)
             say(Questions.test(what)); exit(0)
         }
@@ -267,8 +271,17 @@ enum Cli {
             DistributedNotificationCenter.default().postNotificationName(Delegate.SHOW, object: nil, userInfo: info, deliverImmediately: true)
             exit(0)
         }
-        if let i = args.firstIndex(of: "--message"), i + 2 < args.count {
-            Inbox.send(from: args[i + 1], text: args[i + 2]); say("sent to the running Clodex"); exit(0)
+        if let i = args.firstIndex(of: "--message") {
+            // --message [--session <id>] "<from>" "<text>": the session's id lets Clodex read it and answer into it
+            var rest = Array(args[(i + 1)...]), session = ""
+            if rest.first == "--session", rest.count >= 2 { session = rest[1]; rest.removeFirst(2) }
+            guard rest.count >= 2 else { say("usage: --message [--session <id>] \"<from>\" \"<text>\""); exit(2) }
+            Inbox.send(from: rest[0], text: rest[1], session: session); say("sent to the running Clodex"); exit(0)
+        }
+        if let i = args.firstIndex(of: "--ask") {   // --ask <session id> "<question>" ["<option>" …]: an agent's question
+            let rest = Array(args[(i + 1)...])
+            guard rest.count >= 2 else { say("usage: --ask <session id> \"<question>\" [\"<option>\" …]"); exit(2) }
+            Inbox.ask(session: rest[0], text: rest[1], options: Array(rest.dropFirst(2))); say("asked: Clodex tells the user and sends the answer back"); exit(0)
         }
         if let path = value("--transcribe") { exit(transcribe(path, model: value("--model"), whole: args.contains("--whole"))) }
         return false

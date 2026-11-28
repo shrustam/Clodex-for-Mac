@@ -52,7 +52,13 @@ Dragging Clodex to the Trash signs it out and removes its login item and its hoo
   Codex's `workspace-write` sandbox). These run **only in a turn that your own request began, with nothing from
   outside read in it**; a task suggested by a web page, the clipboard, an MCP tool's answer or a message of another
   program is held until you say yes in your next request. This is checked in code, not left to the model.
-- **Answers to your agent sessions' questions** go into the session that asked, under the same rule as tasks.
+- **Answers to your agent sessions' questions** go into the session that asked, under the same rule as tasks: your
+  words as you said them and the decision in a line.
+- **Reading an agent session** (to explain a question or a notice, or to say what an agent is doing): only the
+  executors' sessions and those a question or a notice came from; only your messages and the agent's answers — no
+  commands, their output or files — with anything like a key, a token or a password cut out, at most 6 KB at a time.
+  What it reads goes to your AI subscription, like the conversation, and counts as text from outside: tasks to agents
+  in that turn wait for your yes.
 - **Changing its settings and deleting history** happen only in a turn your own request began.
 - **Claude Desktop's channel.** To hand a task to an open Claude chat Clodex uses Claude Desktop's local channel: it
   reads that chat's socket address and key from `~/.claude/sessions` (your own files) and refuses chats in Bypass
@@ -62,10 +68,11 @@ Dragging Clodex to the Trash signs it out and removes its login item and its hoo
 
 ## Local messages
 
-`Clodex --message` and `Clodex --send-to` let other programs and agent sessions on your Mac talk to Clodex, and
+`Clodex --message` (with `--session <id>`, naming the session it comes from), `Clodex --ask <session id>` (an agent's
+question for you) and `Clodex --send-to` let other programs and agent sessions on your Mac talk to Clodex, and
 `Clodex --show-settings` and `--show-welcome` bring its windows forward. Any
-program running as you can use them, as it could talk to those sessions directly. A message is shown and may be
-answered, but it cannot by itself start a task, change a setting or delete anything (see above).
+program running as you can use them, as it could talk to those sessions directly. A message or a question is told
+and may be answered, but it cannot by itself start a task, change a setting or delete anything (see above).
 
 ## Updates
 
