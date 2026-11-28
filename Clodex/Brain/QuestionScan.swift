@@ -21,9 +21,10 @@ final class QuestionScan {
         decisions the agent waits for from the user: only what the user must answer or decide for the work to go on, \
         not rhetorical questions, not optional offers, and only those still open at the end: a question a later \
         message settles (done, decided, no longer needed) is left out. Each question self-contained: what is asked and what the user \
-        needs to decide it, in the agent's language, at most 300 characters. priority: 2 — the work waits on it, 1 — \
-        normal, 0 — minor. Reply with JSON only: {"questions": [{"text": "...", "options": ["..."], "priority": 1}]}; \
-        none — {"questions": []}.
+        needs to decide it, in the agent's language, at most 300 characters; context: what it is about, in plain words for \
+        someone who has not read the session — what the agent did or found and what it proposes, at most 500 characters. \
+        priority: 2 — the work waits on it, 1 — normal, 0 — minor. Reply with JSON only: {"questions": [{"text": "...", \
+        "context": "...", "options": ["..."], "priority": 1}]}; none — {"questions": []}.
         """
 
     private var timer: Timer?
@@ -120,9 +121,11 @@ final class QuestionScan {
         if asked > 0 { return (0, closed, false) }
         let project = (s.cwd as NSString).lastPathComponent
         var added = 0
-        for ask in after where ask.ask {
+        for (i, ask) in after.enumerated() where ask.ask {
+            // its context: the agent's text just before it (owner 28.11.2026: a question came without what it was about)
+            let before = after[..<i].last { !$0.ask }?.text ?? ""
             Questions.add(session: s.id, title: s.title, agent: s.kind.rawValue, project: project, priority: 1,
-                          at: ask.at, text: ask.text, options: ask.options)
+                          at: ask.at, text: ask.text, options: ask.options, context: String(before.suffix(800)))
             added += 1
         }
         if added > 0 { return (added, closed, false) }   // the agent's own question form says what it waits for
@@ -138,7 +141,8 @@ final class QuestionScan {
                 guard let t = (q["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { continue }
                 let priority = (q["priority"] as? Int) ?? Int((q["priority"] as? Double) ?? 1)
                 Questions.add(session: s.id, title: s.title, agent: s.kind.rawValue, project: project, priority: min(2, max(0, priority)),
-                              at: after.last?.at, text: String(t.prefix(400)), options: (q["options"] as? [String]) ?? [])
+                              at: after.last?.at, text: String(t.prefix(400)), options: (q["options"] as? [String]) ?? [],
+                              context: String((q["context"] as? String ?? "").prefix(600)))
                 added += 1
             }
         } catch {

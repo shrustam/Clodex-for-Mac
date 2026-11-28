@@ -42,11 +42,11 @@ enum Questions {
 
     @discardableResult
     static func add(session: String, title: String, agent: String, project: String, priority: Int = 0, at: Int64? = nil,
-                    text: String, options: [String] = []) -> Int64 {
+                    text: String, options: [String] = [], context: String = "") -> Int64 {
         let json = (try? JSONSerialization.data(withJSONObject: options)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
         return Database.shared.run("""
-            INSERT INTO questions (at, session, title, agent, project, text, options, priority) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            """, [at ?? now(), session, title, agent, project, text, json, Int64(priority)])
+            INSERT INTO questions (at, session, title, agent, project, text, options, priority, context) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, [at ?? now(), session, title, agent, project, text, json, Int64(priority), context])
     }
 
     /// An answer kept for its session goes there; nil — sent, else why not yet.
@@ -95,7 +95,9 @@ enum Questions {
             Log.info("questions", "next", ["id": q.id, "left": open().count])
             var text = "id \(q.id). \(q.title) (\(q.agent), \(q.project)) asked at \(Times.local(q.at, "yyyy-MM-dd HH:mm")):\n\(q.text)"
             if q.options != "[]", !q.options.isEmpty { text += "\nOptions: \(q.options)" }
-            return text + "\n\(open().count - 1) more after this one. Put it to the owner in a sentence or two."
+            let context = Database.shared.query("SELECT context FROM questions WHERE id = ?", [q.id]).first?["context"] as? String ?? ""
+            if !context.isEmpty { text += "\nContext: \(context)" }
+            return text + "\n\(open().count - 1) more after this one. Check it is still open (read_session of \(q.session)), then put it so it is clear without the session: what it is about, what is proposed, what the owner decides. Too little to explain it — say what is unclear and offer to put it off."
         case "later", "drop":
             guard let id else { return "Give the question's id." }
             if action == "later" {

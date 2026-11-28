@@ -73,7 +73,7 @@ final class Database {
                 id INTEGER PRIMARY KEY, at INTEGER NOT NULL, session TEXT NOT NULL, title TEXT NOT NULL DEFAULT '',
                 agent TEXT NOT NULL DEFAULT '', project TEXT NOT NULL DEFAULT '', text TEXT NOT NULL, options TEXT NOT NULL DEFAULT '[]',
                 priority INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT 'open', later_until INTEGER NOT NULL DEFAULT 0,
-                answer TEXT, answered_at INTEGER, message TEXT);
+                answer TEXT, answered_at INTEGER, message TEXT, context TEXT NOT NULL DEFAULT '');
             CREATE TABLE IF NOT EXISTS question_scan (
                 session TEXT PRIMARY KEY, updated INTEGER NOT NULL, owner_at INTEGER NOT NULL DEFAULT 0, until INTEGER NOT NULL DEFAULT 0);
             CREATE TABLE IF NOT EXISTS corrections (
@@ -98,6 +98,8 @@ final class Database {
         }
         sqlite3_finalize(statement)
         if !columns.contains("message") { sqlite3_exec(db, "ALTER TABLE questions ADD COLUMN message TEXT", nil, nil, nil) }
+        // what a question is about, for the owner who has not read its session (owner 28.11.2026)
+        if !columns.contains("context") { sqlite3_exec(db, "ALTER TABLE questions ADD COLUMN context TEXT NOT NULL DEFAULT ''", nil, nil, nil) }
     }
 
     /// The rows of a query, column name to value (Int64, Double, String, Data or NSNull).
