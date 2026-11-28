@@ -96,6 +96,7 @@ final class Settings: ObservableObject {
         provider = defaults.string(forKey: "provider") ?? "claude_subscription"
         template = defaults.string(forKey: "template") ?? "standard"
         menuBarIcon = defaults.bool(forKey: "menu_bar_icon")
+        StopWords.migrate()
         stopWords = defaults.string(forKey: StopWords.KEY) ?? StopWords.DEFAULT
         autoCorrect = defaults.object(forKey: "auto_correct") as? Bool ?? true   // owner 27.11.2026: on by default
         defaults.removeObject(forKey: "corrector_model")   // owner 28.11.2026: the corrector's model is always automatic

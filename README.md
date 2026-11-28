@@ -8,7 +8,7 @@ What works today:
 
 - a floating button over all windows: click — start or stop a conversation, right click — menu, drag — move;
 - live subtitles of what you say, recognized on the Mac by macOS or by a local speech model (GigaAM, Parakeet and
-  others); a stop word at the end of a phrase (one for your system language: «over», «cambio», «kommen»… — or press Send) sends it to Clodex;
+  others); a stop word at the end of a phrase (your system language's — «cambio», «kommen»… — and «over» in every language; or press Send) sends it to Clodex;
 - talking over Clodex: macOS's echo cancellation lets you interrupt him; his own voice is never taken for yours;
 - Clodex's replies through your Claude or ChatGPT subscription, said by whole sentences; the conversation's context survives a
   restart and is compacted into a summary when it grows long;
