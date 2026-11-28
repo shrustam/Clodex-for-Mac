@@ -46,8 +46,9 @@ enum NotoEmoji {
 /// The emoji the floating button plays in each situation (owner 27.11.2026: different emoji animations in
 /// different situations); none at rest — the app's icon shows then.
 enum ButtonMood {
-    static func emoji(active: Bool, state: Conversation.State, notice: Bool, failed: Bool) -> String? {
+    static func emoji(active: Bool, state: Conversation.State, notice: Bool, failed: Bool, dictating: Bool = false) -> String? {
         if failed { return "😕" }
+        if dictating { return "✍️" }   // owner 28.11.2026: the dictation mode's own (a writing hand: it writes as you say)
         if notice && !active { return "⏳" }
         guard active || state == .speaking else { return nil }
         switch state {
