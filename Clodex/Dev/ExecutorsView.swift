@@ -25,9 +25,13 @@ struct ExecutorsView: View {
                                folders: ["~/Developer/Clodex-for-Mac"])
                 .highlighted("fixes")
                 Text(settings.executorId.isEmpty
-                     ? "None: Clodex does not offer to fix itself. Choose a session with Opus or a stronger model."
+                     ? "None: Clodex does not offer to fix itself. Choose a session — the one that installed Clodex is best."
                      : "When something of Clodex's own does not work, Clodex offers to hand the fix to it: it fixes Clodex's code and, asking you, sends a pull request — so everyone's Clodex gets better. Needs Opus or a stronger model.")
                     .font(.caption).foregroundStyle(.secondary)
+                if let weak = sessions.first(where: { $0.id == settings.executorId && !$0.strong }) {
+                    Text("«\(weak.title)» runs \(Executors.short(weak.model)): Clodex hands it fixes only after you switch that session to Opus or a stronger model (Claude: the chat's model menu; Codex: /model).")
+                        .font(.caption).foregroundStyle(.orange)
+                }
             }
             .highlighted("tasks")
             Section("Project executors") {
