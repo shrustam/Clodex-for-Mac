@@ -80,6 +80,9 @@ final class Database {
                 id INTEGER PRIMARY KEY, at INTEGER NOT NULL, source TEXT NOT NULL, original TEXT NOT NULL, corrected TEXT NOT NULL,
                 ms INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '');
             CREATE INDEX IF NOT EXISTS corrections_at ON corrections(at);
+            CREATE TABLE IF NOT EXISTS outbox (
+                id INTEGER PRIMARY KEY, at INTEGER NOT NULL, session TEXT NOT NULL, title TEXT NOT NULL DEFAULT '',
+                message TEXT NOT NULL, sent_at INTEGER);
             CREATE TABLE IF NOT EXISTS confirmations (
                 tool TEXT PRIMARY KEY, ids TEXT NOT NULL, asked_at INTEGER NOT NULL);
             """, nil, nil, nil)

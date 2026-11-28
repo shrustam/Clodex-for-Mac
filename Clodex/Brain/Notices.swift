@@ -119,6 +119,8 @@ final class Notices {
         // (owner 28.11.2026: one came 2 s after the owner began saying an answer)
         guard Date().timeIntervalSince(talk.spokeAt) > Self.GAP_S, Date().timeIntervalSince(talk.requestAt) > Self.GAP_S,
               Date().timeIntervalSince(talk.heardAt) > Self.GAP_S else { return }
+        // nor while the owner is saying a request (a draft not sent yet; owner 28.11.2026: it came between two parts)
+        guard !(talk.active && !talk.pending.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) else { return }
         let list = waiting()
         guard !list.isEmpty else { return }
         asking = true
