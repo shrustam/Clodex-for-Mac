@@ -149,7 +149,7 @@ enum Cli {
             // the corrector on a text, as the Correct button and triple Shift use it
             var finished = false, code: Int32 = 0
             Task {
-                do { say(try await Corrector.correct(text)) } catch { say("failed: \(error) \((error as? ModelApi.ServiceError)?.body ?? "")"); code = 1 }
+                do { say(try await Corrector.correct(text, source: "test")) } catch { say("failed: \(error) \((error as? ModelApi.ServiceError)?.body ?? "")"); code = 1 }
                 finished = true
             }
             wait(60) { finished }

@@ -111,7 +111,7 @@ final class Conversation: ObservableObject {
     private var waiting: [Float] = []
     private var muteUntil = 0.0
     private var unload: DispatchWorkItem?
-    private var startedAt = Date()
+    private(set) var startedAt = Date()
 
     var model: SpeechModel? { let m = SpeechStore.chosen(); return m.builtIn ? nil : m }
     var canCorrect: Bool { corrector != nil && !pending.isEmpty }
