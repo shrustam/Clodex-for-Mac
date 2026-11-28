@@ -23,6 +23,7 @@ import SwiftUI
 ///   MCP_KEY=… Clodex.app/Contents/MacOS/Clodex --mcp-tools URL [--call NAME JSON]   an MCP server's tools, one call
 ///   MCP_KEY=… Clodex.app/Contents/MacOS/Clodex --mcp-add ID URL           an MCP server into the app's list
 ///   Clodex.app/Contents/MacOS/Clodex --mcp-check                          the MCP tools the model gets
+///   Clodex.app/Contents/MacOS/Clodex --notices-test     the notices' queue: kept, waiting, told
 ///   Clodex.app/Contents/MacOS/Clodex --keyboard-test     the double/triple Shift's gesture rules and layout mirror
 /// --transcribe prints the phrases Silero VAD + the model hear in the file (OnnxSpeech, as the dictation), the load and recognition
 /// times and the memory; --whole also the model on the whole file at once.
@@ -201,6 +202,22 @@ enum Cli {
                 say("\(name): \(hold ? "held" : "restored")")
             }
             exit(0)
+        }
+        if args.contains("--notices-test") {   // the notices' queue in the database: kept, waiting, told (its rows removed)
+            let before = Notices.shared.waiting()
+            Notices.shared.add("A test notice.", cause: "notices test")
+            var failed: [String] = []
+            let added = Notices.shared.waiting().last
+            if added?.text != "A test notice." { failed.append("not kept") }
+            if before.isEmpty {   // told only when no real notice waits: tell marks all waiting told
+                let told = Notices.shared.tool(["action": "tell"])
+                if !told.contains("A test notice.") { failed.append("tell gave: \(told)") }
+                if !Notices.shared.waiting().isEmpty { failed.append("still waiting after tell") }
+            }
+            if let added { Database.shared.run("DELETE FROM notices WHERE id = ?", [added.id]) }
+            failed.forEach { say("FAIL \($0)") }
+            say(failed.isEmpty ? "notices: all checks passed" + (before.isEmpty ? "" : " (tell skipped: \(before.count) real waiting)") : "notices: \(failed.count) failed")
+            exit(failed.isEmpty ? 0 : 1)
         }
         if args.contains("--gate-test") {   // tasks to agents only by the owner's will (TaskGate)
             let failed = TaskGate.selfTest()

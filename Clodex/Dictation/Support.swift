@@ -66,6 +66,8 @@ final class Database {
                 id INTEGER PRIMARY KEY, at INTEGER NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', text TEXT NOT NULL,
                 phrase_at TEXT NOT NULL DEFAULT '[]');
             CREATE INDEX IF NOT EXISTS dialog_at ON dialog(at);
+            CREATE TABLE IF NOT EXISTS notices (
+                id INTEGER PRIMARY KEY, at INTEGER NOT NULL, cause TEXT NOT NULL, text TEXT NOT NULL, told_at INTEGER);
             CREATE TABLE IF NOT EXISTS confirmations (
                 tool TEXT PRIMARY KEY, ids TEXT NOT NULL, asked_at INTEGER NOT NULL);
             """, nil, nil, nil)
