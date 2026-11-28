@@ -16,9 +16,9 @@ final class Notices {
 
     static let TOOL: [String: Any] = [
         "type": "function", "name": "notices",
-        "description": "The notices waiting for the owner (sessions' messages, agents' results, failures). tell — their texts, marked told: tell them briefly, in order (also when the owner asks what is new). later — asked about again in 10 minutes. hold — the owner said no: not asked about again until a new one comes.",
+        "description": "The notices waiting for the owner (sessions' messages, agents' results, failures). tell — their texts, marked told: tell them briefly, in order (also when the owner asks what is new). later — asked about again in 10 minutes. hold — the owner said no: not asked about again until a new one comes. count — how many wait and from whom (nothing marked).",
         "parameters": ["type": "object", "additionalProperties": false, "required": ["action"], "properties": [
-            "action": ["type": "string", "enum": ["tell", "later", "hold"]]]]]
+            "action": ["type": "string", "enum": ["tell", "later", "hold", "count"]]]]]
 
     struct Notice { let id: Int64; let at: Int64; let cause: String; let text: String }
 
@@ -145,6 +145,11 @@ final class Notices {
 
     /// The model's tool.
     func tool(_ args: [String: Any]) -> String {
+        if args["action"] as? String == "count" {
+            let list = waiting()
+            let from = Dictionary(grouping: list, by: { $0.cause }).map { "\($0.value.count) — \($0.key)" }.joined(separator: "; ")
+            return list.isEmpty ? "No notices wait." : "\(list.count) notices wait: \(from)."
+        }
         if args["action"] as? String == "hold" {
             heldUpTo = max(heldUpTo, waiting().map(\.id).max() ?? 0)
             Log.info("notices", "held", ["waiting": waiting().count])
@@ -166,7 +171,7 @@ final class Notices {
         let ready = prepared.map { "\nThe telling you made ready (use it if it still fits):\n\($0.text)" } ?? ""
         prepared = nil
         return "Nothing of it has been said to the owner yet: your answer itself must tell it now, briefly (never only " +
-            "that it is told):\n" + Self.lines(list) + ready + (left > 0 ? "\nOthers wait: you will be asked about the next later; do not say how many." : "")
+            "that it is told):\n" + Self.lines(list) + ready + (left > 0 ? "\n\(left) more wait: you will be asked about the next later; say how many only when the owner asks." : "")
     }
 
     /// The notice told next: the most important, with its repeats (the same text).
@@ -219,8 +224,8 @@ final class Notices {
         Brain.shared.ask(["role": "developer", "content": """
             \(Self.ASK_HEAD); the next one:
             \(Self.lines(one))
-            Ask the owner in one short sentence whether to tell it now, naming from whom and about what (not how \
-            many more wait: owner 29.11.2026). Then a line \(Self.TELL_MARK) \
+            Ask the owner in one short sentence whether to tell it now, naming from whom and about what; \
+            not how many more wait (\(list.count - one.count)) unless the owner asks. Then a line \(Self.TELL_MARK) \
             and the telling you would give on a yes (not spoken now). Then: yes — notices tell; later — notices later; \
             no — notices hold. A question in it is answered with open_questions (its id). If you were going through \
             open questions, go back to the one you were on.
