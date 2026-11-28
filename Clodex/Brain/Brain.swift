@@ -352,7 +352,7 @@ final class Brain {
         await ClaudeDialog.shared.stop()
         await ClaudeSpare.shared.stop()
         let profile = try await Models.profile(for: .dialog)
-        if Settings.shared.metronome { Cues.shared.thinkStart() }
+        if Settings.shared.metronome && turnByOwner { Cues.shared.thinkStart() }   // owner 28.11.2026: not for events and notices
         defer { Cues.shared.thinkStop() }
         // the user's MCP servers (Settings → AI): web_search and web_fetch instead of paid OpenAI calls (owner 27.11.2026)
         await McpTools.shared.refresh(taken: Set(Self.TOOLS.compactMap { $0["name"] as? String }))
@@ -401,7 +401,7 @@ final class Brain {
 
     /// A turn through the Claude subscription (ClaudeCli): the same loop, the answer JSON with what to say and the calls.
     private func claudeTurn() async throws -> String {
-        if Settings.shared.metronome { Cues.shared.thinkStart() }
+        if Settings.shared.metronome && turnByOwner { Cues.shared.thinkStart() }   // owner 28.11.2026: not for events and notices
         defer { Cues.shared.thinkStop() }
         let (_, names, system) = await Self.claudeSetup()
         for _ in 0..<Self.ROUNDS {
