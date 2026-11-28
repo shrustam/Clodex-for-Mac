@@ -59,8 +59,8 @@ targets:
       path: Clodex/Info.plist
       properties:
         CFBundleDisplayName: Clodex
-        CFBundleShortVersionString: "0.4.0"   # tools/release.sh sets both
-        CFBundleVersion: "9"
+        CFBundleShortVersionString: "0.5.0"   # tools/release.sh sets both
+        CFBundleVersion: "10"
         ClodexSource: $(SRCROOT)             # the checkout this app was built from: Updater updates it
         LSUIElement: true                    # only the menu bar icon, no Dock icon
         NSMicrophoneUsageDescription: Clodex hears you while you talk to it or dictate (🎤) and turns your speech into text on this Mac.
