@@ -80,7 +80,28 @@ final class QuestionScan {
             if added > 0 { report.sessions.append(session.title) }
         }
         Log.info("questions", "look", ["looked": report.looked, "calls": report.calls, "added": report.added, "closed": report.closed])
+        fillContexts()
         return report
+    }
+
+    /// Open questions gathered before contexts were kept: the agent's text up to the question (no model).
+    private func fillContexts() {
+        let db = Database.shared
+        let rows = db.query("SELECT id, session, at FROM questions WHERE state = 'open' AND context = '' AND session != ?", [Questions.TEST])
+        guard !rows.isEmpty else { return }
+        var filled = 0
+        for (session, group) in Dictionary(grouping: rows, by: { $0["session"] as? String ?? "" }) {
+            guard let s = Executors.find(session), let file = Executors.transcript(s) else { continue }
+            let lines = SessionReader.parse(Executors.tail(file, bytes: 3_000_000), kind: s.kind)
+            for row in group {
+                guard let id = row["id"] as? Int64, let at = row["at"] as? Int64 else { continue }
+                let text = lines.filter { !$0.user && !$0.ask && $0.at <= at }.suffix(2).map(\.text).joined(separator: "\n")
+                guard !text.isEmpty else { continue }
+                db.run("UPDATE questions SET context = ? WHERE id = ?", [String(text.suffix(800)), id])
+                filled += 1
+            }
+        }
+        if filled > 0 { Log.info("questions", "contexts filled", ["count": filled]) }
     }
 
     /// One session: its questions closed by the user's newer message, the agent's new lines after it read.
