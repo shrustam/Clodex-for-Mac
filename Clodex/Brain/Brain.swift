@@ -439,13 +439,20 @@ final class Brain {
     /// A counter of the button's menu clicked (owner 29.11.2026): Clodex tells the most important notice or puts the
     /// most important open question, spoken as an answer to the owner; the dialog starts so his answer is heard.
     enum Counter { case notices, questions }
-    static let CLICK_HEAD = "The owner clicked"
+    static let CLICK_HEAD = "The owner asked to hear"
     func clicked(_ counter: Counter) {
         if !Conversation.shared.active { Conversation.shared.start() }
+        if counter == .notices { Notices.shared.startReading() }
         Log.info("brain", "counter clicked", ["counter": "\(counter)"])
         ask(["role": "developer", "content": counter == .notices
-            ? "\(Self.CLICK_HEAD) the notices counter: tell the most important waiting notice now (notices tell)."
-            : "\(Self.CLICK_HEAD) the open questions counter: put the most important open question now (open_questions next)."])
+            ? "\(Self.CLICK_HEAD) the notices one after another, the most important first (the notices counter): tell the first now (notices tell)."
+            : "\(Self.CLICK_HEAD) the open questions one after another, the most important first (the questions counter): put the first now (open_questions next)."])
+    }
+
+    /// The owner listens to the notices one after another (Notices.reading): the next one is told, spoken.
+    func tellNext() {
+        Log.info("brain", "next notice told")
+        ask(["role": "developer", "content": "\(Self.CLICK_HEAD) the notices one after another until they stop you: tell the next one now (notices tell)."])
     }
 
     /// A failure said in a sentence (29.11.2026: a timeout was read out with its whole error domain and user info);

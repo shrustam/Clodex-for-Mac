@@ -10,7 +10,7 @@ import Foundation
 /// question. The dialog shows only what Clodex said: the question and the notices told.
 final class Notices {
     static let shared = Notices()
-    static let ANSWER_S = 15.0, AGAIN_S = 600.0, GAP_S = 4.0, START_S = 10.0
+    static let ANSWER_S = 15.0, AGAIN_S = 600.0, GAP_S = 4.0, START_S = 10.0, READ_GAP_S = 5.0
     /// The question's developer message begins so: its turn is spoken, not kept as a notice.
     static let ASK_HEAD = "Notices wait for the owner"
 
@@ -29,6 +29,16 @@ final class Notices {
         didSet { UserDefaults.standard.set(nextAt.timeIntervalSince1970, forKey: "notices_next_at") }
     }
     private var timer: Timer?
+    /// The owner listens to the notices one after another (owner 29.11.2026: «go on reading them instead of keeping
+    /// silent; I'll stop you when I've had enough» — started by the menu's notices counter): ended by no, later, a
+    /// click on the speaking button or the dialog's end; while it holds, the next is told after a pause, unasked.
+    private(set) var reading = false
+    func startReading() { reading = true; Log.info("notices", "reading started") }
+    func stopReading(_ why: String) {
+        guard reading else { return }
+        reading = false
+        Log.info("notices", "reading ended", ["why": why])
+    }
     /// The notices up to this id are not asked about again (owner 29.11.2026: «no, and stop asking me» — it asked about
     /// the same ones every 10 minutes); a newer one is asked about with them, the owner may ask for them any time.
     private var heldUpTo = Int64(UserDefaults.standard.integer(forKey: "notices_held_up_to")) {
@@ -159,6 +169,7 @@ final class Notices {
             let from = Dictionary(grouping: list, by: { $0.cause }).map { "\($0.value.count) — \($0.key)" }.joined(separator: "; ")
             return list.isEmpty ? "No notices wait." : "\(list.count) notices wait: \(from)."
         }
+        if args["action"] as? String == "hold" || args["action"] as? String == "later" { stopReading(args["action"] as? String ?? "") }
         if args["action"] as? String == "hold" {
             heldUpTo = max(heldUpTo, waiting().map(\.id).max() ?? 0)
             Log.info("notices", "held", ["waiting": waiting().count])
@@ -170,7 +181,7 @@ final class Notices {
             return "They wait; you will ask again in 10 minutes. Say so in a few words."
         }
         let all = waiting()
-        guard !all.isEmpty else { return "No notices wait." }
+        guard !all.isEmpty else { stopReading("none left"); return "No notices wait." }
         // one at a time (owner 29.11.2026: «in a voice dialog it is unclear when you pour them all out at once»)
         // the one the owner was asked about, while it still waits (29.11.2026: a newer one came meanwhile and was told instead)
         let asked = all.filter { askedIds.contains($0.id) }
@@ -223,7 +234,14 @@ final class Notices {
         // (29.11.2026: a dialog started again cleared reply, and a notice came over Clodex's unanswered question)
         if talk.lastSaid.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("?"), talk.requestAt < talk.spokeAt { return }
         let list = waiting()
-        guard list.contains(where: { $0.id > heldUpTo }) else { return }
+        guard list.contains(where: { $0.id > heldUpTo }) else { stopReading("none left"); return }
+        if reading {
+            // a pause after the last one for the owner to react, then the next — no question first
+            guard Date().timeIntervalSince(talk.spokeAt) > Self.READ_GAP_S else { return }
+            nextAt = Date().addingTimeInterval(Self.READ_GAP_S)
+            Brain.shared.tellNext()
+            return
+        }
         asking = true
         quietSince = nil
         lastDraft = talk.pending

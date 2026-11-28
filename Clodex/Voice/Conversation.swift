@@ -417,7 +417,7 @@ final class Conversation: ObservableObject {
         systemRequest?.endAudio(); systemRequest = nil
         system = nil
         Speaker.shared.stop()
-        if !quiet { Cues.shared.stopped() }
+        if !quiet { Cues.shared.stopped(); Notices.shared.stopReading("dialog ended") }
         armUnload()
         Log.info("conversation", "stop", ["reason": reason, "s": Int(Date().timeIntervalSince(startedAt))])
     }
@@ -540,6 +540,7 @@ final class Conversation: ObservableObject {
         guard state == .speaking || Speaker.shared.speaking else { return }
         Speaker.shared.stop()
         if state == .speaking { state = .listening }
+        Notices.shared.stopReading("hushed")
         Log.info("conversation", "hushed by the button")
     }
 

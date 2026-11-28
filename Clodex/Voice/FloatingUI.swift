@@ -182,6 +182,11 @@ final class FloatingUI {
         if why != lastWhy { lastWhy = why; Log.info("bubble", "shown", ["why": why]) }
         if !bubbleVisible, menu.isEmpty { tipTimer?.cancel(); tip?.orderOut(nil) }
         // the conversation: during a conversation, or the last one when the menu opens it
+        // the dialog's showing and why, in the journal when that changes (29.11.2026: it was gone once, nobody knew why)
+        let dialogWhy = historyVisible ? [menu.isEmpty ? "" : "menu", historyPeek ? "hover" : "",
+                                          (talk.active ? showsHistory : historyOpen) ? "kept" : ""].filter { !$0.isEmpty }.joined(separator: ",")
+            : DialogFeed.shared.lines.isEmpty ? "hidden: no lines" : "hidden"
+        if dialogWhy != lastDialogWhy { lastDialogWhy = dialogWhy; Log.info("dialog", "shown", ["why": dialogWhy]) }
         placeStack(c, bubble: bubbleVisible, dialog: historyVisible)
     }
 
@@ -302,6 +307,7 @@ final class FloatingUI {
         var items: [(String, String, String?, () -> Void)] = [("gearshape.fill", "Settings", nil, { Delegate.showMain() })]
         if notices > 0 { items.append(("bell.fill", "Notices: tell the most important", "\(notices)", { Brain.shared.clicked(.notices) })) }
         if questions > 0 { items.append(("questionmark", "Open questions: put the most important", "\(questions)", { Brain.shared.clicked(.questions) })) }
+        Log.info("menu", "opened", ["notices": notices, "questions": questions])
         for (symbol, title, count, action) in items {
             let side = Self.MENU_SIZE + 24   // room for the shadow
             let p = Self.panel(NSSize(width: side, height: side))
@@ -393,7 +399,10 @@ final class FloatingUI {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: item)
     }
 
+    private var lastDialogWhy = ""
+
     private func closeMenu() {
+        if !menu.isEmpty { Log.info("menu", "closed") }
         menuClose?.cancel()
         tipTimer?.cancel()
         tip?.orderOut(nil)
@@ -863,8 +872,8 @@ struct BubbleView: View {
                     // owner 29.11.2026: the button's hint lives here, not in a tooltip over the dialog
                     Text(talk.active ? "say «\(StopWords.first)» to send · click the button — stop"
                                      : "⌘V adds a picture · right click the button — menu · drag it — move")
-                        .font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
-                        .frame(width: width(empty ? placeholder : talk.pending + talk.partial), alignment: .leading)
+                        .font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+                        .frame(minWidth: width(empty ? placeholder : talk.pending + talk.partial), alignment: .leading)
                 case .thinking:
                     Text(talk.asked).font(.system(size: 14)).lineLimit(lines).truncationMode(.head)
                         .frame(width: width(talk.asked), alignment: .leading)
