@@ -7,7 +7,6 @@ import Foundation
 final class ClaudeSignIn: ObservableObject {
     static let shared = ClaudeSignIn()
     @Published var running = false
-    @Published var output = ""          // what the CLI says, without colours: shown while signing in
     @Published var failure: String?
     private var process: Process?
     private var input: FileHandle?
@@ -43,19 +42,13 @@ final class ClaudeSignIn: ObservableObject {
         p.standardError = out
         p.standardInput = inp
         input = inp.fileHandleForWriting
-        output = ""
         failure = nil
         running = true
         var buffer = ""
         out.fileHandleForReading.readabilityHandler = { [weak self] h in
             let chunk = String(decoding: h.availableData, as: UTF8.self)
             guard !chunk.isEmpty else { return }
-            buffer += chunk
-            let clean = Self.plain(buffer)
-            DispatchQueue.main.async { self?.output = String(clean.suffix(2000)) }
-            if let url = Self.first(#"https://claude\.(ai|com)/\S+"#, in: clean), !clean.contains("Opening") {
-                _ = url   // the CLI opens the browser itself; the window shows the link if it did not
-            }
+            buffer += chunk                     // not shown: the CLI opens the browser itself
             if let token = Self.streamed(in: buffer) {
                 Keys.set("claude_token", token)
                 DispatchQueue.main.async { self?.finish(nil, finished) }
@@ -129,11 +122,6 @@ final class ClaudeSignIn: ObservableObject {
         process?.terminate()
         process = nil
         finished(reason)
-    }
-
-    static func plain(_ text: String) -> String {
-        text.replacingOccurrences(of: #"\u{1B}\[[0-9;?]*[ -/]*[@-~]|\u{1B}\][^\u{07}]*\u{07}|\r"#, with: "",
-                                  options: .regularExpression)
     }
 
     static func first(_ pattern: String, in text: String) -> String? {
