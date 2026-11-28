@@ -28,6 +28,10 @@ final class Dictation: ObservableObject {
     @Published var quietStopS: Int {
         didSet { UserDefaults.standard.set(quietStopS, forKey: "dictation_quiet_stop_s"); if recording { armQuietStop() } }
     }
+    /// The pointer in Clodex's colors while dictating (owner 28.11.2026), on by default.
+    @Published var colorPointer: Bool {
+        didSet { UserDefaults.standard.set(colorPointer, forKey: "dictation_color_pointer"); if recording { colorPointer ? PointerColors.dictating() : PointerColors.giveBack() } }
+    }
     @Published private(set) var recording = false
     @Published private(set) var loaded = false
     @Published private(set) var loading = false
@@ -55,6 +59,7 @@ final class Dictation: ObservableObject {
         enabled = UserDefaults.standard.bool(forKey: "dictation_enabled")
         replaceSystem = UserDefaults.standard.bool(forKey: "dictation_replace_system")
         quietStopS = UserDefaults.standard.object(forKey: "dictation_quiet_stop_s") as? Int ?? Int(Self.QUIET_STOP_S)
+        colorPointer = UserDefaults.standard.object(forKey: "dictation_color_pointer") as? Bool ?? true
         // Accessibility given or taken (System Settings posts it): the key's tap again, no polling
         DistributedNotificationCenter.default().addObserver(forName: .init("com.apple.accessibility.api"), object: nil,
                                                             queue: .main) { [weak self] _ in
@@ -95,6 +100,7 @@ final class Dictation: ObservableObject {
     /// The app quits: the microphone and the key's tap go, the setting stays.
     func quit() {
         if recording { stop("quit") }
+        PointerColors.giveBack()
         if tap.running { tap.stop() }
     }
 
@@ -123,6 +129,7 @@ final class Dictation: ObservableObject {
         }
         recording = true
         DictationBadge.show()
+        if colorPointer { PointerColors.dictating() }
         Conversation.shared.dictationStarted()
         phrases = 0
         startedAt = Date()
@@ -139,6 +146,7 @@ final class Dictation: ObservableObject {
         Speaker.shared.stopListening("dictation")
         DictationSubtitle.hide()
         DictationBadge.hide()
+        PointerColors.giveBack()
         recording = false
         quietStop?.cancel()
         // a phrase still going on ends by the pause: silence after it
@@ -419,6 +427,40 @@ enum Memory {
 
 /// The dictation's phrase being said, in a small glass bubble by the mouse pointer that follows it and takes no clicks
 /// (owner 28.11.2026: macOS's own dictation shows the words as they come; ours showed only the final phrase).
+/// The pointer's colors while Clodex dictates (owner 28.11.2026): macOS's own Accessibility pointer colors — Clodex's
+/// cyan fill, the user's orange outline — and the user's own back after it. Numbers only: the same colors written as
+/// strings (defaults write -dict) crashed universalaccessd, the Dock and Terminal on the owner's Mac (28.11.2026). What
+/// was there is kept in Clodex's defaults until given back, so a crash mid-dictation is undone at the next launch.
+enum PointerColors {
+    private static let DOMAIN = "com.apple.universalaccess" as CFString
+    private static let KEYS = ["cursorIsCustomized", "cursorFill", "cursorOutline"]
+    private static let SAVED = "pointer_colors_before"
+
+    private static func color(_ r: Double, _ g: Double, _ b: Double) -> CFPropertyList {
+        ["red": NSNumber(value: r), "green": NSNumber(value: g), "blue": NSNumber(value: b), "alpha": NSNumber(value: 1.0)] as CFDictionary
+    }
+
+    static func dictating() {
+        if UserDefaults.standard.object(forKey: SAVED) == nil {
+            var before: [String: Any] = [:]
+            for k in KEYS { if let v = CFPreferencesCopyAppValue(k as CFString, DOMAIN) { before[k] = v } }
+            UserDefaults.standard.set(before, forKey: SAVED)
+        }
+        CFPreferencesSetAppValue("cursorFill" as CFString, color(0.17, 0.70, 0.81), DOMAIN)
+        CFPreferencesSetAppValue("cursorOutline" as CFString, color(0.94, 0.54, 0.17), DOMAIN)
+        CFPreferencesSetAppValue("cursorIsCustomized" as CFString, kCFBooleanTrue, DOMAIN)
+        CFPreferencesAppSynchronize(DOMAIN)
+    }
+
+    /// The user's own colors back (none: macOS's default pointer); nothing to do when Clodex did not change them.
+    static func giveBack() {
+        guard let before = UserDefaults.standard.dictionary(forKey: SAVED) else { return }
+        for k in KEYS { CFPreferencesSetAppValue(k as CFString, before[k].map { $0 as CFPropertyList }, DOMAIN) }
+        CFPreferencesAppSynchronize(DOMAIN)
+        UserDefaults.standard.removeObject(forKey: SAVED)
+    }
+}
+
 /// The pointer while Clodex dictates (owner 28.11.2026, variant 1 with Clodex's icon): a small round app icon at the
 /// arrow's bottom right, as macOS's copy badge; the pointer itself cannot be changed over other apps' windows.
 enum DictationBadge {

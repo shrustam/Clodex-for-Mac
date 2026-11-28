@@ -50,6 +50,7 @@ struct DictationView: View {
                         Picker("Stop after silence", selection: $dictation.quietStopS) {
                             ForEach(Dictation.QUIET_STOP_CHOICES, id: \.self) { s in Text(s < 60 ? "\(s) s" : "\(s / 60) min").tag(s) }
                         }
+                        Toggle("Color the pointer while dictating", isOn: $dictation.colorPointer)
                         if let p = dictation.problem { Text(p).font(.callout).foregroundStyle(.red) }
                         else { Text(state(chosen)).font(.callout) }
                     }
