@@ -65,7 +65,7 @@ enum SelfSettings {
             Item(id: "assistant_prompt", label: "Your Assistant Prompt: the user's standing instructions, rewritten whole (up to \(AssistantPrompt.MAX) characters)",
                  confirm: false, get: { AssistantPrompt.text },
                  set: { v in try AssistantPrompt.save("\(v)"); return AssistantPrompt.text }),
-            Item(id: "dictation_silence_s", label: "Seconds of silence that stop the dictation: " + Dictation.QUIET_STOP_CHOICES.map(String.init).joined(separator: ", "),
+            Item(id: "dictation_silence_s", label: "Seconds of silence that stop the dictation (0: never): " + Dictation.QUIET_STOP_CHOICES.map(String.init).joined(separator: ", "),
                  confirm: false, get: { d.quietStopS },
                  set: { v in
                      guard let n = Int("\(v)"), Dictation.QUIET_STOP_CHOICES.contains(n) else {

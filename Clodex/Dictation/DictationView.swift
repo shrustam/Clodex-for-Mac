@@ -48,7 +48,7 @@ struct DictationView: View {
                     if dictation.replaceSystem {
                         // owner 28.11.2026: how long the dictation waits in silence
                         Picker("Stop after silence", selection: $dictation.quietStopS) {
-                            ForEach(Dictation.QUIET_STOP_CHOICES, id: \.self) { s in Text(s < 60 ? "\(s) s" : "\(s / 60) min").tag(s) }
+                            ForEach(Dictation.QUIET_STOP_CHOICES, id: \.self) { s in Text(s == 0 ? "Infinite" : s < 60 ? "\(s) s" : "\(s / 60) min").tag(s) }
                         }
                         Toggle("Color the pointer while dictating", isOn: $dictation.colorPointer)
                         if let p = dictation.problem { Text(p).font(.callout).foregroundStyle(.red) }
