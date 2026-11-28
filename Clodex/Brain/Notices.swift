@@ -10,7 +10,7 @@ import Foundation
 /// question. The dialog shows only what Clodex said: the question and the notices told.
 final class Notices {
     static let shared = Notices()
-    static let ANSWER_S = 15.0, AGAIN_S = 600.0
+    static let ANSWER_S = 15.0, AGAIN_S = 600.0, GAP_S = 4.0
     /// The question's developer message begins so: its turn is spoken, not kept as a notice.
     static let ASK_HEAD = "Notices wait for the owner"
 
@@ -98,6 +98,9 @@ final class Notices {
         guard !locked, Date() >= nextAt, !Brain.shared.isBusy else { return }
         let talk = Conversation.shared
         guard talk.state == .listening, talk.partial.isEmpty, !Dictation.shared.recording else { return }
+        // notices come before the open questions being talked over (owner 28.11.2026), but between the turns: a few
+        // seconds after Clodex spoke and after the owner's last request, not over the owner's answer being thought of
+        guard Date().timeIntervalSince(talk.spokeAt) > Self.GAP_S, Date().timeIntervalSince(talk.requestAt) > Self.GAP_S else { return }
         let list = waiting()
         guard !list.isEmpty else { return }
         asking = true
@@ -110,7 +113,8 @@ final class Notices {
             Do not tell them yet. Ask the owner in one short sentence whether to tell them now, naming briefly what they \
             are about (from whom, the topic). Then: yes — call notices with action tell and tell them; later or no — call \
             notices with action later. A question in them is answered with open_questions (its id); details of any are in \
-            its session (read_session with its session id).
+            its session (read_session with its session id). If you were going through open questions with the owner, \
+            go back to the one you were on afterwards.
             """])
         // the answer is heard: the conversation listens, and ends when quiet again if it was started for this
         if !talk.active { startedConversation = true; talk.start() }

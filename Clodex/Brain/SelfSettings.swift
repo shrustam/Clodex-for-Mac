@@ -86,6 +86,12 @@ enum SelfSettings {
                  get: { d.replaceSystem }, set: { d.replaceSystem = try access(bool($0), "Replacing macOS dictation"); return d.replaceSystem }),
             Item(id: "fn_switch", label: "A Fn tap switches the layout (macOS's own Fn use goes to Do Nothing)", confirm: true,
                  get: { s.fnSwitch }, set: { s.fnSwitch = try access(bool($0), "Switching the layout with Fn"); return s.fnSwitch }),
+            Item(id: "question_days", label: "Open questions are gathered from sessions active in this many last days (1–30)", confirm: false,
+                 get: { s.questionDays }, set: { v in
+                     guard let n = (v as? Int) ?? (v as? Double).map({ Int($0) }) ?? (v as? String).flatMap({ Int($0) }), (1...30).contains(n) else {
+                         throw Failure(description: "question_days: a number from 1 to 30")
+                     }
+                     s.questionDays = n; return s.questionDays }),
             Item(id: "executors_hook", label: "The executors' hook in Claude's and Codex's settings", confirm: true,
                  get: { s.executorsHook }, set: { s.executorsHook = try bool($0); return s.executorsHook }),
             Item(id: "mcp_servers", label: "MCP servers, the whole list: [{id, url, off: [tool names]}] (a new one without id; keys are entered in Settings)",

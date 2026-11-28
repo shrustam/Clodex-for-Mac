@@ -371,6 +371,7 @@ final class Conversation: ObservableObject {
     private func dispatch(_ text: String) {
         pending = ""; partial = ""; beforeCorrection = nil; selection = nil
         lastRequest = text
+        requestAt = Date()
         asked = text
         let pictures = images.compactMap { Clipboard.png($0, maxSide: 1600) }
         images = []
@@ -640,7 +641,9 @@ final class Conversation: ObservableObject {
     }
 
     /// When Clodex last spoke (an answer's words heard right after it ended are its echo too).
-    private var spokeAt = Date.distantPast
+    private(set) var spokeAt = Date.distantPast
+    /// When the owner's last request was sent.
+    private(set) var requestAt = Date.distantPast
 
     /// Words of what Clodex is saying (or just said) heard back: every heard word is one of his.
     private func echo(_ text: String) -> Bool {

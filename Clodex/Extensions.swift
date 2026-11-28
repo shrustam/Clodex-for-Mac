@@ -65,6 +65,8 @@ final class Settings: ObservableObject {
     /// The Piper voice's id (Speaker); the system language's by default.
     @Published var voice: String { didSet { defaults.set(voice, forKey: "voice") } }
     /// Clodex offers to hand a fix to the user's AI agent when something goes wrong (Executors → Clodex fixes).
+    /// Open questions are gathered from the sessions active in these last days (owner 28.11.2026: 3 by default).
+    @Published var questionDays: Int { didSet { defaults.set(questionDays, forKey: "question_days") } }
     @Published var executorEnabled: Bool { didSet { defaults.set(executorEnabled, forKey: "executor_enabled") } }
     /// The chosen agent session (AgentSession.id).
     @Published var executorId: String { didSet { defaults.set(executorId, forKey: "executor_id") } }
@@ -91,6 +93,7 @@ final class Settings: ObservableObject {
         template = defaults.string(forKey: "template") ?? "standard"
         floatingButton = defaults.object(forKey: "floating_button") as? Bool ?? true
         menuBarIcon = defaults.bool(forKey: "menu_bar_icon")
+        questionDays = defaults.object(forKey: "question_days") as? Int ?? 3
         stopWords = defaults.string(forKey: StopWords.KEY) ?? StopWords.DEFAULT
         autoCorrect = defaults.object(forKey: "auto_correct") as? Bool ?? true   // owner 27.11.2026: on by default
         defaults.removeObject(forKey: "corrector_model")   // owner 28.11.2026: the corrector's model is always automatic
