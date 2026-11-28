@@ -606,7 +606,7 @@ final class Conversation: ObservableObject {
         // the user talks over Clodex (possible with the echo cancelled): he stops at once; two words, not a noise, and
         // not his own words coming back (28.11.2026: the canceller let «Теперь вижу» of his answer's start through, and
         // it stopped him)
-        if Speaker.shared.speaking && Speaker.shared.echoCancelled && settled && overHim(text) && !echo(text) {
+        if Self.TALK_OVER && Speaker.shared.speaking && Speaker.shared.echoCancelled && settled && overHim(text) && !echo(text) {
             Log.info("conversation", "talked over", ["chars": text.count, "db": recentPeak])
             Speaker.shared.stop()
             if state == .speaking { state = .listening }
@@ -712,7 +712,7 @@ final class Conversation: ObservableObject {
         }
         // a whole phrase said over Clodex stops him too (28.11.2026: «Да, передай» said again and again ended before
         // a partial result came, so only the partials' check never fired); his own words were dropped just above
-        if Speaker.shared.speaking && Speaker.shared.echoCancelled && settled && overHim(text) {
+        if Self.TALK_OVER && Speaker.shared.speaking && Speaker.shared.echoCancelled && settled && overHim(text) {
             Log.info("conversation", "talked over", ["chars": text.count, "by": "phrase", "db": recentPeak])
             Speaker.shared.stop()
             if state == .speaking { state = .listening }

@@ -194,8 +194,11 @@ final class Brain {
         guard let session = Executors.find(e.session) else {
             return "\(e.title)'s session (\(e.agent)) is not among this Mac's sessions of the last 30 days: the user should choose another in Settings → Executors."
         }
+        let text = Executors.userTask(task: task, details: details, session: session)
+        // a closed chat cannot take it now: it waits and goes once the chat is open (owner 28.11.2026)
+        if session.kind == .claude && !session.open { return Outbox.keep(text, to: session) }
         do {
-            let queued = try Executors.send(Executors.userTask(task: task, details: details, session: session), to: session, strongOnly: false)
+            let queued = try Executors.send(text, to: session, strongOnly: false)
             Conversation.shared.note("→ \(e.title) · task" + (queued ? " · queued" : ""))
             return queued ? "\(e.title) is busy: the task waits in its queue. Say so." : "Sent to \(e.title)."
         } catch {
