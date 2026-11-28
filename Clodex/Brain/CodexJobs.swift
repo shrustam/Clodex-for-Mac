@@ -1,36 +1,50 @@
 import Foundation
 
-/// Codex jobs (the brain's ask_codex): `codex exec` on a task in a project folder, its own process, its sandbox
-/// workspace-write (it edits the folder, no network). The whole output goes to Application Support/Clodex/codex/
-/// job-N.log, Codex's last message to job-N.last.md; when the process ends, done(job, ok, last message) runs.
+/// Codex jobs: the brain's ask_codex (a new thread in a project folder) and the tasks to a Codex executor's thread
+/// (Executors.send). Each runs as a Codex app-server turn in a detached helper (CodexTurn: the Clodex binary in its own
+/// session), so the owner sees and follows the thread in the Codex app (owner 29.11.2026), and the job outlives a
+/// restart of Clodex. Sandbox workspace-write in the folder, approvals never asked. Its files in Application Support/
+/// Clodex/codex/: job-N.log (the helper's lines), job-N.last.md (Codex's last message), job-N.thread (the thread id),
+/// job-N.status (how the turn ended), job-N.json (what the job is); when the helper ends, done(job, ok, last message)
+/// runs — or, for a job this run did not start (a previous run's, one an agent started with `Clodex --send-to`), the
+/// handler adopt() was given.
 final class CodexJobs {
+    static let shared = CodexJobs()
     static let CANDIDATES = ["/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
                              "/Applications/Codex.app/Contents/Resources/codex", "/opt/homebrew/bin/codex", "/usr/local/bin/codex",
                              "~/.local/bin/codex"]
-    /// Job numbers go on across restarts: a new job never takes an earlier one's log.
-    private var next = max(1, UserDefaults.standard.integer(forKey: "codex_next_job")) {
-        didSet { UserDefaults.standard.set(next, forKey: "codex_next_job") }
-    }
-    private var running: [Int: Process] = [:]
-    /// The jobs running, job → pid, kept across restarts (29.11.2026: a rebuild's restart killed a job three minutes
-    /// before its end): Codex goes on when Clodex quits, and the next launch watches it to its end.
+    /// Job numbers go on across restarts and processes: a new job never takes an earlier one's log.
+    static let NEXT = "codex_next_job"
+    /// The jobs running, job → the helper's pid, kept across restarts (29.11.2026: a rebuild's restart killed a job
+    /// three minutes before its end): Codex goes on when Clodex quits, and the next launch watches it to its end.
     static let KEPT = "codex_jobs"
     private static var kept: [String: Int] {
         get { UserDefaults.standard.dictionary(forKey: KEPT) as? [String: Int] ?? [:] }
         set { UserDefaults.standard.set(newValue, forKey: KEPT) }
     }
+    /// A job started in another process (a CLI run): the running app watches it to its end.
+    static let STARTED = Notification.Name("com.robrogurus.clodex.codex-job")
+
+    private struct Watched { let pid: pid_t; let child: Bool; let done: (Int, Bool, String) -> Void }
+    /// Main thread only.
+    private var watched: [Int: Watched] = [:]
     private var watch: Timer?
+    private var observer: NSObjectProtocol?
+    /// What a job's end does when its starter gave nothing (or is gone): set by adopt() at launch.
+    private var report: ((Int, Bool, String) -> Void)?
 
     static var binary: String? {
         CANDIDATES.map { ($0 as NSString).expandingTildeInPath }.first { FileManager.default.isExecutableFile(atPath: $0) }
     }
 
     static var dir: URL { Paths.folder("codex") }
+    static func file(_ job: Int, _ ext: String) -> URL { dir.appendingPathComponent("job-\(job).\(ext)") }
 
+    /// A new job: a new visible thread in a project folder, named after the task, with the task as its first turn.
     @discardableResult
-    func start(task: String, folder: String, done: @escaping (Int, Bool, String) -> Void) -> Int {
-        let job = next
-        next += 1
+    func start(task: String, folder: String, name: String? = nil, done: ((Int, Bool, String) -> Void)? = nil) -> Int {
+        let job = Self.take()
+        let done = done ?? { [weak self] in self?.report?($0, $1, $2) }
         let path = URL(fileURLWithPath: (folder as NSString).expandingTildeInPath).standardizedFileURL.resolvingSymlinksInPath().path
         // a project's folder, not the whole home or the disk (the security audit, 28.11.2026): Codex may write there
         let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.resolvingSymlinksInPath().path
@@ -40,75 +54,215 @@ final class CodexJobs {
             done(job, false, "Not started: \(folder) is not a project folder inside the home folder (not the home itself, not Library).")
             return job
         }
-        guard let binary = Self.binary else {
-            done(job, false, "Codex is not installed: no codex command found.")
-            return job
-        }
-        let log = Self.dir.appendingPathComponent("job-\(job).log"), last = Self.dir.appendingPathComponent("job-\(job).last.md")
-        FileManager.default.createFile(atPath: log.path, contents: nil)
-        try? FileManager.default.removeItem(at: last)
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: binary)
-        p.arguments = ["exec", "--skip-git-repo-check", "-C", path, "-s", "workspace-write", "-o", last.path, "-"]
-        p.currentDirectoryURL = URL(fileURLWithPath: path)
-        let input = Pipe()
-        p.standardInput = input
-        if let handle = try? FileHandle(forWritingTo: log) { p.standardOutput = handle; p.standardError = handle }
-        let started = Date()
-        p.terminationHandler = { [weak self] proc in
-            DispatchQueue.main.async { Self.kept[String(job)] = nil }
-            let text = (try? String(contentsOf: last, encoding: .utf8)) ?? ""
-            let ok = proc.terminationStatus == 0
-            Log.info("codex", "job ended", ["job": job, "status": proc.terminationStatus, "min": Int(Date().timeIntervalSince(started) / 60),
-                                            "last_chars": text.count])
-            DispatchQueue.main.async {
-                self?.running[job] = nil
-                done(job, ok, text.isEmpty ? "(no last message; see \(log.path))" : String(text.suffix(4000)))
-            }
-        }
-        do {
-            try p.run()
-            input.fileHandleForWriting.write(Data(task.utf8))
-            try? input.fileHandleForWriting.close()
-            running[job] = p
-            Self.kept[String(job)] = Int(p.processIdentifier)
-            Log.info("codex", "job started", ["job": job, "folder": path, "task_chars": task.count, "log": log.path])
-        } catch {
-            Log.warn("codex", "job did not start", ["job": job, "error": "\(error)"])
-            done(job, false, "Codex did not start: \(error)")
+        if let error = launch(job, task: task, cwd: path, thread: nil, name: name ?? Self.name(task), title: nil, done: done) {
+            done(job, false, error)
         }
         return job
     }
 
-    /// The thread a job runs as: its log's «session id:» line, once Codex has written it.
+    /// A task to an existing thread (an executor's, a session that asked a question): a new turn of it, shown in the
+    /// Codex app as the thread's next turn; it waits while another turn of that thread runs. Throws when it cannot start.
+    @discardableResult
+    func follow(task: String, thread: String, folder: String, title: String, done: ((Int, Bool, String) -> Void)? = nil) throws -> Int {
+        let job = Self.take()
+        let done = done ?? { [weak self] in self?.report?($0, $1, $2) }
+        let cwd = folder.isEmpty || !FileManager.default.fileExists(atPath: folder) ? NSHomeDirectory() : folder
+        if let error = launch(job, task: task, cwd: cwd, thread: thread, name: nil, title: title, done: done) {
+            throw Executors.Failure(description: error)
+        }
+        return job
+    }
+
+    /// The job's helper started and watched; an error to tell when it did not start.
+    private func launch(_ job: Int, task: String, cwd: String, thread: String?, name: String?, title: String?,
+                        done: @escaping (Int, Bool, String) -> Void) -> String? {
+        guard Self.binary != nil else { return "Codex is not installed: no codex command found." }
+        let prefix = Self.dir.appendingPathComponent("job-\(job)")
+        for ext in ["last.md", "thread", "status"] { try? FileManager.default.removeItem(at: Self.file(job, ext)) }
+        var about: [String: Any] = ["folder": cwd]
+        if let thread { about["thread"] = thread }
+        if let name { about["name"] = name }
+        if let title { about["title"] = title }
+        try? JSON.data(about).write(to: Self.file(job, "json"))
+        let pid: pid_t
+        do { pid = try Self.spawn(prefix: prefix.path, task: task, cwd: cwd, thread: thread, name: name) } catch {
+            Log.warn("codex", "job did not start", ["job": job, "error": "\(error)"])
+            return "Codex did not start: \(error)"
+        }
+        Self.kept[String(job)] = Int(pid)
+        Log.info("codex", thread == nil ? "job started" : "follow-up started",
+                 ["job": job, "folder": cwd, "task_chars": task.count, "log": prefix.path + ".log", "thread": thread ?? ""])
+        // watched as this run's child first, then told: the running app (when this is a CLI run) watches it too
+        onMain {
+            self.watch(job, Watched(pid: pid, child: true, done: done))
+            DistributedNotificationCenter.default().postNotificationName(Self.STARTED, object: nil,
+                                                                         userInfo: ["job": String(job), "pid": String(pid)], deliverImmediately: true)
+        }
+        return nil
+    }
+
+    /// The helper (CodexTurn) in its own session, its stdin the task, its stdout and stderr <prefix>.log; no other
+    /// file of this process goes with it.
+    static func spawn(prefix: String, task: String, cwd: String, thread: String?, name: String?) throws -> pid_t {
+        guard let exe = Bundle.main.executablePath else { throw Executors.Failure(description: "no executable path") }
+        var args = [exe, CodexTurn.FLAG, prefix, "--cwd", cwd]
+        if let thread { args += ["--thread", thread] }
+        if let name, !name.isEmpty { args += ["--name", name] }
+        var fds: [Int32] = [-1, -1]
+        guard pipe(&fds) == 0 else { throw Executors.Failure(description: "no pipe: \(String(cString: strerror(errno)))") }
+        let log = open(prefix + ".log", O_WRONLY | O_CREAT | O_APPEND, 0o600)
+        guard log >= 0 else {
+            close(fds[0]); close(fds[1])
+            throw Executors.Failure(description: "cannot open \(prefix).log: \(String(cString: strerror(errno)))")
+        }
+        var actions: posix_spawn_file_actions_t?
+        posix_spawn_file_actions_init(&actions)
+        posix_spawn_file_actions_adddup2(&actions, fds[0], 0)
+        posix_spawn_file_actions_adddup2(&actions, log, 1)
+        posix_spawn_file_actions_adddup2(&actions, log, 2)
+        var attr: posix_spawnattr_t?
+        posix_spawnattr_init(&attr)
+        posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT))
+        var env = ProcessInfo.processInfo.environment
+        env["NO_COLOR"] = "1"
+        let argv = args.map { strdup($0) } + [nil], envp = env.map { strdup("\($0.key)=\($0.value)") } + [nil]
+        defer {
+            argv.forEach { free($0) }
+            envp.forEach { free($0) }
+            posix_spawn_file_actions_destroy(&actions)
+            posix_spawnattr_destroy(&attr)
+        }
+        var pid: pid_t = 0
+        let rc = posix_spawn(&pid, exe, &actions, &attr, argv, envp)
+        close(fds[0])
+        close(log)
+        guard rc == 0 else { close(fds[1]); throw Executors.Failure(description: String(cString: strerror(rc))) }
+        _ = fcntl(fds[1], F_SETNOSIGPIPE, 1)
+        let data = Array(task.utf8)
+        var sent = 0
+        while sent < data.count {
+            let n = data[sent...].withUnsafeBytes { write(fds[1], $0.baseAddress, $0.count) }
+            if n <= 0 { break }
+            sent += n
+        }
+        close(fds[1])
+        return pid
+    }
+
+    /// The next job number: the kept counter, past any job whose log is there.
+    private static func take() -> Int {
+        var n = max(1, UserDefaults.standard.integer(forKey: NEXT))
+        while FileManager.default.fileExists(atPath: file(n, "log").path) { n += 1 }
+        UserDefaults.standard.set(n + 1, forKey: NEXT)
+        FileManager.default.createFile(atPath: file(n, "log").path, contents: nil)
+        return n
+    }
+
+    /// A thread's name from its task: the first line, at most 60 characters, cut at a word.
+    static func name(_ task: String) -> String {
+        let line = task.split(whereSeparator: \.isNewline).first.map(String.init)?
+            .split(whereSeparator: \.isWhitespace).joined(separator: " ") ?? ""
+        guard line.count > 60 else { return line }
+        let cut = String(line.prefix(60))
+        return (cut.range(of: " ", options: .backwards).map { String(cut[..<$0.lowerBound]) } ?? cut) + "…"
+    }
+
+    /// The thread a job runs as: the id its helper wrote once the turn started (an older job: its log's «session id:»).
     static func thread(_ job: Int) -> String? {
-        let text = Executors.tail(dir.appendingPathComponent("job-\(job).log"), bytes: 20_000)
+        if let id = try? String(contentsOf: file(job, "thread"), encoding: .utf8), !id.isEmpty {
+            return id.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        let text = Executors.tail(file(job, "log"), bytes: 20_000)
         guard let r = text.range(of: #"session id: [0-9a-f-]{36}"#, options: .regularExpression) else { return nil }
         return String(text[r].dropFirst(12))
     }
 
-    /// At quit the jobs run on (they are told at the next launch); nothing is stopped.
-    func stopAll() { if !running.isEmpty { Log.info("codex", "jobs left running at quit", ["count": running.count]) } }
+    /// What a job was, for its end's message: « (thread «name», <id>)» or « (a task to «title», thread <id>)».
+    static func about(_ job: Int) -> String {
+        let meta = (try? Data(contentsOf: file(job, "json"))).flatMap(JSON.object) ?? [:]
+        let id = thread(job) ?? meta["thread"] as? String ?? ""
+        if let title = meta["title"] as? String { return " (a task to «\(title)», Codex thread \(id))" }
+        if let name = meta["name"] as? String { return " (Codex thread «\(name)»" + (id.isEmpty ? ")" : ", \(id))") }
+        return ""
+    }
 
-    /// At launch: the jobs a previous run left — watched until they end, then done(job, ok, last message) as usual.
+    /// A Codex thread's rollout shows a turn started and not ended, written to in the last 30 minutes (an older one is
+    /// a turn left open by a crash). Only the file's last 2 MB are read.
+    static func busy(_ rollout: URL) -> Bool {
+        let changed = (try? rollout.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+        guard Date().timeIntervalSince(changed) < 1800 else { return false }
+        var open = false
+        for line in Executors.tail(rollout, bytes: 2_000_000).split(separator: "\n") where line.contains("\"event_msg\"") {
+            guard let row = JSON.object(Data(line.utf8)), let type = (row["payload"] as? [String: Any])?["type"] as? String else { continue }
+            if type == "task_started" { open = true } else if type == "task_complete" || type == "turn_aborted" { open = false }
+        }
+        return open
+    }
+
+    static func busy(thread: String) -> Bool { Executors.rollouts([thread])[thread].map(busy) ?? false }
+
+    // MARK: watching
+
+    private func onMain(_ f: @escaping () -> Void) { Thread.isMainThread ? f() : DispatchQueue.main.async(execute: f) }
+
+    private func watch(_ job: Int, _ w: Watched) {
+        guard watched[job] == nil else { return }
+        watched[job] = w
+        guard watch == nil else { return }
+        watch = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in self?.look() }
+    }
+
+    /// The watched helpers that ended: a child of this run is reaped (waitpid), another one is gone (kill 0).
+    private func look() {
+        for (job, w) in watched {
+            var status: Int32 = 0
+            let reaped = w.child ? waitpid(w.pid, &status, WNOHANG) : 0
+            let ended = w.child ? reaped == w.pid || (reaped < 0 && kill(w.pid, 0) != 0) : !(kill(w.pid, 0) == 0 || errno == EPERM)
+            guard ended else { continue }
+            watched[job] = nil
+            Self.kept[String(job)] = nil
+            let (ok, text) = Self.outcome(job)
+            Log.info("codex", w.child ? "job ended" : "job ended (adopted)", ["job": job, "ok": ok, "last_chars": text.count])
+            w.done(job, ok, text)
+        }
+        if watched.isEmpty { watch?.invalidate(); watch = nil }
+    }
+
+    /// How a job ended, from the helper's files: completed or not, and the last message (with the error, if any).
+    static func outcome(_ job: Int) -> (Bool, String) {
+        let last = (try? String(contentsOf: file(job, "last.md"), encoding: .utf8)) ?? ""
+        let status = (try? Data(contentsOf: file(job, "status"))).flatMap(JSON.object) ?? [:]
+        let state = status["status"] as? String ?? "", error = status["error"] as? String ?? ""
+        var text = String(last.suffix(4000))
+        // a job of an earlier Clodex (`codex exec`, no status file): its last message is its success, as before
+        if state.isEmpty && !text.isEmpty { return (true, text) }
+        if state != "completed" {
+            let why = state.isEmpty ? "the job ended without a recorded end" : "the turn \(state)" + (error.isEmpty ? "" : ": \(error)")
+            text = why + (text.isEmpty ? "" : "\n\n" + text)
+        }
+        if text.isEmpty { text = "(no last message; see \(file(job, "log").path))" }
+        return (state == "completed", text)
+    }
+
+    /// At quit the jobs run on (they are told at the next launch); nothing is stopped.
+    func stopAll() { if !watched.isEmpty { Log.info("codex", "jobs left running at quit", ["count": watched.count]) } }
+
+    /// At launch: the jobs a previous run left, and later the ones other processes start (an agent's `--send-to`), are
+    /// watched until they end, then done(job, ok, last message); done is also what a job without its own handler does.
     func adopt(done: @escaping (Int, Bool, String) -> Void) {
-        let numbers = (try? FileManager.default.contentsOfDirectory(atPath: Self.dir.path)) ?? []
-        let highest = numbers.compactMap { name -> Int? in
-            guard name.hasPrefix("job-"), name.hasSuffix(".log") else { return nil }
-            return Int(name.dropFirst(4).dropLast(4))
-        }.max() ?? 0
-        if next <= highest { next = highest + 1 }
+        report = done
+        observer = DistributedNotificationCenter.default().addObserver(forName: Self.STARTED, object: nil, queue: .main) { [weak self] note in
+            guard let self, let job = Int(note.userInfo?["job"] as? String ?? ""), let pid = Int32(note.userInfo?["pid"] as? String ?? ""),
+                  self.watched[job] == nil else { return }
+            Log.info("codex", "job started elsewhere", ["job": job])
+            Self.kept[String(job)] = Int(pid)
+            self.watch(job, Watched(pid: pid, child: false, done: done))
+        }
         guard !Self.kept.isEmpty else { return }
         Log.info("codex", "jobs from before the restart", ["count": Self.kept.count])
-        watch = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] timer in
-            for (key, pid) in Self.kept {
-                guard let job = Int(key), !(kill(pid_t(pid), 0) == 0 || errno == EPERM) else { continue }
-                Self.kept[key] = nil
-                let text = (try? String(contentsOf: Self.dir.appendingPathComponent("job-\(job).last.md"), encoding: .utf8)) ?? ""
-                Log.info("codex", "job ended (adopted)", ["job": job, "last_chars": text.count])
-                done(job, !text.isEmpty, text.isEmpty ? "(no last message; see \(Self.dir.appendingPathComponent("job-\(job).log").path))" : String(text.suffix(4000)))
-            }
-            if Self.kept.isEmpty { timer.invalidate(); self?.watch = nil }
+        for (key, pid) in Self.kept {
+            guard let job = Int(key) else { Self.kept[key] = nil; continue }
+            watch(job, Watched(pid: pid_t(pid), child: false, done: done))
         }
     }
 }

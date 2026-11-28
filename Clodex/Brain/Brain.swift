@@ -23,7 +23,7 @@ final class Brain {
     private var generation = 0     // a cancelled turn's results are dropped
     private var turnStart = 0      // where the running turn's items begin in input
     private var task: Task<Void, Never>?
-    let codex = CodexJobs()
+    let codex = CodexJobs.shared
 
     static let INSTRUCTIONS = """
         You are Clodex, the owner's voice secretary on their Mac. The owner speaks (recognized speech, possibly with \
@@ -177,7 +177,8 @@ final class Brain {
             case .none: break
             case .ask(let text): return text
             case .executor(let e): return giveTask(key: e.key, task: task, details: details)
-            case .codex(let path): return ExecutorProposal.startCodex(task: Executors.userTask(task: task, details: details), folder: path)
+            case .codex(let path):
+                return ExecutorProposal.startCodex(task: Executors.userTask(task: task, details: details), folder: path, name: CodexJobs.name(task))
             }
         }
         guard let e = list.first(where: { $0.key == key }) ?? list.first(where: { $0.key == ExecutorMap.GENERAL }) else {
@@ -230,13 +231,17 @@ final class Brain {
         }.joined(separator: "\n")
     }
 
+    /// A Codex job's end (ask_codex, a new Codex executor, a task to a Codex thread), told to the model.
+    func codexEnded(_ job: Int, _ ok: Bool, _ last: String) {
+        ask(["role": "developer", "content": "Codex job \(job)\(CodexJobs.about(job)) \(ok ? "finished" : "failed"). Its last message:\n\(last)"])
+    }
+
     /// Wires the brain to the conversation (the app's launch).
     func attach() {
         ModelApi.app = "clodex"
-        // Codex jobs a previous run left: their end is told as any job's
-        codex.adopt { [weak self] job, ok, last in
-            self?.ask(["role": "developer", "content": "Codex job \(job) \(ok ? "finished" : "failed"). Its last message:\n\(last)"])
-        }
+        // Codex jobs a previous run left, the ones other processes start and the follow-ups to Codex threads: their
+        // end is told as any job's
+        codex.adopt { [weak self] job, ok, last in self?.codexEnded(job, ok, last) }
         FirstDialog.shared.launch()
         // the conversation outlives a restart (owner 27.11.2026: after a build's restart Clodex said «I have not passed
         // anything on in this conversation»): the model's exact context is kept on disk, so the first request after a
@@ -581,9 +586,7 @@ final class Brain {
         case "ask_codex":
             let task = args["task"] as? String ?? "", folder = args["folder"] as? String ?? "~/Developer/Clodex-for-Mac"
             guard !task.isEmpty else { return ("No task given.", nil) }
-            let job = codex.start(task: task, folder: folder) { [weak self] job, ok, last in
-                self?.ask(["role": "developer", "content": "Codex job \(job) \(ok ? "finished" : "failed"). Its last message:\n\(last)"])
-            }
+            let job = codex.start(task: task, folder: folder) { [weak self] job, ok, last in self?.codexEnded(job, ok, last) }
             await MainActor.run { Conversation.shared.note("→ Codex · \((folder as NSString).lastPathComponent) · job \(job)") }
             return ("Started Codex job \(job) in \(folder).", nil)
         case "hand_fix_to_agent":

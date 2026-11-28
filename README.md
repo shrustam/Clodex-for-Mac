@@ -106,8 +106,8 @@ run locally (ad hoc), not notarized: downloaded with `gh` or `curl` it opens dir
    of Clodex itself — first the one that installed it. When something of Clodex does not work, Clodex offers to hand
    the fix to that session; it fixes the code and, asking you, sends a pull request. Any session can be chosen, but Clodex hands it a fix only while it runs Opus or a
    stronger model (Claude: Opus, Fable, Mythos; Codex: Sol, Astra); otherwise it asks you to switch that session's model. A Claude Desktop chat takes the
-   task while it is open (Clodex writes into it, as you would; not in Bypass permissions); a Codex thread is
-   continued with `codex exec resume`.
+   task while it is open (Clodex writes into it, as you would; not in Bypass permissions); a Codex thread gets it
+   as its next turn (after the turn it is busy with), and Clodex tells you when that turn ends.
 6. **Executors:** Settings → Executors lists agent sessions (a Claude Desktop chat or a Codex thread) with the folders
    each leads. At the first task for a folder no executor leads, Clodex offers to make the session most active there
    its executor, or to start a new Codex session there for it (Claude Desktop cannot start a chat for another app);
@@ -120,7 +120,10 @@ run locally (ad hoc), not notarized: downloaded with `gh` or `curl` it opens dir
    runs the hook once its hooks are on and you trust it. The list is `~/Library/Application Support/Clodex/executors.json`;
    switching it off, an empty list or the app in the Trash takes out only Clodex's own entry.
 7. **Codex tasks** need the Codex CLI: the ChatGPT app for Mac brings it, or install `codex` so that it is on the
-   PATH (`/opt/homebrew/bin` or `/usr/local/bin`).
+   PATH (`/opt/homebrew/bin` or `/usr/local/bin`). Clodex runs them through `codex app-server` as threads of the Codex
+   app's own kind, so the new threads and the turns it adds show in the Codex app's list (threads an earlier Clodex
+   started with `codex exec` stay out of it). Each turn runs in a small helper (Clodex's own binary, detached), so it
+   goes on when Clodex quits or restarts; the next launch tells its end.
 
 ### Updates
 
