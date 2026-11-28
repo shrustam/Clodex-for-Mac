@@ -13,12 +13,13 @@ enum Questions {
 
     static let TOOL: [String: Any] = [
         "type": "function", "name": "open_questions",
-        "description": "Questions the owner's agent sessions asked and wait for. summary — how many, in how many sessions (no texts). next — the most important open question: who asked, when, the question and its options; one at a time, never a list. answer — send the owner's answer into that session: their words as said, and the decision in a line. later — put this one off for an hour. drop — no longer needed (the owner says it is settled). For a question's details read its session (read_session).",
+        "description": "Questions the owner's agent sessions asked and wait for. summary — how many, in how many sessions (no texts). next — the most important open question: who asked, when, the question and its options; one at a time, never a list. answer — send the owner's answer into that session: their words as said, and the decision in a line. later — put this one off for an hour. drop — no longer needed (the owner says it is settled). message — ask the session that asked it something about it (still open? more context?), not another executor; its reply comes back as a notice. For a question's details read its session (read_session).",
         "parameters": ["type": "object", "additionalProperties": false, "required": ["action"], "properties": [
-            "action": ["type": "string", "enum": ["summary", "next", "answer", "later", "drop"]],
+            "action": ["type": "string", "enum": ["summary", "next", "answer", "later", "drop", "message"]],
             "id": ["type": "integer", "description": "The question's id from next or a notice; for answer, later, drop."],
             "words": ["type": "string", "description": "For answer: exactly what the owner said in answer, their words, nothing added."],
             "decision": ["type": "string", "description": "For answer: the decision in one short line, for the agent."],
+            "text": ["type": "string", "description": "For message: what the owner asks that session, e.g. whether the question is still open or for more context."],
             "confirmed": ["type": "boolean", "description": Brain.CONFIRMED]]]]
 
     struct Question {
@@ -100,6 +101,17 @@ enum Questions {
             let context = Database.shared.query("SELECT context FROM questions WHERE id = ?", [q.id]).first?["context"] as? String ?? ""
             if !context.isEmpty { text += "\nContext: \(context)" }
             return text + "\n\(open().count - 1) more after this one. Check it is still open (read_session of \(q.session)), then put it so it is clear without the session: what it is about, what is proposed, what the owner decides. Too little to explain it — say what is unclear and offer to put it off."
+        case "message":
+            // owner 28.11.2026: a request about a question went to a project's executor, not to the session that asked
+            guard let id, let text = (args["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty,
+                  let q = Database.shared.query("SELECT session, title, text FROM questions WHERE id = ?", [id]).first,
+                  let session = q["session"] as? String, session != TEST else { return "Give an open question's id and the text." }
+            guard let s = Executors.find(session) else { return "That session is not among this Mac's sessions now." }
+            let message = "Your user asks about your question, passed on by Clodex (their voice secretary).\n\nYour question: \(q["text"] as? String ?? "")\nThey ask: \(text)\n\n" + Executors.clodexLines(s.id)
+            if s.kind == .claude && !s.open { return Outbox.keep(message, to: s) }
+            do { _ = try Executors.send(message, to: s, strongOnly: false) } catch { return "Not sent: \(error)" }
+            Log.info("questions", "message", ["id": id])
+            return "Sent to «\(s.title)», the session that asked; its reply comes back as a notice."
         case "later", "drop":
             guard let id else { return "Give the question's id." }
             if action == "later" {
