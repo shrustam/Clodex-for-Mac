@@ -23,8 +23,11 @@ final class Notices {
     struct Notice { let id: Int64; let at: Int64; let cause: String; let text: String }
 
     private var locked = false
-    /// The earliest time of the next question.
-    private var nextAt = Date().addingTimeInterval(5)
+    /// The earliest time of the next question, kept across restarts (owner 28.11.2026: a «later» was forgotten by a
+    /// restart and the notice was asked again at once).
+    private var nextAt = max(Date().addingTimeInterval(5), Date(timeIntervalSince1970: UserDefaults.standard.double(forKey: "notices_next_at"))) {
+        didSet { UserDefaults.standard.set(nextAt.timeIntervalSince1970, forKey: "notices_next_at") }
+    }
     private var timer: Timer?
     /// A question was asked: until the conversation is quiet for ANSWER_S.
     private var asking = false
@@ -61,10 +64,21 @@ final class Notices {
     }
 
     func waiting() -> [Notice] {
-        Database.shared.query("SELECT id, at, cause, text FROM notices WHERE told_at IS NULL ORDER BY id").compactMap { row in
+        let list = Database.shared.query("SELECT id, at, cause, text FROM notices WHERE told_at IS NULL ORDER BY id").compactMap { row -> Notice? in
             guard let id = row["id"] as? Int64, let text = row["text"] as? String else { return nil }
             return Notice(id: id, at: row["at"] as? Int64 ?? 0, cause: row["cause"] as? String ?? "", text: text)
         }
+        // a notice of a question no longer open (answered, dropped, or settled in its session) is not news
+        let stale = list.filter { n in
+            guard let r = n.text.range(of: #"question id (\d+)"#, options: .regularExpression),
+                  let q = Int64(n.text[r].split(separator: " ").last ?? "") else { return false }
+            return Database.shared.query("SELECT state FROM questions WHERE id = ?", [q]).first?["state"] as? String != "open"
+        }
+        if !stale.isEmpty {
+            for n in stale { Database.shared.run("UPDATE notices SET told_at = ? WHERE id = ?", [Int64(Date().timeIntervalSince1970 * 1000), n.id]) }
+            Log.info("notices", "dropped: their questions are closed", ["count": stale.count])
+        }
+        return list.filter { n in !stale.contains { $0.id == n.id } }
     }
 
     /// The model's tool.
