@@ -565,6 +565,11 @@ final class Brain {
                 await MainActor.run { Conversation.shared.note("⏸ answer · waits for your yes") }
                 return (held, nil)
             }
+            if args["action"] as? String == "gather" {
+                let days = (args["days"] as? Int) ?? (args["days"] as? Double).map { Int($0) } ?? QuestionScan.DAYS
+                await MainActor.run { Conversation.shared.note("🔎 open questions · \(days) days") }
+                return (await QuestionScan.shared.gather(days: days), nil)
+            }
             let result = await MainActor.run { Questions.tool(args) }
             if ["answer", "message"].contains(args["action"] as? String ?? ""), result.hasPrefix("Sent") || result.hasPrefix("A test") {
                 await MainActor.run { Conversation.shared.note("→ answer · question \(args["id"] ?? "")") }

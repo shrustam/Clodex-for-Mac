@@ -54,8 +54,8 @@ Dragging Clodex to the Trash signs it out and removes its login item and its hoo
   program is held until you say yes in your next request. This is checked in code, not left to the model.
 - **Answers to your agent sessions' questions** go into the session that asked, under the same rule as tasks: your
   words as you said them and the decision in a line.
-- **Gathering your agent sessions' open questions:** every 15 minutes Clodex looks at the Claude and Codex sessions
-  changed since its last look; of each, only the agent's messages after your last one, text only, keys and tokens
+- **Gathering your agent sessions' open questions:** only when you ask, Clodex looks at the Claude and Codex sessions
+  active in the last days (3 unless you name more) and changed since its last look; of each, only the agent's messages after your last one, text only, keys and tokens
   cut out, at most 4 KB, go to your AI subscription's quick model to find what the agent waits for from you. The
   questions are kept on this Mac; your next message in a session closes its questions.
 - **Reading an agent session** (to explain a question or a notice, or to say what an agent is doing): only the
@@ -65,8 +65,9 @@ Dragging Clodex to the Trash signs it out and removes its login item and its hoo
   in that turn wait for your yes.
 - **Changing its settings and deleting history** happen only in a turn your own request began.
 - **Closed Claude chats.** A task or an answer for a chat that is not open waits on this Mac; Clodex opens that chat
-  with Claude Desktop's own link (`claude://code/continue?session=…`) to deliver it — at most twice per chat in 6 hours,
-  never while Claude Desktop runs no chat (not running or signed out) — and tells you once when it cannot.
+  with Claude Desktop's own link (`claude://code/continue?session=…`) to deliver it — once for each task or answer,
+  never a scheduled task's chat or a Bypass permissions chat (they cannot take messages), never while Claude Desktop runs
+  no chat (not running or signed out) — and tells you once when it cannot.
 - **Claude Desktop's channel.** To hand a task to an open Claude chat Clodex uses Claude Desktop's local channel: it
   reads that chat's socket address and key from `~/.claude/sessions` (your own files) and refuses chats in Bypass
   permissions mode.

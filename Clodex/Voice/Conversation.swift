@@ -520,7 +520,7 @@ final class Conversation: ObservableObject {
 
     /// A click on the button while he speaks: his speech stops, the conversation goes on (owner 28.11.2026).
     func hush() {
-        guard active, state == .speaking || Speaker.shared.speaking else { return }
+        guard state == .speaking || Speaker.shared.speaking else { return }
         Speaker.shared.stop()
         if state == .speaking { state = .listening }
         Log.info("conversation", "hushed by the button")

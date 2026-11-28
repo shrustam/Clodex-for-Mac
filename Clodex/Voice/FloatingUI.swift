@@ -49,20 +49,14 @@ final class FloatingUI {
             Conversation.shared.objectWillChange.sink { [weak self] _ in DispatchQueue.main.async { self?.layout() } }.store(in: &watching)
             // the subtitle of what Clodex says changes the bubble's width
             Speaker.shared.$subtitle.removeDuplicates().sink { [weak self] _ in DispatchQueue.main.async { self?.layout() } }.store(in: &watching)
-            Settings.shared.$floatingButton.dropFirst().sink { [weak self] _ in DispatchQueue.main.async { self?.apply() } }.store(in: &watching)
             // the dictation's halo on the button (owner 28.11.2026)
             Dictation.shared.$recording.removeDuplicates().sink { [weak self] on in
                 DispatchQueue.main.async { self?.buttonView?.updateDictation(on); self?.layout() }
             }.store(in: &watching)
         }
-        if Settings.shared.floatingButton {
-            if button == nil { makeButton() }
-            button?.orderFrontRegardless()
-        } else {
-            Conversation.shared.stop("button hidden")
-            closeMenu()
-            button?.orderOut(nil)
-        }
+        // owner 29.11.2026: the button is always there — without it Clodex makes no sense
+        if button == nil { makeButton() }
+        button?.orderFrontRegardless()
         layout()
     }
 
@@ -87,7 +81,7 @@ final class FloatingUI {
     }
 
     private func makeButton() {
-        let side = Self.SIZE + 16   // room for the × and the shadow
+        let side = Self.SIZE + 16   // room for the halo and the shadow
         let p = Self.panel(NSSize(width: side, height: side))
         let view = ButtonView(frame: NSRect(x: 0, y: 0, width: side, height: side))
         // owner 27.11.2026: a click starts or stops the conversation, a right click opens the menu
@@ -95,6 +89,12 @@ final class FloatingUI {
             self?.hideHint()
             // owner 27.11.2026: a click while the menu is open puts the bubble back at once
             if let self, !self.menu.isEmpty { self.closeMenu(); self.showBubbleAfterMenu() }
+            // owner 28.11.2026, 29.11.2026: a click while Clodex speaks only stops his speech, in any mode (the dialog,
+            // the dictation, the greeting)
+            if Speaker.shared.speaking || Conversation.shared.state == .speaking {
+                Conversation.shared.hush()
+                return
+            }
             let was = Conversation.shared.active
             // owner 28.11.2026: two modes — a click during the dictation switches to the dialog (the dictation stops,
             // the dialog goes on or starts); in the dialog a click ends it
@@ -110,11 +110,6 @@ final class FloatingUI {
                 Log.info("conversation", "dictation to dialog by the button", ["was_on": was])
                 return
             }
-            // owner 28.11.2026: with talking over him off, a click while he speaks only stops his speech
-            if !Conversation.TALK_OVER, Conversation.shared.active, Conversation.shared.state == .speaking || Speaker.shared.speaking {
-                Conversation.shared.hush()
-                return
-            }
             Conversation.shared.toggle()
             // owner 27.11.2026: the end of a conversation hides the bubble at once (the pointer is still on the button)
             if let self, was, !Conversation.shared.active { self.hideAfterStop() }
@@ -124,7 +119,6 @@ final class FloatingUI {
             self?.buttonHover(inside)
             inside ? self?.armHint() : self?.hideHint()
         }
-        view.onClose = { Settings.shared.floatingButton = false; Log.info("floating", "button hidden by its ×") }
         view.onMoved = { [weak self] in
             guard let self, let frame = self.button?.frame else { return }
             UserDefaults.standard.set(NSStringFromPoint(frame.origin), forKey: Self.ORIGIN)
@@ -174,7 +168,7 @@ final class FloatingUI {
         buttonView?.updateConversation(active: talk.active, state: talk.state)
         buttonView?.emoji.show(ButtonMood.emoji(active: talk.active, state: talk.state, notice: talk.notice != nil,
                                                 failed: talk.problem != nil && talk.notice != nil, dictating: Dictation.shared.recording))
-        guard let c = circle, Settings.shared.floatingButton else { stack?.orderOut(nil); return }
+        guard let c = circle else { stack?.orderOut(nil); return }
         // the subtitles step aside while the menu is open: its bubbles stand where the subtitles' top edge is
         let editing = editingDraft
         // a start, a notice or a new answer ends the quiet after a stop
@@ -556,11 +550,10 @@ final class FloatingUI {
     }
 }
 
-/// The app's icon with a stateful conversation halo and a small × at its corner.
+/// The app's icon with a stateful conversation halo (owner 29.11.2026: no × — the button cannot be hidden).
 final class ButtonView: NSView {
     var onLeft: (() -> Void)?
     var onRight: (() -> Void)?
-    var onClose: (() -> Void)?
     var onMoved: (() -> Void)?
     var onHover: ((Bool) -> Void)?
     var onDrag: (() -> Void)?
@@ -572,7 +565,6 @@ final class ButtonView: NSView {
     private var visibilityObserver: AnyCancellable?
     private var downAt: NSPoint?
     private var moved = false
-    private let close = CloseDot()
     /// The situation's animated emoji over the icon (ButtonEmoji.swift)
     let emoji = EmojiLayerView(frame: NSRect(x: 8, y: 8, width: FloatingUI.SIZE, height: FloatingUI.SIZE))
 
@@ -585,13 +577,6 @@ final class ButtonView: NSView {
             for: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification
         ).sink { [weak self] _ in self?.refreshHalo() }
         addSubview(emoji)
-        // owner 27.11.2026: a Mac window's close button — a black × on red, only while the pointer is near; top right
-        // (owner 28.11.2026), as the dialog's
-        close.frame = NSRect(x: frame.width - 22, y: frame.height - 22, width: 16, height: 16)
-        close.onClick = { [weak self] in self?.onClose?() }
-        close.alphaValue = 0   // shown by restDot(): the pointer resting on the button
-        close.isHidden = true
-        addSubview(close)
         addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
                                        owner: self, userInfo: nil))
         // the hint is FloatingUI's HintView: a tool tip does not show while another app is active
@@ -736,31 +721,8 @@ final class ButtonView: NSView {
         }
     }
 
-    // owner 27.11.2026: the × comes in smoothly, after a short pause of the pointer resting on the button, and goes
-    // away smoothly when the pointer leaves
-    static let DOT_REST_S = 0.5
-    private var dotTimer: DispatchWorkItem?
-
-    private func restDot() {
-        dotTimer?.cancel()
-        let item = DispatchWorkItem { [weak self] in self?.fadeDot(in: true) }
-        dotTimer = item
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.DOT_REST_S, execute: item)
-    }
-
-    private func fadeDot(in show: Bool) {
-        if show { close.isHidden = false }
-        NSAnimationContext.runAnimationGroup({ context in
-            context.duration = show ? 0.25 : 0.2
-            close.animator().alphaValue = show ? 1 : 0
-        }, completionHandler: { [weak self] in
-            if !show, let self, self.close.alphaValue == 0 { self.close.isHidden = true }
-        })
-    }
-
-    override func mouseEntered(with event: NSEvent) { restDot(); onHover?(true) }
-    override func mouseMoved(with event: NSEvent) { if close.alphaValue == 0 { restDot() } }
-    override func mouseExited(with event: NSEvent) { dotTimer?.cancel(); fadeDot(in: false); onHover?(false) }
+    override func mouseEntered(with event: NSEvent) { onHover?(true) }
+    override func mouseExited(with event: NSEvent) { onHover?(false) }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
@@ -805,33 +767,6 @@ final class ButtonView: NSView {
     }
 
     override func rightMouseDown(with event: NSEvent) { onRight?() }
-}
-
-/// The small close button, as a Mac window's: a red dot with a dark ×.
-final class CloseDot: NSView {
-    var onClick: (() -> Void)?
-
-    override func draw(_ dirtyRect: NSRect) {
-        let r = bounds.insetBy(dx: 1, dy: 1)
-        NSColor(red: 1, green: 0.37, blue: 0.34, alpha: 1).setFill()
-        NSBezierPath(ovalIn: r).fill()
-        NSColor(red: 0.88, green: 0.24, blue: 0.21, alpha: 1).setStroke()
-        let rim = NSBezierPath(ovalIn: r.insetBy(dx: 0.25, dy: 0.25))
-        rim.lineWidth = 0.5
-        rim.stroke()
-        let x = NSBezierPath()
-        let a = r.insetBy(dx: r.width * 0.3, dy: r.height * 0.3)
-        x.move(to: NSPoint(x: a.minX, y: a.minY)); x.line(to: NSPoint(x: a.maxX, y: a.maxY))
-        x.move(to: NSPoint(x: a.minX, y: a.maxY)); x.line(to: NSPoint(x: a.maxX, y: a.minY))
-        x.lineWidth = 1.4
-        x.lineCapStyle = .round
-        NSColor(white: 0.1, alpha: 0.85).setStroke()
-        x.stroke()
-    }
-
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override func mouseDown(with event: NSEvent) {}
-    override func mouseUp(with event: NSEvent) { onClick?() }
 }
 
 /// The dialog's look (owner 27.11.2026, variant A «Glass» of five mock-ups): macOS's frosted glass with a light tint of
@@ -1318,7 +1253,7 @@ struct HintView: View {
         VStack(alignment: .leading, spacing: 3) {
             Text("Click — start or stop a conversation")
             Text("Right click — menu")
-            Text("Drag — move · × — hide the button")
+            Text("Drag — move")
         }
         .font(.system(size: 11.5))
         .foregroundStyle(.white)
