@@ -49,7 +49,7 @@ xattr -dr com.apple.quarantine /Applications/Clodex.app 2>/dev/null   # only nee
 open /Applications/Clodex.app
 ```
 
-Check: the Clodex icon appears in the menu bar and the round button in the bottom left corner. The app is signed to
+Check: the Clodex icon appears in the menu bar and the round button in the bottom right corner. The app is signed to
 run locally (ad hoc), not notarized: downloaded with `gh` or `curl` it opens directly; a browser's download needs the
 `xattr` line. Then do the «First run» steps below.
 
@@ -76,7 +76,7 @@ run locally (ad hoc), not notarized: downloaded with `gh` or `curl` it opens dir
    developer team the app is signed to run locally, which is enough. The last line must be
    `Clodex: /Applications/Clodex.app`. A build takes a few minutes the first time.
 6. **Check:** the Clodex icon appears in the menu bar and the Clodex window opens; a round button with the app's
-   icon sits in the bottom left corner of the screen.
+   icon sits in the bottom right corner of the screen.
 
 ### First run (the user does these: they need sign-ins and permissions)
 

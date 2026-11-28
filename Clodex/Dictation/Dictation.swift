@@ -439,41 +439,77 @@ enum PointerColors {
     private static var originals: [Cursor] = []
     private static var dir: URL { Paths.root.appendingPathComponent("pointer", isDirectory: true) }
 
+    private static var watch: Timer?
+
     static func dictating() {
         let cid = CGSMainConnectionID()
         if originals.isEmpty {
-            originals = NAMES.compactMap { copy(cid, $0) }
-            save(originals)
+            // the originals saved before (a crash left Clodex's colors on), else the system's — never Clodex's own
+            originals = load()
+            if originals.isEmpty {
+                originals = NAMES.compactMap { copy(cid, $0) }.filter { !ours($0) }
+                save(originals)
+            }
         }
+        color(cid)
+        Log.info("dictation", "pointer colored", ["cursors": originals.count])
+        // owner 28.11.2026: colored the whole dictation — a display change or macOS itself may put the system's back
+        watch?.invalidate()
+        watch = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
+            guard let arrow = copy(cid, NAMES[0]), !ours(arrow) else { return }
+            color(cid)
+            Log.info("dictation", "pointer colored again")
+        }
+    }
+
+    private static func color(_ cid: Int32) {
         for c in originals {
             let colored = c.images.compactMap(recolor)
             guard colored.count == c.images.count else { continue }
             register(cid, Cursor(name: c.name, size: c.size, hot: c.hot, frames: c.frames, duration: c.duration, images: colored))
         }
         redraw(cid)
-        Log.info("dictation", "pointer colored", ["cursors": originals.count])
     }
 
-    /// How the pointer looks while dictating, for Settings: the arrow and the I-beam recolored.
+    /// Whether a cursor already wears Clodex's colors: its opaque pixels near the cyan.
+    private static func ours(_ c: Cursor) -> Bool {
+        guard let image = c.images.first, let ctx = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
+              bytesPerRow: image.width * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let data = ctx.data else { return false }
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        let px = data.bindMemory(to: UInt8.self, capacity: image.width * image.height * 4)
+        var cyan = 0, opaque = 0
+        for i in 0..<(image.width * image.height) where px[i * 4 + 3] > 230 {
+            opaque += 1
+            if px[i * 4 + 2] > 150 && px[i * 4] < 110 { cyan += 1 }
+        }
+        return opaque > 0 && cyan * 4 > opaque
+    }
+
+    /// How the pointer looks while dictating, for Settings (owner 28.11.2026: the arrow alone, small): recolored and
+    /// cut to its drawn part.
     static func preview() -> NSImage? {
-        let cursors = [NSCursor.arrow, NSCursor.iBeam]
-        let parts: [(NSImage, CGSize)] = cursors.compactMap { c in
-            var rect = CGRect(origin: .zero, size: CGSize(width: c.image.size.width * 2, height: c.image.size.height * 2))
-            guard let cg = c.image.cgImage(forProposedRect: &rect, context: nil, hints: nil), let colored = recolor(cg) else { return nil }
-            return (NSImage(cgImage: colored, size: c.image.size), c.image.size)
-        }
-        guard !parts.isEmpty else { return nil }
-        let gap: CGFloat = 10
-        let size = CGSize(width: parts.map(\.1.width).reduce(0, +) + gap * CGFloat(parts.count - 1), height: parts.map(\.1.height).max() ?? 0)
-        return NSImage(size: size, flipped: false) { _ in
-            var x: CGFloat = 0
-            for (image, s) in parts { image.draw(in: NSRect(x: x, y: (size.height - s.height) / 2, width: s.width, height: s.height)); x += s.width + gap }
-            return true
-        }
+        // the system's own arrow, as the dictation recolors it, at its largest scale (NSCursor's image is another one)
+        guard let arrow = (originals.first ?? copy(CGSMainConnectionID(), NAMES[0])),
+              let cg = arrow.images.max(by: { $0.width < $1.width }),
+              let colored = ours(arrow) ? cg : recolor(cg) else { return nil }   // while dictating it is colored already
+        let w = colored.width, h = colored.height
+        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue), let data = ctx.data else { return nil }
+        ctx.draw(colored, in: CGRect(x: 0, y: 0, width: w, height: h))
+        let px = data.bindMemory(to: UInt8.self, capacity: w * h * 4)
+        var minX = w, minY = h, maxX = -1, maxY = -1
+        for y in 0..<h { for x in 0..<w where px[(y * w + x) * 4 + 3] > 20 { minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y) } }
+        guard maxX >= minX, let full = ctx.makeImage(),
+              let cut = full.cropping(to: CGRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1)) else { return nil }
+        let scale = CGFloat(w) / arrow.size.width
+        return NSImage(cgImage: cut, size: CGSize(width: CGFloat(cut.width) / scale, height: CGFloat(cut.height) / scale))
     }
 
     /// The system's own images back: from memory, else from the disk (a crash left them colored).
     static func giveBack() {
+        watch?.invalidate()
+        watch = nil
         let list = originals.isEmpty ? load() : originals
         guard !list.isEmpty else { return }
         let cid = CGSMainConnectionID()
