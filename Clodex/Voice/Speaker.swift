@@ -205,6 +205,9 @@ final class Speaker: ObservableObject {
     /// (the public one, until the packs have a public home), or while they download, speaks with macOS's own voice
     /// (owner 27.11.2026: macOS's default voices until then).
     var canSpeak: Bool { G2pPacks.supported(chosen?.language ?? Defaults.language) }
+    /// Some Piper voice can speak in this build at all (a pronunciation pack for its language): else Use Custom
+    /// Synthesis cannot be turned on (owner 28.11.2026: «it is on and does not work — don't let it be turned on»).
+    static var synthesisPossible: Bool { (VoiceStore.all() + VoiceStore.catalog).contains { G2pPacks.supported($0.language) } }
     var ready: Bool {
         Settings.shared.customSynthesis && canSpeak && installed && PiperVoice.languageFilesMissing(chosen?.language ?? Defaults.language).isEmpty
     }

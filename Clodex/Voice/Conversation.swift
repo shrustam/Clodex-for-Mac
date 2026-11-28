@@ -239,12 +239,30 @@ final class Conversation: ObservableObject {
 
     // MARK: macOS's own recognizer (Speech framework, on this Mac only)
 
-    /// The system language's on-device recognizer, or nil when macOS has none for it.
+    /// The on-device recognizer of the keyboard layout's language, as macOS's dictation does (owner 28.11.2026: with the
+    /// English layout it must hear English), else of the system's language; nil when macOS has neither on this Mac.
     static var systemRecognizer: SFSpeechRecognizer? {
-        let locale = Locale(identifier: Locale.preferredLanguages.first ?? "en-US")
-        guard let r = SFSpeechRecognizer(locale: locale), r.supportsOnDeviceRecognition else { return nil }
-        return r
+        for id in recognizerLocales() {
+            if let r = SFSpeechRecognizer(locale: Locale(identifier: id)), r.supportsOnDeviceRecognition { return r }
+        }
+        return nil
     }
+
+    /// The locales to try: the layout's language with the user's region or its usual one (en-US, ru-RU, de-DE), any
+    /// other macOS knows for it, then the system's language.
+    static func recognizerLocales() -> [String] {
+        var ids: [String] = []
+        if let lang = Layouts.language, !lang.isEmpty {
+            ids += Locale.preferredLanguages.filter { $0.hasPrefix(lang + "-") || $0 == lang }
+            if let region = Locale.current.region?.identifier { ids.append(lang + "-" + region) }
+            ids.append(["en": "en-US", "zh": "zh-CN", "ja": "ja-JP", "ko": "ko-KR", "uk": "uk-UA", "pt": "pt-BR"][lang] ?? lang + "-" + lang.uppercased())
+            ids += cachedSupported.filter { $0.hasPrefix(lang + "-") || $0.hasPrefix(lang + "_") }.sorted()
+        }
+        ids.append(Locale.preferredLanguages.first ?? "en-US")
+        var seen = Set<String>()
+        return ids.filter { seen.insert($0).inserted }
+    }
+    private static let cachedSupported = SFSpeechRecognizer.supportedLocales().map(\.identifier)
     /// Whether a conversation can listen now without downloading anything.
     var canListenNow: Bool {
         (Dictation.shared.enabled && model != nil) || Self.systemRecognizer != nil || model != nil
