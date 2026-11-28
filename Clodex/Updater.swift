@@ -146,9 +146,9 @@ final class Updater: ObservableObject {
         let script = """
             pid=$1; new=$2; dest=$3; previous="${TMPDIR:-/tmp}/Clodex-previous.app"
             while kill -0 $pid 2>/dev/null; do sleep 0.5; done
-            rm -rf "$previous"; mv "$dest" "$previous" && mv "$new" "$dest" && open "$dest"
+            rm -rf "$previous"; mv "$dest" "$previous" && mv "$new" "$dest" && open -g "$dest"
             sleep 30
-            if ! pgrep -xq Clodex; then echo "the new app did not start: the previous one is back"; rm -rf "$dest"; mv "$previous" "$dest"; open "$dest"; exit 1; fi
+            if ! pgrep -xq Clodex; then echo "the new app did not start: the previous one is back"; rm -rf "$dest"; mv "$previous" "$dest"; open -g "$dest"; exit 1; fi
             echo "updated: $dest"
             """
         let log = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Clodex/update.log")
