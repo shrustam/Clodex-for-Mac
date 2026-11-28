@@ -141,7 +141,8 @@ final class FloatingUI {
         // a start, a notice or a new answer ends the quiet after a stop
         if talk.active || talk.notice != nil || (talk.state == .speaking && lastState != .speaking) { quiet = false }
         lastState = talk.state
-        let bubbleVisible = (talk.active || talk.state != .listening || talk.notice != nil || peek || editing) && menu.isEmpty && !quiet
+        idleCheck(talk, editing: editing)
+        let bubbleVisible = ((talk.active && !idle) || talk.state != .listening || talk.notice != nil || peek || editing) && menu.isEmpty && !quiet
         if !bubbleVisible {
             bubble?.orderOut(nil)
             if menu.isEmpty { tipTimer?.cancel(); tip?.orderOut(nil) }
@@ -338,6 +339,33 @@ final class FloatingUI {
     // MARK: the bubble on hover (owner 27.11.2026): the pointer on the button shows the last bubble; it hides when the
     // pointer has left both the button and the bubble (unless its text is being edited)
 
+    /// One timeout for the bubble's hiding (owner 28.11.2026): after the menu, and in a conversation when nothing new
+    /// comes into it (no speech, no typing, Clodex neither thinks nor speaks); new words bring it back.
+    static let BUBBLE_HIDE_S = 3.0
+    private var idle = false
+    private var idleTimer: DispatchWorkItem?
+    private var lastContent = ""
+
+    private func idleCheck(_ talk: Conversation, editing: Bool) {
+        guard talk.active else { idle = false; idleTimer?.cancel(); idleTimer = nil; lastContent = ""; return }
+        let content = [talk.pending, talk.partial, talk.reply, "\(talk.images.count)", "\(talk.state)", "\(talk.correcting)"].joined(separator: "|")
+        let busy = editing || talk.state != .listening || talk.correcting
+        if content != lastContent || busy {
+            lastContent = content
+            idle = false
+            idleTimer?.cancel(); idleTimer = nil
+        }
+        guard !busy, !idle, idleTimer == nil else { return }
+        let item = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.idleTimer = nil
+            self.idle = true
+            self.layout()
+        }
+        idleTimer = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.BUBBLE_HIDE_S, execute: item)
+    }
+
     private var hoverButton = false, hoverBubble = false, dragging = false
     private var peek = false
     private var unpeek: DispatchWorkItem?
@@ -371,7 +399,7 @@ final class FloatingUI {
         layout()
         let item = DispatchWorkItem { [weak self] in self?.hoverChanged() }
         unpeek = item
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: item)
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.BUBBLE_HIDE_S, execute: item)
     }
 
     private func hoverChanged() {
@@ -507,15 +535,18 @@ final class ButtonView: NSView {
 
         let reducedMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let color: NSColor
+        // owner 28.11.2026: the bubbles' own cyan and orange (BubbleColor.cyan, BubbleColor.user)
+        let cyan = NSColor(red: 0.18, green: 0.78, blue: 0.88, alpha: 1), orange = NSColor(red: 1, green: 0.55, blue: 0.2, alpha: 1)
         switch conversationState {
-        case .listening: color = NSColor(red: 0.25, green: 0.94, blue: 0.77, alpha: 1)
+        case .listening: color = cyan
         case .thinking: color = NSColor(red: 0.72, green: 0.57, blue: 1, alpha: 1)
-        case .speaking: color = NSColor(red: 0.30, green: 0.78, blue: 1, alpha: 1)
+        case .speaking: color = cyan
         }
         let center = CGPoint(x: bounds.midX, y: bounds.midY)
         let radius = FloatingUI.SIZE / 2 + 2
 
-        func stroke(_ path: CGPath, width: CGFloat, opacity: Float) -> CAShapeLayer {
+        func stroke(_ path: CGPath, width: CGFloat, opacity: Float, in tint: NSColor? = nil) -> CAShapeLayer {
+            let color = tint ?? color
             let shape = CAShapeLayer()
             shape.frame = bounds
             shape.path = path
@@ -555,8 +586,9 @@ final class ButtonView: NSView {
         switch conversationState {
         case .listening:
             // Two open crescents breathe slowly, leaving the application icon unobscured.
-            for start in [CGFloat.pi * 0.12, CGFloat.pi * 1.12] {
-                let crescent = stroke(arc(from: start, to: start + .pi * 0.76), width: 2.5, opacity: 0.85)
+            // the upper one Clodex's cyan, the lower one the user's orange
+            for (start, tint) in [(CGFloat.pi * 0.12, cyan), (CGFloat.pi * 1.12, orange)] {
+                let crescent = stroke(arc(from: start, to: start + .pi * 0.76), width: 2.5, opacity: 0.85, in: tint)
                 animate(crescent, key: "opacity", values: [0.45, 1, 0.45], duration: 2.4)
                 animate(crescent, key: "transform.scale", values: [0.985, 1.025, 0.985], duration: 2.4)
             }
@@ -807,7 +839,7 @@ struct BubbleView: View {
                 if !talk.pending.isEmpty || !talk.images.isEmpty {
                     IconButton(symbol: "xmark", title: "Clear the draft", enabled: true, primary: false) { talk.clearDraft() }
                 }
-                // owner 27.11.2026: a spinner while the corrector works (pressed — cancels; the pointer on it shows ×),
+                // owner 27.11.2026: a spinner while the corrector works (pressed — cancels),
                 // then the button gives the draft back
                 IconButton(symbol: talk.beforeCorrection == nil ? "wand.and.stars" : "arrow.uturn.backward",
                            title: (talk.correcting ? "Cancel the correction" : talk.beforeCorrection == nil ? "Correct" : "Undo the correction") + "  ⇧↩",
@@ -1017,9 +1049,8 @@ struct IconButton: View {
     var body: some View {
         Button(action: { FloatingUI.shared.buttonTip(false, title: title); action() }) {
             HStack(spacing: 5) {
-                if busy && hover {
-                    Image(systemName: "xmark").font(.system(size: 12, weight: .semibold))
-                } else if busy {
+                // owner 28.11.2026: the spinner stays a spinner under the pointer; pressed, it cancels
+                if busy {
                     ProgressView().controlSize(.small).scaleEffect(0.7).frame(width: 14, height: 14).tint(BubbleColor.accent)
                 } else {
                     Image(systemName: symbol).font(.system(size: 12, weight: .semibold))
