@@ -279,6 +279,8 @@ struct MainView: View {
          Page(id: "Corrector", symbol: "wand.and.stars", view: AnyView(CorrectorView())),
          Page(id: "Keyboard", symbol: "keyboard", view: AnyView(KeyboardView())),
          Page(id: "Executors", symbol: "person.2", view: AnyView(ExecutorsView())),
+         // owner 29.11.2026: every permission on one tab, before Other
+         Page(id: "Permissions", symbol: "lock.shield", view: AnyView(PermissionsView())),
          Page(id: "Other", symbol: "ellipsis.circle", view: AnyView(OtherView()))]
             + Extensions.tabs.map { Page(id: $0.title, symbol: $0.systemImage, view: $0.view) }
     }
@@ -465,8 +467,8 @@ struct GeneralView: View {
 
     var body: some View {
         Form {
-            // owner 28.11.2026: the floating button and Start at login at the top, the permissions next (moved from
-            // Speech), Updates last
+            // owner 28.11.2026: the floating button and Start at login at the top, Updates last; the permissions have
+            // their own tab (owner 29.11.2026)
             LitSection("Mac") {
                 Text("The floating button: click — start or stop a conversation, or stop Clodex speaking; right click — menu; drag it anywhere.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -485,7 +487,6 @@ struct GeneralView: View {
                     .font(.caption).foregroundStyle(.secondary)
                 Toggle("Metronome while Clodex thinks", isOn: $settings.metronome)
             }
-            PermissionsSection()
             ForEach(Array(Extensions.all.enumerated()), id: \.offset) { _, e in
                 if let section = e.generalSection { section }
             }

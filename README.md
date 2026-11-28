@@ -97,7 +97,7 @@ run locally (ad hoc), not notarized: downloaded with `gh` or `curl` it opens dir
    first used. The dictation keys and the Shift and Fn gestures are off after install: they need Accessibility.
    Turning one on without it shows what to allow and opens System Settings → Privacy & Security → Accessibility,
    where you turn Clodex on; then turn the switch on again. Nothing is asked at launch; Start at login is off until
-   you switch it on (Settings → General).
+   you switch it on (Settings → General). Settings → Permissions shows every permission, its state and what it is for.
 4. **Try it:** click the round button, say something, then the stop word («over» in English; Settings → Speech shows yours). The bubble shows the subtitles; Clodex answers.
 5. **Your agents:** Settings → Executors has «Your tasks» — the Claude or Codex session Clodex gives your tasks to — and «Clodex fixes», which suggests an AI agent session for fixes
    of Clodex itself — first the one that installed it. When something of Clodex does not work, Clodex offers to hand
