@@ -23,7 +23,9 @@ Clodex talks only to:
 - your AI subscription: OpenAI (`auth.openai.com`, `api.openai.com`) after you sign in to ChatGPT — your requests,
   the conversation's context and pictures you paste go there; or Anthropic through its own Claude Code CLI (`claude`
   from Claude Desktop) after you sign in to Claude — Clodex runs `claude -p` with your token, without its built-in
-  tools, settings, MCP servers or saved sessions, in an empty folder, with its non-essential traffic off; the
+  tools, settings, MCP servers or saved sessions, in an empty folder with a home folder of its own (so none of your
+  Claude Code state or account details go with it), with its non-essential traffic off; it starts at the first request
+  and ends with Clodex; the
   conversation, its context and pasted pictures go to Anthropic;
 - GitHub (`api.github.com`, `github.com`) — the release check;
 - Hugging Face (`huggingface.co`) — speech models and voices you choose to download, each file checked by the
