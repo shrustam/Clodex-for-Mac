@@ -539,13 +539,13 @@ final class Brain {
             return (text, nil)
         case "open_questions":
             // the answer goes into an agent's session: as a task, only by the owner's own will (TaskGate)
-            if args["action"] as? String == "answer",
+            if ["answer", "message"].contains(args["action"] as? String ?? ""),
                let held = TaskGate.check(name, byOwner: turnByOwner, outside: readOutside, confirmed: args["confirmed"] as? Bool == true) {
                 await MainActor.run { Conversation.shared.note("⏸ answer · waits for your yes") }
                 return (held, nil)
             }
             let result = await MainActor.run { Questions.tool(args) }
-            if args["action"] as? String == "answer", result.hasPrefix("Sent") || result.hasPrefix("A test") {
+            if ["answer", "message"].contains(args["action"] as? String ?? ""), result.hasPrefix("Sent") || result.hasPrefix("A test") {
                 await MainActor.run { Conversation.shared.note("→ answer · question \(args["id"] ?? "")") }
             }
             return (result, nil)
