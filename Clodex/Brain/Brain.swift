@@ -247,6 +247,7 @@ final class Brain {
         Inbox.shared.start { [weak self] from, text in
             self?.ask(["role": "developer", "content": "A message from the session «\(from)»:\n\(text)"])
         }
+        prewarmClaude()
     }
 
     /// A user or developer message: a turn now, or after the running one.
@@ -293,7 +294,7 @@ final class Brain {
             Log.warn("brain", "turn failed", ["error": "\(error)"])
             // no subscription signed in, or its sign-in no longer works (owner 28.11.2026): Settings open at AI with the
             // provider rows lit, and the answer says so
-            let signIn = error is Models.NotSignedIn || error is ChatGptSignIn.Failure || ((error as? ModelApi.ServiceError).map { $0.code == 401 || $0.code == 403 } ?? false)
+            let signIn = error is Models.NotSignedIn || error is ChatGptSignIn.Failure || (error as? ClaudeCli.Failure)?.signIn == true || ((error as? ModelApi.ServiceError).map { $0.code == 401 || $0.code == 403 } ?? false)
             await MainActor.run {
                 if signIn {
                     Highlight.shared.show("provider", tab: "AI")
@@ -317,6 +318,8 @@ final class Brain {
     private func turn() async throws -> String {
         readOutside = turnOutside
         if Models.usesClaude { return try await claudeTurn() }
+        await ClaudeDialog.shared.stop()
+        await ClaudeSpare.shared.stop()
         let profile = try await Models.profile(for: .dialog)
         if Settings.shared.metronome { Cues.shared.thinkStart() }
         defer { Cues.shared.thinkStop() }
@@ -348,20 +351,39 @@ final class Brain {
         return ""
     }
 
+    /// The tools, their names and the system prompt of a Claude turn.
+    private static func claudeSetup() async -> (tools: [[String: Any]], names: [String], system: String) {
+        await McpTools.shared.refresh(taken: Set(TOOLS.compactMap { $0["name"] as? String }))
+        let tools = TOOLS + McpTools.shared.forModel()
+        return (tools, tools.compactMap { $0["name"] as? String }, instructions() + ClaudeCli.protocolText(tools))
+    }
+
+    /// The conversation's and the corrector's Claude processes started ahead of the first request (the CLI takes a
+    /// second or two to start); a sign-in to Claude or «Use» starts them too.
+    func prewarmClaude() {
+        Task.detached(priority: .utility) {
+            guard Models.usesClaude else {
+                await ClaudeDialog.shared.stop()
+                await ClaudeSpare.shared.stop()
+                return
+            }
+            let (_, names, system) = await Self.claudeSetup()
+            await ClaudeDialog.shared.prewarm(system: system, schema: ClaudeCli.turnSchema(names))
+            await ClaudeSpare.shared.prewarm(system: Corrector.prompt)
+        }
+    }
+
     /// A turn through the Claude subscription (ClaudeCli): the same loop, the answer JSON with what to say and the calls.
     private func claudeTurn() async throws -> String {
         if Settings.shared.metronome { Cues.shared.thinkStart() }
         defer { Cues.shared.thinkStop() }
-        await McpTools.shared.refresh(taken: Set(Self.TOOLS.compactMap { $0["name"] as? String }))
-        let tools = Self.TOOLS + McpTools.shared.forModel()
-        let names = tools.compactMap { $0["name"] as? String }
-        let system = Self.instructions() + ClaudeCli.protocolText(tools)
+        let (_, names, system) = await Self.claudeSetup()
         for _ in 0..<Self.ROUNDS {
             if Task.isCancelled { return "" }
-            let answer = try await ClaudeCli.call(system: system, content: ClaudeCli.transcript(input),
-                                                  schema: ClaudeCli.turnSchema(names), source: "clodex")
+            let answer = try await ClaudeDialog.shared.turn(system: system, schema: ClaudeCli.turnSchema(names), items: input)
             if Task.isCancelled { return "" }
-            let json = answer.json ?? [:]
+            // plain text instead of the JSON asked for: what it says
+            let json = answer.json ?? ["say": answer.text, "calls": [[String: Any]]()]
             let say = (json["say"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             let calls = ClaudeCli.calls(json, known: Set(names))
             if !say.isEmpty { input.append(["type": "message", "role": "assistant", "content": [["type": "output_text", "text": say]]]) }
@@ -554,7 +576,7 @@ enum Corrector {
     static let EFFORTS = ["none", "minimal", "low"]
 
     static func correct(_ text: String) async throws -> String {
-        if Models.usesClaude { return try await ClaudeCli.text(system: prompt, user: text, source: "corrector", timeout: 30) }
+        if Models.usesClaude { return try await ClaudeCli.text(system: prompt, user: text, source: "corrector", warm: true, timeout: 30) }
         let base = try await Models.profile(for: .corrector)
         let kept = "corrector_effort." + base.model
         let first = EFFORTS.firstIndex(of: UserDefaults.standard.string(forKey: kept) ?? "") ?? 0

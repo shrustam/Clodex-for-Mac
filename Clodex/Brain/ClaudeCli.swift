@@ -1,93 +1,61 @@
+import CryptoKit
 import Foundation
 
 /// Claude through the owner's subscription (owner 28.11.2026: «I use Claude, not ChatGPT»). Anthropic lets a Claude
-/// plan answer another app only through its own Claude Code CLI, so each model call is one `claude -p` of the CLI the
-/// Claude app installed, with the token of `claude setup-token` (ClaudeSignIn) as CLAUDE_CODE_OAUTH_TOKEN. The CLI runs
-/// with no built-in tools, no settings, no MCP servers of its own and no saved session: Clodex keeps the conversation
+/// plan answer another app only through its own Claude Code CLI, so Clodex talks to `claude -p` of the CLI the Claude
+/// app installed, with the token of `claude setup-token` (ClaudeSignIn) as CLAUDE_CODE_OAUTH_TOKEN. The CLI runs with
+/// no built-in tools, no settings, no MCP servers of its own and no saved session: Clodex keeps the conversation
 /// (Brain's input) and runs the tools itself. A turn's answer is JSON by a schema — what to say and the tool calls —
-/// so the brain's loop stays the same as with ChatGPT. One process per call: a cancelled turn or a compacted context
-/// never leaves a second copy of the conversation in a running CLI.
+/// so the brain's loop stays the same as with ChatGPT.
+/// The CLI stays running (owner 28.11.2026: «keep it running»): the conversation's process lives between turns and is
+/// sent only what is new (ClaudeDialog); the corrector takes a process started in advance (ClaudeSpare). An idle
+/// process holds about 200 MB.
 enum ClaudeCli {
     /// The light end for the voice, as gpt-6.1-terra with ChatGPT: fast and enough for short replies and routing.
     static let MODEL = "claude-haiku-5-5"
     static let FALLBACKS = ["/opt/homebrew/bin/claude", "/usr/local/bin/claude", "~/.local/bin/claude", "~/.claude/local/claude"]
 
-    struct Failure: Error, CustomStringConvertible { let description: String }
+    struct Failure: Error, CustomStringConvertible {
+        let description: String
+        /// no token, or Claude refused it: the brain opens Settings → AI
+        var signIn = false
+    }
 
     static var binary: String? {
         ClaudeSignIn.cli() ?? FALLBACKS.map { ($0 as NSString).expandingTildeInPath }.first { FileManager.default.isExecutableFile(atPath: $0) }
     }
 
-    /// One call: the system prompt, one user message (content blocks: text and images), an optional JSON schema for the
-    /// answer. Returns the answer's text, or its JSON when a schema was given.
-    static func call(system: String, content: [[String: Any]], schema: [String: Any]? = nil, effort: String = "low",
-                     source: String, timeout: TimeInterval = 120) async throws -> (text: String, json: [String: Any]?) {
-        guard let token = Keys.get("claude_token") else { throw Failure(description: "Sign in to Claude in Settings → AI.") }
-        guard let binary else { throw Failure(description: "Claude Code CLI not found: open the Claude app once.") }
-        var args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-                    "--tools", "", "--setting-sources", "", "--strict-mcp-config", "--no-session-persistence",
-                    "--model", MODEL, "--effort", effort, "--system-prompt", system]
-        if let schema { args += ["--json-schema", String(decoding: JSON.data(schema), as: UTF8.self)] }
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: binary)
-        p.arguments = args
-        p.currentDirectoryURL = Paths.folder("claude")          // an empty folder: no project's CLAUDE.md
-        // the token only, not Clodex's own environment's Claude variables (a build started from a Claude session has them)
-        var env = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("CLAUDE") && !$0.key.hasPrefix("ANTHROPIC") }
-        env["CLAUDE_CODE_OAUTH_TOKEN"] = token
-        env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1"   // no telemetry, error reports or update checks from it
-        env["DISABLE_AUTOUPDATER"] = "1"
-        p.environment = env
-        let input = Pipe(), output = Pipe()
-        // its stderr into a file, read only when it fails (a pipe nobody reads could fill and stop it)
-        let errors = Paths.folder("claude").appendingPathComponent("stderr-\(UUID().uuidString.prefix(8)).log")
-        FileManager.default.createFile(atPath: errors.path, contents: nil)
-        p.standardInput = input
-        p.standardOutput = output
-        p.standardError = try? FileHandle(forWritingTo: errors)
-        let started = Date()
-        let line: [String: Any] = ["type": "user", "message": ["role": "user", "content": content]]
-
-        return try await withTaskCancellationHandler {
-            try p.run()
-            let killer = Task { try? await Task.sleep(nanoseconds: UInt64(timeout * 1e9)); if p.isRunning { p.terminate() } }
-            defer { killer.cancel(); if p.isRunning { p.terminate() }; try? FileManager.default.removeItem(at: errors) }
-            input.fileHandleForWriting.write(JSON.data(line) + Data("\n".utf8))
-            try? input.fileHandleForWriting.close()
-            var result: [String: Any]?
-            for try await text in output.fileHandleForReading.bytes.lines {
-                guard let event = JSON.object(Data(text.utf8)), event["type"] as? String == "result" else { continue }
-                result = event
-                break
-            }
-            guard let result else {
-                let said = String(decoding: ((try? Data(contentsOf: errors)) ?? Data()).prefix(600), as: UTF8.self)
-                throw Failure(description: Task.isCancelled ? "cancelled"
-                              : "Claude gave no answer" + (said.isEmpty ? "" : ": " + said.trimmingCharacters(in: .whitespacesAndNewlines)))
-            }
-            let usage = result["usage"] as? [String: Any] ?? [:]
-            Log.info("claude", "call", ["source": source, "model": MODEL, "ms": Int(Date().timeIntervalSince(started) * 1000),
-                                        "api_ms": result["duration_api_ms"] ?? 0, "input": usage["input_tokens"] ?? 0,
-                                        "cached": usage["cache_read_input_tokens"] ?? 0, "output": usage["output_tokens"] ?? 0,
-                                        "error": result["is_error"] as? Bool ?? false])
-            let text = result["result"] as? String ?? ""
-            if result["is_error"] as? Bool == true {
-                // «Not logged in», an expired token, a spent limit: the CLI's own words
-                throw Failure(description: "Claude: " + (text.isEmpty ? "\(result["subtype"] ?? "error")" : String(text.prefix(300))))
-            }
-            guard schema != nil else { return (text, nil) }
-            let json = result["structured_output"] as? [String: Any] ?? JSON.object(Data(text.utf8))
-            guard let json else { throw Failure(description: "Claude's answer was not the JSON asked for: \(text.prefix(200))") }
-            return (text, json)
-        } onCancel: {
-            if p.isRunning { p.terminate() }
-        }
+    static func sha(_ value: Any) -> String {
+        let data = (try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys])) ?? Data()
+        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
-    /// A plain text answer (the corrector, the context's summary).
-    static func text(system: String, user: String, source: String, timeout: TimeInterval = 60) async throws -> String {
-        try await call(system: system, content: [["type": "text", "text": user]], source: source, timeout: timeout)
-            .text.trimmingCharacters(in: .whitespacesAndNewlines)
+    /// What a process was started with: a change (the instructions, the tools, the token) needs a new one.
+    static func key(system: String, schema: [String: Any]?, token: String) -> String {
+        sha([system, schema.map { sha($0) } ?? "", token])
+    }
+
+    /// A result event as the answer: its text, and its JSON when a schema was given (nil when the model wrote plain
+    /// text instead: the caller takes the text). Throws the CLI's own words when it failed.
+    static func answer(_ result: [String: Any], schema: Bool, source: String, started: Date) throws -> (text: String, json: [String: Any]?) {
+        let usage = result["usage"] as? [String: Any] ?? [:]
+        Log.info("claude", "answer", ["source": source, "model": MODEL, "ms": Int(Date().timeIntervalSince(started) * 1000),
+                                      "api_ms": result["duration_api_ms"] ?? 0, "input": usage["input_tokens"] ?? 0,
+                                      "cached": usage["cache_read_input_tokens"] ?? 0, "output": usage["output_tokens"] ?? 0,
+                                      "error": result["is_error"] as? Bool ?? false])
+        let text = result["result"] as? String ?? ""
+        if result["is_error"] as? Bool == true {
+            // «Not logged in», an expired token, a spent limit: the CLI's own words
+            let auth = ["Not logged in", "authenticate", "401", "403", "OAuth"].contains { text.contains($0) }
+            throw Failure(description: "Claude: " + (text.isEmpty ? "\(result["subtype"] ?? "error")" : String(text.prefix(300))), signIn: auth)
+        }
+        guard schema else { return (text.trimmingCharacters(in: .whitespacesAndNewlines), nil) }
+        return (text, result["structured_output"] as? [String: Any] ?? JSON.object(Data(text.utf8)))
+    }
+
+    /// A plain text answer from a fresh process (the context's summary, the corrector): no earlier call's text with it.
+    static func text(system: String, user: String, source: String, warm: Bool = false, timeout: TimeInterval = 60) async throws -> String {
+        try await ClaudeSpare.shared.text(system: system, user: user, source: source, keepWarm: warm, timeout: timeout)
     }
 
     // MARK: the brain's turns
@@ -123,8 +91,9 @@ enum ClaudeCli {
     }
 
     /// The brain's context (its input items, the Responses API's shapes) as one message: the conversation as lines,
-    /// pictures as image blocks where they came.
-    static func transcript(_ items: [[String: Any]]) -> [[String: Any]] {
+    /// pictures as image blocks where they came. From `start` on only what the running process has not seen: its own
+    /// answers (Clodex's lines and calls) it has already.
+    static func transcript(_ items: [[String: Any]], from start: Int = 0) -> [[String: Any]] {
         var blocks: [[String: Any]] = []
         var text = ""
         var names: [String: String] = [:]   // call_id → tool
@@ -135,7 +104,10 @@ enum ClaudeCli {
             if !text.isEmpty { blocks.append(["type": "text", "text": text]); text = "" }
             blocks.append(["type": "image", "source": ["type": "base64", "media_type": media, "data": String(url[url.index(after: comma)...])]])
         }
-        for item in items {
+        for (index, item) in items.enumerated() {
+            if item["type"] as? String == "function_call" { names[item["call_id"] as? String ?? ""] = item["name"] as? String ?? "" }
+            if index < start { continue }
+            if start > 0, ["message", "function_call"].contains(item["type"] as? String ?? "") { continue }
             if let role = item["role"] as? String {
                 let who = role == "assistant" ? "Clodex" : role == "developer" ? "Note" : "Owner"
                 if let s = item["content"] as? String { say("\(who): \(s)"); continue }
@@ -156,9 +128,7 @@ enum ClaudeCli {
                 let s = parts.compactMap { $0["text"] as? String }.joined(separator: " ")
                 if !s.isEmpty { say("Clodex: \(s)") }
             case "function_call":
-                let name = item["name"] as? String ?? ""
-                names[item["call_id"] as? String ?? ""] = name
-                say("Clodex called \(name) \(item["arguments"] as? String ?? "{}")")
+                say("Clodex called \(item["name"] as? String ?? "") \(item["arguments"] as? String ?? "{}")")
             case "function_call_output":
                 let name = names[item["call_id"] as? String ?? ""] ?? "the tool"
                 say("<tool_result of=\"\(name)\">\n\(item["output"] as? String ?? "")\n</tool_result>")
@@ -179,4 +149,202 @@ enum ClaudeCli {
             return (name, args, raw)
         }
     }
+}
+
+/// One running `claude -p`: user messages in as stream-json lines, each turn's result event out. Its owner sends one
+/// message at a time and waits for its result.
+final class ClaudeProcess: @unchecked Sendable {
+    let key: String
+    private let process = Process()
+    private let input = Pipe()
+    private let errors: URL
+    private let lock = NSLock()
+    private var results: [[String: Any]] = []
+    private var waiter: CheckedContinuation<[String: Any]?, Never>?
+    private var ended = false
+
+    /// A message written just as the process ends must not end Clodex: the write fails instead.
+    private static let pipeSignal: Void = { signal(SIGPIPE, SIG_IGN) }()
+
+    init(system: String, schema: [String: Any]?, effort: String = "low") throws {
+        _ = Self.pipeSignal
+        guard let token = Keys.get("claude_token") else { throw ClaudeCli.Failure(description: "Sign in to Claude in Settings → AI.", signIn: true) }
+        guard let binary = ClaudeCli.binary else { throw ClaudeCli.Failure(description: "Claude Code CLI not found: open the Claude app once.") }
+        key = ClaudeCli.key(system: system, schema: schema, token: token)
+        var args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+                    "--tools", "", "--setting-sources", "", "--strict-mcp-config", "--no-session-persistence",
+                    "--model", ClaudeCli.MODEL, "--effort", effort, "--system-prompt", system]
+        if let schema { args += ["--json-schema", String(decoding: JSON.data(schema), as: UTF8.self)] }
+        process.executableURL = URL(fileURLWithPath: binary)
+        process.arguments = args
+        process.currentDirectoryURL = Paths.folder("claude")          // an empty folder: no project's CLAUDE.md
+        // the token only, not Clodex's own environment's Claude variables (a build started from a Claude session has them)
+        var env = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("CLAUDE") && !$0.key.hasPrefix("ANTHROPIC") }
+        env["CLAUDE_CODE_OAUTH_TOKEN"] = token
+        env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1"   // no telemetry, error reports or update checks from it
+        env["DISABLE_AUTOUPDATER"] = "1"
+        process.environment = env
+        // its stderr into a file, read only when it fails (a pipe nobody reads could fill and stop it)
+        errors = Paths.folder("claude").appendingPathComponent("stderr-\(UUID().uuidString.prefix(8)).log")
+        FileManager.default.createFile(atPath: errors.path, contents: nil)
+        let output = Pipe()
+        process.standardInput = input
+        process.standardOutput = output
+        process.standardError = try? FileHandle(forWritingTo: errors)
+        try process.run()
+        let started = Date()
+        Thread.detachNewThread { [self] in
+            // the result events in order; the end of its output ends the process for its owner
+            let reader = output.fileHandleForReading
+            var buffer = Data()
+            while true {
+                let chunk = reader.availableData
+                if chunk.isEmpty { break }
+                buffer.append(chunk)
+                while let newline = buffer.firstIndex(of: 0x0A) {
+                    let line = buffer[buffer.startIndex..<newline]
+                    buffer = Data(buffer[buffer.index(after: newline)...])
+                    if let event = JSON.object(Data(line)), event["type"] as? String == "result" { push(event) }
+                }
+            }
+            finish()
+            let errors = self.errors
+            DispatchQueue.global().asyncAfter(deadline: .now() + 10) { try? FileManager.default.removeItem(at: errors) }
+            Log.info("claude", "process ended", ["status": process.isRunning ? -1 : Int(process.terminationStatus),
+                                                 "min": Int(Date().timeIntervalSince(started) / 60)])
+        }
+    }
+
+    var alive: Bool { lock.withLock { !ended } && process.isRunning }
+
+    private func push(_ event: [String: Any]) {
+        lock.withLock {
+            if let w = waiter { waiter = nil; w.resume(returning: event) } else { results.append(event) }
+        }
+    }
+
+    private func finish() {
+        lock.withLock { ended = true; waiter?.resume(returning: nil); waiter = nil }
+    }
+
+    private func next() async -> [String: Any]? {
+        await withCheckedContinuation { c in
+            lock.withLock {
+                if !results.isEmpty { c.resume(returning: results.removeFirst()) }
+                else if ended { c.resume(returning: nil) }
+                else { waiter = c }
+            }
+        }
+    }
+
+    /// One user message; the turn's result event. A timeout or a cancel ends the process (a turn cannot be stopped
+    /// otherwise): its owner starts a new one.
+    func ask(_ content: [[String: Any]], timeout: TimeInterval) async throws -> [String: Any] {
+        guard alive else { throw ClaudeCli.Failure(description: "Claude's process has ended.") }
+        let line: [String: Any] = ["type": "user", "message": ["role": "user", "content": content]]
+        do { try input.fileHandleForWriting.write(contentsOf: JSON.data(line) + Data("\n".utf8)) } catch {
+            terminate()
+            throw ClaudeCli.Failure(description: "Claude's process has ended.")
+        }
+        let killer = Task { do { try await Task.sleep(nanoseconds: UInt64(timeout * 1e9)); self.terminate() } catch {} }
+        defer { killer.cancel() }
+        let event = await withTaskCancellationHandler { await next() } onCancel: { self.terminate() }
+        guard let event else {
+            let said = String(decoding: ((try? Data(contentsOf: errors)) ?? Data()).suffix(600), as: UTF8.self)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            throw ClaudeCli.Failure(description: Task.isCancelled ? "cancelled" : "Claude gave no answer" + (said.isEmpty ? "" : ": " + said))
+        }
+        return event
+    }
+
+    func terminate() {
+        if process.isRunning { process.terminate() }
+    }
+}
+
+/// The conversation's process (owner 28.11.2026: the CLI stays running). It is sent only the brain's items it has
+/// not seen; when the brain's context changed otherwise (a cancelled turn, the summary, a new conversation, a
+/// restart), or the instructions, the tools or the token did, a new process gets the whole context again.
+actor ClaudeDialog {
+    static let shared = ClaudeDialog()
+    private var process: ClaudeProcess?
+    private var sent = 0            // the brain's items the process has seen
+    private var sentPrint = ""      // and their print: the same items, unchanged
+
+    /// Starts the process ahead of the first turn (the CLI takes a second or two to start).
+    func prewarm(system: String, schema: [String: Any]) {
+        _ = try? running(system: system, schema: schema)
+    }
+
+    func stop() {
+        process?.terminate()
+        process = nil
+        sent = 0
+    }
+
+    private func running(system: String, schema: [String: Any]) throws -> ClaudeProcess {
+        if let p = process, p.alive, let token = Keys.get("claude_token"), p.key == ClaudeCli.key(system: system, schema: schema, token: token) {
+            return p
+        }
+        stop()
+        let p = try ClaudeProcess(system: system, schema: schema)
+        process = p
+        Log.info("claude", "process started", ["for": "dialog"])
+        return p
+    }
+
+    /// One round of the brain's turn: the new items in, the answer out.
+    func turn(system: String, schema: [String: Any], items: [[String: Any]], timeout: TimeInterval = 120) async throws -> (text: String, json: [String: Any]?) {
+        var p = try running(system: system, schema: schema)
+        if sent > 0 && (sent > items.count || ClaudeCli.sha(Array(items.prefix(sent))) != sentPrint) {
+            Log.info("claude", "context changed: a new process", ["sent": sent, "items": items.count])
+            stop()
+            p = try running(system: system, schema: schema)
+        }
+        let started = Date()
+        do {
+            let result = try await p.ask(ClaudeCli.transcript(items, from: sent), timeout: timeout)
+            let answer = try ClaudeCli.answer(result, schema: true, source: "clodex", started: started)
+            sent = items.count
+            sentPrint = ClaudeCli.sha(items)
+            return answer
+        } catch {
+            // a failed or cancelled turn: the next one starts over with the whole context, in a process started now
+            stop()
+            _ = try? running(system: system, schema: schema)
+            throw error
+        }
+    }
+}
+
+/// Processes started in advance for single questions (owner 28.11.2026: the corrector as fast as the model allows):
+/// each answers once and is replaced, so no question sees an earlier one's text.
+actor ClaudeSpare {
+    static let shared = ClaudeSpare()
+    private var spare: ClaudeProcess?
+
+    func text(system: String, user: String, source: String, keepWarm: Bool, timeout: TimeInterval) async throws -> String {
+        let p: ClaudeProcess
+        if let s = spare, s.alive, let token = Keys.get("claude_token"), s.key == ClaudeCli.key(system: system, schema: nil, token: token) {
+            p = s
+            spare = nil
+        } else {
+            p = try ClaudeProcess(system: system, schema: nil)
+        }
+        defer {
+            p.terminate()
+            if keepWarm { spare?.terminate(); spare = try? ClaudeProcess(system: system, schema: nil) }
+        }
+        let started = Date()
+        return try ClaudeCli.answer(try await p.ask([["type": "text", "text": user]], timeout: timeout), schema: false,
+                                    source: source, started: started).text
+    }
+
+    func prewarm(system: String) {
+        if let s = spare, s.alive, let token = Keys.get("claude_token"), s.key == ClaudeCli.key(system: system, schema: nil, token: token) { return }
+        spare?.terminate()
+        spare = try? ClaudeProcess(system: system, schema: nil)
+    }
+
+    func stop() { spare?.terminate(); spare = nil }
 }
