@@ -57,7 +57,16 @@ final class StatusIcon: NSObject {
     private var item: NSStatusItem?
     private var popover: NSPopover?
 
-    func install() {
+    /// Shown or taken away by the setting (Settings → Other).
+    func apply() {
+        if Settings.shared.menuBarIcon { install() } else if let item {
+            popover?.performClose(nil)
+            NSStatusBar.system.removeStatusItem(item)
+            self.item = nil
+        }
+    }
+
+    private func install() {
         guard item == nil else { return }
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = NSImage(named: "MenuIcon")
@@ -128,7 +137,8 @@ final class Delegate: NSObject, NSApplicationDelegate {
         PointerColors.giveBack()   // the user's pointer colors, if a crash left Clodex's on
         Crashes.reportPrevious()
         Executors.suggestOnce()   // «Clodex fixes»: the session that installed Clodex, on a new install
-        StatusIcon.shared.install()
+        StatusIcon.shared.apply()
+        Welcome.showOnce()
         FloatingUI.watchCopy()   // ⌘C/⌘A in the settings and the bubbles: the app has no Edit menu
         // a conversation that was on before a restart (a build, an update) comes back by itself
         let window = UserDefaults.standard.double(forKey: "resume_window")
@@ -240,6 +250,7 @@ struct MainView: View {
             CorrectorView().tabItem { Label("Corrector", systemImage: "wand.and.stars") }.tag("Corrector")
             KeyboardView().tabItem { Label("Keyboard", systemImage: "keyboard") }.tag("Keyboard")
             ExecutorsView().tabItem { Label("Executors", systemImage: "person.2") }.tag("Executors")
+            OtherView().tabItem { Label("Other", systemImage: "ellipsis.circle") }.tag("Other")
             ForEach(Array(Extensions.tabs.enumerated()), id: \.offset) { _, tab in
                 tab.view.tabItem { Label(tab.title, systemImage: tab.systemImage) }.tag(tab.title)
             }

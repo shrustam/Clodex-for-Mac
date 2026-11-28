@@ -1,0 +1,113 @@
+import AppKit
+import SwiftUI
+
+/// The welcome window (owner 28.11.2026: after the first launch a new user saw only a round button and could not
+/// tell what it was): what Clodex is and the first steps, shown once at the first launch; Settings → Other shows it
+/// again.
+enum Welcome {
+    static let SHOWN = "welcome_shown"
+    private static var window: NSWindow?
+
+    static func showOnce() {
+        guard !UserDefaults.standard.bool(forKey: SHOWN) else { return }
+        UserDefaults.standard.set(true, forKey: SHOWN)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { show() }
+    }
+
+    static func show() {
+        if window == nil {
+            let host = NSHostingController(rootView: WelcomeView(close: { Welcome.window?.close() })
+                .environmentObject(Settings.shared).environmentObject(ClaudeSignIn.shared))
+            let w = NSWindow(contentViewController: host)
+            w.title = "Welcome to Clodex"
+            w.styleMask = [.titled, .closable]
+            w.isReleasedWhenClosed = false
+            w.setContentSize(host.view.fittingSize)   // its size first: centered by it, not by an empty window's
+            w.center()
+            window = w
+        }
+        NSApp.activate()
+        window?.makeKeyAndOrderFront(nil)
+        Log.info("welcome", "shown")
+    }
+}
+
+struct WelcomeView: View {
+    @EnvironmentObject var settings: Settings
+    @EnvironmentObject var claude: ClaudeSignIn
+    let close: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 14) {
+                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 64, height: 64)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Welcome to Clodex").font(.title2.bold())
+                    Text("A voice secretary for your AI agents, Claude and Codex: it hears you, shows what it heard, passes your tasks to the agents and tells you the result in a sentence.")
+                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            step(1, done: Models.answering != nil, title: "Sign in to your AI subscription",
+                 text: Models.answering != nil ? "Signed in: Clodex can answer." : "Clodex answers through your Claude or ChatGPT subscription.",
+                 button: Models.answering != nil ? nil : "Open Settings → AI") {
+                UserDefaults.standard.set("AI", forKey: "settings_tab")
+                Delegate.showMain()
+            }
+            step(2, done: false, title: "Talk: click the round button in the corner of the screen",
+                 text: "Say what you need and end with «\(StopWords.first)», or type it in the bubble by the button. Right-click the button for the menu; drag it anywhere. macOS asks for the microphone the first time.",
+                 button: "Start talking") {
+                if !Conversation.shared.active { Conversation.shared.toggle() }
+                close()
+            }
+            step(3, done: false, title: "Optional: dictation and the keyboard",
+                 text: "Dictate into any app with your dictation key, switch the layout of mistyped text and fix it with Shift: Settings → Speech and Keyboard. They need macOS's Accessibility access, asked when you turn them on.",
+                 button: "Open Settings") {
+                UserDefaults.standard.set("Speech", forKey: "settings_tab")
+                Delegate.showMain()
+            }
+            HStack {
+                Text("This window again: Settings → Other. Clodex's icon is in the Dock.").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button("Get Started") { close() }.keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(24)
+        .frame(width: 560)
+    }
+
+    @ViewBuilder
+    private func step(_ n: Int, done: Bool, title: String, text: String, button: String?, action: @escaping () -> Void) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: done ? "checkmark.circle.fill" : "\(n).circle")
+                .font(.title2).foregroundStyle(done ? Color.green : Color.accentColor)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.headline)
+                Text(text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if let button { Button(button, action: action).padding(.top, 2) }
+            }
+        }
+    }
+}
+
+/// Settings → Other (owner 28.11.2026): what does not belong to another tab — the menu bar icon, the welcome window.
+struct OtherView: View {
+    @EnvironmentObject var settings: Settings
+
+    var body: some View {
+        Form {
+            Section("Menu bar") {
+                Toggle("Show the icon in the menu bar", isOn: $settings.menuBarIcon)
+                Text("A click opens these settings, a right click the menu. The Dock icon does the same, so it is off by default.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Welcome") {
+                HStack {
+                    Text("What Clodex is and the first steps")
+                    Spacer()
+                    Button("Show the welcome window") { Welcome.show() }
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
