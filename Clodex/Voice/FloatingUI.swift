@@ -96,8 +96,14 @@ final class FloatingUI {
             // owner 28.11.2026: two modes — a click during the dictation switches to the dialog (the dictation stops,
             // the dialog goes on or starts); in the dialog a click ends it
             if Dictation.shared.recording {
-                Dictation.shared.stop("button: the dialog")
-                if !Conversation.shared.active { Conversation.shared.toggle() }
+                // faster (owner 28.11.2026): the dialog takes the dictation's running microphone first, then the
+                // dictation stops without its cue — no second start of the microphone, one sound
+                if was {
+                    Dictation.shared.stop("button: the dialog", quiet: true)
+                } else {
+                    Conversation.shared.start { Dictation.shared.stop("button: the dialog", quiet: true) }
+                    if !Conversation.shared.active { Dictation.shared.stop("button: the dialog", quiet: true) }   // it asked or downloads first
+                }
                 Log.info("conversation", "dictation to dialog by the button", ["was_on": was])
                 return
             }
