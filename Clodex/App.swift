@@ -189,6 +189,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
         Dictation.shared.quit()
         Conversation.shared.stop("quit")
         Brain.shared.codex.stopAll()
+        ClaudeProcess.terminateAll()
         Extensions.all.forEach { $0.stop() }
     }
 }
