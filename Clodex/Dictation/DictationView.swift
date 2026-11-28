@@ -17,7 +17,9 @@ struct DictationView: View {
     @State private var more = false
     private let refresh = NotificationCenter.default.publisher(for: SpeechStore.changed)
     private let downloads = NotificationCenter.default.publisher(for: ModelDownloads.changed)
-    static var DEFAULT: String { Defaults.speechModel }   // offered first: the system language's model (Defaults)
+    /// Offered first: the model of the Mac's own language (Defaults), marked so (owner 28.11.2026: «recommended» read as
+    /// Russian assumed)
+    static var DEFAULT: String { Defaults.speechModel }
 
     var body: some View {
         let _ = tick
@@ -204,7 +206,7 @@ struct DictationView: View {
         return VStack(alignment: .leading, spacing: 2) {
             HStack {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(model.language + (model.id == Self.DEFAULT ? " — recommended" : "")).bold()
+                    Text(model.language + (model.id == Self.DEFAULT ? " — matches your Mac's language" : "")).bold()
                     Text("\(model.name) · \(SpeechStore.mb(model.downloadBytes)) · \(model.license)").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
