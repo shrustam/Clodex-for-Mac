@@ -222,9 +222,10 @@ final class Brain {
 
 
             Settings: read_settings shows yours; change_settings changes them only on a clear request of the last phrase. \
-            A lasting wish about how you act or speak («answer shorter», «call me by name»): rewrite your Assistant Prompt \
-            whole (change_settings assistant_prompt) — build the wish into a similar line, merge repeats and contradictions, \
-            keep it short, in the user's language — and say briefly what you will keep.
+            A lasting wish about how you act or speak («answer shorter», «call me by name»): say in a sentence what you \
+            would add to your Assistant Prompt and ask; only after the owner's clear yes rewrite it whole (change_settings \
+            assistant_prompt, confirmed) — the wish as a similar line, repeats and contradictions merged, short, in the \
+            user's language. A remark, a guess or a suggestion («maybe you could…») is not a request to change anything.
             """ + executorsLine() + (mine.isEmpty ? "" : "\n\nYour Assistant Prompt (the user's standing instructions):\n" + mine)
     }
 
