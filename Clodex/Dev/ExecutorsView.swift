@@ -21,7 +21,7 @@ struct ExecutorsView: View {
                      : "Choose the Claude chat or Codex thread that does your tasks: until then Clodex cannot pass them on.")
                     .font(.caption).foregroundStyle(list.contains(where: { $0.key == ExecutorMap.GENERAL }) ? Color.secondary : Color.orange)
                 SessionChooser(label: "Clodex fixes", sessions: sessions,
-                               selection: Binding(get: { settings.executorId }, set: { settings.executorId = $0; settings.executorEnabled = !$0.isEmpty }),
+                               selection: Binding(get: { settings.executorId }, set: { settings.executorId = $0; settings.executorEnabled = !$0.isEmpty; Executors.chosenByUser() }),
                                folders: ["~/Projects/Clodex-for-Mac"])
                 .highlighted("fixes")
                 Text(settings.executorId.isEmpty
@@ -31,7 +31,7 @@ struct ExecutorsView: View {
             }
             .highlighted("tasks")
             Section("Project executors") {
-                Text("A session that leads one project's folders: tasks about that project go to it, not to «Your tasks». A folder belongs to the executor with the longest matching path.")
+                Text("Optional: a session that looks after one project. When you ask Clodex for something about that project, the task goes to this session instead of «Your tasks». Clodex tells the project by its folder; when one project's folder is inside another's, the inner one wins.")
                     .font(.caption).foregroundStyle(.secondary)
                 if list.isEmpty {
                     Text("None yet.").foregroundStyle(.secondary)
