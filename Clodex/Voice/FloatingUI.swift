@@ -137,7 +137,7 @@ final class FloatingUI {
                                                 failed: talk.problem != nil && talk.notice != nil))
         guard let c = circle, Settings.shared.floatingButton else { bubble?.orderOut(nil); conversation?.orderOut(nil); return }
         // the subtitles step aside while the menu is open: its bubbles stand where the subtitles' top edge is
-        let editing = bubble?.isKeyWindow ?? false
+        let editing = editingDraft
         // a start, a notice or a new answer ends the quiet after a stop
         if talk.active || talk.notice != nil || (talk.state == .speaking && lastState != .speaking) { quiet = false }
         lastState = talk.state
@@ -349,7 +349,8 @@ final class FloatingUI {
     private func idleCheck(_ talk: Conversation, editing: Bool) {
         guard talk.active else { idle = false; idleTimer?.cancel(); idleTimer = nil; lastContent = ""; return }
         let content = [talk.pending, talk.partial, talk.reply, "\(talk.images.count)", "\(talk.state)", "\(talk.correcting)"].joined(separator: "|")
-        let busy = editing || talk.state != .listening || talk.correcting
+        // owner 28.11.2026: the caret in it or the pointer on it keeps it shown
+        let busy = editing || hoverBubble || hoverButton || talk.state != .listening || talk.correcting
         if content != lastContent || busy {
             lastContent = content
             idle = false
@@ -388,8 +389,9 @@ final class FloatingUI {
         if quiet { if !inside { quietLeft = true } else if quietLeft { quiet = false } }
         hoverButton = inside
         hoverChanged()
+        layout()
     }
-    func bubbleHover(_ inside: Bool) { hoverBubble = inside; hoverChanged() }
+    func bubbleHover(_ inside: Bool) { hoverBubble = inside; hoverChanged(); layout() }
 
     /// A menu button pressed (owner 27.11.2026): the bubble takes the menu's place at once and stays a few seconds,
     /// longer while the pointer is on it or on the button.
@@ -410,7 +412,7 @@ final class FloatingUI {
         // (watchClicks), and then it hides as usual — the draft and its pictures stay for the next time
         watchClicks()
         let item = DispatchWorkItem { [weak self] in
-            guard let self, self.peek, !(self.bubble?.isKeyWindow ?? false) else { return }
+            guard let self, self.peek, !self.editingDraft else { return }
             self.peek = false
             self.layout()
         }
@@ -428,7 +430,15 @@ final class FloatingUI {
             bubble.makeFirstResponder(nil)
             bubble.resignKey()
             self.hoverChanged()
+            self.layout()   // the idle hiding starts counting (owner 28.11.2026)
         }
+    }
+
+    /// The caret stands in the draft: its panel is key and the text has the focus (a click elsewhere takes the focus
+    /// out, but a panel that never activates the app stays key).
+    private var editingDraft: Bool {
+        guard let bubble, bubble.isKeyWindow else { return false }
+        return bubble.firstResponder is NSTextView
     }
 
     /// A key typed in the draft (kept for the draft's hiding rules).

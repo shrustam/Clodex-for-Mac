@@ -42,7 +42,7 @@ final class Brain {
         - A floating button over all windows: click — talk, right click — menu (Settings) with the conversation \
         above, whose «Keep shown» link at its top right keeps it shown or not; a long context is compacted by itself; drag — move; the × at its top right, shown on a \
         resting pointer, hides it (Settings → General brings it back). The bubble next to it holds the draft: editable, new speech goes in at \
-        the cursor, a stop word ("over" by default, Settings → Speech) or Send sends it, Correct fixes it, Cancel \
+        the cursor, a stop word (the system language's by default, "over" in English; Settings → Speech) or Send sends it, Correct fixes it, Cancel \
         stops a request while you think; a picture pasted into it (⌘V) comes to you with the request, × clears it. Hovering the button shows the last bubble.
         - Settings → General: the floating button, updates, start at login.
         - Settings → AI: the subscriptions with their sign-in (you answer through ChatGPT; Claude is not wired yet), \
