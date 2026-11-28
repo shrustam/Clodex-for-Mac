@@ -93,6 +93,16 @@ final class Notices {
     private var prepared: (text: String, at: Date)?
     private var askedIds: [Int64] = []
 
+    /// The question was ready but the owner began speaking meanwhile: not said, asked again a little later.
+    func dropQuestion() {
+        asking = false
+        prepared = nil
+        nextAt = Date().addingTimeInterval(20)
+        if startedConversation && Conversation.shared.active && Conversation.shared.pending.isEmpty { Conversation.shared.stop("notices: owner speaking") }
+        startedConversation = false
+        Log.info("notices", "question not said: the owner speaks")
+    }
+
     /// The question's turn ended: its telling kept for a yes.
     func prepare(_ text: String) {
         guard asking, !text.isEmpty else { return }
@@ -150,8 +160,11 @@ final class Notices {
         // (owner 28.11.2026: one came 2 s after the owner began saying an answer)
         guard Date().timeIntervalSince(talk.spokeAt) > Self.GAP_S, Date().timeIntervalSince(talk.requestAt) > Self.GAP_S,
               Date().timeIntervalSince(talk.heardAt) > Self.GAP_S else { return }
-        // nor while the owner is saying a request (a draft not sent yet; owner 28.11.2026: it came between two parts)
-        guard !(talk.active && !talk.pending.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) else { return }
+        // nor while the owner is saying a request (a draft not sent yet; owner 28.11.2026: it came between two parts),
+        // nor while a sound says he began one, nor while Clodex's own question waits for his answer (up to 45 s)
+        guard !(talk.active && !talk.pending.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty), !talk.ownerSpeaking else { return }
+        if talk.active, talk.reply.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("?"),
+           talk.requestAt < talk.spokeAt, Date().timeIntervalSince(talk.spokeAt) < 45 { return }
         let list = waiting()
         guard !list.isEmpty else { return }
         asking = true
