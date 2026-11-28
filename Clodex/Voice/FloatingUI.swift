@@ -111,7 +111,8 @@ final class FloatingUI {
         p.contentView = view
         let saved = UserDefaults.standard.string(forKey: Self.ORIGIN).map(NSPointFromString)
         let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        p.setFrameOrigin(saved ?? NSPoint(x: screen.minX + 16, y: screen.minY + 16))
+        // owner 28.11.2026: a new install puts it at the bottom right
+        p.setFrameOrigin(saved ?? NSPoint(x: screen.maxX - p.frame.width - 16, y: screen.minY + 16))
         button = p
         buttonView = view
     }

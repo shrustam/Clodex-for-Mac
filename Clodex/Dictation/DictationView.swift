@@ -55,11 +55,8 @@ struct DictationView: View {
                             Text("Color the pointer while dictating")
                             // owner 28.11.2026: show how it looks
                             if let image = PointerColors.preview() {
-                                Image(nsImage: image).resizable().interpolation(.high).frame(width: image.size.width * 1.4, height: image.size.height * 1.4)
-                                    .padding(.horizontal, 6).padding(.vertical, 2)
-                                    .background(RoundedRectangle(cornerRadius: 6).fill(Color.white))
-                                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.black.opacity(0.1)))
-                                    .help("The arrow and the text cursor while Clodex dictates")
+                                Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fit).frame(height: 20)
+                                    .help("The pointer while Clodex dictates")
                             }
                           }
                         }
