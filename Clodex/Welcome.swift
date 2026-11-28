@@ -95,12 +95,12 @@ struct OtherView: View {
 
     var body: some View {
         Form {
-            Section("Menu bar") {
+            LitSection("Menu bar") {
                 Toggle("Show the icon in the menu bar", isOn: $settings.menuBarIcon)
                 Text("A click opens these settings, a right click the menu. The Dock icon does the same, so it is off by default.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            Section("Welcome") {
+            LitSection("Welcome") {
                 HStack {
                     Text("What Clodex is and the first steps")
                     Spacer()

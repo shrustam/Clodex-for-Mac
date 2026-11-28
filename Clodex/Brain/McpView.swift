@@ -45,6 +45,7 @@ struct McpSections: View {
                 Text("Tools from other services for Clodex's model: web search and pages, your memory, messengers… A server's web_search and web_fetch go to the model in full, its other tools by name through one call_tool, so each request stays small.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            .highlighted("MCP servers")
         }
         .onAppear { servers.forEach(test) }
     }

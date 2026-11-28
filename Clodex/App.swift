@@ -309,7 +309,7 @@ struct AIView: View {
         Form {
             // owner 28.11.2026: a row per subscription, ✓ on the one that answers; Strength is gone while Clodex
             // answers with the light model only
-            Section("Provider") {
+            LitSection("Provider") {
                 HStack(alignment: .firstTextBaseline) {
                     mark(answering == "chatgpt_subscription")
                     VStack(alignment: .leading, spacing: 2) {
@@ -428,7 +428,7 @@ struct GeneralView: View {
         Form {
             // owner 28.11.2026: the floating button and Start at login at the top, the permissions next (moved from
             // Speech), Updates last
-            Section("Mac") {
+            LitSection("Mac") {
                 Toggle("Show the floating button on the desktop", isOn: $settings.floatingButton)
                 Text("Click: start or stop a conversation. Right click: menu. Drag it anywhere.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -444,7 +444,7 @@ struct GeneralView: View {
             ForEach(Array(Extensions.all.enumerated()), id: \.offset) { _, e in
                 if let section = e.generalSection { section }
             }
-            Section("Updates") {
+            LitSection("Updates") {
                 UpdatesRow()
             }
         }

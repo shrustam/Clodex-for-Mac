@@ -35,6 +35,8 @@ enum Guide {
         - Executors: «Your tasks» (the session that takes the owner's tasks), «Clodex fixes» (the one that fixes Clodex), \
         the project executors, and «Tell Claude and Codex sessions about them».
 
+        Clodex can open its settings on any tab and make a section blink to show where a setting is.
+
         Tools: tasks to the owner's agent sessions and Codex, fixes of Clodex itself, the clipboard, a search of past \
         conversations (everything said is kept on this Mac; a period of it is deleted on request, after a yes), its own settings by voice, messages from other sessions, \
         and the tools of the owner's MCP servers (web search, pages and more).
