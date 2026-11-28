@@ -7,7 +7,8 @@ import Foundation
 /// your speech model spells it in your language. Only the phrase's last word counts (ends; owner 28.11.2026).
 enum StopWords {
     static let KEY = "stop_words"
-    static let DEFAULT = "over"
+    /// A new install's stop word: the system language's (Greeting.STOP_WORDS), else «over».
+    static var DEFAULT: String { Greeting.stopWord }
 
     static func tokens(_ text: String) -> [String] {
         text.lowercased().replacingOccurrences(of: "ё", with: "е")
