@@ -67,7 +67,8 @@ final class Database {
                 phrase_at TEXT NOT NULL DEFAULT '[]');
             CREATE INDEX IF NOT EXISTS dialog_at ON dialog(at);
             CREATE TABLE IF NOT EXISTS notices (
-                id INTEGER PRIMARY KEY, at INTEGER NOT NULL, cause TEXT NOT NULL, text TEXT NOT NULL, told_at INTEGER);
+                id INTEGER PRIMARY KEY, at INTEGER NOT NULL, cause TEXT NOT NULL, text TEXT NOT NULL, told_at INTEGER,
+                session TEXT NOT NULL DEFAULT '');
             CREATE TABLE IF NOT EXISTS questions (
                 id INTEGER PRIMARY KEY, at INTEGER NOT NULL, session TEXT NOT NULL, title TEXT NOT NULL DEFAULT '',
                 agent TEXT NOT NULL DEFAULT '', project TEXT NOT NULL DEFAULT '', text TEXT NOT NULL, options TEXT NOT NULL DEFAULT '[]',
@@ -76,6 +77,14 @@ final class Database {
             CREATE TABLE IF NOT EXISTS confirmations (
                 tool TEXT PRIMARY KEY, ids TEXT NOT NULL, asked_at INTEGER NOT NULL);
             """, nil, nil, nil)
+        // a column added after the table was made (owner 28.11.2026: a notice keeps the session it came from)
+        var columns: [String] = []
+        var statement: OpaquePointer?
+        if sqlite3_prepare_v2(db, "PRAGMA table_info(notices)", -1, &statement, nil) == SQLITE_OK {
+            while sqlite3_step(statement) == SQLITE_ROW { if let name = sqlite3_column_text(statement, 1) { columns.append(String(cString: name)) } }
+        }
+        sqlite3_finalize(statement)
+        if !columns.contains("session") { sqlite3_exec(db, "ALTER TABLE notices ADD COLUMN session TEXT NOT NULL DEFAULT ''", nil, nil, nil) }
     }
 
     /// The rows of a query, column name to value (Int64, Double, String, Data or NSNull).

@@ -51,9 +51,12 @@ final class Notices {
     }
 
     /// A turn without the owner's request ended with this to say.
-    func add(_ text: String, cause: String) {
-        Database.shared.run("INSERT INTO notices (at, cause, text) VALUES (?, ?, ?)",
-                            [Int64(Date().timeIntervalSince1970 * 1000), cause, text])
+    /// session — the agent session it came from (read_session may read it), from the cause's «(session id …)».
+    func add(_ text: String, cause: String, session: String? = nil) {
+        let id = session ?? cause.range(of: #"\(session id ([^)\s]+)\)"#, options: .regularExpression)
+            .map { String(cause[$0].dropFirst(12).dropLast()) } ?? ""
+        Database.shared.run("INSERT INTO notices (at, cause, text, session) VALUES (?, ?, ?, ?)",
+                            [Int64(Date().timeIntervalSince1970 * 1000), cause, text, id])
         Log.info("notices", "kept", ["chars": text.count, "waiting": waiting().count, "locked": locked])
     }
 
@@ -106,7 +109,8 @@ final class Notices {
             \(Self.lines(list))
             Do not tell them yet. Ask the owner in one short sentence whether to tell them now, naming briefly what they \
             are about (from whom, the topic). Then: yes — call notices with action tell and tell them; later or no — call \
-            notices with action later.
+            notices with action later. A question in them is answered with open_questions (its id); details of any are in \
+            its session (read_session with its session id).
             """])
         // the answer is heard: the conversation listens, and ends when quiet again if it was started for this
         if !talk.active { startedConversation = true; talk.start() }

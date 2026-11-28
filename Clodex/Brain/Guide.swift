@@ -49,6 +49,9 @@ enum Guide {
         wait (kept on this Mac) and it asks again in 10 minutes; while the screen is locked it does not ask.
 
         Open questions: what the owner's agent sessions asked and wait for. Clodex says how many there are and talks them \
-        over one at a time, the most important first; the owner's answer goes into the session that asked.
+        over one at a time, the most important first; the owner's answer goes into the session that asked. Agents ask \
+        them themselves: a task Clodex hands over tells the session to send its questions to Clodex too (Claude and \
+        Codex alike), so the owner can work with Clodex alone. For a question's or a notice's details Clodex reads that \
+        session's conversation (only the executors' sessions and those a question or notice came from).
         """
 }

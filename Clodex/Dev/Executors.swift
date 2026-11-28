@@ -148,6 +148,17 @@ enum Executors {
         return out
     }
 
+    /// The session's conversation file: Claude Code's transcript of the chat, or the Codex thread's rollout.
+    static func transcript(_ s: AgentSession) -> URL? {
+        switch s.kind {
+        case .codex: return rollouts([s.id])[s.id]
+        case .claude:
+            let projects = claudeHome.appendingPathComponent("projects")
+            let dirs = (try? FileManager.default.contentsOfDirectory(at: projects, includingPropertiesForKeys: nil)) ?? []
+            return dirs.map { $0.appendingPathComponent(s.cli + ".jsonl") }.first { FileManager.default.fileExists(atPath: $0.path) }
+        }
+    }
+
     /// The chat's Claude Code transcript names the repository (the session that installed Clodex).
     private static func transcriptMentions(_ cli: String) -> Bool {
         let projects = claudeHome.appendingPathComponent("projects")
@@ -206,7 +217,7 @@ enum Executors {
     }
 
     /// The rollout files of these threads (sessions/YYYY/MM/DD/rollout-…-<id>.jsonl).
-    private static func rollouts(_ ids: Set<String>) -> [String: URL] {
+    static func rollouts(_ ids: Set<String>) -> [String: URL] {
         var out: [String: URL] = [:]
         let root = codexHome.appendingPathComponent("sessions")
         guard let walk = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil) else { return out }
@@ -253,20 +264,20 @@ enum Executors {
 
     /// The task a fix is handed over with.
     /// A task from the user for an executor (give_task): what, the details, his last words, how to report.
-    static func userTask(task: String, details: String, conversation: [Message] = Conversation.shared.history) -> String {
+    static func userTask(task: String, details: String, session: AgentSession? = nil, conversation: [Message] = Conversation.shared.history) -> String {
         let said = conversation.filter { $0.who != .tool }.suffix(6)
             .map { ($0.who == .me ? "User: " : "Clodex: ") + $0.text.replacingOccurrences(of: "\n", with: " ") }
             .joined(separator: "\n")
         var text = "A task from your user, passed on by Clodex (his voice secretary).\n\nTask: \(task)"
         if !details.isEmpty { text += "\nDetails: \(details)" }
         if !said.isEmpty { text += "\n\nThe user's words:\n" + said }
-        text += "\n\nDo it as your user would want. Then tell Clodex in a sentence or two: /Applications/Clodex.app/Contents/MacOS/Clodex --message \"<your session's name>\" \"<what you did>\""
+        text += "\n\nDo it as your user would want.\n" + clodexLines(session?.id)
         return text
     }
 
     /// Short (owner 27.11.2026: the first tasks carried 30 log lines of model loads and cache prints): the request,
     /// the user's last words, only the warnings and errors among the recent log lines, and the way to work.
-    static func fixTask(problem: String, details: String, conversation: [Message] = Conversation.shared.history) -> String {
+    static func fixTask(problem: String, details: String, session: AgentSession? = nil, conversation: [Message] = Conversation.shared.history) -> String {
         let home = NSHomeDirectory()
         // the user's own words with it (27.11.2026: the model wrote «the details are not in the context» for a
         // request it had just heard): the conversation's last lines, without the tool chips
@@ -291,7 +302,24 @@ enum Executors {
         if !said.isEmpty { text += "\n\nThe user's words:\n" + said }
         if !warnings.isEmpty { text += "\n\nRecent warnings and errors in its log:\n" + warnings.joined(separator: "\n") }
         text += "\n\nClodex \(Updater.version), macOS \(ProcessInfo.processInfo.operatingSystemVersionString).\n" + Self.howToChange()
-        return text
+        return text + "\n" + clodexLines(session?.id)
+    }
+
+    /// How a session talks back to Clodex, the same for Claude and Codex (owner 28.11.2026: «I want to work with Clodex
+    /// alone, without going into the agents' apps»): its questions go to Clodex too, its reports name the session, so
+    /// Clodex can read it for details and send the answers back.
+    static func clodexLines(_ session: String?) -> String {
+        let app = Bundle.main.bundleURL.path.replacingOccurrences(of: NSHomeDirectory(), with: "~") + "/Contents/MacOS/Clodex"
+        guard let id = session, !id.isEmpty else {
+            return "Then tell Clodex in a sentence or two: \(app) --message \"<your session's name>\" \"<what you did>\""
+        }
+        return """
+            Your user talks to you through Clodex, by voice. Your session's id for Clodex: \(id).
+            - A question or a decision for the user: ask it here as usual and also send it to Clodex, which reads it to \
+            them and sends their answer back into this session: \(app) --ask \(id) "<the question, with what they need \
+            to decide it>" ["<option>" …]. One question per call.
+            - When done, tell Clodex in a sentence or two: \(app) --message --session \(id) "<your session's name>" "<what you did>".
+            """
     }
 
     /// How an agent changes this user's Clodex so that it runs (owner 28.11.2026: users improve their own Clodex; an
@@ -317,7 +345,7 @@ enum Executors {
             starts it. A failed build changes nothing: fix it and run again.
             3. Check it runs: \(log) gets a fresh «launched» line after your build, and no «E crash:». Then check what \
             you changed as far as you can without the user (the check runs listed at the top of Clodex/Dictation/Cli.swift).
-            4. Tell Clodex in a sentence: \(app) --message "<your session's name>" "<what you did>".
+            4. Tell Clodex in a sentence what you did (below).
             5. Offer the user a pull request to https://github.com/shrustam/Clodex-for-Mac only with their yes: a \
             branch from origin/main with just this change, no personal data.
             """

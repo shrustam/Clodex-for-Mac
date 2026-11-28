@@ -2,8 +2,9 @@ import Foundation
 
 /// The open questions of the owner's agent sessions (owner 28.11.2026): what Claude and Codex sessions asked the owner
 /// and wait for, kept in the database (table questions) and talked over one at a time, the most important first; the
-/// owner's answer goes into the session that asked. How the questions are gathered from the sessions is decided later:
-/// for now they come from `Clodex --questions-test add` (test questions, never sent anywhere).
+/// owner's answer goes into the session that asked. They come from the agents themselves: a task Clodex hands over
+/// tells the session to send its questions with `Clodex --ask <its id>` (Claude and Codex alike); gathering the older
+/// ones from the sessions is decided later. `Clodex --questions-test add` adds test questions, never sent anywhere.
 enum Questions {
     /// The session id of the test questions: their answers are kept, not sent.
     static let TEST = "test"
@@ -12,11 +13,12 @@ enum Questions {
 
     static let TOOL: [String: Any] = [
         "type": "function", "name": "open_questions",
-        "description": "Questions the owner's agent sessions asked and wait for. summary — how many, in how many sessions (no texts). next — the most important open question: who asked, when, the question and its options; one at a time, never a list. answer — send the owner's answer into that session (only what the owner said, after they decided). later — put this one off for an hour. drop — no longer needed (the owner says it is settled).",
+        "description": "Questions the owner's agent sessions asked and wait for. summary — how many, in how many sessions (no texts). next — the most important open question: who asked, when, the question and its options; one at a time, never a list. answer — send the owner's answer into that session: their words as said, and the decision in a line. later — put this one off for an hour. drop — no longer needed (the owner says it is settled). For a question's details read its session (read_session).",
         "parameters": ["type": "object", "additionalProperties": false, "required": ["action"], "properties": [
             "action": ["type": "string", "enum": ["summary", "next", "answer", "later", "drop"]],
-            "id": ["type": "integer", "description": "The question's id from next; for answer, later, drop."],
-            "answer": ["type": "string", "description": "For answer: the owner's decision, in their words, complete enough for the agent."],
+            "id": ["type": "integer", "description": "The question's id from next or a notice; for answer, later, drop."],
+            "words": ["type": "string", "description": "For answer: exactly what the owner said in answer, their words, nothing added."],
+            "decision": ["type": "string", "description": "For answer: the decision in one short line, for the agent."],
             "confirmed": ["type": "boolean", "description": Brain.CONFIRMED]]]]
 
     struct Question {
@@ -47,6 +49,17 @@ enum Questions {
             """, [at ?? now(), session, title, agent, project, text, json, Int64(priority)])
     }
 
+    /// An agent's question (`Clodex --ask`): kept, and told as a notice — asked about first, like any other.
+    static func received(session: String, text: String, options: [String]) {
+        let s = Executors.find(session)
+        let title = s?.title ?? session
+        let id = add(session: session, title: title, agent: s?.kind.rawValue ?? "", project: ((s?.cwd ?? "") as NSString).lastPathComponent,
+                     priority: 1, text: text, options: options)
+        Log.info("questions", "asked by a session", ["id": id, "known": s != nil, "chars": text.count, "options": options.count])
+        Notices.shared.add("«\(title)» asks (question id \(id)): \(text)" + (options.isEmpty ? "" : " Options: " + options.joined(separator: "; ")),
+                           cause: "A question from the session «\(title)» (session id \(session))", session: session)
+    }
+
     /// The model's tool; send — the answer into the session (gated by the brain before).
     static func tool(_ args: [String: Any]) -> String {
         let action = args["action"] as? String ?? ""
@@ -73,15 +86,17 @@ enum Questions {
             Log.info("questions", action, ["id": id])
             return action == "later" ? "Put off for an hour." : "Dropped."
         case "answer":
-            guard let id, let answer = (args["answer"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !answer.isEmpty else {
-                return "Give the question's id and the owner's answer."
-            }
+            // owner 28.11.2026: the owner's words as said, and the decision in a line — nothing of the model's own
+            let words = (args["words"] as? String ?? args["answer"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let decision = (args["decision"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let id, !words.isEmpty else { return "Give the question's id and the owner's words." }
+            let answer = decision.isEmpty ? words : "\(words)\nIn short: \(decision)"
             guard let q = Database.shared.query("SELECT session, title, text, state FROM questions WHERE id = ?", [id]).first,
                   q["state"] as? String == "open" else { return "No open question \(id)." }
             let session = q["session"] as? String ?? "", title = q["title"] as? String ?? ""
             if session != TEST {
                 guard let s = Executors.find(session) else { return "«\(title)» is not among this Mac's agent sessions now: the answer was not sent." }
-                let message = "The owner's answer to your question, passed on by Clodex (their voice secretary).\n\nYour question: \(q["text"] as? String ?? "")\nAnswer: \(answer)"
+                let message = "The user's answer to your question, passed on by Clodex (their voice secretary).\n\nYour question: \(q["text"] as? String ?? "")\nThe user's words: «\(words)»" + (decision.isEmpty ? "" : "\nIn short: \(decision)")
                 do { _ = try Executors.send(message, to: s, strongOnly: false) } catch { return "Not sent: \(error)" }
             }
             Database.shared.run("UPDATE questions SET state = 'answered', answer = ?, answered_at = ? WHERE id = ?", [answer, now(), id])
@@ -113,14 +128,24 @@ enum Questions {
             if !tool(["action": "next"]).hasPrefix("id \(a).") { failed.append("next did not give the most important") }
             _ = tool(["action": "later", "id": a])
             if !tool(["action": "next"]).hasPrefix("id \(b).") { failed.append("later did not put it off") }
-            if !tool(["action": "answer", "id": b, "answer": "Yes"]).hasPrefix("A test question") { failed.append("the test answer was not kept") }
+            if !tool(["action": "answer", "id": b, "words": "Yes", "decision": "Yes"]).hasPrefix("A test question") { failed.append("the test answer was not kept") }
             let state = Database.shared.query("SELECT state, answer FROM questions WHERE id = ?", [b]).first
-            if state?["state"] as? String != "answered" || state?["answer"] as? String != "Yes" { failed.append("the answer is not in the row") }
-            if !tool(["action": "answer", "id": b, "answer": "Again"]).hasPrefix("No open question") { failed.append("answered twice") }
+            if state?["state"] as? String != "answered" || state?["answer"] as? String != "Yes\nIn short: Yes" { failed.append("the answer is not in the row") }
+            if !tool(["action": "answer", "id": b, "words": "Again"]).hasPrefix("No open question") { failed.append("answered twice") }
             _ = tool(["action": "drop", "id": a])
             if open().contains(where: { $0.id == a }) { failed.append("drop left it open") }
             Database.shared.run("DELETE FROM questions WHERE id IN (?, ?)", [a, b])
             return failed.isEmpty ? "questions: all checks passed" : failed.map { "FAIL " + $0 }.joined(separator: "\n")
+        case "ask":   // an agent's question as --ask brings it: kept and made a notice (both removed after)
+            received(session: TEST, text: "Check: a question from a session?", options: ["Yes", "No"])
+            let q = Database.shared.query("SELECT id, priority FROM questions WHERE session = ? ORDER BY id DESC LIMIT 1", [TEST]).first
+            let n = Database.shared.query("SELECT id, session, text FROM notices WHERE session = ? ORDER BY id DESC LIMIT 1", [TEST]).first
+            Database.shared.run("DELETE FROM questions WHERE id = ?", [q?["id"]])
+            Database.shared.run("DELETE FROM notices WHERE id = ?", [n?["id"]])
+            var failed: [String] = []
+            if q?["priority"] as? Int64 != 1 { failed.append("the question was not kept") }
+            if !((n?["text"] as? String)?.contains("question id \(q?["id"] ?? "")") ?? false) { failed.append("no notice names the question") }
+            return failed.isEmpty ? "ask: all checks passed" : failed.map { "FAIL " + $0 }.joined(separator: "\n")
         case "clear":
             let n = Database.shared.query("SELECT COUNT(*) AS n FROM questions WHERE session = ?", [TEST]).first?["n"] as? Int64 ?? 0
             Database.shared.run("DELETE FROM questions WHERE session = ?", [TEST])
