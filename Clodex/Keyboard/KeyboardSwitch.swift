@@ -653,7 +653,7 @@ enum CaretSpinner {
             p.hasShadow = true
             p.ignoresMouseEvents = true
             p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-            // owner 28.11.2026: Clodex's icon turning, as the dictation's badge by the pointer
+            // owner 28.11.2026: Clodex's icon turning, the dictation colors the pointer instead
             p.contentView = NSHostingView(rootView: ClodexIcon(side: SIDE, spinning: true))
             panel = p
             return p
