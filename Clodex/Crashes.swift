@@ -77,11 +77,17 @@ enum Crashes {
             }
             .filter { $0.1 > seen }
             .sorted { $0.1 > $1.1 }
-        guard let (url, _) = reports.first, let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
-        let parts = text.split(separator: "\n", maxSplits: 1).map(String.init)
-        guard parts.count == 2, let body = try? JSONSerialization.jsonObject(with: Data(parts[1].utf8)) as? [String: Any] else {
-            return url.lastPathComponent
-        }
+        // the app's own crashes only: a copy started from a shell (a command line run, its parent not launchd) is not
+        // the running Clodex (29.11.2026: such a copy's crash was told to the owner as Clodex's)
+        let found = reports.lazy.compactMap { (url, _) -> (URL, [String: Any]?)? in
+            guard let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+            let parts = text.split(separator: "\n", maxSplits: 1).map(String.init)
+            let body = parts.count == 2 ? try? JSONSerialization.jsonObject(with: Data(parts[1].utf8)) as? [String: Any] : nil
+            if let parent = body?["parentProc"] as? String, parent != "launchd" { return nil }
+            return (url, body)
+        }.first
+        guard let (url, parsed) = found else { return nil }
+        guard let body = parsed else { return url.lastPathComponent }
         let exception = body["exception"] as? [String: Any]
         let images = body["usedImages"] as? [[String: Any]] ?? []
         let threads = body["threads"] as? [[String: Any]] ?? []
