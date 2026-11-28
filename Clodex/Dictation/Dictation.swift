@@ -426,40 +426,142 @@ enum Memory {
 
 /// The dictation's phrase being said, in a small glass bubble by the mouse pointer that follows it and takes no clicks
 /// (owner 28.11.2026: macOS's own dictation shows the words as they come; ours showed only the final phrase).
-/// The pointer's colors while Clodex dictates (owner 28.11.2026): macOS's own Accessibility pointer colors — Clodex's
-/// cyan fill, the user's orange outline — and the user's own back after it. Numbers only: the same colors written as
-/// strings (defaults write -dict) crashed universalaccessd, the Dock and Terminal on the owner's Mac (28.11.2026). What
-/// was there is kept in Clodex's defaults until given back, so a crash mid-dictation is undone at the next launch.
+/// The pointer in Clodex's colors while it dictates (owner 28.11.2026): the system's arrow and I-beam images are
+/// registered anew, recolored — cyan for dark, the user's orange for light — through the WindowServer's private cursor
+/// API, as Mousecape does (on macOS 26+ the names end in S: ArrowS, IBeamS; the old names are taken and ignored). The
+/// shown cursor takes a new image only when its kind changes, so the kind flips for a moment (SetsCursorInBackground).
+/// The originals are kept in memory and on disk until put back, so a crash mid-dictation is undone at the next launch
+/// (else only a logout would). Not macOS's Accessibility pointer colors: that domain needs Full Disk Access, and
+/// strings there crashed the owner's system (28.11.2026).
 enum PointerColors {
-    private static let DOMAIN = "com.apple.universalaccess" as CFString
-    private static let KEYS = ["cursorIsCustomized", "cursorFill", "cursorOutline"]
-    private static let SAVED = "pointer_colors_before"
-
-    private static func color(_ r: Double, _ g: Double, _ b: Double) -> CFPropertyList {
-        ["red": NSNumber(value: r), "green": NSNumber(value: g), "blue": NSNumber(value: b), "alpha": NSNumber(value: 1.0)] as CFDictionary
-    }
+    private static let NAMES = ["com.apple.coregraphics.ArrowS", "com.apple.coregraphics.IBeamS"]
+    private struct Cursor { let name: String; let size: CGSize; let hot: CGPoint; let frames: Int; let duration: CGFloat; let images: [CGImage] }
+    private static var originals: [Cursor] = []
+    private static var dir: URL { Paths.root.appendingPathComponent("pointer", isDirectory: true) }
 
     static func dictating() {
-        if UserDefaults.standard.object(forKey: SAVED) == nil {
-            var before: [String: Any] = [:]
-            for k in KEYS { if let v = CFPreferencesCopyAppValue(k as CFString, DOMAIN) { before[k] = v } }
-            UserDefaults.standard.set(before, forKey: SAVED)
+        let cid = CGSMainConnectionID()
+        if originals.isEmpty {
+            originals = NAMES.compactMap { copy(cid, $0) }
+            save(originals)
         }
-        CFPreferencesSetAppValue("cursorFill" as CFString, color(0.17, 0.70, 0.81), DOMAIN)
-        CFPreferencesSetAppValue("cursorOutline" as CFString, color(0.94, 0.54, 0.17), DOMAIN)
-        CFPreferencesSetAppValue("cursorIsCustomized" as CFString, kCFBooleanTrue, DOMAIN)
-        let synced = CFPreferencesAppSynchronize(DOMAIN)
-        Log.info("dictation", "pointer colored", ["synced": synced, "accessibility": AXIsProcessTrusted()])
+        for c in originals {
+            let colored = c.images.compactMap(recolor)
+            guard colored.count == c.images.count else { continue }
+            register(cid, Cursor(name: c.name, size: c.size, hot: c.hot, frames: c.frames, duration: c.duration, images: colored))
+        }
+        redraw(cid)
+        Log.info("dictation", "pointer colored", ["cursors": originals.count])
     }
 
-    /// The user's own colors back (none: macOS's default pointer); nothing to do when Clodex did not change them.
+    /// How the pointer looks while dictating, for Settings: the arrow and the I-beam recolored.
+    static func preview() -> NSImage? {
+        let cursors = [NSCursor.arrow, NSCursor.iBeam]
+        let parts: [(NSImage, CGSize)] = cursors.compactMap { c in
+            var rect = CGRect(origin: .zero, size: CGSize(width: c.image.size.width * 2, height: c.image.size.height * 2))
+            guard let cg = c.image.cgImage(forProposedRect: &rect, context: nil, hints: nil), let colored = recolor(cg) else { return nil }
+            return (NSImage(cgImage: colored, size: c.image.size), c.image.size)
+        }
+        guard !parts.isEmpty else { return nil }
+        let gap: CGFloat = 10
+        let size = CGSize(width: parts.map(\.1.width).reduce(0, +) + gap * CGFloat(parts.count - 1), height: parts.map(\.1.height).max() ?? 0)
+        return NSImage(size: size, flipped: false) { _ in
+            var x: CGFloat = 0
+            for (image, s) in parts { image.draw(in: NSRect(x: x, y: (size.height - s.height) / 2, width: s.width, height: s.height)); x += s.width + gap }
+            return true
+        }
+    }
+
+    /// The system's own images back: from memory, else from the disk (a crash left them colored).
     static func giveBack() {
-        guard let before = UserDefaults.standard.dictionary(forKey: SAVED) else { return }
-        for k in KEYS { CFPreferencesSetAppValue(k as CFString, before[k].map { $0 as CFPropertyList }, DOMAIN) }
-        CFPreferencesAppSynchronize(DOMAIN)
-        UserDefaults.standard.removeObject(forKey: SAVED)
+        let list = originals.isEmpty ? load() : originals
+        guard !list.isEmpty else { return }
+        let cid = CGSMainConnectionID()
+        list.forEach { register(cid, $0) }
+        redraw(cid)
+        originals = []
+        try? FileManager.default.removeItem(at: dir)
+        Log.info("dictation", "pointer given back", ["cursors": list.count])
+    }
+
+    private static func copy(_ cid: Int32, _ name: String) -> Cursor? {
+        var size = CGSize.zero, hot = CGPoint.zero, frames = 0, duration: CGFloat = 0
+        var images: Unmanaged<CFArray>?
+        guard CGSCopyRegisteredCursorImages(cid, name, &size, &hot, &frames, &duration, &images) == .success,
+              let list = images?.takeRetainedValue() as? [CGImage], !list.isEmpty else { return nil }
+        return Cursor(name: name, size: size, hot: hot, frames: frames, duration: duration, images: list)
+    }
+
+    private static func register(_ cid: Int32, _ c: Cursor) {
+        var seed: Int32 = 0
+        let error = CGSRegisterCursorWithImages(cid, c.name, true, true, c.size, c.hot, c.frames, c.duration, c.images as CFArray, &seed)
+        if error != .success { Log.warn("dictation", "pointer not registered", ["name": c.name, "error": error.rawValue]) }
+    }
+
+    /// The shown cursor changes kind for a moment, so the newly registered image is drawn.
+    private static func redraw(_ cid: Int32) {
+        _ = CGSSetConnectionProperty(cid, cid, "SetsCursorInBackground" as CFString, kCFBooleanTrue)
+        NSCursor.iBeam.set()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            NSCursor.arrow.set()
+            let at = CGEvent(source: nil)?.location ?? .zero
+            CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: at, mouseButton: .left)?.post(tap: .cghidEventTap)
+        }
+    }
+
+    /// Dark (the fill) to Clodex's cyan, light (the outline) to the user's orange; the alpha kept.
+    private static func recolor(_ image: CGImage) -> CGImage? {
+        let w = image.width, h = image.height
+        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue), let data = ctx.data else { return nil }
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        let px = data.bindMemory(to: UInt8.self, capacity: w * h * 4)
+        let dark = (0.17, 0.70, 0.81), light = (0.94, 0.54, 0.17)
+        for i in 0..<(w * h) {
+            let a = Double(px[i * 4 + 3]) / 255
+            if a == 0 { continue }
+            let t = min(max((Double(px[i * 4]) + Double(px[i * 4 + 1]) + Double(px[i * 4 + 2])) / 3 / 255 / a, 0), 1)
+            px[i * 4] = UInt8(min(255, (dark.0 + (light.0 - dark.0) * t) * a * 255))
+            px[i * 4 + 1] = UInt8(min(255, (dark.1 + (light.1 - dark.1) * t) * a * 255))
+            px[i * 4 + 2] = UInt8(min(255, (dark.2 + (light.2 - dark.2) * t) * a * 255))
+        }
+        return ctx.makeImage()
+    }
+
+    private static func save(_ list: [Cursor]) {
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        var meta: [[String: Any]] = []
+        for (k, c) in list.enumerated() {
+            for (i, image) in c.images.enumerated() {
+                let rep = NSBitmapImageRep(cgImage: image)
+                try? rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("\(k)-\(i).png"))
+            }
+            meta.append(["name": c.name, "w": c.size.width, "h": c.size.height, "x": c.hot.x, "y": c.hot.y,
+                         "frames": c.frames, "duration": c.duration, "images": c.images.count])
+        }
+        try? JSON.data(["cursors": meta]).write(to: dir.appendingPathComponent("cursors.json"))
+    }
+
+    private static func load() -> [Cursor] {
+        guard let data = try? Data(contentsOf: dir.appendingPathComponent("cursors.json")),
+              let list = JSON.object(data)?["cursors"] as? [[String: Any]] else { return [] }
+        return list.enumerated().compactMap { k, m in
+            func n(_ key: String) -> Double { (m[key] as? NSNumber)?.doubleValue ?? 0 }
+            let images = (0..<Int(n("images"))).compactMap { i -> CGImage? in
+                NSImage(contentsOf: dir.appendingPathComponent("\(k)-\(i).png"))?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+            }
+            guard let name = m["name"] as? String, images.count == Int(n("images")), !images.isEmpty else { return nil }
+            return Cursor(name: name, size: CGSize(width: n("w"), height: n("h")), hot: CGPoint(x: n("x"), y: n("y")),
+                          frames: Int(n("frames")), duration: CGFloat(n("duration")), images: images)
+        }
     }
 }
+
+// the WindowServer's cursor calls (SkyLight, re-exported by CoreGraphics), as Mousecape's CGSCursor.h
+@_silgen_name("CGSMainConnectionID") private func CGSMainConnectionID() -> Int32
+@_silgen_name("CGSRegisterCursorWithImages") private func CGSRegisterCursorWithImages(_ cid: Int32, _ name: UnsafePointer<CChar>, _ global: Bool, _ instant: Bool, _ size: CGSize, _ hot: CGPoint, _ frames: Int, _ duration: CGFloat, _ images: CFArray, _ seed: UnsafeMutablePointer<Int32>) -> CGError
+@_silgen_name("CGSCopyRegisteredCursorImages") private func CGSCopyRegisteredCursorImages(_ cid: Int32, _ name: UnsafePointer<CChar>, _ size: UnsafeMutablePointer<CGSize>, _ hot: UnsafeMutablePointer<CGPoint>, _ frames: UnsafeMutablePointer<Int>, _ duration: UnsafeMutablePointer<CGFloat>, _ images: UnsafeMutablePointer<Unmanaged<CFArray>?>) -> CGError
+@_silgen_name("CGSSetConnectionProperty") private func CGSSetConnectionProperty(_ cid: Int32, _ target: Int32, _ key: CFString, _ value: CFTypeRef) -> CGError
 
 /// Clodex's icon in a small circle with the user's orange rim, turning by the pointer while the corrector works
 /// (owner 28.11.2026: the animation is the corrector's; the dictation colors the pointer itself).

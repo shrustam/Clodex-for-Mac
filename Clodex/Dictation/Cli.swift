@@ -186,14 +186,17 @@ enum Cli {
         if let i = args.firstIndex(of: "--say-to-file"), i + 2 < args.count { exit(sayToFile(args[i + 1], args[i + 2])) }
         if let dir = value("--tts-golden") { exit(ttsGolden(dir)) }
         if args.contains("--pointer-test") {
-            // the dictation's pointer colors for 2 s, then the user's back; the values' types as written
+            // the dictation's pointer colors for 5 s, then the system's own back; with --crash the colors stay and
+            // the originals wait on disk, as after a crash (the next launch or --pointer-test --restore gives them back)
+            _ = NSApplication.shared
+            if args.contains("--restore") { PointerColors.giveBack(); wait(0.3) { false }; say("given back"); exit(0) }
             PointerColors.dictating()
-            say("on: " + ["cursorIsCustomized", "cursorFill", "cursorOutline"].map { k in
-                "\(k)=\(CFPreferencesCopyAppValue(k as CFString, "com.apple.universalaccess" as CFString).map { String(describing: CFGetTypeID($0) == CFDictionaryGetTypeID() ? "dict" : "value") } ?? "none")"
-            }.joined(separator: " "))
-            wait(2) { false }
+            say("colored")
+            wait(5) { false }
+            if args.contains("--crash") { say("left colored: the originals are on disk"); exit(0) }
             PointerColors.giveBack()
-            say("given back: cursorIsCustomized=\(CFPreferencesCopyAppValue("cursorIsCustomized" as CFString, "com.apple.universalaccess" as CFString).map { "\($0)" } ?? "none")")
+            wait(0.3) { false }
+            say("given back")
             exit(0)
         }
         if let i = args.firstIndex(of: "--message"), i + 2 < args.count {
