@@ -73,6 +73,14 @@ checked by the SHA-256 in its release's notes and by `codesign`; a source instal
 way an update is as trustworthy as the repository's GitHub account. Ready-made releases are signed ad hoc for now, so
 macOS may ask again for the microphone and Accessibility after an update.
 
+## Changing your own Clodex
+
+A source install lives in a git checkout (a ready-made app becomes one with Settings → General → Updates → «Make
+Clodex editable…»: it clones this repository into `~/Developer/Clodex-for-Mac`, installs XcodeGen with Homebrew if
+missing, and rebuilds Clodex there). You and your AI agents may change that code; it runs with Clodex's permissions,
+so change it only with agents you trust. Your commits stay on the branch `mine`; an update merges the release into
+them, and a conflict leaves the running version untouched.
+
 ## Reporting
 
 Open an issue at <https://github.com/shrustam/Clodex-for-Mac/issues>; for something that should not be public, say so

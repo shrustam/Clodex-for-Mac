@@ -281,15 +281,37 @@ enum Executors {
             """
         if !said.isEmpty { text += "\n\nThe user's words:\n" + said }
         if !warnings.isEmpty { text += "\n\nRecent warnings and errors in its log:\n" + warnings.joined(separator: "\n") }
-        text += """
-
-
-            Clodex \(Updater.version), macOS \(ProcessInfo.processInfo.operatingSystemVersionString). Work in your clone of \
-            https://github.com/shrustam/Clodex-for-Mac (README «For AI agents»): change, build and check; ask your user \
-            before a pull request, without their personal data. Then tell Clodex in a sentence: \
-            /Applications/Clodex.app/Contents/MacOS/Clodex --message "<your session's name>" "<what you did>"
-            """
+        text += "\n\nClodex \(Updater.version), macOS \(ProcessInfo.processInfo.operatingSystemVersionString).\n" + Self.howToChange()
         return text
+    }
+
+    /// How an agent changes this user's Clodex so that it runs (owner 28.11.2026: users improve their own Clodex; an
+    /// agent made a change and neither built nor installed it): in the folder this Clodex was built from, committed
+    /// to the branch «mine» (updates merge releases into it), built and installed by ./run.sh, checked in the log.
+    static func howToChange() -> String {
+        let home = NSHomeDirectory()
+        let app = Bundle.main.bundleURL.path.replacingOccurrences(of: home, with: "~") + "/Contents/MacOS/Clodex"
+        let log = AppLog.url.path.replacingOccurrences(of: home, with: "~")
+        guard let source = Updater.source?.replacingOccurrences(of: home, with: "~") else {
+            return """
+                This Clodex was installed as a ready-made app: there is no source here to build. Tell the user to press \
+                Settings → General → Updates → «Make Clodex editable» (it needs Xcode). Then, in ~/Developer/Clodex-for-Mac: \
+                commit the change to the branch «mine», run ./run.sh (it builds, installs and restarts Clodex), check \
+                \(log) for a fresh «launched» line. Report back: \(app) --message "<your session's name>" "<what you did>"
+                """
+        }
+        return """
+            Make the change where this Clodex is built from: \(source) (git; README «For AI agents» there).
+            1. Work on the branch «mine» (git switch mine, or git switch -c mine): Clodex's updates merge new releases \
+            into it, so commit every change there; never leave changes uncommitted (an update then stops).
+            2. Build, install and restart it: ./run.sh in \(source). It waits for a quiet moment, replaces the app and \
+            starts it. A failed build changes nothing: fix it and run again.
+            3. Check it runs: \(log) gets a fresh «launched» line after your build, and no «E crash:». Then check what \
+            you changed as far as you can without the user (the check runs listed at the top of Clodex/Dictation/Cli.swift).
+            4. Tell Clodex in a sentence: \(app) --message "<your session's name>" "<what you did>".
+            5. Offer the user a pull request to https://github.com/shrustam/Clodex-for-Mac only with their yes: a \
+            branch from origin/main with just this change, no personal data.
+            """
     }
 
 }

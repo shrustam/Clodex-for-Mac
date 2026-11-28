@@ -428,7 +428,16 @@ struct UpdatesRow: View {
         if !updater.status.isEmpty { Text(updater.status).font(.caption).foregroundStyle(.secondary) }
         // owner 28.11.2026: no build path here
         if Updater.source != nil {
-            Text("Built from source: updates rebuild it from the release's tag.").font(.caption).foregroundStyle(.secondary)
+            Text("Built from source: you and your AI agents can change it (on the branch «mine»), and updates merge new releases into your changes.")
+                .font(.caption).foregroundStyle(.secondary)
+        } else {
+            // owner 28.11.2026: users improve their own Clodex — a ready-made app becomes a build from the source
+            HStack {
+                Text("A ready-made app: to change Clodex yourself or with your AI agent, build it from the source.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button("Make Clodex editable…") { updater.makeEditable() }.disabled(updater.converting)
+            }
         }
     }
 }
