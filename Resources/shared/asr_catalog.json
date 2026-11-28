@@ -26,6 +26,50 @@
   },
   {
    "format": 1,
+   "id": "parakeet-tdt-0.6b-v2-en",
+   "name": "Parakeet TDT 0.6B v2",
+   "language": "English",
+   "type": "nemo_transducer",
+   "license": "CC-BY-4.0",
+   "attribution": "Parakeet TDT 0.6B v2 by NVIDIA (nvidia/parakeet-tdt-0.6b-v2), CC-BY-4.0; ONNX by the sherpa-onnx project (k2-fsa).",
+   "cpu": {
+    "encoder": "encoder.int8.onnx",
+    "decoder": "decoder.int8.onnx",
+    "joiner": "joiner.int8.onnx",
+    "tokens": "tokens.txt",
+    "files": [
+     {
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8.tar.bz2",
+      "sha256": "6fc4426b54aa549a0019b8a75b8dea59164e71790a37ac56a045ad57f915f714",
+      "size": 482440461
+     }
+    ]
+   }
+  },
+  {
+   "format": 1,
+   "id": "parakeet-tdt-110m-en",
+   "name": "Parakeet TDT 110M",
+   "language": "English — light",
+   "type": "nemo_transducer",
+   "license": "CC-BY-4.0",
+   "attribution": "Parakeet TDT-CTC 110M by NVIDIA (nvidia/parakeet-tdt_ctc-110m), CC-BY-4.0; ONNX by the sherpa-onnx project (k2-fsa).",
+   "cpu": {
+    "encoder": "encoder.int8.onnx",
+    "decoder": "decoder.int8.onnx",
+    "joiner": "joiner.int8.onnx",
+    "tokens": "tokens.txt",
+    "files": [
+     {
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-nemo-parakeet_tdt_transducer_110m-en-36000-int8.tar.bz2",
+      "sha256": "f628312e9fdf8686374cb01a69425c41732529d540860311f16f37cbc32cfe9b",
+      "size": 108035095
+     }
+    ]
+   }
+  },
+  {
+   "format": 1,
    "id": "gigaam-v3-ru",
    "name": "GigaAM v3",
    "language": "Russian",

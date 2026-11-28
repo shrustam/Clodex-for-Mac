@@ -14,7 +14,9 @@ struct DictationView: View {
     @State private var tick = 0
     @State private var link = ""
     @State private var askDelete: SpeechModel?
-    @State private var more = false
+    /// More models open: nil — open only while no model is downloaded; the user's click wins (owner 28.11.2026: with
+    /// no model it could not be closed)
+    @State private var more: Bool?
     private let refresh = NotificationCenter.default.publisher(for: SpeechStore.changed)
     private let downloads = NotificationCenter.default.publisher(for: ModelDownloads.changed)
     /// Offered first: the model of the Mac's own language (Defaults), marked so (owner 28.11.2026: «recommended» read as
@@ -47,13 +49,18 @@ struct DictationView: View {
                     .font(.callout).foregroundStyle(.secondary)
                 if dictation.enabled {
                     let models = SpeechStore.downloaded()
-                    if models.isEmpty { Text("No model on this Mac yet: download one below.").font(.callout).foregroundStyle(.secondary) }
+                    if models.isEmpty {
+                        Text(Conversation.systemRecognizer != nil
+                             ? "No model on this Mac yet: download one below. Until then conversations and the dictation use macOS's recognizer."
+                             : "No model on this Mac yet: download one below.")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
                     ForEach(models, id: \.id) { model in engineRow(model, selected: model.id == chosen.id) }
-                    DisclosureGroup(isExpanded: Binding(get: { more || models.isEmpty }, set: { more = $0 })) { moreModels() }
+                    DisclosureGroup(isExpanded: Binding(get: { more ?? models.isEmpty }, set: { more = $0 })) { moreModels() }
                         label: {
                             // the whole row opens it, not only the small arrow (owner 27.11.2026)
                             Text("More models").font(.callout).frame(maxWidth: .infinity, alignment: .leading)
-                                .contentShape(Rectangle()).onTapGesture { withAnimation { more.toggle() } }
+                                .contentShape(Rectangle()).onTapGesture { withAnimation { more = !(more ?? models.isEmpty) } }
                         }
                 }
             }
@@ -66,7 +73,9 @@ struct DictationView: View {
                         dictation.replaceSystem = on
                     }))
                 let taken = DictationShortcut.taken
-                Text(dictation.replaceSystem
+                Text(dictation.replaceSystem && !dictation.engineReady
+                     ? "Not working yet: the recognizer above cannot recognize, so your dictation keys stay macOS's."
+                     : dictation.replaceSystem
                      ? "Your dictation keys start Clodex's dictation with the recognizer above: each phrase is pasted where the cursor is; the same key again stops it, or silence (below). Clodex takes from macOS:\n" + taken.map { "• " + $0 }.joined(separator: "\n")
                      : "Off: macOS's dictation and its keys (\(taken.isEmpty ? "🎤" : taken.map { String($0.split(separator: " —").first ?? "") }.joined(separator: ", "))) stay as they are.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -85,8 +94,9 @@ struct DictationView: View {
                         }
                       }
                     }
-                    if let p = dictation.problem { Text(p).font(.callout).foregroundStyle(.red) }
-                    else { Text(state(chosen)).font(.callout) }
+                    if let p = dictation.problem ?? (dictation.engineReady ? nil : state(chosen)) {
+                        Text(p).font(.callout).foregroundStyle(.red)
+                    } else { Text(state(chosen)).font(.callout) }
                 }
             }
             VoiceSection()
@@ -148,7 +158,10 @@ struct DictationView: View {
             if Conversation.systemRecognizer == nil { return "macOS has no on-device recognizer for your language: switch on Use Custom Recognizer." }
             return dictation.recording ? "● Listening…" : "Ready: press \(keys) and speak."
         }
-        if chosen.builtIn { return "Download a model below to dictate with it." }
+        // owner 28.11.2026: «Download a model below» was wrong — the models are above, and the keys stayed macOS's
+        if chosen.builtIn && !dictation.engineReady {
+            return "No speech model on this Mac, and macOS has no on-device recognizer for your language: download a model in Recognizer → More models above."
+        }
         if dictation.recording { return "● Listening…" }
         return "Ready: press \(keys) and speak."
     }

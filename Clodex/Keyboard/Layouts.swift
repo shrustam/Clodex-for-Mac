@@ -63,7 +63,13 @@ enum Layouts {
         return Unmanaged<CFString>.fromOpaque(ptr).takeUnretainedValue() as String
     }
 
-    static func select(_ layout: Layout) { TISSelectInputSource(layout.source) }
+    /// On the main thread. The previous layout is kept here at once: macOS's notice of the change reaches Clodex late
+    /// while another app is active (owner 28.11.2026: Fn tapped again chose the same layout, «it switches crookedly»).
+    static func select(_ layout: Layout) {
+        let before = current?.id
+        TISSelectInputSource(layout.source)
+        if let before, before != layout.id { previousId = before; lastId = layout.id }
+    }
 
     // ---------------------------------------------------------------- the other layout
 
