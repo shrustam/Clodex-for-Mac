@@ -346,7 +346,7 @@ struct AIView: View {
                     mark(answering == "claude_subscription")
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Claude subscription")
-                        Text(claude.signedIn ? (answering == "claude_subscription" ? "Signed in · answers now (Claude Haiku through Claude Code)" : "Signed in")
+                        Text(claude.signedIn ? (answering == "claude_subscription" ? "Signed in · answers now (Claude Sonnet through Claude Code)" : "Signed in")
                              : "Sign in so Clodex can answer")
                             .font(.caption).foregroundStyle(.secondary)
                         if let f = claude.failure { Text(f).font(.caption).foregroundStyle(.red).lineLimit(3) }

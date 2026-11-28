@@ -84,7 +84,7 @@ run locally (ad hoc), not notarized: downloaded with `gh` or `curl` it opens dir
 1. **Sign in to your AI subscription:** Clodex window → AI → Provider → Sign in… on its row (a browser window).
    Clodex's replies and the corrector use it; the ✓ shows which subscription answers: the one you signed in to last,
    and with both signed in «Use» picks the other. Claude answers through the Claude Code CLI that the Claude app installs (`claude -p` with the
-   token of `claude setup-token`, Claude Haiku, no tools of its own), the way Anthropic allows a plan to be used by
+   token of `claude setup-token`, Claude Sonnet for the conversation and Haiku for quick jobs, no tools of its own), the way Anthropic allows a plan to be used by
    another app; the CLI stays running between requests (about 200 MB each for the conversation and the corrector).
    Without a sign-in Clodex opens this tab by itself at the first request.
 2. **The first conversation:** click the round button. Clodex greets you in your system's language and says what it
