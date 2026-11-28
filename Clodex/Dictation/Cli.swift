@@ -23,6 +23,7 @@ import SwiftUI
 ///   MCP_KEY=… Clodex.app/Contents/MacOS/Clodex --mcp-tools URL [--call NAME JSON]   an MCP server's tools, one call
 ///   MCP_KEY=… Clodex.app/Contents/MacOS/Clodex --mcp-add ID URL           an MCP server into the app's list
 ///   Clodex.app/Contents/MacOS/Clodex --mcp-check                          the MCP tools the model gets
+///   Clodex.app/Contents/MacOS/Clodex --questions-test add|check|clear|list   test open questions (answers never sent)
 ///   Clodex.app/Contents/MacOS/Clodex --notices-test     the notices' queue: kept, waiting, told
 ///   Clodex.app/Contents/MacOS/Clodex --keyboard-test     the double/triple Shift's gesture rules and layout mirror
 /// --transcribe prints the phrases Silero VAD + the model hear in the file (OnnxSpeech, as the dictation), the load and recognition
@@ -202,6 +203,9 @@ enum Cli {
                 say("\(name): \(hold ? "held" : "restored")")
             }
             exit(0)
+        }
+        if let what = value("--questions-test") {   // add | clear | list: test questions (their answers are never sent)
+            say(Questions.test(what)); exit(0)
         }
         if args.contains("--notices-test") {   // the notices' queue in the database: kept, waiting, told (its rows removed)
             let before = Notices.shared.waiting()

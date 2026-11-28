@@ -1,0 +1,135 @@
+import Foundation
+
+/// The open questions of the owner's agent sessions (owner 28.11.2026): what Claude and Codex sessions asked the owner
+/// and wait for, kept in the database (table questions) and talked over one at a time, the most important first; the
+/// owner's answer goes into the session that asked. How the questions are gathered from the sessions is decided later:
+/// for now they come from `Clodex --questions-test add` (test questions, never sent anywhere).
+enum Questions {
+    /// The session id of the test questions: their answers are kept, not sent.
+    static let TEST = "test"
+    /// A question put off comes back after this.
+    static let LATER_S: Int64 = 3600
+
+    static let TOOL: [String: Any] = [
+        "type": "function", "name": "open_questions",
+        "description": "Questions the owner's agent sessions asked and wait for. summary — how many, in how many sessions (no texts). next — the most important open question: who asked, when, the question and its options; one at a time, never a list. answer — send the owner's answer into that session (only what the owner said, after they decided). later — put this one off for an hour. drop — no longer needed (the owner says it is settled).",
+        "parameters": ["type": "object", "additionalProperties": false, "required": ["action"], "properties": [
+            "action": ["type": "string", "enum": ["summary", "next", "answer", "later", "drop"]],
+            "id": ["type": "integer", "description": "The question's id from next; for answer, later, drop."],
+            "answer": ["type": "string", "description": "For answer: the owner's decision, in their words, complete enough for the agent."],
+            "confirmed": ["type": "boolean", "description": Brain.CONFIRMED]]]]
+
+    struct Question {
+        let id: Int64, at: Int64, session: String, title: String, agent: String, project: String, text: String, options: String, priority: Int64
+    }
+
+    private static func now() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
+
+    /// The open ones not put off, the most important first, then the oldest.
+    static func open() -> [Question] {
+        Database.shared.query("""
+            SELECT id, at, session, title, agent, project, text, options, priority FROM questions
+            WHERE state = 'open' AND later_until <= ? ORDER BY priority DESC, at
+            """, [now()]).compactMap { r in
+            guard let id = r["id"] as? Int64, let text = r["text"] as? String else { return nil }
+            return Question(id: id, at: r["at"] as? Int64 ?? 0, session: r["session"] as? String ?? "", title: r["title"] as? String ?? "",
+                            agent: r["agent"] as? String ?? "", project: r["project"] as? String ?? "", text: text,
+                            options: r["options"] as? String ?? "", priority: r["priority"] as? Int64 ?? 0)
+        }
+    }
+
+    @discardableResult
+    static func add(session: String, title: String, agent: String, project: String, priority: Int = 0, at: Int64? = nil,
+                    text: String, options: [String] = []) -> Int64 {
+        let json = (try? JSONSerialization.data(withJSONObject: options)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
+        return Database.shared.run("""
+            INSERT INTO questions (at, session, title, agent, project, text, options, priority) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """, [at ?? now(), session, title, agent, project, text, json, Int64(priority)])
+    }
+
+    /// The model's tool; send — the answer into the session (gated by the brain before).
+    static func tool(_ args: [String: Any]) -> String {
+        let action = args["action"] as? String ?? ""
+        let id = (args["id"] as? Int64) ?? (args["id"] as? Int).map(Int64.init) ?? (args["id"] as? Double).map { Int64($0) }
+        switch action {
+        case "summary":
+            let list = open()
+            guard !list.isEmpty else { return "No open questions." }
+            let sessions = Set(list.map(\.session)).count
+            return "\(list.count) open questions in \(sessions) sessions. Offer to go through them one at a time, the most important first."
+        case "next":
+            guard let q = open().first else { return "No open questions." }
+            Log.info("questions", "next", ["id": q.id, "left": open().count])
+            var text = "id \(q.id). \(q.title) (\(q.agent), \(q.project)) asked at \(Times.local(q.at, "yyyy-MM-dd HH:mm")):\n\(q.text)"
+            if q.options != "[]", !q.options.isEmpty { text += "\nOptions: \(q.options)" }
+            return text + "\n\(open().count - 1) more after this one. Put it to the owner in a sentence or two."
+        case "later", "drop":
+            guard let id else { return "Give the question's id." }
+            if action == "later" {
+                Database.shared.run("UPDATE questions SET later_until = ? WHERE id = ?", [now() + LATER_S * 1000, id])
+            } else {
+                Database.shared.run("UPDATE questions SET state = 'dropped', answered_at = ? WHERE id = ?", [now(), id])
+            }
+            Log.info("questions", action, ["id": id])
+            return action == "later" ? "Put off for an hour." : "Dropped."
+        case "answer":
+            guard let id, let answer = (args["answer"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !answer.isEmpty else {
+                return "Give the question's id and the owner's answer."
+            }
+            guard let q = Database.shared.query("SELECT session, title, text, state FROM questions WHERE id = ?", [id]).first,
+                  q["state"] as? String == "open" else { return "No open question \(id)." }
+            let session = q["session"] as? String ?? "", title = q["title"] as? String ?? ""
+            if session != TEST {
+                guard let s = Executors.find(session) else { return "«\(title)» is not among this Mac's agent sessions now: the answer was not sent." }
+                let message = "The owner's answer to your question, passed on by Clodex (their voice secretary).\n\nYour question: \(q["text"] as? String ?? "")\nAnswer: \(answer)"
+                do { _ = try Executors.send(message, to: s, strongOnly: false) } catch { return "Not sent: \(error)" }
+            }
+            Database.shared.run("UPDATE questions SET state = 'answered', answer = ?, answered_at = ? WHERE id = ?", [answer, now(), id])
+            Log.info("questions", "answered", ["id": id, "test": session == TEST, "chars": answer.count])
+            return (session == TEST ? "A test question: the answer is kept, not sent. " : "Sent to «\(title)». ") + "\(open().count) open questions left."
+        default:
+            return "Unknown action."
+        }
+    }
+
+    /// `--questions-test add|check|clear|list`: test questions of a made-up session (their answers are never sent).
+    static func test(_ what: String) -> String {
+        switch what {
+        case "add":
+            let hour: Int64 = 3_600_000, t = now()
+            add(session: TEST, title: "Test: the iPhone app", agent: "claude", project: "PhoneApp", priority: 2, at: t - 3 * hour,
+                text: "The app's signing profile expires in 2 days. Renew it now with your Apple account, or wait for the next build?",
+                options: ["Renew now", "Wait"])
+            add(session: TEST, title: "Test: daily memory check", agent: "claude", project: "Clodex", priority: 1, at: t - 5 * hour,
+                text: "Five daily prompts still point to the removed executors list. Replace the path with the current one?",
+                options: ["Replace", "Leave"])
+            add(session: TEST, title: "Test: the Android app", agent: "codex", project: "AndroidApp", priority: 0, at: t - 26 * hour,
+                text: "Should the new voice be the default for everyone, or only for new installs?")
+            return "added 3 test questions; open now: \(open().count)"
+        case "check":   // the tool's steps on two rows of its own above any other (removed after)
+            var failed: [String] = []
+            let a = add(session: TEST, title: "check A", agent: "claude", project: "check", priority: 100, text: "Check A?")
+            let b = add(session: TEST, title: "check B", agent: "claude", project: "check", priority: 99, text: "Check B?")
+            if !tool(["action": "next"]).hasPrefix("id \(a).") { failed.append("next did not give the most important") }
+            _ = tool(["action": "later", "id": a])
+            if !tool(["action": "next"]).hasPrefix("id \(b).") { failed.append("later did not put it off") }
+            if !tool(["action": "answer", "id": b, "answer": "Yes"]).hasPrefix("A test question") { failed.append("the test answer was not kept") }
+            let state = Database.shared.query("SELECT state, answer FROM questions WHERE id = ?", [b]).first
+            if state?["state"] as? String != "answered" || state?["answer"] as? String != "Yes" { failed.append("the answer is not in the row") }
+            if !tool(["action": "answer", "id": b, "answer": "Again"]).hasPrefix("No open question") { failed.append("answered twice") }
+            _ = tool(["action": "drop", "id": a])
+            if open().contains(where: { $0.id == a }) { failed.append("drop left it open") }
+            Database.shared.run("DELETE FROM questions WHERE id IN (?, ?)", [a, b])
+            return failed.isEmpty ? "questions: all checks passed" : failed.map { "FAIL " + $0 }.joined(separator: "\n")
+        case "clear":
+            let n = Database.shared.query("SELECT COUNT(*) AS n FROM questions WHERE session = ?", [TEST]).first?["n"] as? Int64 ?? 0
+            Database.shared.run("DELETE FROM questions WHERE session = ?", [TEST])
+            return "removed \(n) test questions"
+        default:
+            let rows = Database.shared.query("SELECT id, state, priority, title, answer FROM questions ORDER BY priority DESC, at")
+            return rows.isEmpty ? "no questions" : rows.map { r in
+                "\(r["id"] ?? "") \(r["state"] ?? "") p\(r["priority"] ?? "") \(r["title"] ?? "")" + ((r["answer"] as? String).map { " → " + $0 } ?? "")
+            }.joined(separator: "\n")
+        }
+    }
+}

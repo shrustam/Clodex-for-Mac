@@ -47,5 +47,8 @@ enum Guide {
         Notices (a session's message, an agent's result, a failure) are not spoken at once: Clodex first asks in a short \
         sentence whether to tell them and what they are about, and listens for the answer. Later or no answer — they \
         wait (kept on this Mac) and it asks again in 10 minutes; while the screen is locked it does not ask.
+
+        Open questions: what the owner's agent sessions asked and wait for. Clodex says how many there are and talks them \
+        over one at a time, the most important first; the owner's answer goes into the session that asked.
         """
 }
