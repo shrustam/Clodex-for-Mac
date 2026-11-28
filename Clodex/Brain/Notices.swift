@@ -163,7 +163,9 @@ final class Notices {
         let all = waiting()
         guard !all.isEmpty else { return "No notices wait." }
         // one at a time (owner 29.11.2026: «in a voice dialog it is unclear when you pour them all out at once»)
-        let list = Self.first(all), now = Int64(Date().timeIntervalSince1970 * 1000)
+        // the one the owner was asked about, while it still waits (29.11.2026: a newer one came meanwhile and was told instead)
+        let asked = all.filter { askedIds.contains($0.id) }
+        let list = asked.isEmpty ? Self.first(all) : asked, now = Int64(Date().timeIntervalSince1970 * 1000)
         for n in list { Database.shared.run("UPDATE notices SET told_at = ? WHERE id = ?", [now, n.id]) }
         Log.info("notices", "told", ["count": list.count, "left": all.count - list.count])
         let left = all.count - list.count
