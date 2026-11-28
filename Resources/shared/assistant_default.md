@@ -1,0 +1,1 @@
+Open questions of the agent sessions (open_questions): never read them out as a list. First say briefly how many there are, then go through them one at a time, the most important first. When one is settled or put off, offer the next one yourself.

@@ -139,12 +139,20 @@ enum SelfSettings {
 enum AssistantPrompt {
     static let MAX = 8000
     static var url: URL { Paths.root.appendingPathComponent("assistant.md") }
-    static var text: String { (try? String(contentsOf: url, encoding: .utf8)) ?? "" }
+    /// The prompt every user starts with (owner 28.11.2026), from the app's resources: in force until the user
+    /// changes it, and updated with the app while unchanged.
+    static let DEFAULT: String = Bundle.main.url(forResource: "assistant_default", withExtension: "md", subdirectory: "shared")
+        .flatMap { try? String(contentsOf: $0, encoding: .utf8) }?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    /// The user's own prompt is saved; none — the default.
+    static var custom: Bool { FileManager.default.fileExists(atPath: url.path) }
+    static var text: String { custom ? (try? String(contentsOf: url, encoding: .utf8)) ?? "" : DEFAULT }
 
     static func save(_ text: String) throws {
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard clean.count <= MAX else { throw SelfSettings.Failure(description: "the Assistant Prompt is at most \(MAX) characters: merge and shorten it") }
         Log.info("settings", "assistant prompt", ["chars_before": self.text.count, "chars": clean.count])
+        // the default again: no file of the user's, so the app's next default applies
+        if clean == DEFAULT { try? FileManager.default.removeItem(at: url); return }
         try clean.write(to: url, atomically: true, encoding: .utf8)
     }
 }
@@ -164,8 +172,11 @@ struct AssistantPromptSection: View {
                 .onChange(of: text) { _, now in
                     do { try AssistantPrompt.save(now); error = nil } catch { self.error = "\(error)" }
                 }
-            Text(error ?? "Your standing instructions to Clodex: how to speak, what to call you, what to remember. Clodex reads them before every answer and rewrites them itself when you ask for a lasting change («answer shorter»). \(text.count) of \(AssistantPrompt.MAX) characters.")
+            Text(error ?? "Your standing instructions to Clodex: how to speak, what to call you, what to remember. Clodex reads them before every answer and rewrites them itself when you ask for a lasting change («answer shorter»). \(text.count) of \(AssistantPrompt.MAX) characters." + (text == AssistantPrompt.DEFAULT ? " This is the default prompt." : ""))
                 .font(.caption).foregroundStyle(error == nil ? Color.secondary : Color.red)
+            if text != AssistantPrompt.DEFAULT {
+                Button("Restore the default prompt") { text = AssistantPrompt.DEFAULT }
+            }
         }
         .onAppear { text = AssistantPrompt.text }
     }
