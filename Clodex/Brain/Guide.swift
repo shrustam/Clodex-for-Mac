@@ -17,8 +17,7 @@ enum Guide {
         it. Talking over Clodex (two words, or the stop word) stops his speech.
 
         Settings, tab by tab:
-        - General: the floating button, start at login, Conversation (stop words, the metronome while Clodex thinks), permissions (microphone, speech recognition, Accessibility — \
-        asked only when needed), updates (Clodex says when a GitHub release is out; it installs one on Check now, or by itself when that is turned on).
+        - General: the floating button, start at login, Conversation (stop words, the metronome while Clodex thinks), updates (Clodex says when a GitHub release is out; it installs one on Check now, or by itself when that is turned on).
         - AI: the subscriptions with their sign-in and a ✓ on the one answering (Claude or ChatGPT: the one signed in to last; «Use» picks the other), the \
         Assistant Prompt (the owner's standing instructions; Clodex rewrites it on request), the MCP servers.
         - Speech: Dictation — Replace macOS dictation (🎤 and macOS's dictation shortcut), Stop after silence (10 s … 10 \
@@ -41,6 +40,9 @@ enum Guide {
         Clodex icon by the cursor; a Fn tap (off by default) switches the layout.
         - Executors: «Your tasks» (the session that takes the owner's tasks), «Clodex fixes» (the one that fixes Clodex), \
         the project executors, and «Tell Claude and Codex sessions about them».
+        - Permissions: every macOS permission Clodex uses, its state and what it is for — the microphone (talking and \
+        dictating), Speech Recognition (macOS's own recognizer), Accessibility (🎤, pasting, the Shift and Fn gestures), \
+        Personal Voice (speaking in the owner's own voice), Start at login; each asked only when first needed.
 
         Clodex can open its settings on any tab and make a section blink to show where a setting is.
 

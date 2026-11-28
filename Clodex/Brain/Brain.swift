@@ -92,7 +92,7 @@ final class Brain {
         History.TOOL,
         TranscriptDelete.TOOL,
         ["type": "function", "name": "show_settings",
-         "description": "Open Clodex's settings window on a tab and make one of its sections blink, to show the owner where a setting is (owner 28.11.2026). Tabs and their sections: General — Mac, Permissions, Updates; AI — Provider, Assistant Prompt, MCP servers; Speech — Conversation, Recognizer, Dictation, Voice; Corrector — Correcting, Prompt; Keyboard — Shift, Fn, Status; Executors — Your agents, Project executors, Open questions; Other — Menu bar, Welcome.",
+         "description": "Open Clodex's settings window on a tab and make one of its sections blink, to show the owner where a setting is (owner 28.11.2026). Tabs and their sections: General — Mac, Conversation, Updates; AI — Provider, Sign-ins, Assistant Prompt; Speech — Dictation, Speech to text, Text to speech, Licenses; Corrector — Correcting, Prompt; Keyboard — Shift, Fn, Status; Executors — Your agents, Project executors; Permissions — Microphone, Speech Recognition, Accessibility, Personal Voice, Start at login; Other — Menu bar, Welcome.",
          "parameters": ["type": "object", "additionalProperties": false, "required": ["tab"], "properties": [
             "tab": ["type": "string", "description": "The tab's name as listed."],
             "section": ["type": "string", "description": "The section's title as listed; empty — only the tab."]]]],

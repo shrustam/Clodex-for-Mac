@@ -12,6 +12,10 @@ Nothing is asked at install or launch; each permission is asked when its feature
 | Microphone | the first conversation or dictation | hearing you; nothing is recorded to disk |
 | Speech Recognition | the first use of macOS's own recognizer | recognition on the Mac (on-device only) |
 | Accessibility | you turn on a Shift, Fn or dictation key feature | hearing those keys, pasting and retyping text |
+| Personal Voice | you press Allow (Speech → Voice or Permissions) | speaking in the voice you made in System Settings |
+| Login item | you turn on Start at login | starting Clodex when you log in |
+
+Settings → Permissions shows each one's state and what it is for.
 
 The keyboard features are off after install and stay off without Accessibility. While on, Clodex watches Shift, Fn
 and its dictation key; it never writes typed text to its log, only lengths.
