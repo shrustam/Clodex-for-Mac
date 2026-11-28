@@ -48,6 +48,13 @@ final class KeyboardSwitch: ObservableObject {
                 forName: NSNotification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String), object: nil, queue: .main
             ) { [weak self] _ in self?.readPair() }
         }
+        // owner 29.11.2026: with macOS's «Automatically switch to a document's input source» on, the app in front
+        // takes its own layout back after a Fn switch: the Fn switch stays off until the owner turns that off
+        if Settings.shared.fnSwitch && Self.perDocumentInput {
+            Log.info("keyboard", "fn switch off: macOS switches to a document's input source")
+            Settings.shared.fnSwitch = false
+            return
+        }
         let triple = Settings.shared.tripleShift, double = Settings.shared.doubleShift, fn = Settings.shared.fnSwitch
         // at launch too: macOS's own Fn use may have been turned on since (both would switch, back to the same layout);
         // without Accessibility Clodex hears no Fn, so macOS keeps its own (owner 28.11.2026: Fn did nothing at all)
@@ -138,6 +145,37 @@ final class KeyboardSwitch: ObservableObject {
         tap = nil
         loop = nil
         state.async { self.right.reset(); self.left.reset() }
+    }
+
+    /// macOS's «Automatically switch to a document's input source» (Keyboard → Text Input → Edit…): each app keeps
+    /// its own layout and takes it back.
+    static var perDocumentInput: Bool {
+        let props = UserDefaults(suiteName: "com.apple.HIToolbox")?.dictionary(forKey: "AppleGlobalTextInputProperties")
+        return (props?["TextInputGlobalPropertyPerContextInput"] as? NSNumber)?.boolValue ?? false
+    }
+
+    /// The Fn switch may go on: not while macOS gives each document its own layout. Else a note says what to turn off
+    /// and where; false.
+    @discardableResult
+    static func fnAllowed() -> Bool {
+        guard perDocumentInput else { return true }
+        DispatchQueue.main.async {
+            NSApp.activate(ignoringOtherApps: true)
+            let alert = NSAlert()
+            alert.messageText = "Turn off macOS's automatic layout switching first"
+            alert.informativeText = "macOS's «Automatically switch to a document's input source» is on: the app in front takes its own layout back right after Fn switches it.\n\n"
+                + "1. Click Open System Settings.\n"
+                + "2. In Keyboard → Text Input, click Edit… and turn off «Automatically switch to a document's input source».\n"
+                + "3. Come back and turn this switch on again."
+            alert.addButton(withTitle: "Open System Settings")
+            alert.addButton(withTitle: "Not Now")
+            let answer = alert.runModal()
+            Log.info("keyboard", "per-document input source: fn switch refused", ["open": answer == .alertFirstButtonReturn])
+            if answer == .alertFirstButtonReturn, let url = URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension") {
+                NSWorkspace.shared.open(url)
+            }
+        }
+        return false
     }
 
     /// macOS's own use of the Fn (🌐) key: 0 nothing, 1 the input source, 2 Emoji & Symbols, 3 dictation.
