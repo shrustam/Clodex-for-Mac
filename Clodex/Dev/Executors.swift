@@ -35,9 +35,40 @@ enum Executors {
         return ["opus", "fable", "mythos", "-sol", "astra"].contains { m.contains($0) }
     }
 
+    /// A model's name as people write it: «claude-opus-5-5» → «Opus 5.5», «gpt-6.2-sol» → «GPT 6.2 Sol».
     static func short(_ model: String) -> String {
-        model.replacingOccurrences(of: "claude-", with: "").replacingOccurrences(of: "-", with: " ")
+        var words: [String] = []
+        let base = model.split(separator: "[").first.map(String.init) ?? model   // «[1m]»: the long context
+        for part in base.replacingOccurrences(of: "claude-", with: "").split(separator: "-").map(String.init) {
+            if part.allSatisfy({ $0.isNumber || $0 == "." }), let last = words.last, last.allSatisfy({ $0.isNumber || $0 == "." }) {
+                words[words.count - 1] = last + "." + part
+            } else {
+                words.append(part.lowercased() == "gpt" ? "GPT" : part.prefix(1).uppercased() + part.dropFirst())
+            }
+        }
+        return words.joined(separator: " ") + (model.lowercased().contains("[1m]") ? " 1M" : "")
     }
+
+    /// A new install (owner 28.11.2026: the session that installed Clodex was in the list and not chosen): «Clodex
+    /// fixes» takes the session that installed Clodex — Opus or stronger — by itself, once; until one is found it
+    /// looks again at the next launch. The user's own choice, None included, is never changed.
+    static func suggestOnce() {
+        guard !UserDefaults.standard.bool(forKey: SUGGESTED), Settings.shared.executorId.isEmpty else { return }
+        DispatchQueue.global(qos: .utility).async {
+            guard let best = list().first, best.installedClodex, best.strong else { return }
+            DispatchQueue.main.async {
+                guard !UserDefaults.standard.bool(forKey: SUGGESTED), Settings.shared.executorId.isEmpty else { return }
+                Settings.shared.executorId = best.id
+                Settings.shared.executorEnabled = true
+                UserDefaults.standard.set(true, forKey: SUGGESTED)
+                Log.info("executors", "fixes session chosen by itself", ["session": best.id, "why": best.reason])
+            }
+        }
+    }
+
+    /// The user chose «Clodex fixes» (a session or None): suggestOnce leaves it alone from now on.
+    static func chosenByUser() { UserDefaults.standard.set(true, forKey: SUGGESTED) }
+    static let SUGGESTED = "executor_suggested"
 
     /// The sessions of the last 30 days, the suggested first.
     static func list() -> [AgentSession] {
