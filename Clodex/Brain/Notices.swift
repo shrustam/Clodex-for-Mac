@@ -166,7 +166,7 @@ final class Notices {
         let ready = prepared.map { "\nThe telling you made ready (use it if it still fits):\n\($0.text)" } ?? ""
         prepared = nil
         return "Nothing of it has been said to the owner yet: your answer itself must tell it now, briefly (never only " +
-            "that it is told):\n" + Self.lines(list) + ready + (left > 0 ? "\n\(left) more wait: you will be asked about the next after the owner's reply." : "")
+            "that it is told):\n" + Self.lines(list) + ready + (left > 0 ? "\nOthers wait: you will be asked about the next later; do not say how many." : "")
     }
 
     /// The notice told next: the most important, with its repeats (the same text).
@@ -217,10 +217,10 @@ final class Notices {
         askedAt = Date()
         Log.info("notices", "asking", ["count": list.count, "conversation_on": talk.active])
         Brain.shared.ask(["role": "developer", "content": """
-            \(Self.ASK_HEAD) (\(list.count)); the next one:
+            \(Self.ASK_HEAD); the next one:
             \(Self.lines(one))
-            Ask the owner in one short sentence whether to tell it now, naming from whom and about what\
-            \(list.count > one.count ? " (and that \(list.count - one.count) more wait)" : ""). Then a line \(Self.TELL_MARK) \
+            Ask the owner in one short sentence whether to tell it now, naming from whom and about what (not how \
+            many more wait: owner 29.11.2026). Then a line \(Self.TELL_MARK) \
             and the telling you would give on a yes (not spoken now). Then: yes — notices tell; later — notices later; \
             no — notices hold. A question in it is answered with open_questions (its id). If you were going through \
             open questions, go back to the one you were on.

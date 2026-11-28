@@ -315,9 +315,11 @@ enum Executors {
         }
         return """
             Your user talks to you through Clodex, by voice. Your session's id for Clodex: \(id).
-            - A question or a decision for the user: ask it here as usual and also send it to Clodex, which reads it to \
-            them and sends their answer back into this session: \(app) --ask \(id) --priority <2 the work waits on it, 1 \
-            normal, 0 minor> "<the question, with what they need to decide it>" ["<option>" …]. One question per call.
+            - A question or a decision for the user: send it to Clodex, which reads it to them and sends their answer back \
+            into this session: \(app) --ask \(id) --priority <2 the work waits on it, 1 normal, 0 minor> "<the question, \
+            with what they need to decide it>" ["<option>" …]. One question per call. Then end your turn without a \
+            question form: a form holds this chat, and the answer waits behind it. A form only when a step needs the \
+            user's own click here (a permission a message cannot give); say so in the question to Clodex.
             - When done, tell Clodex in a sentence or two: \(app) --message --session \(id) "<your session's name>" "<what you did>".
             """
     }
