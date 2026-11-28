@@ -53,6 +53,10 @@ final class Conversation: ObservableObject {
     /// The last request sent: a cancelled one comes back into the draft.
     private var lastRequest = ""
     // what Clodex says now (subtitles while speaking); kept across restarts with spokeAt: whether a question waits
+    /// Clodex's last words, kept across starts and restarts (reply is cleared at a start): whether they asked something.
+    private(set) var lastSaid = UserDefaults.standard.string(forKey: "last_said") ?? "" {
+        didSet { UserDefaults.standard.set(lastSaid, forKey: "last_said") }
+    }
     @Published private(set) var reply = UserDefaults.standard.string(forKey: "last_reply") ?? "" {
         didSet { if reply != oldValue { UserDefaults.standard.set(reply, forKey: "last_reply") } }
     }
@@ -507,6 +511,7 @@ final class Conversation: ObservableObject {
         if let tool { add(Message(who: .tool, text: tool)) }
         add(Message(who: .clodex, text: text))
         reply = text
+        lastSaid = text
         state = .speaking
         // without echo cancellation the microphone's speech is not taken while Clodex speaks: he must not hear himself
         if !(Self.TALK_OVER && Speaker.shared.listening && Speaker.shared.echoCancelled) { work.async { self.muteUntil = .infinity } }
