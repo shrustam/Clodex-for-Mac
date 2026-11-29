@@ -575,7 +575,14 @@ enum Cli {
         if ExecutorProposal.pending != nil { failed.append("a dry offer was kept") }
         for row in Database.shared.query("SELECT id, title FROM questions WHERE state = 'undelivered'") {
             guard let id = row["id"] as? Int64 else { continue }
-            say("undelivered answer \(id) (\(row["title"] ?? "")) → " + (Questions.routeTarget(id).map { "route to \($0.executor.title)" } ?? "no route"))
+            let route = Questions.routeTarget(id)
+            say("undelivered answer \(id) (\(row["title"] ?? "")) → " + (route.map { "route to \($0.executor.title)" } ?? "no route"))
+            // the executor the owner names instead (the project the question concerns)
+            if route != nil, let other = list.first(where: { !$0.session.isEmpty && $0.key != route?.executor.key }) {
+                let named = Questions.routeTarget(id, to: other.key)
+                say("  named \(other.key) → " + (named.map { "route to \($0.executor.title)" } ?? "no route"))
+                if named?.executor.key != other.key { failed.append("a named executor was not taken for answer \(id)") }
+            }
         }
         failed.forEach { say("FAIL \($0)") }
         say(failed.isEmpty ? "first dialog: all checks passed" : "first dialog: \(failed.count) failed")
