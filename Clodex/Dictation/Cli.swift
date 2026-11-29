@@ -36,7 +36,6 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --fragments "text"                   the subtitle pieces an answer is said in
 ///   Clodex.app/Contents/MacOS/Clodex --compact-check                      the saved context compacted (not kept)
 ///   MCP_KEY=… Clodex.app/Contents/MacOS/Clodex --mcp-tools URL [--call NAME JSON]   an MCP server's tools, one call
-///   MCP_KEY=… Clodex.app/Contents/MacOS/Clodex --mcp-add ID URL           an MCP server into the app's list
 ///   Clodex.app/Contents/MacOS/Clodex --mcp-check                          the MCP tools the model gets
 ///   Clodex.app/Contents/MacOS/Clodex --questions-test add|check|clear|list   test open questions (answers never sent)
 ///   Clodex.app/Contents/MacOS/Clodex --questions-scan [days]   one look over the changed sessions for open questions (3 days)
@@ -300,15 +299,9 @@ enum Cli {
             wait(90) { finished }
             exit(0)
         }
-        if let i = args.firstIndex(of: "--mcp-add"), i + 2 < args.count {
-            // adds an MCP server to the app's list, its key from MCP_KEY into the secrets file (not on the command line)
-            let id = args[i + 1], url = args[i + 2]
-            var list = McpServer.all().filter { $0.id != id }
-            list.append(McpServer(id: id, url: url, name: id))
-            McpServer.save(list)
-            Keys.set("mcp:" + id, ProcessInfo.processInfo.environment["MCP_KEY"] ?? "")
-            say("added \(id): \(url), key \(Keys.get("mcp:" + id) == nil ? "none" : "kept")")
-            exit(0)
+        if args.contains("--mcp-add") {
+            say("Manage MCP servers and tools in Settings > AI.")
+            exit(1)
         }
         if let url = value("--mcp-tools") {
             // an MCP server's tools (key in MCP_KEY), and with --call NAME JSON one call

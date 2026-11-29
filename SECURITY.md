@@ -40,7 +40,9 @@ Clodex talks only to:
 - Hugging Face (`huggingface.co`) — speech models and voices you choose to download, each file checked by the
   SHA-256 its catalog gives;
 - `fonts.gstatic.com` — Google's animated emoji for the floating button;
-- MCP servers you add yourself (Settings → AI).
+- MCP servers you add in Settings → AI. Only that panel can change the saved servers and which of their tools the
+  model can use. An API key is bound to the full server URL, including its path. Editing the URL clears the key field,
+  and requests with a key do not follow redirects. Migration keeps existing keys with one saved URL per server ID.
 
 No analytics, no telemetry, no server of the authors.
 

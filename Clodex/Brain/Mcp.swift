@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 // MCP servers for Clodex's model (owner 27.11.2026): a server list with keys in the encrypted secrets file,
@@ -13,18 +14,39 @@ struct McpTool: Equatable {
 
 /// An MCP server: its address, the name it gave (serverInfo), the tools turned off; its key is in the encrypted secrets file.
 struct McpServer: Codable, Identifiable, Equatable {
-    var id: String
-    var url: String
+    let id: String
+    let url: String
     var name: String = ""
     var off: [String] = []
 
     var host: String { URL(string: url)?.host ?? url }
     var title: String { name.isEmpty ? host : name }
-    var key: String? { Keys.get("mcp:" + id) }
+    private var keyName: String {
+        let endpoint = SHA256.hash(data: Data(url.utf8))
+        return "mcp-url:\(id):\(Data(endpoint).base64EncodedString())"
+    }
+    var key: String? { Keys.get(keyName) }
+
+    func setKey(_ value: String) { Keys.set(keyName, value) }
 
     static let KEY = "mcp_servers"
 
     static func all() -> [McpServer] {
+        _ = migrateKeys
+        return saved()
+    }
+
+    // Bind a legacy key to its saved address only when all rows with its ID agree on that address.
+    private static let migrateKeys: Void = {
+        let entries = Dictionary(grouping: saved(), by: \.id)
+        Keys.move(entries.compactMap { id, servers in
+            guard let server = servers.first else { return nil }
+            let destination = servers.allSatisfy { $0.url == server.url } ? server.keyName : nil
+            return (from: "mcp:" + id, to: destination)
+        })
+    }()
+
+    private static func saved() -> [McpServer] {
         guard let data = UserDefaults.standard.data(forKey: KEY),
               let list = try? JSONDecoder().decode([McpServer].self, from: data) else { return [] }
         return list
@@ -45,6 +67,15 @@ final class McpClient {
     /// A key given directly (the --mcp-tools check), else the server's own from the secrets file.
     var key: String?
     private(set) var serverName = ""
+
+    private final class NoCredentialRedirect: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+            completionHandler(nil)
+        }
+    }
+
+    private static let noCredentialRedirect = NoCredentialRedirect()
 
     init(_ server: McpServer) { self.server = server }
 
@@ -96,14 +127,16 @@ final class McpClient {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
-        if let key = key ?? server.key, !key.isEmpty { request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
+        let credential = key ?? server.key ?? ""
+        if !credential.isEmpty { request.setValue("Bearer \(credential)", forHTTPHeaderField: "Authorization") }
         if let sessionId { request.setValue(sessionId, forHTTPHeaderField: "Mcp-Session-Id") }
         // the caller's zone in minutes: MemoryService gives its times in it
         request.setValue("\(TimeZone.current.secondsFromGMT() / 60)", forHTTPHeaderField: "X-UTC-Offset")
         request.httpBody = JSON.data(body)
         let data: Data, response: URLResponse
         do {
-            (data, response) = try await URLSession.shared.data(for: request)
+            (data, response) = try await URLSession.shared.data(for: request,
+                delegate: credential.isEmpty ? nil : Self.noCredentialRedirect)
         } catch let error as URLError {
             throw Failure(description: error.code == .timedOut ? "Server not responding" : "Server not reachable", detail: "\(error)")
         }
@@ -112,6 +145,9 @@ final class McpClient {
         let code = http?.statusCode ?? 0
         let text = String(decoding: data, as: UTF8.self)
         guard (200..<300).contains(code) else {
+            if !credential.isEmpty, [301, 302, 303, 307, 308].contains(code) {
+                throw Failure(description: "Enter the server's final URL", detail: "A request with an API key cannot follow a redirect.")
+            }
             let reason = [401: "Check the API key", 403: "Check the API key"][code] ?? "HTTP \(code)"
             throw Failure(description: reason, detail: text)
         }
