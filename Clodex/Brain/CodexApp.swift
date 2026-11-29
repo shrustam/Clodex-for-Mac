@@ -48,19 +48,23 @@ enum CodexApp {
     }
 
     /// The turn that began with this message, sent at or after `since` (ms): its id, status (inProgress, completed,
-    /// interrupted, failed), error and last agent message; nil until it began.
+    /// interrupted, failed), error and last agent message; nil until it began. The text is compared here, not in SQL:
+    /// Swift's == takes a letter written precomposed or as a base and a combining mark as equal, SQLite compares bytes (29.11.2026: a
+    /// task the app had taken was not recognized).
     static func turn(thread: String, message: String, since: Int64) -> (id: String, status: String, error: String, last: String)? {
         guard let db = file("thread_history_") else { return nil }
         let rows = query(db, """
             SELECT t.turn_id, t.status, COALESCE(t.error_json, '') AS error,
+                   COALESCE(json_extract(u.item_json, '$.content[0].text'), '') AS text,
                    COALESCE((SELECT json_extract(a.item_json, '$.text') FROM thread_items a
                              WHERE a.thread_id = t.thread_id AND a.item_id = t.final_agent_item_id), '') AS last
             FROM thread_items u JOIN thread_turns t ON t.thread_id = u.thread_id AND t.turn_id = u.turn_id
             WHERE u.thread_id = ? AND u.item_type = 'userMessage' AND u.created_at_ms >= ?
-              AND json_extract(u.item_json, '$.content[0].text') = ?
-            ORDER BY u.created_at_ms LIMIT 1
-            """, [thread, String(since - 5000), message])
-        guard let r = rows.first, let id = r["turn_id"] as? String else { return nil }
+            ORDER BY u.created_at_ms
+            """, [thread, String(since - 5000)])
+        let wanted = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let r = rows.first(where: { ($0["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines) == wanted }),
+              let id = r["turn_id"] as? String else { return nil }
         return (id, r["status"] as? String ?? "", r["error"] as? String ?? "", r["last"] as? String ?? "")
     }
 
