@@ -40,3 +40,28 @@ jobs:
           name: Clodex-macOS-arm64
           path: Clodex-macOS-arm64.zip
           retention-days: 14
+
+  # The build without Xcode (tools/build-clt.sh, what run.sh uses on a Mac with only the Command Line Tools): the
+  # runner has Xcode too, so the Command Line Tools are chosen explicitly, else xcrun would find Xcode's SDK and its
+  # SwiftUI macro plugin and the check would prove nothing
+  clt:
+    runs-on: macos-latest
+    env:
+      DEVELOPER_DIR: /Library/Developer/CommandLineTools
+    steps:
+      - uses: actions/checkout@v4
+      - name: ONNX Runtime (cached by its fetch script)
+        uses: actions/cache@v4
+        with:
+          path: Vendor/onnxruntime
+          key: onnxruntime-${{ hashFiles('Shared/Speech/onnxruntime.py') }}
+      - name: Build with the Command Line Tools
+        run: |
+          [ -d "$DEVELOPER_DIR" ] || { echo "no Command Line Tools on this runner"; exit 1; }
+          xcrun --show-sdk-path
+          swiftc --version
+          ! xcodebuild -version 2>/dev/null
+          [ -f Vendor/onnxruntime/lib/libonnxruntime.1.dylib ] || python3 -B Shared/Speech/onnxruntime.py --mac Vendor/onnxruntime
+          codesign --remove-signature Vendor/onnxruntime/lib/libonnxruntime.1.dylib
+          tools/build-clt.sh
+          build/clt/Clodex.app/Contents/MacOS/Clodex --routing-test
