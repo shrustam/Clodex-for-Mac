@@ -63,7 +63,12 @@ enum SessionReader {
         let picked = query.isEmpty ? end(lines) : found(lines, query)
         Log.info("brain", "session read", ["agent": session.kind.rawValue, "lines": picked.count, "query": !query.isEmpty])
         var text = "«\(session.title)» (\(session.kind.rawValue), \((session.cwd as NSString).lastPathComponent)), \(state(session)).\n"
-        text += picked.isEmpty ? "Nothing found for «\(query)»." : picked.map { ($0.at > 0 ? "[" + Times.local($0.at, "dd.MM HH:mm") + "] " : "") + ($0.user ? "User: " : $0.ask ? "Agent asks: " : "Agent: ") + $0.text + ($0.options.isEmpty ? "" : " [" + $0.options.joined(separator: " / ") + "]") }.joined(separator: "\n\n")
+        text += picked.isEmpty ? "Nothing found for «\(query)»." : picked.map { line in
+            let timestamp = line.at > 0 ? "[\(Times.local(line.at, "dd.MM HH:mm"))] " : ""
+            let role = line.user ? "User: " : line.ask ? "Agent asks: " : "Agent: "
+            let options = line.options.isEmpty ? "" : " [\(line.options.joined(separator: " / "))]"
+            return timestamp + role + line.text + options
+        }.joined(separator: "\n\n")
         return (session.title, text, session.id)
     }
 

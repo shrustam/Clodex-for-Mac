@@ -21,9 +21,8 @@ final class Updater: ObservableObject {
     private var timer: Timer?
     private var etag: String?
 
-    // on by default (owner 29.11.2026, checking a new user's defaults; it was off after the security audit of
-    // 28.11.2026): the user turns it off in General → Updates
-    private init() { auto = UserDefaults.standard.object(forKey: "auto_update") as? Bool ?? true }
+    // Automatic installation is opt-in in General → Updates.
+    private init() { auto = UserDefaults.standard.object(forKey: "auto_update") as? Bool ?? false }
 
     static var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0" }
     static var source: String? {

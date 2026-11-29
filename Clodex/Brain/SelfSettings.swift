@@ -4,9 +4,8 @@ import Foundation
 
 /// Clodex reads and changes his own settings by voice (owner 28.11.2026: read_settings and
 /// change_settings): a white list, each with its label, its value and how it is set. Changed only on a clear request of
-/// the last phrase; the ones that change macOS or what Clodex may reach (macOS's dictation, the agents' hook, macOS's Fn,
-/// the MCP servers) and, after a turn read outside text, the Assistant Prompt — only with confirmed true after the user's
-/// yes. Sign-ins and keys are never here.
+/// the last phrase; macOS's dictation, the agents' hook, macOS's Fn and the Assistant Prompt require the user's yes.
+/// Sign-ins, keys and MCP configuration are managed in Settings.
 enum SelfSettings {
     struct Item {
         let id: String
@@ -77,12 +76,12 @@ enum SelfSettings {
                  get: { s.tripleShift }, set: { s.tripleShift = try access(bool($0), "Fixing mistakes with Shift") { s.tripleShift = true }; return s.tripleShift }),
             Item(id: "use_custom_recognizer", label: "The recognizer for conversations and the dictation: true — a speech model on this Mac, false — macOS's own", confirm: false,
                  get: { d.enabled }, set: { d.enabled = try bool($0); return d.enabled }),
-            Item(id: "recognition_language", label: "The language macOS's recognizer hears: \"\" — the keyboard layout's (switches with it), or one of " + Layouts.languages().joined(separator: ", "),
+            Item(id: "recognition_language", label: "The language macOS's recognizer hears: \"system\" (default), \"\" to follow the keyboard layout, or one of " + Layouts.languages().joined(separator: ", "),
                  confirm: false, get: { d.recognitionLanguage },
                  set: { v in
                      let code = "\(v)".lowercased()
-                     guard code.isEmpty || Layouts.languages().contains(code) else {
-                         throw Failure(description: "\"\" or one of " + Layouts.languages().joined(separator: ", "))
+                     guard code == Dictation.defaultRecognitionLanguage || code.isEmpty || Layouts.languages().contains(code) else {
+                         throw Failure(description: "\"system\", \"\" or one of " + Layouts.languages().joined(separator: ", "))
                      }
                      d.recognitionLanguage = code; return code
                  }),
@@ -116,24 +115,6 @@ enum SelfSettings {
                      s.fnSwitch = on; return s.fnSwitch }),
             Item(id: "executors_hook", label: "The executors' hook in Claude's and Codex's settings", confirm: true,
                  get: { s.executorsHook }, set: { s.executorsHook = try bool($0); return s.executorsHook }),
-            Item(id: "mcp_servers", label: "MCP servers, the whole list: [{id, url, off: [tool names]}] (a new one without id; keys are entered in Settings)",
-                 confirm: true,
-                 get: { McpServer.all().map { ["id": $0.id, "url": $0.url, "name": $0.name, "off": $0.off] } },
-                 set: { v in
-                     guard let list = v as? [[String: Any]] else { throw Failure(description: "mcp_servers: a list of {id, url, off}") }
-                     let old = McpServer.all()
-                     let new = try list.map { row -> McpServer in
-                         guard let url = row["url"] as? String, url.hasPrefix("https://") else { throw Failure(description: "each server needs an https url") }
-                         let id = row["id"] as? String ?? UUID().uuidString.lowercased().prefix(8).description
-                         var server = old.first { $0.id == id } ?? McpServer(id: id, url: url)
-                         server.url = url
-                         server.off = row["off"] as? [String] ?? server.off
-                         return server
-                     }
-                     for gone in old where !new.contains(where: { $0.id == gone.id }) { Keys.set("mcp:" + gone.id, "") }
-                     McpServer.save(new)
-                     return new.map { ["id": $0.id, "url": $0.url, "off": $0.off] }
-                 }),
         ]
     }
 
@@ -147,6 +128,7 @@ enum SelfSettings {
         let all = items
         var done: [String: Any] = [:], errors: [String] = [], waiting: [String] = []
         for (id, value) in changes {
+            if id == McpServer.KEY { errors.append("Manage MCP servers and tools in Settings > AI."); continue }
             guard let item = all.first(where: { $0.id == id }) else { errors.append("no setting \(id)"); continue }
             if (item.confirm || (id == "assistant_prompt" && outside)) && !confirmed { waiting.append(id); continue }
             do { done[id] = try item.set(value) } catch { errors.append("\(id): \(error)") }
