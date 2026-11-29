@@ -13,16 +13,29 @@ enum DictationShortcut {
     static let SAVED = "dictation_hotkey_before"
 
     private static func hotKeys() -> [String: Any] {
-        CFPreferencesCopyValue(KEYS, DOMAIN, kCFPreferencesCurrentUser, kCFPreferencesAnyHost) as? [String: Any] ?? [:]
+        CFPreferencesSynchronize(DOMAIN, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)   // System Settings may have changed it
+        return CFPreferencesCopyValue(KEYS, DOMAIN, kCFPreferencesCurrentUser, kCFPreferencesAnyHost) as? [String: Any] ?? [:]
     }
 
-    /// The modifier pressed twice to dictate (its device-independent flags), from macOS's entry or the kept one.
-    static var modifier: NSEvent.ModifierFlags? {
-        let entry = (UserDefaults.standard.dictionary(forKey: SAVED)) ?? hotKeys()[ID] as? [String: Any]
+    private static func enabled(_ entry: [String: Any]?) -> Bool { (entry?["enabled"] as? NSNumber)?.boolValue ?? false }
+
+    private static func flags(_ entry: [String: Any]?) -> NSEvent.ModifierFlags? {
         guard let value = entry?["value"] as? [String: Any], value["type"] as? String == "modifier",
               let flags = (value["parameters"] as? [NSNumber])?.first?.uintValue else { return nil }
         let m = NSEvent.ModifierFlags(rawValue: UInt(flags)).intersection([.control, .option, .command, .shift, .function])
         return m.isEmpty ? nil : m
+    }
+
+    /// The modifier pressed twice to dictate (its device-independent flags), from the kept entry or macOS's.
+    static var modifier: NSEvent.ModifierFlags? {
+        flags(UserDefaults.standard.dictionary(forKey: SAVED) ?? hotKeys()[ID] as? [String: Any])
+    }
+
+    /// macOS's shortcut is on again while Clodex should hold it: the owner set one in System Settings (owner 29.11.2026:
+    /// Fn twice became Control twice there, Clodex kept the old Fn twice and both dictations started), or turned it on.
+    static var pending: Bool {
+        let live = hotKeys()[ID] as? [String: Any]
+        return enabled(live) && (UserDefaults.standard.dictionary(forKey: SAVED) != nil || flags(live) != nil)
     }
 
     /// macOS's shortcut is Fn twice while a Fn tap switches the layout (Keyboard tab): the two would both act on one
@@ -52,25 +65,33 @@ enum DictationShortcut {
         return out
     }
 
-    /// Clodex takes the shortcut: macOS's turns off (its entry kept), so the two do not both start.
+    /// Clodex takes the shortcut: macOS's turns off (its entry kept), so the two do not both start. An entry on again
+    /// is the owner's new choice in System Settings: it replaces the kept one.
     static func take() {
-        guard UserDefaults.standard.dictionary(forKey: SAVED) == nil else { return }
         var keys = hotKeys()
-        guard var entry = keys[ID] as? [String: Any], entry["enabled"] as? Bool ?? (entry["enabled"] as? NSNumber)?.boolValue ?? false,
-              modifier != nil else { return }
+        guard var entry = keys[ID] as? [String: Any], enabled(entry) else { return }   // off: taken already, or the owner's
+        let had = UserDefaults.standard.dictionary(forKey: SAVED) != nil
+        guard let m = flags(entry) else {
+            // a key, not a modifier twice: it stays macOS's, and the modifier kept before is no longer the shortcut
+            if had { UserDefaults.standard.removeObject(forKey: SAVED); Log.info("dictation", "macOS's dictation shortcut is a key now: left to macOS") }
+            return
+        }
         UserDefaults.standard.set(entry, forKey: SAVED)
         entry["enabled"] = false
         keys[ID] = entry
         write(keys)
-        Log.info("dictation", "macOS's dictation shortcut taken by Clodex")
+        Log.info("dictation", had ? "macOS's dictation shortcut changed in System Settings: taken anew" : "macOS's dictation shortcut taken by Clodex",
+                 ["flags": m.rawValue])
     }
 
-    /// macOS's shortcut back as it was.
+    /// macOS's shortcut back as it was, unless the owner set another meanwhile (it is on: it stays).
     static func giveBack() {
         guard let saved = UserDefaults.standard.dictionary(forKey: SAVED) else { return }
         var keys = hotKeys()
-        keys[ID] = saved
-        write(keys)
+        if !enabled(keys[ID] as? [String: Any]) {
+            keys[ID] = saved
+            write(keys)
+        }
         UserDefaults.standard.removeObject(forKey: SAVED)
         Log.info("dictation", "macOS's dictation shortcut given back")
     }
