@@ -98,6 +98,10 @@ Dragging Clodex to the Trash signs it out and removes its login item and its hoo
   nothing is sent and you are asked; no new session is started instead. Bypass permissions chats, Codex threads with
   approvals «never» and threads another program holds are refused, and Clodex says what you can do there. «Open it»
   only brings that session up in Claude Desktop or the Codex app.
+- **The dialog's session button.** A dialog line about an agent session (a task sent there, a session read, an answer
+  telling its message, notice or question) keeps that session's id with the line in `database.db`. Its small arrow
+  opens it only when you click it: a Claude chat with Claude Desktop's own link (`claude://code/continue?session=…`), a
+  Codex thread in the Codex app (`codex://threads/…`); only ids of those two forms are opened, nothing is sent.
 - **Compacting a Codex thread you name** (only in a turn your own request began): Clodex runs `codex app-server` on
   this Mac, resumes that thread with its own settings and asks Codex to compact it (`thread/compact/start`): Codex
   sums up the thread's context with your Codex account, as the Codex app's own /compact does; the history stays in the

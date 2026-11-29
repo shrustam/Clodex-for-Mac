@@ -78,13 +78,13 @@ enum Questions {
 
     /// The kept answers again (every 2 minutes): each that goes now is noted in the dialog.
     static func deliverKept() {
-        for row in Database.shared.query("SELECT id, title FROM questions WHERE state = 'sending' ORDER BY id") {
+        for row in Database.shared.query("SELECT id, title, session FROM questions WHERE state = 'sending' ORDER BY id") {
             guard let id = row["id"] as? Int64 else { continue }
             if let why = deliver(id) {
                 Log.info("questions", "answer still waits", ["id": id, "why": why.prefix(160).description])
                 Outbox.failed("answer \(id)", title: row["title"] as? String ?? "", what: "Your answer", why: why)
             }
-            else { Conversation.shared.note("→ answer · \(row["title"] as? String ?? "") · sent") }
+            else { Conversation.shared.note("→ answer · \(row["title"] as? String ?? "") · sent", session: row["session"] as? String) }
         }
     }
 
@@ -120,7 +120,7 @@ enum Questions {
         case "next":
             guard let q = open().first else { return "No open questions." }
             Log.info("questions", "next", ["id": q.id, "left": open().count])
-            Notices.shared.showReceived(q.at)
+            Notices.shared.showReceived(q.at, session: q.session)
             var text = "id \(q.id). \(q.title) (\(q.agent), \(q.project)) asked at \(Times.local(q.at, "yyyy-MM-dd HH:mm")):\n\(q.text)"
             if q.options != "[]", !q.options.isEmpty { text += "\nOptions: \(q.options)" }
             let context = Database.shared.query("SELECT context FROM questions WHERE id = ?", [q.id]).first?["context"] as? String ?? ""

@@ -1277,6 +1277,10 @@ struct HistoryView: View {
                                 NSPasteboard.general.setString(m.text, forType: .string)
                             }
                         }
+                        // owner 29.11.2026: a line about a session has a small button at its bottom right to go there;
+                        // its centre on the corner, clear of the text (inside the padding), room for it below
+                        .overlay(alignment: .bottomTrailing) { if let s = m.session { SessionLinkButton(session: s).offset(x: 8, y: 8) } }
+                        .padding(.bottom, m.session == nil ? 0 : 6)
                     if m.who != .me { Spacer(minLength: 40) }
                 }
             }
@@ -1450,7 +1454,8 @@ struct BubbleTopEdge: View {
 final class DialogFeed: ObservableObject {
     static let shared = DialogFeed()
     static let PAGE = 200
-    struct Line: Identifiable, Equatable { let id: Int64; let who: Message.Who; let text: String }
+    /// session — the agent session the line is about (SessionLink), nil for none.
+    struct Line: Identifiable, Equatable { let id: Int64; let who: Message.Who; let text: String; var session: String? = nil }
     @Published private(set) var lines: [Line] = []
     /// Whether earlier lines are in the database.
     @Published private(set) var more = false
@@ -1461,31 +1466,107 @@ final class DialogFeed: ObservableObject {
         Database.shared.query(sql, args).compactMap { row in
             guard let id = row["id"] as? Int64, let text = row["text"] as? String else { return nil }
             let kind = row["kind"] as? String
-            return Line(id: id, who: kind == "user" ? .me : kind == "assistant" ? .clodex : .tool, text: text)
+            return Line(id: id, who: kind == "user" ? .me : kind == "assistant" ? .clodex : .tool, text: text,
+                        session: SessionLink.valid(row["session"] as? String))
         }
     }
 
     /// The last page again (after a start or a deletion).
     func reload() {
-        let page = Self.rows("SELECT id, kind, text FROM dialog ORDER BY id DESC LIMIT ?", [Int64(Self.PAGE)])
+        let page = Self.rows("SELECT id, kind, text, session FROM dialog ORDER BY id DESC LIMIT ?", [Int64(Self.PAGE)])
         lines = page.reversed()
         more = page.count == Self.PAGE
     }
 
     /// The lines written since the newest shown.
     func refresh() {
-        let new = Self.rows("SELECT id, kind, text FROM dialog WHERE id > ? ORDER BY id", [lines.last?.id ?? 0])
+        let new = Self.rows("SELECT id, kind, text, session FROM dialog WHERE id > ? ORDER BY id", [lines.last?.id ?? 0])
         if !new.isEmpty { lines += new }
     }
 
     func loadEarlier() {
         guard more, let first = lines.first?.id else { return }
-        let page = Self.rows("SELECT id, kind, text FROM dialog WHERE id < ? ORDER BY id DESC LIMIT ?", [first, Int64(Self.PAGE)])
+        let page = Self.rows("SELECT id, kind, text, session FROM dialog WHERE id < ? ORDER BY id DESC LIMIT ?", [first, Int64(Self.PAGE)])
         more = page.count == Self.PAGE
         if !page.isEmpty { lines.insert(contentsOf: page.reversed(), at: 0) }
     }
 }
 
+
+/// The agent session a dialog's line is about (owner 29.11.2026: «messages come from sessions; a button that takes me to
+/// that session»): a Claude Desktop chat by its id (local_…), opened with Claude Desktop's claude:// link, or a Codex
+/// thread by its id, opened in the Codex app. Only these two forms are kept and opened.
+enum SessionLink {
+    static func claude(_ id: String) -> Bool { id.range(of: #"^local_[A-Za-z0-9-]{1,64}$"#, options: .regularExpression) != nil }
+    static func codex(_ id: String) -> Bool {
+        id.range(of: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", options: .regularExpression) != nil
+    }
+    /// The id when it is a Claude chat's or a Codex thread's, else nil (empty, a test session, anything else).
+    static func valid(_ id: String?) -> String? {
+        guard let id, claude(id) || codex(id) else { return nil }
+        return id
+    }
+
+    /// The owner's click: the chat or the thread is brought up.
+    static func open(_ id: String) {
+        if claude(id), let url = URL(string: "claude://code/continue?session=" + id) { NSWorkspace.shared.open(url) }
+        else if codex(id) { CodexApp.show(id) }
+        else { return }
+        Log.info("dialog", "session opened", ["agent": claude(id) ? "claude" : "codex"])
+    }
+
+    /// Checks (--session-link-test): the ids kept and refused, and a dialog line keeping its session in the database.
+    static func selfTest() -> [String] {
+        var failed: [String] = []
+        let cases: [(String?, Bool)] = [
+            ("local_0a1b2c3d-4e5f-6789-abcd-ef0123456789", true), ("019a3f2e-7c1d-7b2a-9e4f-0123456789ab", true),
+            (nil, false), ("", false), ("test", false), ("local_", false), ("local_a b", false), ("local_x;rm", false),
+            ("019A3F2E-7C1D-7B2A-9E4F-0123456789AB", false), ("019a3f2e-7c1d-7b2a-9e4f-0123456789ab/../x", false),
+            ("https://example.com", false), ("claude://code/continue?session=local_x", false),
+        ]
+        for (id, ok) in cases where (valid(id) != nil) != ok { failed.append("valid(\(id ?? "nil")) should be \(ok)") }
+        // the table keeps it: a line written with a session reads back with it, one without reads back nil
+        let db = Database.shared, mark = "session-link-test \(UUID().uuidString)", id = "local_selftest-0001"
+        Transcript.line("tool", mark, session: id)
+        Transcript.line("tool", mark)
+        let rows = db.query("SELECT session FROM dialog WHERE text = ? ORDER BY id", [mark]).map { $0["session"] as? String ?? "?" }
+        if rows != [id, ""] { failed.append("dialog rows' sessions: \(rows)") }
+        db.run("DELETE FROM dialog WHERE text = ?", [mark])
+        // the history file's messages: one kept before the session existed still decodes
+        let old = #"[{"id":"6B1D3C2A-1111-2222-3333-444455556666","who":"clodex","text":"hi"}]"#
+        let decoded = try? JSONDecoder().decode([Message].self, from: Data(old.utf8))
+        if decoded?.first?.session != nil || decoded?.first?.text != "hi" { failed.append("an old history message did not decode") }
+        let new = Message(who: .tool, text: "x", session: id)
+        if let data = try? JSONEncoder().encode([new]), (try? JSONDecoder().decode([Message].self, from: data))?.first?.session != id {
+            failed.append("a message's session did not survive the history file")
+        }
+        return failed
+    }
+}
+
+/// The small, quiet button at the bottom right of a dialog line about a session: opens it (SessionLink).
+struct SessionLinkButton: View {
+    let session: String
+    @State private var hover = false
+
+    var body: some View {
+        Button { SessionLink.open(session) } label: {
+            Image(systemName: "arrow.up.right")
+                .font(.system(size: 9, weight: .bold))
+                .foregroundStyle(BubbleColor.accent)
+                .frame(width: 16, height: 16)
+                .background(Circle().fill(Color.white.opacity(hover ? 1 : 0.85)))
+                .overlay(Circle().stroke(Color.black.opacity(0.16), lineWidth: 0.5))
+                .shadow(color: .black.opacity(0.15), radius: 2, y: 1)
+                .opacity(hover ? 1 : 0.8)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hover = $0 }
+        .help(SessionLink.claude(session) ? "Open the session in Claude" : "Open the session in Codex")
+        .accessibilityLabel("Open the session")
+    }
+}
 
 /// Web addresses in the dialog and the bubble are links: a click opens them in the browser (owner 29.11.2026: «are
 /// the links clickable?» — they were plain text). Found once per text and kept.

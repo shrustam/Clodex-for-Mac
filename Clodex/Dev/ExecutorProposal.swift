@@ -80,7 +80,7 @@ enum ExecutorProposal {
                                  agent: s.kind.rawValue, session: s.id)
                 ExecutorMap.save(list + [e])
                 Log.info("executors", "executor made for a folder", ["agent": e.agent, "session": s.id])
-                Conversation.shared.note("＋ executor · \(name) · \(s.title)")
+                Conversation.shared.note("＋ executor · \(name) · \(s.title)", session: s.id)
                 return .executor(e)
             case "codex" where p.codex:
                 return .codex(folder)

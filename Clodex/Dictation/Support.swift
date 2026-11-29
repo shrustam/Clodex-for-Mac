@@ -107,10 +107,22 @@ final class Database {
         sqlite3_finalize(statement)
         if !columns.contains("session") { sqlite3_exec(db, "ALTER TABLE notices ADD COLUMN session TEXT NOT NULL DEFAULT ''", nil, nil, nil) }
         if !columns.contains("priority") { sqlite3_exec(db, "ALTER TABLE notices ADD COLUMN priority INTEGER NOT NULL DEFAULT 1", nil, nil, nil) }
+        // the session the dialog's line of a told notice opens (owner 29.11.2026): a Codex job's thread too, which
+        // `session` leaves empty so the notice is not checked there
+        if !columns.contains("link") {
+            sqlite3_exec(db, "ALTER TABLE notices ADD COLUMN link TEXT NOT NULL DEFAULT ''; UPDATE notices SET link = session", nil, nil, nil)
+        }
         // the check that an old notice is still worth telling (owner 29.11.2026, QuestionReview.vet)
         for (c, type) in QuestionReview.NOTICE_COLUMNS where !columns.contains(c) {
             sqlite3_exec(db, "ALTER TABLE notices ADD COLUMN \(c) \(type)", nil, nil, nil)
         }
+        // the session a dialog's line is about, opened by its button (owner 29.11.2026); empty for the older lines
+        columns = []
+        if sqlite3_prepare_v2(db, "PRAGMA table_info(dialog)", -1, &statement, nil) == SQLITE_OK {
+            while sqlite3_step(statement) == SQLITE_ROW { if let name = sqlite3_column_text(statement, 1) { columns.append(String(cString: name)) } }
+        }
+        sqlite3_finalize(statement)
+        if !columns.contains("session") { sqlite3_exec(db, "ALTER TABLE dialog ADD COLUMN session TEXT NOT NULL DEFAULT ''", nil, nil, nil) }
         // the answer as it goes to the session, kept while it cannot go (owner 28.11.2026)
         columns = []
         if sqlite3_prepare_v2(db, "PRAGMA table_info(questions)", -1, &statement, nil) == SQLITE_OK {
