@@ -356,6 +356,14 @@ final class Brain {
                 // answer ready after the dialog was turned off, the owner's own included, waits as a notice
                 let ended = talk.endedByClick > began || !talk.active
                 let why = ended ? "the dialog is off" : "the owner began speaking"
+                // the questions counter's turn the owner spoke over is not kept as a notice: the question stays open and
+                // the owner's own turn follows (29.11.2026: it came back later as a notice repeating the question just put)
+                let questionsTurn = items.contains { ($0["content"] as? String)?.contains("(the questions counter)") == true }
+                if questionsTurn && !self.turnByOwner && interrupted && !ended {
+                    Notices.shared.dropTold()
+                    self.input.append(["role": "developer", "content": "Your answer above was not said: the owner began speaking; answer what the owner says."])
+                    return
+                }
                 if (clicked || self.turnByOwner) && !asks && ended || clicked && !self.turnByOwner && interrupted {
                     Notices.shared.keepUnsaid(text, why: why)
                     self.input.append(["role": "developer", "content": "Your answer above was not said: \(why). It waits as a notice."])
