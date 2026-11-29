@@ -5,7 +5,8 @@ import Foundation
 /// VoicePack. Its description is model.json: {"id", "name", "language" (a language code: "ru"), "license",
 /// "attribution", "type": "vits" (a Piper voice run by ONNX Runtime, PiperVoice), "files": [{"url", "sha256", "size",
 /// "mirror"}]}, and, optional: "region" ("GB": English (United Kingdom)), "quality" (Piper's: low, medium, high),
-/// "sample" (a file: a recording of the voice, ▶ before downloading). A Piper voice needs a *.onnx model and its
+/// "sample" (a file: a recording of the voice, ▶ before downloading), "gender" ("male" or "female": the grammatical
+/// gender Clodex uses for itself in this voice). A Piper voice needs a *.onnx model and its
 /// *.onnx.json; its language needs a pronunciation pack (G2pPacks).
 struct VoicePack: Equatable {
     let id: String
@@ -18,6 +19,8 @@ struct VoicePack: Equatable {
     var region = ""
     var quality = ""
     var sample: SpeechModel.File?
+    /// "male", "female" or "" (not known: no gender is asked of the model).
+    var gender = ""
 
     static func == (a: VoicePack, b: VoicePack) -> Bool { a.id == b.id && a.files == b.files }
 
@@ -33,6 +36,7 @@ struct VoicePack: Equatable {
         if !region.isEmpty { out["region"] = region }
         if !quality.isEmpty { out["quality"] = quality }
         if let sample { out["sample"] = file(sample) }
+        if !gender.isEmpty { out["gender"] = gender }
         return out
     }
 
@@ -77,7 +81,8 @@ struct VoicePack: Equatable {
         guard region.isEmpty || re("^[A-Z]{2}$").has(region) else { throw Failure("model.json: \"region\" must be a country code like \"GB\".") }
         return VoicePack(id: id, name: text("name").isEmpty ? id : text("name"), language: language, license: text("license"),
                          attribution: text("attribution"), type: type, files: files, region: region, quality: text("quality"),
-                         sample: try (json["sample"] as? [String: Any]).map(file))
+                         sample: try (json["sample"] as? [String: Any]).map(file),
+                         gender: ["male", "female"].contains(text("gender").lowercased()) ? text("gender").lowercased() : "")
     }
 }
 
