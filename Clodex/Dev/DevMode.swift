@@ -78,20 +78,21 @@ final class DevMode: ObservableObject {
         }
     }
 
-    /// Clones the source into ~/Developer/Clodex-for-Mac on the branch «mine» at this version's tag; nothing is built.
+    /// Clones the source into ~/Developer/Clodex-for-Mac on the branch «mine» from origin/main; nothing is built. Not
+    /// this version's tag (owner 29.11.2026): a build made between releases is newer than its tag, which may lack this
+    /// tab and the build without Xcode; main gets only what CI built both ways (its required checks app and clt).
     func download() {
         let dir = (Updater.EDITABLE as NSString).expandingTildeInPath
         run("Downloading the source…", name: "source", script: """
-            dir=$1; tag=$2
+            dir=$1
             if [[ -e $dir ]]; then say "$dir already exists"; exit 24; fi
             mkdir -p ${dir:h}
             git clone --quiet https://github.com/\(Updater.REPO).git $dir || { say "clone failed"; exit 23; }
             cd $dir
-            git rev-parse -q --verify "refs/tags/$tag" >/dev/null && start=$tag || start=origin/main
-            git switch -q -c mine $start || exit 25
+            git switch -q -c mine origin/main || exit 25
             git config core.hooksPath .githooks
             say "cloned into $dir at $(git rev-parse --short HEAD)"
-            """, args: [dir, "v" + Updater.version], why: [
+            """, args: [dir], why: [
                 23: "the source did not download (no network, or GitHub did not answer)",
                 24: "\(Updater.EDITABLE) already exists and is not Clodex's source: move it away, or choose your own clone",
                 25: "the branch «mine» was not made"]) { [weak self] ok in
