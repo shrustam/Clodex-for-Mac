@@ -13,9 +13,11 @@ import Foundation
 /// folder above the projects). A folder around the task's does not count by itself. The general executor's chat («Your tasks»)
 /// joins a task with no folder of its own, or one no session works in. A blocked session (a chat held by its question
 /// form, a refusing one, a Codex thread waiting for an approval or held by another process) is never chosen; a closed
-/// chat can be (the outbox opens it). One writer per folder: its holder, else a session busy there now (the task waits
-/// in its queue), else the quick model. Clodex makes no new Claude chat: with none left, the general chat or a new Codex
-/// thread.
+/// chat can be (the outbox opens it). A chat made for this kind of request joins wherever it works and however old it
+/// is: a word of its title in the task (owner 29.11.2026: «tell me what I did today» has its own daily chat). For a change
+/// of code one writer per folder: its holder, else a session busy there now (the task waits in its queue); any other
+/// task goes to the quick model, which reads each one's title, first and last requests and who holds the folder. Clodex
+/// makes no new Claude chat: with none left, the general chat or a new Codex thread.
 /// Each row is judged later by what happened after it (Verdict below): owner 29.11.2026, «not full agreement with the
 /// fixed executors: is the choice right».
 /// Each row also keeps whether the chosen session (and the one the task went to) could take a message right then
@@ -24,6 +26,7 @@ import Foundation
 enum RoutingShadow {
     static let DAYS = 3.0
     static let MAX = 5
+    static let REQUESTS = 10
     static let TABLE = """
         CREATE TABLE IF NOT EXISTS routing_shadow (
             id INTEGER PRIMARY KEY, at INTEGER NOT NULL, tool TEXT NOT NULL, task TEXT NOT NULL, area TEXT NOT NULL DEFAULT '',
@@ -35,7 +38,7 @@ enum RoutingShadow {
         """
     /// Columns added after the table was made: the chosen session's reach and the actual one's (Database adds them).
     static let COLUMNS = ["reachable", "reach_state", "reach_why", "actual_reach", "verdict", "verdict_why"]
-    static let PROMPT = "Choose the agent session that should take this task: the one whose work it continues. When two fit equally, prefer the one already working in this folder. Answer in one line: the session's number, then a short reason."
+    static let PROMPT = "Choose the agent session that should take this task: the one whose work it continues. A task that changes code or files in the folder goes to the session that holds the folder or is busy in it (one writer per folder); a question, a report or a summary goes to the session made for that kind of request, by its title and the user's requests in it, even a closed one. When two fit equally, prefer the one already working in this folder. Answer in one line: the session's number, then a short reason."
 
     /// Where the real routing sent the task: set by giveTask and handFix on the main thread, read right after.
     struct Routed { let id: String; let title: String; var paths: [String] = [] }
@@ -53,6 +56,8 @@ enum RoutingShadow {
         var elsewhere = false     // its first message came from another session
         var requests: [String] = []
         var general = false       // the general executor's chat, added for a task no session works on
+        var fit = 0               // how well its title and requests fit the task
+        var first = ""            // the owner's first request in it: with the title and the last ones, what it is for
     }
 
     // MARK: recording
@@ -88,7 +93,7 @@ enum RoutingShadow {
         let area = Self.area(tool: tool, folder: folder, routed: routed)
         let holders = useHolders ? AreaClaims.holders(of: area, jobs: probe.jobs) : []
         // a task the owner gave Codex stays with Codex: its threads, or a new one
-        let list = candidates(area: area, holders: holders).filter { tool != "ask_codex" || $0.kind == .codex }
+        let list = candidates(area: area, holders: holders, task: task).filter { tool != "ask_codex" || $0.kind == .codex }
         let names = Dictionary(list.map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a })
         let reaches = Dictionary(list.map { ($0.id, reach($0.id, probe)) }, uniquingKeysWith: { a, _ in a })
         // owner 29.11.2026: a blocked session drops out before the choice (held by its question form, refusing,
@@ -96,19 +101,24 @@ enum RoutingShadow {
         // (the outbox opens it), an unknown one too
         let (usable, lead) = Self.usable(list, reaches)
         let left = Set(usable.map(\.id))
-        // one writer per folder: the holder, else a session busy in the folder now (the ideal one: the task waits in its
-        // queue and it does that work too), else the model among the rest
-        let wide = area.allSatisfy(AreaClaims.tooWide)
+        // one writer per folder for a change of code: the holder, else a session busy in the folder now (the ideal one:
+        // the task waits in its queue and it does that work too), else the model. Any other task (a question, a report,
+        // a summary; owner 29.11.2026) is not decided by who holds the folder: the model chooses, told who holds it.
+        let wide = area.allSatisfy(AreaClaims.tooWide), code = tool == "hand_fix_to_agent"
         let active = wide ? [] : usable.filter { !$0.general && reaches[$0.id]?.state == "busy" }
+        var marks: [String: String] = [:]
+        for c in active { marks[c.id] = "busy in this folder now" }
+        for h in holders where left.contains(h.session) { marks[h.session] = "holds this folder: edits there now" }
         var pick: Pick
-        if let h = holders.first(where: { left.contains($0.session) }), let c = usable.first(where: { $0.id == h.session }) {
+        if code, let h = holders.first(where: { left.contains($0.session) }), let c = usable.first(where: { $0.id == h.session }) {
             pick = Pick(chosen: c, reason: lead + "holds the area: " + h.why)
-        } else if active.count == 1 {
+        } else if code && active.count == 1 {
             pick = Pick(chosen: active[0], reason: lead + "busy in the folder now (one writer per folder): the task waits in its queue")
         } else {
-            pick = rank(active.isEmpty ? usable : active, holders: holders, blocked: reaches.filter { !left.contains($0.key) })
-            let note = lead + (active.isEmpty ? "" : "\(active.count) busy in the folder; ") + pick.reason
-            pick = pick.ask ? await choose(task: task, area: area, active.isEmpty ? usable : active, reaches: reaches, note: note)
+            let pool = code && !active.isEmpty ? active : usable
+            pick = rank(pool, holders: code ? holders : [], blocked: reaches.filter { !left.contains($0.key) })
+            let note = lead + (code && !active.isEmpty ? "\(active.count) busy in the folder; " : "") + pick.reason
+            pick = pick.ask ? await choose(task: task, area: area, pool, reaches: reaches, marks: marks, note: note)
                 : Pick(chosen: pick.chosen, reason: note)
         }
         if pick.chosen == nil {
@@ -178,9 +188,23 @@ enum RoutingShadow {
 
     /// A Claude Desktop chat that can take a task: from its record alone.
     static func eligible(claude r: [String: Any], live: Bool, now: Date) -> Bool {
-        guard r["isArchived"] as? Bool != true, ClaudeDesktop.neverTakes(record: r) == nil,
-              (r["latestUserFrameAt"] as? Double ?? 0) > 0, !temporary(r["cwd"] as? String ?? "") else { return false }
-        return live || now.timeIntervalSince1970 - (r["lastActivityAt"] as? Double ?? 0) / 1000 < DAYS * 86400
+        ClaudeDesktop.neverTakes(record: r) == nil && open(claude: r, live: live, now: now)
+    }
+
+    /// A chat of the owner's in use: not archived, he wrote in it, open or used in the last DAYS (`any`: whenever, for
+    /// one whose title fits the task), not in a temporary folder.
+    static func open(claude r: [String: Any], live: Bool, now: Date, any: Bool = false) -> Bool {
+        guard r["isArchived"] as? Bool != true, (r["latestUserFrameAt"] as? Double ?? 0) > 0, !temporary(r["cwd"] as? String ?? "") else { return false }
+        return live || any || now.timeIntervalSince1970 - (r["lastActivityAt"] as? Double ?? 0) / 1000 < DAYS * 86400
+    }
+
+    /// The owner's first request in a Claude chat (its transcript's first 300 KB).
+    static func firstRequest(cli: String, dirs: [URL]) -> String {
+        guard let file = dirs.map({ $0.appendingPathComponent(cli + ".jsonl") }).first(where: { FileManager.default.fileExists(atPath: $0.path) }),
+              let handle = try? FileHandle(forReadingFrom: file) else { return "" }
+        defer { try? handle.close() }
+        let text = String(decoding: (try? handle.read(upToCount: 300_000)) ?? Data(), as: UTF8.self)
+        return ownerRequests(text).first ?? ""
     }
 
     /// A Codex app thread of the owner's, not archived, not approvals «never» (Codex cannot ask there for what a task
@@ -191,21 +215,17 @@ enum RoutingShadow {
             && now.timeIntervalSince1970 - Double(r["updated_at"] as? Int64 ?? 0) < DAYS * 86400
     }
 
-    /// The candidates in the area (with the holders, wherever they work), the holders first, then the open ones, then
-    /// the newest; the owner's last requests read for the first ones only. The general executor's chat joins when the
-    /// task has no folder of its own or nobody works in it.
-    static func candidates(area: [String], holders: [AreaClaims.Holder], now: Date = Date()) -> [Candidate] {
+    /// The candidates: the holders wherever they work, the sessions working in the area, and those made for this kind
+    /// of request (owner 29.11.2026: «tell me what I did today» has its own daily chat, closed and in no project's
+    /// folder): a title word and enough of its requests in common with the task. The holders first, then the best fit,
+    /// the open ones, the newest. The general executor's chat joins when the task has no folder or nobody works in it.
+    static func candidates(area: [String], holders: [AreaClaims.Holder], task: String = "", now: Date = Date()) -> [Candidate] {
         let held = Set(holders.map(\.session))
         let general = Self.general
-        var all = claude(area: area, also: held.union(general.map { [$0] } ?? []), now: now) + codex(area: area, also: held, now: now)
-        all.sort { a, b in
-            let ka = (held.contains(a.id) ? 1 : 0, a.live ? 1 : 0), kb = (held.contains(b.id) ? 1 : 0, b.live ? 1 : 0)
-            return ka != kb ? ka > kb : a.updated > b.updated
-        }
+        let also = held.union(general.map { [$0] } ?? [])
+        let all = ordered(claude(area: area, also: also, task: task, now: now) + codex(area: area, also: held, task: task, now: now), held: held)
         var out: [Candidate] = []
-        let dirs = (try? FileManager.default.contentsOfDirectory(at: Executors.claudeHome.appendingPathComponent("projects"), includingPropertiesForKeys: nil)) ?? []
-        for var c in all.filter({ $0.id != general || held.contains($0.id) }).prefix(MAX * 3) {
-            c.requests = requests(c, dirs: dirs)
+        for c in all where c.id != general || held.contains(c.id) {
             // a chat another session began and the owner never wrote in
             if c.elsewhere && c.requests.isEmpty && !held.contains(c.id) { continue }
             out.append(c)
@@ -214,17 +234,41 @@ enum RoutingShadow {
         if area.allSatisfy(AreaClaims.tooWide) || out.isEmpty, let g = general, !out.contains(where: { $0.id == g }),
            var c = all.first(where: { $0.id == g }) {
             c.general = true
-            c.requests = requests(c, dirs: dirs)
             if out.count == MAX { out.removeLast() }
             out.append(c)
         }
         return out
     }
 
-    private static func claude(area: [String], also: Set<String>, now: Date) -> [Candidate] {
+    /// The holders first, then the best fit to the task, the open ones, the newest.
+    static func ordered(_ list: [Candidate], held: Set<String>) -> [Candidate] {
+        list.sorted { a, b in
+            let ka = (held.contains(a.id) ? 1 : 0, a.fit, a.live ? 1 : 0), kb = (held.contains(b.id) ? 1 : 0, b.fit, b.live ? 1 : 0)
+            return ka != kb ? ka > kb : a.updated > b.updated
+        }
+    }
+
+    /// Words of a text as stems: lowercased letters, four or more, their first five (any script; no list of words).
+    static func stems(_ text: String) -> Set<String> {
+        Set(text.lowercased().split { !$0.isLetter }.filter { $0.count >= 4 }.map { String($0.prefix(5)) })
+    }
+
+    /// How well a session fits the task by what it is for: its title's stems in the task (twice) and its owner's
+    /// requests' stems in it.
+    static func fit(task: String, title: String, requests: [String]) -> (title: Int, total: Int) {
+        let t = stems(task)
+        let inTitle = t.intersection(stems(title)).count
+        return (inTitle, 2 * inTitle + t.intersection(stems(requests.joined(separator: " "))).count)
+    }
+
+    /// Made for this kind of request: a word of its title in the task (the model then reads its title and requests).
+    static func madeFor(_ f: (title: Int, total: Int)) -> Bool { f.title >= 1 }
+
+    private static func claude(area: [String], also: Set<String>, task: String, now: Date) -> [Candidate] {
         let fm = FileManager.default
         let live = Set(ClaudeDesktop.live().compactMap { $0["hostSessionId"] as? String })
         let since = now.addingTimeInterval(-DAYS * 86400)
+        let dirs = (try? fm.contentsOfDirectory(at: Executors.claudeHome.appendingPathComponent("projects"), includingPropertiesForKeys: nil)) ?? []
         var out: [Candidate] = []
         for account in (try? fm.contentsOfDirectory(at: Executors.claudeMeta, includingPropertiesForKeys: nil)) ?? [] {
             for org in (try? fm.contentsOfDirectory(at: account, includingPropertiesForKeys: nil)) ?? [] {
@@ -232,16 +276,24 @@ enum RoutingShadow {
                 for file in files where file.lastPathComponent.hasPrefix("local_") && file.pathExtension == "json" {
                     let id = file.deletingPathExtension().lastPathComponent
                     let changed = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
-                    // only records changed lately (or of an open chat, a holder) are read: a few of the thousands
-                    guard changed > since || live.contains(id) || also.contains(id),
-                          let data = try? Data(contentsOf: file), let r = JSON.object(data), let cli = r["cliSessionId"] as? String else { continue }
+                    // every record is read (small files); an older chat's transcript only when its title fits the task
+                    let recent = changed > since || live.contains(id) || also.contains(id)
+                    guard let data = try? Data(contentsOf: file), let r = JSON.object(data), let cli = r["cliSessionId"] as? String else { continue }
                     let cwd = r["cwd"] as? String ?? ""
-                    guard also.contains(id) || (eligible(claude: r, live: live.contains(id), now: now)
-                                                && (inArea(cwd, area) || works(claudeWork(id: id, cli: cli, now: now), in: area))) else { continue }
+                    if !recent && fit(task: task, title: r["title"] as? String ?? "", requests: []).title == 0 { continue }
+                    // a refusing chat (Bypass, a scheduled task's) only when it is made for this request: the reach names it
+                    guard also.contains(id) || open(claude: r, live: live.contains(id), now: now, any: !recent) else { continue }
                     var c = Candidate(kind: .claude, id: id, cli: cli, title: r["title"] as? String ?? "Claude chat", cwd: cwd,
                                       model: r["model"] as? String ?? "", updated: Date(timeIntervalSince1970: (r["lastActivityAt"] as? Double ?? 0) / 1000),
                                       live: live.contains(id))
                     c.elsewhere = r["spawnedFrom"] != nil || r["firstMessageFromElsewhere"] as? Bool == true
+                    c.requests = requests(c, dirs: dirs)
+                    let f = fit(task: task, title: c.title, requests: c.requests)
+                    c.fit = f.total
+                    let takes = ClaudeDesktop.neverTakes(record: r) == nil
+                    guard also.contains(id) || madeFor(f)
+                            || (recent && takes && (inArea(cwd, area) || works(claudeWork(id: id, cli: cli, now: now), in: area))) else { continue }
+                    c.first = firstRequest(cli: cli, dirs: dirs)
                     out.append(c)
                 }
             }
@@ -249,7 +301,7 @@ enum RoutingShadow {
         return out
     }
 
-    private static func codex(area: [String], also: Set<String>, now: Date) -> [Candidate] {
+    private static func codex(area: [String], also: Set<String>, task: String, now: Date) -> [Candidate] {
         guard let db = CodexApp.file("state_") else { return [] }
         let since = Int64(now.addingTimeInterval(-DAYS * 86400).timeIntervalSince1970)
         let rows = CodexApp.query(db, """
@@ -258,28 +310,35 @@ enum RoutingShadow {
             """, [String(since)])
         let from = Int64(now.addingTimeInterval(-DAYS * 86400).timeIntervalSince1970 * 1000)
         return rows.compactMap { r in
-            guard let id = r["id"] as? String, let cwd = r["cwd"] as? String,
-                  also.contains(id) || (eligible(codex: r, now: now) && (inArea(cwd, area) || works(codexEvents(thread: id, since: from), in: area)))
-            else { return nil }
-            return Candidate(kind: .codex, id: id, cli: id, title: r["title"] as? String ?? "Codex thread", cwd: cwd,
-                             model: r["model"] as? String ?? "", updated: Date(timeIntervalSince1970: Double(r["updated_at"] as? Int64 ?? 0)), live: false)
+            guard let id = r["id"] as? String, let cwd = r["cwd"] as? String, also.contains(id) || eligible(codex: r, now: now) else { return nil }
+            var c = Candidate(kind: .codex, id: id, cli: id, title: r["title"] as? String ?? "Codex thread", cwd: cwd,
+                              model: r["model"] as? String ?? "", updated: Date(timeIntervalSince1970: Double(r["updated_at"] as? Int64 ?? 0)), live: false)
+            c.requests = requests(c, dirs: [])
+            let f = fit(task: task, title: c.title, requests: c.requests)
+            c.fit = f.total
+            guard also.contains(id) || madeFor(f) || inArea(cwd, area) || works(codexEvents(thread: id, since: from), in: area) else { return nil }
+            c.first = CodexApp.file("thread_history_").flatMap {
+                CodexApp.query($0, "SELECT json_extract(item_json, '$.content[0].text') AS text FROM thread_items WHERE thread_id = ? AND item_type = 'userMessage' ORDER BY rollout_ordinal LIMIT 1",
+                               [id]).first?["text"] as? String
+            }.map(short) ?? ""
+            return c
         }
     }
 
-    /// The owner's last 3 requests in the session, each short: a Claude chat's from its transcript's last 400 KB, a
-    /// Codex thread's from the Codex app's history.
+    /// The owner's last REQUESTS requests in the session, each short (the model is shown the last 3, the fit reads all):
+    /// a Claude chat's from its transcript's last 1 MB, a Codex thread's from the Codex app's history.
     static func requests(_ c: Candidate, dirs: [URL]) -> [String] {
         switch c.kind {
         case .claude:
             guard let file = dirs.map({ $0.appendingPathComponent(c.cli + ".jsonl") }).first(where: { FileManager.default.fileExists(atPath: $0.path) })
             else { return [] }
-            return ownerRequests(Executors.tail(file, bytes: 400_000))
+            return ownerRequests(Executors.tail(file, bytes: 1_000_000))
         case .codex:
             guard let db = CodexApp.file("thread_history_") else { return [] }
             return CodexApp.query(db, """
                 SELECT json_extract(item_json, '$.content[0].text') AS text FROM thread_items
-                WHERE thread_id = ? AND item_type = 'userMessage' ORDER BY rollout_ordinal DESC LIMIT 3
-                """, [c.id]).compactMap { ($0["text"] as? String).map(short) }.filter { !$0.isEmpty }.reversed()
+                WHERE thread_id = ? AND item_type = 'userMessage' ORDER BY rollout_ordinal DESC LIMIT ?
+                """, [c.id, String(REQUESTS)]).compactMap { ($0["text"] as? String).map(short) }.filter { !$0.isEmpty }.reversed()
         }
     }
 
@@ -287,8 +346,10 @@ enum RoutingShadow {
     static func ownerRequests(_ text: String) -> [String] {
         var out: [String] = []
         for raw in text.split(separator: "\n") where raw.contains("\"type\":\"user\"") {
+            // not the summary a compaction writes, nor a slash command's lines
             guard let row = JSON.object(Data(raw.utf8)), row["type"] as? String == "user", row["isMeta"] as? Bool != true,
-                  row["isSidechain"] as? Bool != true, let message = row["message"] as? [String: Any] else { continue }
+                  row["isSidechain"] as? Bool != true, row["isCompactSummary"] as? Bool != true,
+                  let message = row["message"] as? [String: Any] else { continue }
             if let origin = row["origin"] as? [String: Any], origin["kind"] as? String != "human" { continue }
             var parts: [String] = []
             if let s = message["content"] as? String { parts = [s] }
@@ -296,10 +357,12 @@ enum RoutingShadow {
                 if blocks.contains(where: { $0["type"] as? String == "tool_result" }) { continue }
                 parts = blocks.compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }
             }
-            let line = short(parts.joined(separator: " "))
+            let joined = parts.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+            if joined.hasPrefix("<command-") || joined.hasPrefix("<local-command") { continue }
+            let line = short(joined)
             if !line.isEmpty { out.append(line) }
         }
-        return Array(out.suffix(3))
+        return Array(out.suffix(REQUESTS))
     }
 
     /// A request as one line of at most 200 characters, the harness's tags and anything like a key cut out.
@@ -360,8 +423,9 @@ enum RoutingShadow {
     static func stuck(_ r: Reach?) -> Bool { skip(r) }
 
     /// The quick model's pick among the candidates; on its failure the first (the open and newest one).
-    static func choose(task: String, area: [String], _ list: [Candidate], reaches: [String: Reach] = [:], note: String = "") async -> Pick {
-        let text = prompt(task: task, area: area, list, reaches: reaches)
+    static func choose(task: String, area: [String], _ list: [Candidate], reaches: [String: Reach] = [:], marks: [String: String] = [:],
+                       note: String = "") async -> Pick {
+        let text = prompt(task: task, area: area, list, reaches: reaches, marks: marks)
         do {
             let answer = try await ask(text)
             if let (n, why) = parse(answer, count: list.count) { return Pick(chosen: list[n - 1], reason: note + "model: " + why) }
@@ -383,14 +447,16 @@ enum RoutingShadow {
         }
     }
 
-    static func prompt(task: String, area: [String], _ list: [Candidate], reaches: [String: Reach] = [:]) -> String {
+    static func prompt(task: String, area: [String], _ list: [Candidate], reaches: [String: Reach] = [:], marks: [String: String] = [:]) -> String {
         var lines = ["Task: " + String(task.prefix(600))]
         if !area.isEmpty { lines.append("Folder: " + area.map(ExecutorMap.tilde).joined(separator: ", ")) }
         lines.append("\nSessions, the most recently active first:")
         for (i, c) in list.enumerated() {
             lines.append("\(i + 1). «\(c.title)» — \(c.kind == .claude ? "Claude" : "Codex") \(Executors.short(c.model)), folder \(ExecutorMap.tilde(c.cwd))"
-                         + (c.live ? ", open" : "") + now(reaches[c.id]) + (c.general ? ", the general session for any task" : ""))
-            if !c.requests.isEmpty { lines.append("   The user's last requests: " + c.requests.map { "«\($0)»" }.joined(separator: " / ")) }
+                         + (c.live ? ", open" : "") + now(reaches[c.id]) + (c.general ? ", the general session for any task" : "")
+                         + (marks[c.id].map { ", " + $0 } ?? ""))
+            if !c.first.isEmpty { lines.append("   The user's first request in it: «\(String(c.first.prefix(160)))»") }
+            if !c.requests.isEmpty { lines.append("   The user's last requests: " + c.requests.suffix(3).map { "«\($0)»" }.joined(separator: " / ")) }
         }
         return lines.joined(separator: "\n")
     }
@@ -1045,6 +1111,20 @@ extension RoutingShadow {
                               ["a": r("busy"), "b": r("closed", "resume"), "f": r("form"), "x": r("stale", "unknown"), "w": r("approval")])
         check(u1.map(\.id) == ["a", "b", "x"] && l1.contains("«f» (form)") && l1.contains("«w» (approval)"), "blocked ones drop out; busy, closed, unknown stay")
         check(usable([c("b")], ["b": r("archived", "no")]).0.isEmpty, "none left")
+        // a report has its own chat, closed, in no project's folder: the holder does not decide it (owner 29.11.2026)
+        var daily = c("local_daily")
+        daily.requests = ["tell me what I did today", "what did we do yesterday"]
+        let holderChat = c("local_holder")
+        let f1 = fit(task: "Tell me what I did today", title: "What we did", requests: daily.requests)
+        let f2 = fit(task: "Tell me what I did today", title: "Executor: Notes", requests: ["tell the device to fix the index"])
+        check(madeFor(f1) && !madeFor(f2), "a chat made for the request, by its title and requests")
+        daily.fit = f1.total
+        check(ordered([holderChat, daily], held: []).first?.id == "local_daily", "the fitting chat first among those not holding")
+        let holds = AreaClaims.Holder(session: "local_holder", agent: "claude", last: t, files: [], dirty: true, job: nil)
+        check(rank([holderChat, daily], holders: []).ask, "a report: the model chooses, the holder only told")
+        check(rank([holderChat, daily], holders: [holds]).chosen?.id == "local_holder", "a change of code: the holder")
+        check(prompt(task: "x", area: [site], [holderChat, daily], marks: ["local_holder": "holds this folder: edits there now"]).contains("holds this folder"),
+              "the holder named to the model")
         let past = rank([c("a")], holders: [held], blocked: ["b": waiting])
         check(past.chosen?.id == "a" && past.reason.contains("cannot take it now"), "a holder waiting for an approval is passed by")
         var g = c("g")
