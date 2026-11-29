@@ -132,9 +132,10 @@ enum CodexTurn {
                 if now != size { size = now; grew = Date(); told = false }
                 else if !told, Date().timeIntervalSince(grew) > APPROVAL_S, CodexApp.awaitsApproval(file) {
                     told = true
-                    say("waits for the owner's approval in the Codex app")
+                    say("waits for the owner's approval in the Codex app: the thread is opened there")
+                    CodexApp.show(thread)
                     Inbox.send(from: job.map { "Codex job \($0)" } ?? "Codex",
-                               text: "Codex has stood still for 2 minutes on a command: it likely waits for the owner's approval in the Codex app (the owner opens the thread there and allows it), unless that command just runs long.",
+                               text: "Codex has stood still for 2 minutes on a command: it likely waits for the owner's approval in the Codex app, where its chat is now open in front, unless that command just runs long.",
                                session: thread)
                 }
             }
