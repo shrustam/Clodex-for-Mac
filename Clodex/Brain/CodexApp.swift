@@ -102,6 +102,17 @@ enum CodexApp {
         var model = ""; var updated = Date.distantPast
     }
 
+    /// The current model in the app's thread record, rather than an old turn at the start of its rollout.
+    static func thread(_ id: String) -> Thread? {
+        guard let db = file("state_"), let r = query(db, """
+            SELECT id, COALESCE(NULLIF(name, ''), title) AS title, cwd, COALESCE(model, '') AS model, updated_at
+            FROM threads WHERE id = ? AND archived = 0
+            """, [id]).first else { return nil }
+        return Thread(id: id, title: r["title"] as? String ?? "Codex session", cwd: r["cwd"] as? String ?? "",
+                      model: r["model"] as? String ?? "",
+                      updated: Date(timeIntervalSince1970: Double(r["updated_at"] as? Int64 ?? 0)))
+    }
+
     /// The Codex app's threads used in the last `days`, not archived, the newest first: the ones a session the owner
     /// names is looked up among (Executors.named; the app's own threads, so codex queue and the wake link take them).
     static func threads(days: Double = 30) -> [Thread] {
@@ -113,7 +124,7 @@ enum CodexApp {
             ORDER BY updated_at DESC
             """, [String(since)]).compactMap { r in
             guard let id = r["id"] as? String else { return nil }
-            return Thread(id: id, title: r["title"] as? String ?? "Codex thread", cwd: r["cwd"] as? String ?? "",
+            return Thread(id: id, title: r["title"] as? String ?? "Codex session", cwd: r["cwd"] as? String ?? "",
                           model: r["model"] as? String ?? "",
                           updated: Date(timeIntervalSince1970: Double(r["updated_at"] as? Int64 ?? 0)))
         }
@@ -137,7 +148,20 @@ enum CodexApp {
             ORDER BY updated_at DESC LIMIT 1
             """, [path, String(since)]).first
         guard let id = row?["id"] as? String else { return nil }
-        return Thread(id: id, title: row?["title"] as? String ?? "Codex thread", cwd: row?["cwd"] as? String ?? path)
+        return Thread(id: id, title: row?["title"] as? String ?? "Codex session", cwd: row?["cwd"] as? String ?? path)
+    }
+
+    /// The model a new thread gets (config.toml's top-level «model»; thread/start names none), «» when not set.
+    static func defaultModel() -> String {
+        let text = (try? String(contentsOf: Executors.codexHome.appendingPathComponent("config.toml"), encoding: .utf8)) ?? ""
+        for line in text.split(separator: "\n") {
+            let l = line.trimmingCharacters(in: .whitespaces)
+            if l.hasPrefix("[") { break }
+            if l.hasPrefix("model"), let eq = l.firstIndex(of: "="), l[..<eq].trimmingCharacters(in: .whitespaces) == "model" {
+                return l[l.index(after: eq)...].trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
+            }
+        }
+        return ""
     }
 
     /// The newest of the Codex app's databases with this prefix (their names carry a schema version: state_5.sqlite).

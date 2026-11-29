@@ -1,24 +1,27 @@
 import AppKit
 
-/// Watching Clodex from its executor's session (owner 29.11.2026: the monitor an executor ran by hand on the other
-/// Mac — the conversation, the corrector's pairs and the log's notable lines as events in its chat — made a standard
-/// feature, in the floating button's menu). The menu's eye sends the «Clodex fixes» session (Settings → Executors) a task to run
-/// `Clodex --watch` with its Monitor tool; each new line comes to that chat at once (owner: each event at once, not in
-/// batches). It ends by itself after an hour (owner: an hour, then by itself) or by the menu's «Stop watching»: the
-/// command exits, so the chat's Monitor ends and is not started again. A Monitor lives 30 minutes at most: the chat
-/// starts it again, and the command goes on from the last line it gave (its ids kept in the defaults).
+/// Watching Clodex from an agent session (owner 29.11.2026: the monitor an executor ran by hand on the other Mac — the
+/// conversation, the corrector's pairs and the log's notable lines as events in its session — made a feature for
+/// developers: Settings → Developer → Watch Clodex, in Developer Mode only, not in the floating button's menu). A window
+/// asks each time where: the developer session, a new Codex session in the source folder, the best Claude session or
+/// another one; the choice does not change the developer session (owner: «watching apart»). Each new line comes to that
+/// session at once (owner: each event at once, not in batches). It ends by itself after an hour (owner: an hour, then by
+/// itself) or by «Stop Watching». A Claude session runs `Clodex --watch` with its Monitor tool: the command exits at
+/// the end, so the Monitor ends and is not started again; a Monitor lives 30 minutes at most, the session starts it
+/// again, and the command goes on from the last line it gave (its ids kept in the defaults).
 /// Cost (29.11.2026): a night of this on MBA2025 was 407 events and about 81% of Claude's spending there, every event a
-/// turn with the whole chat's context; so the repeated «notices: waits» line is given only when its count changes.
-/// A Codex thread (owner 29.11.2026: «watching in Codex too»): Codex has no Monitor, so Clodex watches itself and sends
-/// the thread the same lines — each at once while the thread is idle, and while it works (its own turn, an event's or
-/// the owner's) they wait and go together in one message after it (owner: «don't send while the model is busy, keep
-/// them, send all once it is free»). Those turns' ends are not told (quiet jobs).
+/// turn with the whole session's context; so the repeated «notices: waits» line is given only when its count changes.
+/// A Codex session (owner 29.11.2026: «watching in Codex too»): Codex has no Monitor, so Clodex watches itself and sends
+/// the session the same lines — each at once while it is idle, and while it works (its own turn, an event's or the
+/// owner's) they wait and go together in one message after it (owner: «don't send while the model is busy, keep them,
+/// send all once it is free»). Those turns' ends are not told (quiet jobs).
 enum Watch {
     static let UNTIL = "watch_until"   // seconds since 1970 when the watching ends; absent: off
     static let LAST_DIALOG = "watch_last_dialog", LAST_CORRECTION = "watch_last_correction"
     static let HOUR_S = 3600.0
     static let MONITOR_MS = 1_800_000   // the Monitor tool's longest life
-    static let CODEX = "watch_codex"   // the Codex thread Clodex sends the lines to; absent: a Claude chat runs the command
+    static let CODEX = "watch_codex"   // the Codex session Clodex sends the lines to; absent: a Claude session runs the command
+    static let SESSION = "watch_session"   // the watching session's id (AgentSession.id), apart from the developer session
     static let MESSAGE_MAX = 40_000   // characters in one message to the thread: older lines beyond it are left out
     /// The log's lines worth a look (the script the executor ran on 29.11.2026, the waits handled apart).
     static let NOTABLE = try! NSRegularExpression(pattern: #" E |crash|turn failed|tried again|hushed|first dialog|no lines|reading|codex: job|notices: (latest|telling kept|dropped)|waits for the owner|not said|questions: review|session opened|audio setup changed|panel not on screen|voice: listening"#)
@@ -30,75 +33,100 @@ enum Watch {
     static var on: Bool { until != nil }
     static var minutesLeft: Int { Int(((until?.timeIntervalSinceNow ?? 0) / 60).rounded(.up)) }
 
-    /// The session chosen at Settings → Executors → «Clodex fixes», and nowhere else (owner 29.11.2026: «watching only in
-    /// the session set in Clodex fixes; not set — open the settings and highlight it»).
-    @MainActor static func session() -> Result<AgentSession, Executors.Failure> {
-        guard Settings.shared.executorEnabled, let s = Executors.chosen else {
-            Highlight.shared.show("fixes")
-            return .failure(.init(description: "No session is chosen for Clodex's fixes: Settings are open at Executors → «Clodex fixes»; choose one, then watch again."))
+    /// Starts the watching in this session; throws with a reason to show. show: the session is brought up.
+    @MainActor static func start(_ s: AgentSession, show: Bool) throws {
+        try Executors.requireStrong(s)
+        if !s.blocked.isEmpty { throw Executors.Failure(description: "«\(s.title)» can't take messages: \(s.blocked).") }
+        begin(s.id)
+        let d = UserDefaults.standard
+        do {
+            if s.kind == .codex {
+                guard CodexJobs.binary != nil else { throw Executors.Failure(description: "Codex is not installed: the Codex app brings the codex command.") }
+                let busy = CodexJobs.busy(thread: s.cli)
+                let job = try CodexJobs.shared.follow(task: codexTask(s.id), thread: s.cli, folder: s.cwd, title: s.title, quiet: true)
+                d.set(s.cli, forKey: CODEX)
+                pump.start(thread: s.cli, folder: s.cwd, title: s.title, first: job)
+                Log.info("watch", busy ? "asked: the session is busy, it starts after its turn" : "asked", ["session": s.id, "agent": "codex", "job": job])
+            } else {
+                let queued = try Executors.send(task(s), to: s, strongOnly: false)
+                Log.info("watch", queued ? "asked: the session is busy, it starts after its turn" : "asked", ["session": s.id])
+            }
+        } catch {
+            d.removeObject(forKey: UNTIL); d.removeObject(forKey: SESSION); d.removeObject(forKey: CODEX)
+            Log.warn("watch", "not started", ["why": "\(error)"])
+            throw error
         }
-        return .success(s)
+        if show { Executors.show(s) }
     }
 
-    /// The menu's eye: starts the watching, or stops it.
-    @MainActor static func toggle() { on ? stop("menu") : start() }
-
-    @MainActor static func start() {
-        let s: AgentSession
-        switch session() {
-        case .success(let found): s = found
-        case .failure(let why): Conversation.shared.show(why.description, seconds: 10); Log.warn("watch", "not started", ["why": why.description]); return
+    /// Starts the watching in a new Codex session in the source folder (its model: Codex's default, which must be
+    /// strong); the session's id comes once Codex has made it. failed: told on the main thread.
+    @MainActor static func startNewCodex(show: Bool, failed: @escaping (String) -> Void) {
+        guard let folder = DevMode.shared.clone else { failed("Clodex's source is not on this Mac: Settings → Developer → Clodex source."); return }
+        guard CodexJobs.binary != nil else { failed("Codex is not installed: the Codex app brings the codex command."); return }
+        let model = CodexApp.defaultModel()
+        guard Executors.strong(model) else { failed(newCodexRefusal(model) ?? ""); return }
+        begin("")
+        var refused: String?
+        let job = CodexJobs.shared.start(task: codexTask(nil), folder: folder, name: "Watch Clodex", quiet: true) { _, ok, text in
+            if !ok { refused = text }
         }
+        if let refused { stop("not started"); failed(refused); return }
+        Log.info("watch", "asked a new codex session", ["job": job, "folder": folder])
+        DispatchQueue.global(qos: .utility).async {
+            var thread = ""
+            for _ in 0..<120 where thread.isEmpty {   // a minute
+                thread = (try? String(contentsOf: CodexJobs.file(job, "thread"), encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                if thread.isEmpty { Thread.sleep(forTimeInterval: 0.5) }
+            }
+            DispatchQueue.main.async {
+                guard on else { return }
+                guard !thread.isEmpty else {
+                    stop("the new codex session did not come")
+                    failed("Codex did not make the new session within a minute: see ~/Library/Logs/Clodex/app.log.")
+                    return
+                }
+                UserDefaults.standard.set(thread, forKey: SESSION)
+                UserDefaults.standard.set(thread, forKey: CODEX)
+                pump.start(thread: thread, folder: folder, title: "Watch Clodex", first: job)
+                Log.info("watch", "new codex session", ["session": thread, "job": job])
+                if show { CodexApp.show(thread) }
+            }
+        }
+    }
+
+    /// Why a new Codex session cannot watch, or nil: Codex's default model is not Sol or Astra.
+    static func newCodexRefusal(_ model: String) -> String? {
+        Executors.strong(model) ? nil : "Codex's default model is \(model.isEmpty ? "not set" : Executors.short(model)); watching needs Sol or Astra (Codex: /model, or «model» in ~/.codex/config.toml)."
+    }
+
+    /// The hour begins: the end, the session, and the lines from now on.
+    private static func begin(_ session: String) {
         let d = UserDefaults.standard
         d.set(Date().timeIntervalSince1970 + HOUR_S, forKey: UNTIL)
+        d.set(session, forKey: SESSION)
+        d.removeObject(forKey: CODEX)
         d.set(maxId("dialog"), forKey: LAST_DIALOG)
         d.set(maxId("corrections"), forKey: LAST_CORRECTION)
-        if s.kind == .codex { startCodex(s); return }
-        d.removeObject(forKey: CODEX)
-        do {
-            let queued = try Executors.send(task(s), to: s, strongOnly: false)
-            Log.info("watch", queued ? "asked: the chat is busy, it starts after its turn" : "asked", ["session": s.id])
-            offerToShow(s, queued: queued)
-        } catch {
-            d.removeObject(forKey: UNTIL)
-            if !s.open { Highlight.shared.show("fixes") }
-            Log.warn("watch", "not started", ["why": "\(error)"])
-            Conversation.shared.show("Watching did not start: \(error)", seconds: 10)
-        }
     }
 
-    /// The watching chat, offered to be shown (owner 29.11.2026: «pressing the watch button should offer to open the
-    /// session»): Show Chat brings it up in Claude Desktop, nothing sent.
-    @MainActor private static func offerToShow(_ s: AgentSession, queued: Bool) {
-        let alert = NSAlert()
-        alert.messageText = "«\(s.title)» watches Clodex for an hour"
-        alert.informativeText = (queued ? "It starts once its current turn ends. " : "")
-            + "Each new line of your conversation with Clodex, the corrector's fixes and Clodex's notable log lines come to that \(s.kind == .claude ? "chat" : "thread")"
-            + (s.kind == .codex ? " (while it works, they wait and come together after its turn)" : "")
-            + ", and it fixes what is clearly Clodex's. Stop it in this menu: «Stop watching Clodex».\n\nShow the \(s.kind == .claude ? "chat" : "thread")?"
-        alert.addButton(withTitle: s.kind == .claude ? "Show Chat" : "Show Thread")
-        alert.addButton(withTitle: "Not Now")
-        Ask.show(alert) { answer in
-            Log.info("watch", "chat offered", ["shown": answer == 0])
-            if answer == 0 { Executors.show(s) }
-        }
-    }
+    /// The watching session's id, while on.
+    static var session: String? { on ? UserDefaults.standard.string(forKey: SESSION).flatMap { $0.isEmpty ? nil : $0 } : nil }
 
     static func stop(_ why: String) {
         guard UserDefaults.standard.object(forKey: UNTIL) != nil else { return }
         UserDefaults.standard.removeObject(forKey: UNTIL)
-        let codex = UserDefaults.standard.string(forKey: CODEX) != nil
         UserDefaults.standard.removeObject(forKey: CODEX)
+        UserDefaults.standard.removeObject(forKey: SESSION)
         pump.stop()
         Log.info("watch", "stopped", ["why": why])
-        if why == "menu" { Conversation.shared.show(codex ? "Watching stopped: nothing more goes to the thread." : "Watching stopped: the executor's monitor ends within seconds.") }
     }
 
     /// What the executor gets: start the Monitor, look at each event, start it again only while the command lasts.
     static func task(_ s: AgentSession) -> String {
         let binary = Bundle.main.executablePath ?? "/Applications/Clodex.app/Contents/MacOS/Clodex"
         return """
-        The owner pressed «Watch Clodex» in Clodex's menu: watch Clodex for Mac on this Mac for an hour.
+        The owner pressed «Watch Clodex» in Clodex's settings (Developer): watch Clodex for Mac on this Mac for an hour.
         Start your Monitor tool now with:
         - command: '\(binary)' --watch
         - description: Clodex activity on this Mac
@@ -109,13 +137,14 @@ enum Watch {
         """ + Executors.clodexLines(s.id)
     }
 
-    /// What a Codex thread gets first: Clodex sends the events itself, nothing to run.
-    static func codexTask(_ s: AgentSession) -> String {
+    /// What a Codex session gets first: Clodex sends the events itself, nothing to run. id: the session's (nil for a new
+    /// one: not known before Codex makes it).
+    static func codexTask(_ id: String?) -> String {
         """
-        The owner pressed «Watch Clodex» in Clodex's menu: for an hour Clodex sends this thread what happens in Clodex for Mac on this Mac. You run nothing for it: each later message from Clodex headed «Clodex watch» brings the new events — at once while you are idle; while you work they wait and come together after your turn.
+        The owner pressed «Watch Clodex» in Clodex's settings (Developer): for an hour Clodex sends this session what happens in Clodex for Mac on this Mac. You run nothing for it: each later message from Clodex headed «Clodex watch» brings the new events — at once while you are idle; while you work they wait and come together after your turn.
         Each event is a new line of the owner's conversation with Clodex (D…: time, who, text, ↗ the session it links), a corrector pair (C…: ms, what was heard, what it became) or a notable line of Clodex's log. Look at each for Clodex's own faults: a wrong or odd answer, a misheard word the corrector kept, an error, a crash. Fix what is clearly Clodex's, as with any task of yours; anything to ask or tell the owner goes through Clodex. When nothing needs doing, end the turn with one short line.
 
-        """ + Executors.clodexLines(s.id)
+        """ + Executors.clodexLines(id)
     }
 
     private static func maxId(_ table: String) -> Int64 {
@@ -127,7 +156,7 @@ enum Watch {
     static func run() -> Int32 {
         setvbuf(stdout, nil, _IOLBF, 0)
         func say(_ s: String) { print(s); fflush(stdout) }
-        let ended = "watch: the watching ended (an hour passed or the owner stopped it in Clodex's menu)"
+        let ended = "watch: the watching ended (an hour passed or the owner stopped it in Clodex's settings)"
         guard on else { say(ended); return 0 }
         var cursor = Cursor()
         while true {
@@ -200,33 +229,18 @@ enum Watch {
         }
     }
 
-    // MARK: a Codex thread: Clodex watches and sends
+    // MARK: a Codex session: Clodex watches and sends
 
-    @MainActor private static func startCodex(_ s: AgentSession) {
-        let d = UserDefaults.standard
-        guard CodexJobs.binary != nil else {
-            d.removeObject(forKey: UNTIL)
-            Conversation.shared.show("Watching did not start: Codex is not installed (the Codex app brings the codex command).", seconds: 10)
-            return
-        }
-        let busy = CodexJobs.busy(thread: s.cli)
-        do {
-            let job = try CodexJobs.shared.follow(task: codexTask(s), thread: s.cli, folder: s.cwd, title: s.title, quiet: true)
-            d.set(s.cli, forKey: CODEX)
-            pump.start(thread: s.cli, folder: s.cwd, title: s.title, first: job)
-            Log.info("watch", busy ? "asked: the thread is busy, it starts after its turn" : "asked", ["session": s.id, "agent": "codex", "job": job])
-            offerToShow(s, queued: busy)
-        } catch {
-            d.removeObject(forKey: UNTIL)
-            Log.warn("watch", "not started", ["why": "\(error)"])
-            Conversation.shared.show("Watching did not start: \(error)", seconds: 10)
-        }
-    }
-
-    /// At launch: a Codex thread's watching that was on goes on (its ids kept), to the session still chosen.
+    /// At launch: a Codex session's watching that was on goes on (its ids kept), in Developer Mode.
     @MainActor static func resume() {
         guard on, let thread = UserDefaults.standard.string(forKey: CODEX) else { return }
-        guard let s = Executors.chosen, s.kind == .codex, s.cli == thread else { stop("the chosen session changed"); return }
+        guard DevMode.shared.enabled else { stop("Developer Mode off"); return }
+        guard let s = Executors.find(thread) else { stop("the watching session is gone"); return }
+        do { try Executors.requireStrong(s) } catch {
+            stop("the watching session's model is too weak or unknown")
+            Conversation.shared.show(String(describing: error), seconds: 10)
+            return
+        }
         pump.start(thread: s.cli, folder: s.cwd, title: s.title, first: nil)
         Log.info("watch", "resumed", ["session": s.id])
     }
@@ -280,7 +294,13 @@ enum Watch {
             // started on the main thread, as the jobs' other starts (their watching and quiet set are kept there)
             let (thread, folder, title) = (self.thread, self.folder, self.title)
             let started: Result<Int, Error> = DispatchQueue.main.sync {
-                Result { try CodexJobs.shared.follow(task: text, thread: thread, folder: folder, title: title, quiet: true) }
+                Result {
+                    guard UserDefaults.standard.string(forKey: CODEX) == thread, let s = Executors.find(thread) else {
+                        throw Executors.Failure(description: "The watching session is gone.")
+                    }
+                    try Executors.requireStrong(s)
+                    return try CodexJobs.shared.follow(task: text, thread: thread, folder: folder, title: title, quiet: true)
+                }
             }
             switch started {
             case .success(let n):
@@ -292,7 +312,7 @@ enum Watch {
                 Log.warn("watch", "lines not sent", ["count": waiting.count, "why": "\(error)"])
                 DispatchQueue.main.async {
                     Watch.stop("lines not sent")
-                    Conversation.shared.show("Watching stopped: Clodex could not send the thread its lines: \(error)", seconds: 10)
+                    Conversation.shared.show("Watching stopped: Clodex could not send the session its lines: \(error)", seconds: 10)
                 }
             }
         }

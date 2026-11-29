@@ -139,7 +139,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
         Busy.shared.start()
         PointerColors.giveBack()   // the user's pointer colors, if a crash left Clodex's on
         Crashes.reportPrevious()
-        Executors.suggestOnce()   // «Clodex fixes»: the session that installed Clodex, on a new install
+        Executors.suggestOnce()   // the developer session: the one that installed Clodex, on a new install
         StatusIcon.shared.apply()
         // owner 29.11.2026: after a click in Clodex's window the layout switched back to Russian and Clodex kept hearing
         // English — AppKit holds distributed notifications (the layout's change among them) while the app is inactive,
@@ -272,6 +272,8 @@ struct MainView: View {
          Page(id: "Corrector", symbol: "wand.and.stars", view: AnyView(CorrectorView())),
          Page(id: "Keyboard", symbol: "keyboard", view: AnyView(KeyboardView())),
          Page(id: "Executors", symbol: "person.2", view: AnyView(ExecutorsView())),
+         // owner 29.11.2026: Clodex changing itself, for developers
+         Page(id: "Developer", symbol: "hammer", view: AnyView(DeveloperView())),
          // owner 29.11.2026: every permission on one tab, before Other
          Page(id: "Permissions", symbol: "lock.shield", view: AnyView(PermissionsView())),
          Page(id: "Other", symbol: "ellipsis.circle", view: AnyView(OtherView()))]
@@ -504,19 +506,11 @@ struct UpdatesRow: View {
             Button("Check now") { updater.check(install: true) }
         }
         if !updater.status.isEmpty { Text(updater.status).font(.caption).foregroundStyle(.secondary) }
-        // owner 28.11.2026: no build path here
-        if Updater.source != nil {
-            Text("Built from source: you and your AI agents can change it (on the branch «mine»), and updates merge new releases into your changes.")
-                .font(.caption).foregroundStyle(.secondary)
-        } else {
-            // owner 28.11.2026: users improve their own Clodex — a ready-made app becomes a build from the source
-            HStack {
-                Text("A ready-made app: to change Clodex yourself or with your AI agent, build it from the source.")
-                    .font(.caption).foregroundStyle(.secondary)
-                Spacer()
-                Button("Make Clodex editable…") { updater.makeEditable() }.disabled(updater.converting)
-            }
-        }
+        // owner 28.11.2026: no build path here; a ready-made app becomes a build from the source on the Developer tab
+        Text(Updater.source != nil
+             ? "Built from source: you and your AI agents can change it (on the branch «mine»), and updates merge new releases into your changes."
+             : "A ready-made app. To change Clodex yourself or with your AI agent: Settings → Developer.")
+            .font(.caption).foregroundStyle(.secondary)
     }
 }
 

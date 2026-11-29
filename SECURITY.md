@@ -34,7 +34,9 @@ Clodex talks only to:
   Claude Code state or account details go with it), with its non-essential traffic off; it starts at the first request
   and ends with Clodex; the
   conversation, its context and pasted pictures go to Anthropic;
-- GitHub (`api.github.com`, `github.com`) — the release check;
+- GitHub (`api.github.com`, `github.com`) — the release check; on the Developer tab once its steps are done, the public list
+  of your pull requests to this repository, by your GitHub login (read from gh's `hosts.yml` — only its `user:` line — or from a
+  fork's remote in your clone), and the source clone (`git clone`) when you press Download;
 - Hugging Face (`huggingface.co`) — speech models and voices you choose to download, each file checked by the
   SHA-256 its catalog gives;
 - `fonts.gstatic.com` — Google's animated emoji for the floating button;
@@ -132,6 +134,13 @@ removes only Clodex's entries.
   What it reads goes to your AI subscription, like the conversation, and counts as text from outside: tasks to agents
   in that turn wait for your yes.
 - **Changing its settings and deleting history** happen only in a turn your own request began.
+- **Developer Mode** (Settings → Developer, off until its steps are done) is the only way Clodex hands work on its own
+  code to an agent: faults, your ideas, watching. Off, nothing of Clodex's own goes to any session.
+- **The developer session and watching** must use Sol or Astra in Codex, or Opus, Fable or Mythos in Claude. A weaker
+  or unknown model is rejected when you choose the session and before fixes or watching use it; a new Codex session for
+  watching starts only when Codex's default model is one of those. Codex's model is read from its current local
+  thread record and checked again before each watching message; a downgrade stops watching. Your other executors and
+  ordinary tasks have no model threshold.
 - **Closed Claude chats.** A task or an answer for a chat that is not open waits on this Mac; Clodex opens that chat
   with Claude Desktop's own link (`claude://code/continue?session=…`) to deliver it — once for each task or answer,
   never a scheduled task's chat or a Bypass permissions chat (they cannot take messages), never while Claude Desktop runs
@@ -151,9 +160,9 @@ removes only Clodex's entries.
 `Clodex --message` (with `--session <id>`, naming the session it comes from), `Clodex --ask <session id>` (an agent's
 question for you) and `Clodex --send-to` let other programs and agent sessions on your Mac talk to Clodex, and
 `Clodex --show-settings` and `--show-welcome` bring its windows forward. `Clodex --watch` prints the conversation, the
-corrector's text before and after and notable log lines while watching is on (an hour, from the floating button's menu,
-which asks your «Clodex fixes» agent session to run it, so those lines reach that session and its AI provider). When
-that session is a Codex thread, Clodex sends it the same lines itself, as the thread's next turns. Any
+corrector's text before and after and notable log lines while watching is on (an hour, started on Settings →
+Developer in a session you choose there, which runs it, so those lines reach that session and its AI provider). When
+that session is a Codex session, Clodex sends it the same lines itself, as its next turns. Any
 program running as you can use them, as it could talk to those sessions directly. A message or a question is told
 and may be answered, but it cannot by itself start a task, change a setting or delete anything (see above).
 
@@ -168,9 +177,9 @@ macOS may ask again for the microphone and Accessibility after an update.
 
 ## Changing your own Clodex
 
-A source install lives in a git checkout (a ready-made app becomes one with Settings → General → Updates → «Make
-Clodex editable…»: it clones this repository into `~/Developer/Clodex-for-Mac`, installs XcodeGen with Homebrew if
-missing, and rebuilds Clodex there). You and your AI agents may change that code; it runs with Clodex's permissions,
+A source install lives in a git checkout (a ready-made app becomes one on Settings → Developer: Download clones this
+repository into `~/Developer/Clodex-for-Mac`, «Run Clodex from its source» rebuilds Clodex there with `./run.sh`, with
+the Command Line Tools alone or with Xcode). You and your AI agents may change that code; it runs with Clodex's permissions,
 so change it only with agents you trust. Your commits stay on the branch `mine`; an update merges the release into
 them, and a conflict leaves the running version untouched.
 

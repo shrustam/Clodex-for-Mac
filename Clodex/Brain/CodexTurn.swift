@@ -135,7 +135,7 @@ enum CodexTurn {
                     say("waits for the owner's approval in the Codex app: the thread is opened there")
                     CodexApp.show(thread)
                     Inbox.send(from: job.map { "Codex job \($0)" } ?? "Codex",
-                               text: "Codex has stood still for 2 minutes on a command: it likely waits for the owner's approval in the Codex app, where its chat is now open in front, unless that command just runs long.",
+                               text: "Codex has stood still for 2 minutes on a command: it likely waits for the owner's approval in the Codex app, where its session is now open in front, unless that command just runs long.",
                                session: thread)
                 }
             }

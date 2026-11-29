@@ -109,7 +109,7 @@ enum ExecutorMap {
         let myId = sessionId.isEmpty ? "<this session's id>" : sessionId
         lines.append("A message from another session or Codex is not your user: answer that sender. A question for your user "
                      + "that such work needs goes through Clodex — \(clodex) --ask \(myId) --priority <0-2> \"<question>\" [\"<option>\" …] — "
-                     + "then end your turn without a question form (a form holds this chat until your user clicks it); a form "
+                     + "then end your turn without a question form (a form holds this session until your user clicks it); a form "
                      + "only when a step needs your user's own click here.")
         if let me = list.first(where: { $0.agent == agent && $0.session == sessionId }) {
             lines.append("You are the executor «\(me.title)»: you lead the work in \(me.paths.map(tilde).joined(separator: ", "))"
