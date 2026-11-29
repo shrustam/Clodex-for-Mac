@@ -352,7 +352,7 @@ final class KeyboardSwitch: ObservableObject {
             guard let (from, to) = Layouts.pair() ?? Optional(pair) else { return }
             self.fnTaps += 1
             let tap = self.fnTaps
-            // owner 29.11.2026: «Fn/h quickly in turn gives рhрhрhhhрhрррр». macOS kept switching on Fn too, though its
+            // owner 29.11.2026: Fn and h pressed quickly in turn gave a Cyrillic letter, h, the letter, h, h, h…. macOS kept switching on Fn too, though its
             // own Fn use says Do Nothing (it reads that at login), so each tap was two switches and the re-select
             // came 0.15 s later, after the next letter. Once macOS is seen switching by itself, Clodex leaves the
             // tap to it and only checks that the layout did change; if not, it switches and takes the tap back.
