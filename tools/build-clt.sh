@@ -106,11 +106,24 @@ iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 MENU=Clodex/Assets.xcassets/MenuIcon.imageset
 tiffutil -cathidpicheck $MENU/menu_icon.png $MENU/menu_icon@2x.png -out "$APP/Contents/Resources/MenuIcon.tiff" 2>/dev/null
 
-# Info.plist: Clodex/Info.plist with project.yml's info properties over it (as XcodeGen writes it) and the keys
-# xcodebuild adds
-python3 -B - "$ROOT" "$APP/Contents/Info.plist" "$BUNDLE_ID" "$TARGET" "$SDK" <<'PY'
-import plistlib, re, subprocess, sys
-root, out, bundle_id, target, sdk = sys.argv[1:]
+# The version (owner 30.11.2026: no releases, updates come from GitHub's main): the commit of Clodex's main this build
+# stands on — ClodexBase, the newest commit of refs/remotes/clodex/main in HEAD (run.sh fetches it from GitHub by URL,
+# so a fork as origin does not matter), else HEAD — its commit time (ClodexBaseTime, CFBundleShortVersionString
+# YYYY.MM.DD.HHMM in UTC) and the user's own commits on top of it (ClodexOwn). Not a git checkout: version 0.
+BASE="" BASE_TIME=0 OWN=0
+if git rev-parse -q --verify 'HEAD^{commit}' >/dev/null 2>&1; then
+  if git rev-parse -q --verify 'refs/remotes/clodex/main^{commit}' >/dev/null 2>&1; then
+    BASE=$(git merge-base HEAD refs/remotes/clodex/main 2>/dev/null || true)
+  fi
+  if [[ -n $BASE ]]; then OWN=$(git rev-list --count --no-merges "$BASE..HEAD"); else BASE=$(git rev-parse HEAD); fi
+  BASE_TIME=$(git log -1 --format=%ct "$BASE")
+fi
+
+# Info.plist: Clodex/Info.plist with project.yml's info properties over it (as XcodeGen writes it), the version and
+# the keys xcodebuild adds
+python3 -B - "$ROOT" "$APP/Contents/Info.plist" "$BUNDLE_ID" "$TARGET" "$SDK" "$BASE" "$BASE_TIME" "$OWN" <<'PY'
+import plistlib, re, subprocess, sys, time
+root, out, bundle_id, target, sdk, base, base_time, own = sys.argv[1:]
 with open(f"{root}/Clodex/Info.plist", "rb") as f:
     info = plistlib.load(f)
 # project.yml's targets.Clodex.info.properties: plain «Key: value» lines, a comment after « #»
@@ -134,6 +147,10 @@ values = {"DEVELOPMENT_LANGUAGE": "en", "EXECUTABLE_NAME": "Clodex", "PRODUCT_NA
 for key, value in list(info.items()):
     if isinstance(value, str):
         info[key] = re.sub(r"\$\((\w+)\)", lambda m: values.get(m.group(1), m.group(0)), value)
+if base:
+    t = time.gmtime(int(base_time))
+    info.update({"CFBundleShortVersionString": time.strftime("%Y.%m.%d.%H%M", t), "CFBundleVersion": time.strftime("%Y%m%d%H%M", t),
+                 "ClodexBase": base, "ClodexBaseTime": int(base_time), "ClodexOwn": int(own)})
 info.update({
     "CFBundleIconFile": "AppIcon",
     "CFBundleSupportedPlatforms": ["MacOSX"],
@@ -153,11 +170,16 @@ with open(out, "wb") as f:
 PY
 print -n 'APPL????' > "$APP/Contents/PkgInfo"
 
-# ONNX Runtime into Frameworks, then the signature: the library first, the app over it (ad hoc unless Local.xcconfig
-# names an identity)
+# ONNX Runtime into Frameworks, then the signature: the library first, the app over it. The identity Local.xcconfig
+# names (an Apple team), else Clodex's own certificate on this Mac (tools/signing.sh: the permissions outlive the
+# build), else — in CI, or with CLODEX_AD_HOC=1 — ad hoc. The keychain is unlocked just before signing.
 cp $ORT/lib/libonnxruntime.1.dylib "$APP/Contents/Frameworks/"
-codesign --force --sign "$IDENTITY" --timestamp=none "$APP/Contents/Frameworks/libonnxruntime.1.dylib"
-codesign --force --sign "$IDENTITY" --timestamp=none --identifier "$BUNDLE_ID" "$APP"
+SIGN=(--sign "$IDENTITY")
+if [[ $IDENTITY == - && -z ${CI:-} && -z ${CLODEX_AD_HOC:-} ]]; then
+  SIGN=(--keychain "$(tools/signing.sh --keychain)" --sign "$(tools/signing.sh "$BUNDLE_ID")")
+fi
+codesign --force $SIGN --timestamp=none "$APP/Contents/Frameworks/libonnxruntime.1.dylib"
+codesign --force $SIGN --timestamp=none --identifier "$BUNDLE_ID" "$APP"
 codesign --verify --strict "$APP"
 rm -rf "$STAGE"
 echo "Clodex: $APP (compiled in $((compiled - start)) s, all in $((SECONDS - start)) s)"

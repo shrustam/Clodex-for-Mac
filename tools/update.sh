@@ -1,45 +1,57 @@
 #!/bin/zsh
-# Clodex's self-update from a GitHub release (Clodex/Updater.swift runs it): tools/update.sh SOURCE TAG
-# The release tag comes into the checkout SOURCE: fast-forwarded, or — when the user's own committed changes are there
-# (their branch, «mine» by the agents' rule; owner 28.11.2026: users improve their own Clodex) — merged into them; a
-# merge that conflicts is aborted and the old app keeps working (exit 11: the fix agent merges it by hand). Uncommitted
-# changes stop the update (exit 3). Local.xcconfig and Private/ are not tracked and stay. ./run.sh builds — before it
-# touches the installed app — and installs and starts the new one.
-# A failed build puts the checkout back (the old app keeps working); a new app that does not start within 30 s is
-# replaced by the previous one (run.sh keeps it in $TMPDIR/Clodex-previous.app).
+# Clodex's update from GitHub's main (owner 30.11.2026: no releases; Settings → General → Updates → Update runs it):
+# tools/update.sh SOURCE
+# Clodex's main, fetched by its URL into refs/remotes/clodex/main, comes into the checkout SOURCE on the branch main or
+# mine only (another branch — a pull request's — is left alone: exit 12): fast-forwarded, or — when the user's own
+# committed changes are there (owner 28.11.2026: users improve their own Clodex) — merged into them. A merge that
+# conflicts is aborted and the old app keeps working (exit 11: the user's AI agent merges it by hand and runs ./run.sh;
+# the new app sees its new version by itself). Uncommitted changes stop the update (exit 3); an untracked file in the
+# way too (exit 13). Local.xcconfig and Private/ are not tracked and stay. ./run.sh builds — before it touches the
+# installed app — and installs and starts the new one. A failed build puts the checkout back (the old app keeps
+# working); a new app that does not start within 30 s is replaced by the previous one (run.sh keeps it in
+# $TMPDIR/Clodex-previous.app). CLODEX_UPSTREAM overrides the URL (tests).
 set -u
 SOURCE=$1
-TAG=$2
-export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+UPSTREAM=${CLODEX_UPSTREAM:-https://github.com/shrustam/Clodex-for-Mac.git}
+export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH" GIT_TERMINAL_PROMPT=0
 say() { print -r -- "$(date -u +%Y-%m-%dT%H:%M:%SZ) $*"; }
 cd "$SOURCE" || { say "no source folder $SOURCE"; exit 2; }
-say "update to $TAG in $SOURCE"
+BRANCH=$(git symbolic-ref -q --short HEAD)
+say "update from main in $SOURCE (${BRANCH:-detached})"
+[[ $BRANCH == main || $BRANCH == mine ]] || { say "on the branch ${BRANCH:-(detached HEAD)}: updates come to main or mine only"; exit 12; }
 if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then say "the checkout has changes: not updating"; exit 3; fi
 OLD=$(git rev-parse HEAD)
-git fetch --tags --force origin || { say "fetch failed"; exit 4; }
-NEW=$(git rev-parse "refs/tags/$TAG^{commit}") || { say "no tag $TAG"; exit 5; }
-# only a release on the official main, and only forward
-git merge-base --is-ancestor "$NEW" origin/main || { say "$TAG is not on origin/main: refused"; exit 6; }
-if git merge-base --is-ancestor "$NEW" "$OLD"; then say "$TAG is in the checkout already"; exit 7; fi
+git fetch --quiet "$UPSTREAM" +main:refs/remotes/clodex/main || { say "fetch failed"; exit 4; }
+NEW=$(git rev-parse refs/remotes/clodex/main)
+if git merge-base --is-ancestor "$NEW" "$OLD"; then say "main ($NEW) is in the checkout already"; exit 7; fi
+
+# git's own words when an untracked file stands where main brings one: nothing was changed
+in_the_way() { [[ $1 == *"untracked working tree files would be overwritten"* ]] }
 if git merge-base --is-ancestor "$OLD" "$NEW"; then
-  git merge --ff-only "$NEW" || { say "fast-forward failed"; exit 8; }
+  out=$(git merge --ff-only "$NEW" 2>&1) || {
+    print -r -- "$out"
+    in_the_way "$out" && { say "an untracked file is in the way: not updated"; exit 13; }
+    say "fast-forward failed"; exit 8
+  }
 else
-  # the user's own commits: the release merged into them
-  say "the checkout has its own commits ($(git rev-list --count "$NEW..$OLD")): merging $TAG into them"
-  if ! git merge --no-edit -m "Merge release $TAG" "$NEW"; then
-    git merge --abort 2>/dev/null; git reset --hard "$OLD"
-    say "the user's changes conflict with $TAG: not updated (the old app keeps working)"
+  # the user's own commits: main merged into them
+  say "the checkout has its own commits ($(git rev-list --count --no-merges "$NEW..$OLD")): merging main into them"
+  out=$(git merge --no-edit -m "Merge Clodex main into $BRANCH" "$NEW" 2>&1) || {
+    print -r -- "$out"
+    git merge --abort 2>/dev/null; git reset -q --hard "$OLD"
+    in_the_way "$out" && { say "an untracked file is in the way: not updated"; exit 13; }
+    say "the user's changes conflict with main: not updated (the old app keeps working)"
     exit 11
-  fi
+  }
 fi
 if ! ./run.sh; then
   say "build failed: back to $OLD"
-  git reset --hard "$OLD"
+  git reset -q --hard "$OLD"
   exit 9
 fi
 sleep 30
 if pgrep -xq Clodex; then
-  say "updated to $TAG ($NEW)"
+  say "updated to main $NEW"
   exit 0
 fi
 say "the new app did not start: back to the previous one"
@@ -49,5 +61,5 @@ if [[ -d $PREVIOUS ]]; then
   mv "$DEST/Clodex.app" "${TMPDIR:-/tmp}/Clodex-broken-$(date +%s).app" 2>/dev/null
   mv "$PREVIOUS" "$DEST/Clodex.app" && open -g "$DEST/Clodex.app"
 fi
-git reset --hard "$OLD"
+git reset -q --hard "$OLD"
 exit 10

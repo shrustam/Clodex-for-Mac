@@ -1,7 +1,7 @@
 #!/bin/zsh
 # Build Clodex for Mac, put it into /Applications (~/Applications without write access there) and start it.
-# One build for everyone (owner 29.11.2026): tools/build-clt.sh, swiftc with the Command Line Tools — the release and
-# CI build the same way; Xcode is not needed (project.yml stays for opening the project in Xcode). Usage: ./run.sh
+# One build for everyone (owner 29.11.2026): tools/build-clt.sh, swiftc with the Command Line Tools — CI builds the
+# same way; Xcode is not needed (project.yml stays for opening the project in Xcode). Usage: ./run.sh
 set -e
 cd "${0:A:h}"
 # the Command Line Tools when installed, as in CI's clt job, even where Xcode is selected; else what is selected
@@ -9,6 +9,10 @@ cd "${0:A:h}"
 [[ -f Local.xcconfig ]] || cp Local.xcconfig.example Local.xcconfig
 # ONNX Runtime for the dictation (not in git: 48 MB), checked by NuGet's SHA-512
 [[ -f Vendor/onnxruntime/lib/libonnxruntime.1.dylib ]] || python3 -B Shared/Speech/onnxruntime.py --mac Vendor/onnxruntime
+# Clodex's main from GitHub by its URL (a fork as origin does not matter): the build's version is the commit of it the
+# checkout stands on (tools/build-clt.sh). Offline the last one fetched is used.
+GIT_TERMINAL_PROMPT=0 git fetch --quiet https://github.com/shrustam/Clodex-for-Mac.git +main:refs/remotes/clodex/main 2>/dev/null \
+  || echo "GitHub did not answer: the version is counted from the last fetched main"
 tools/build-clt.sh
 APP=build/clt/Clodex.app
 DEST=/Applications

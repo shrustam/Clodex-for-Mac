@@ -78,9 +78,8 @@ final class DevMode: ObservableObject {
         }
     }
 
-    /// Clones the source into ~/Developer/Clodex-for-Mac on the branch «mine» from origin/main; nothing is built. Not
-    /// this version's tag (owner 29.11.2026): a build made between releases is newer than its tag, which may lack this
-    /// tab and the build without Xcode; main gets only what CI built both ways (its required checks app and clt).
+    /// Clones the source into ~/Developer/Clodex-for-Mac on the branch «mine» from origin/main (updates come from
+    /// main too; it gets only what CI built both ways, its required checks app and clt); nothing is built.
     func download() {
         let dir = (Updater.EDITABLE as NSString).expandingTildeInPath
         run("Downloading the source…", name: "source", script: """

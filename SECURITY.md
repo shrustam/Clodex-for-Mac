@@ -1,7 +1,7 @@
 # Security
 
-What Clodex for Mac can reach, what it keeps, and what holds it back. Every release is checked against this page
-before it is published; a change of what Clodex can do updates it.
+What Clodex for Mac can reach, what it keeps, and what holds it back. A change of what Clodex can do updates
+this page in the same pull request.
 
 ## Permissions macOS asks for
 
@@ -34,7 +34,7 @@ Clodex talks only to:
   Claude Code state or account details go with it), with its non-essential traffic off; it starts at the first request
   and ends with Clodex; the
   conversation, its context and pasted pictures go to Anthropic;
-- GitHub (`api.github.com`, `github.com`) — the release check; on the Developer tab once its steps are done, the public list
+- GitHub (`api.github.com`, `github.com`) — «Check for Updates» (`git fetch` of this repository's `main`); on the Developer tab once its steps are done, the public list
   of your pull requests to this repository, by your GitHub login (read from gh's `hosts.yml` — only its `user:` line — or from a
   fork's remote in your clone), and the source clone (`git clone`) when you press Download;
 - Hugging Face (`huggingface.co`) — speech models and voices you choose to download, each file checked by the
@@ -170,19 +170,26 @@ and may be answered, but it cannot by itself start a task, change a setting or d
 
 ## Updates
 
-Clodex checks GitHub releases every 6 hours and shows when a newer version is available. Automatic installation is off
-unless you enable «Install updates automatically» in Settings → General → Updates. «Check now» can install an update
-on demand. A ready-made app is
-checked by the SHA-256 in its release's notes and by `codesign`; a source install rebuilds the release's tag. Either
-way an update is as trustworthy as the repository's GitHub account. Ready-made releases are signed ad hoc for now, so
-macOS may ask again for the microphone and Accessibility after an update.
+Clodex updates by hand only (Settings → General → Updates): «Check for Updates» fetches this repository's `main` into
+your checkout and sends the titles and descriptions of the new commits (public text) to your AI subscription's quick
+model, which writes what is new for you; «Update» merges `main` into your checkout and rebuilds it. An update is as
+trustworthy as this repository's `main`: it takes only pull requests whose builds pass, and nobody pushes to it
+directly.
+
+Every build is signed with a certificate of Clodex's own, made once on your Mac (`tools/signing.sh`): self-signed,
+in a keychain of its own (`~/Library/Application Support/Clodex/Signing`, its random password in the file beside it,
+readable by you alone), so macOS keeps the microphone, Speech Recognition and Accessibility permissions across
+updates. A program running as you could sign its own code with it and inherit those permissions — but such a program
+could as well change Clodex's source before the next build, so the boundary is the same: your user account. When the
+certificate is made, Clodex's earlier permissions are reset (`tccutil`) and asked for once more. `Local.xcconfig` may
+name your Apple developer team instead.
 
 ## Changing your own Clodex
 
-A source install lives in a git checkout (a ready-made app becomes one on Settings → Developer: Download clones this
+Clodex lives in a git checkout (an app built elsewhere becomes one on Settings → Developer: Download clones this
 repository into `~/Developer/Clodex-for-Mac`, «Run Clodex from its source» rebuilds Clodex there with `./run.sh` and the
 Command Line Tools). You and your AI agents may change that code; it runs with Clodex's permissions,
-so change it only with agents you trust. Your commits stay on the branch `mine`; an update merges the release into
+so change it only with agents you trust. Your commits stay on the branch `mine`; an update merges `main` into
 them, and a conflict leaves the running version untouched.
 
 ## Reporting

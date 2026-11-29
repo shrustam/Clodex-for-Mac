@@ -1,6 +1,6 @@
 name: build
 # Builds Clodex on every pull request and push to main; main accepts a pull request only when both jobs pass.
-# clt: the build every Clodex, the release and run.sh use (tools/build-clt.sh, the Command Line Tools); its app (ad hoc
+# clt: the build every Clodex and run.sh use (tools/build-clt.sh, the Command Line Tools); its app (ad hoc
 # signed) is attached to the run — `gh run download <run id> -n Clodex-macOS-arm64`.
 # app: Xcode still builds project.yml (for opening the project in Xcode), and an early sign when a new SDK breaks
 # build-clt.sh's way around the SwiftUIMacros plugin.
@@ -37,7 +37,7 @@ jobs:
           xcodegen generate --quiet
           xcodebuild -project Clodex.xcodeproj -scheme Clodex -configuration Release -derivedDataPath build -quiet build
 
-  # The build without Xcode (tools/build-clt.sh, what run.sh and the release use): the runner has Xcode too, so the
+  # The build without Xcode (tools/build-clt.sh, what run.sh uses): the runner has Xcode too, so the
   # Command Line Tools are chosen explicitly, else xcrun would find Xcode's SDK and its SwiftUI macro plugin and the
   # check would prove nothing
   clt:
