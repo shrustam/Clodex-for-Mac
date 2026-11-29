@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 /// Watching Clodex from its executor's Claude chat (owner 29.11.2026: the monitor an executor ran by hand on the other
 /// Mac — the conversation, the corrector's pairs and the log's notable lines as events in its chat — made a standard
@@ -55,12 +55,27 @@ enum Watch {
         do {
             let queued = try Executors.send(task(), to: s, strongOnly: false)
             Log.info("watch", queued ? "asked: the chat is busy, it starts after its turn" : "asked", ["session": s.id])
-            Conversation.shared.show("\(s.title) watches Clodex for an hour" + (queued ? " once its turn ends." : "."))
+            offerToShow(s, queued: queued)
         } catch {
             d.removeObject(forKey: UNTIL)
             if !s.open { Highlight.shared.show("fixes") }
             Log.warn("watch", "not started", ["why": "\(error)"])
             Conversation.shared.show("Watching did not start: \(error)", seconds: 10)
+        }
+    }
+
+    /// The watching chat, offered to be shown (owner 29.11.2026: «pressing the watch button should offer to open the
+    /// session»): Show Chat brings it up in Claude Desktop, nothing sent.
+    @MainActor private static func offerToShow(_ s: AgentSession, queued: Bool) {
+        let alert = NSAlert()
+        alert.messageText = "«\(s.title)» watches Clodex for an hour"
+        alert.informativeText = (queued ? "It starts once its current turn ends. " : "")
+            + "Each new line of your conversation with Clodex, the corrector's fixes and Clodex's notable log lines come to that chat, and it fixes what is clearly Clodex's. Stop it in this menu: «Stop watching Clodex».\n\nShow the chat?"
+        alert.addButton(withTitle: "Show Chat")
+        alert.addButton(withTitle: "Not Now")
+        Ask.show(alert) { answer in
+            Log.info("watch", "chat offered", ["shown": answer == 0])
+            if answer == 0 { Executors.show(s) }
         }
     }
 
