@@ -203,9 +203,9 @@ enum Cli {
             check(Executors.fit("weekly report", "Weekly reports check") == 1, "every word in another form")
             check(Executors.fit("Cl", "Clodex") == 0 && Executors.fit("report", "Sorter") == 0, "no fit")
             let chat = AgentSession(kind: .claude, id: "local_test-1", cli: "c1", title: "What we did", cwd: "/tmp", model: "opus",
-                                    updated: Date(), open: true, installedClodex: false)
+                                    updated: Date(), open: true)
             let thread = AgentSession(kind: .codex, id: "00000000-0000-0000-0000-000000000001", cli: "00000000-0000-0000-0000-000000000001",
-                                      title: "What we did today", cwd: "/tmp", model: "", updated: Date(), open: true, installedClodex: false)
+                                      title: "What we did today", cwd: "/tmp", model: "", updated: Date(), open: true)
             var shown: [String] = []
             let bypass = { (_: AgentSession) in ClaudeDesktop.neverTakes(record: ["permissionMode": "bypassPermissions"]) }
             let none = Brain.namedHeld("Nothing", [], open: false, why: { _ in nil }, show: { shown.append($0.id) }) ?? ""
