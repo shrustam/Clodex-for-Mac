@@ -30,6 +30,8 @@ import SwiftUI
 ///                                                                        with --actual <id> --at <ms>: its verdict against where it went
 ///   Clodex.app/Contents/MacOS/Clodex --routing-judge [hours]             the shadow rows' verdicts, judged again (24 h)
 ///   Clodex.app/Contents/MacOS/Clodex --routing-test                      the shadow routing's rules without a model
+///   Clodex.app/Contents/MacOS/Clodex --update-check [folder]             the version and what of the fetched main the
+///                                                                        checkout lacks (no model, no fetch)
 ///   Clodex.app/Contents/MacOS/Clodex --correct "text"                    the corrector's answer (or its error)
 ///   Clodex.app/Contents/MacOS/Clodex --fix-task "problem"                the task a fix is handed over with
 ///   Clodex.app/Contents/MacOS/Clodex --echo-test                          the microphone with echo cancellation, 2 s
@@ -130,6 +132,11 @@ enum Cli {
         }
         if args.contains("--routing-judge") {
             RoutingShadow.judge(redo: true, hours: value("--routing-judge").flatMap(Double.init) ?? 24).forEach(say)
+            exit(0)
+        }
+        if args.contains("--update-check") {
+            let i = args.firstIndex(of: "--update-check")!
+            Updater.selfCheck(i + 1 < args.count ? args[i + 1] : nil).forEach { say($0) }
             exit(0)
         }
         if args.contains("--routing-test") {

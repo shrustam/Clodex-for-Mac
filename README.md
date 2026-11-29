@@ -34,32 +34,15 @@ own Piper voice needs the pronunciation packs, not yet published: until then it 
 These steps are written so that an AI agent (Claude Code, Codex) can follow them for its user. Each step says how to
 check it. Requirements: **macOS 15 or later on Apple silicon** (M1 or newer).
 
-There are two ways; neither needs Xcode. **The ready app** from the latest release: quick, it updates from the releases'
-ready apps, but macOS may ask again for the microphone and Accessibility after each update. **From the source** — needs the
-Command Line Tools (`xcode-select --install`, about 1 GB), but updates from the source and keeps the permissions
-when signed with your Apple team. A ready app becomes a source install on Settings → Developer.
-
-### The ready app
-
-```sh
-cd /tmp && rm -rf clodex-install && mkdir clodex-install && cd clodex-install
-gh release download --repo shrustam/Clodex-for-Mac --pattern 'Clodex-*-macOS-arm64.zip'   # or curl -LO <the asset's URL>
-shasum -a 256 Clodex-*-macOS-arm64.zip    # must equal the SHA-256 in the release notes
-osascript -e 'tell application "Clodex" to quit' 2>/dev/null; rm -rf /Applications/Clodex.app
-ditto -x -k Clodex-*-macOS-arm64.zip /Applications
-xattr -dr com.apple.quarantine /Applications/Clodex.app 2>/dev/null   # only needed if a browser downloaded it
-open /Applications/Clodex.app
-```
-
-Check: the Clodex icon appears in the menu bar and the round button in the bottom right corner. The app is signed to
-run locally (ad hoc), not notarized: downloaded with `gh` or `curl` it opens directly; a browser's download needs the
-`xattr` line. Then do the «First run» steps below.
+Clodex is built on your Mac from this repository, without Xcode: it needs the Command Line Tools
+(`xcode-select --install`, about 1 GB). It updates from this repository's `main` in the same way, and macOS keeps its
+permissions across updates: every build is signed with the same certificate, Clodex's own on your Mac.
 
 ### From the source
 
 1. **The compiler.** `xcode-select -p` must print a folder; if not: `xcode-select --install` (Apple's installer, the
    user clicks through it). That is enough: `./run.sh` builds with `tools/build-clt.sh` and the Command Line Tools, as
-   the releases and CI do; with Xcode installed too, the Command Line Tools are still used, and Xcode's own build is not.
+   CI does; with Xcode installed too, the Command Line Tools are still used, and Xcode's own build is not.
    `project.yml` lists the sources and resources for both builds and opens the project in Xcode
    (`brew install xcodegen && xcodegen generate`).
 2. **Python 3.** `python3 --version` (the one macOS offers with the Xcode command line tools is enough; only the
@@ -76,7 +59,9 @@ run locally (ad hoc), not notarized: downloaded with `gh` or `curl` it opens dir
    ```
    It downloads ONNX Runtime from NuGet (48 MB, checked by its SHA-512), builds the app,
    copies it to `/Applications` (or `~/Applications` without write access there) and starts it. Without an Apple
-   developer team the app is signed to run locally, which is enough. The last line must be
+   developer team in `Local.xcconfig` the app is signed with Clodex's own certificate, made once on this Mac in its own
+   keychain (`~/Library/Application Support/Clodex/Signing`; nothing asks for a password), so macOS keeps the
+   permissions after the next build. The last line must be
    `Clodex: /Applications/Clodex.app`. A build takes a few minutes the first time.
 5. **Check:** the Clodex icon appears in the menu bar and the Clodex window opens; a round button with the app's
    icon sits in the bottom right corner of the screen.
@@ -136,17 +121,17 @@ run locally (ad hoc), not notarized: downloaded with `gh` or `curl` it opens dir
 
 ### Updates
 
-Clodex checks GitHub releases every 6 hours and shows when a newer version is available. In Settings → General → Updates,
-press «Check now» to install it, or turn on «Install updates automatically» to opt in to automatic installation.
-A source install rebuilds itself from its checkout (`tools/update.sh`: the release tag into the checkout, `./run.sh`; a
-failed build leaves the old app running and the checkout as it was). Settings → General → Updates; the log is `~/Library/Logs/Clodex/update.log`. Keep the install folder and do not
-edit tracked files there (your `Local.xcconfig` and `Private/` are not tracked and stay). By hand:
+Clodex updates by hand only: Settings → General → Updates → «Check for Updates» fetches this repository's `main` and
+lists what is new for you — Clodex's own short summary of the changes since your version, written by your AI
+subscription's quick model — and «Update» installs it (`tools/update.sh`: `main` into your checkout, `./run.sh`; a
+failed build or a new app that does not start leaves the old one running and the checkout as it was). The version is
+the date of the `main` commit your Clodex stands on. The log is `~/Library/Logs/Clodex/update.log`. Keep the install
+folder, and commit your own changes there on the branch `mine` (your `Local.xcconfig` and `Private/` are not tracked
+and stay). By hand:
 
 ```sh
 cd ~/Developer/Clodex-for-Mac && git pull && ./run.sh
 ```
-
-Maintainers publish a release with `tools/release.sh X.Y.Z "what changed"`.
 
 ### Remove
 
@@ -172,11 +157,12 @@ What Clodex can reach, keeps and is held back from: [SECURITY.md](SECURITY.md).
 
 **If your user asks you to change their Clodex** (a fix, a feature, a different behavior): change it where their
 Clodex is built from, so that it runs. That folder is the source of `/Applications/Clodex.app` (Settings → General →
-Updates says «Built from source»; a ready-made app has none — ask your user to go through Settings → Developer, which
+Updates says «Built from source»; an app built elsewhere has none — ask your user to go through Settings → Developer, which
 clones this repository into `~/Developer/Clodex-for-Mac` and rebuilds Clodex from it, no Xcode needed).
 
 1. Work on the branch `mine` (`git switch mine`, or `git switch -c mine`) and commit every change there: Clodex's
-   updates merge new releases into it; uncommitted changes stop an update.
+   updates merge this repository's `main` into it; uncommitted changes stop an update. Updates come to `main` or
+   `mine` only: after a branch for a pull request, switch back to `mine`.
 2. Build, install and restart it with `./run.sh` in that folder (it waits for a quiet moment and starts the new app).
 3. Check that it runs: `~/Library/Logs/Clodex/app.log` gets a fresh `launched` line and no `E crash:`; then check
    the change itself as far as you can (the check runs are listed at the top of `Clodex/Dictation/Cli.swift`).
