@@ -19,6 +19,8 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --session-find "<name>"            the sessions give_task's session fits and what a task
 ///                                                                        would do there (nothing is sent)
 ///   Clodex.app/Contents/MacOS/Clodex --session-find-test                 the by-name lookup's rules on made-up sessions
+///   Clodex.app/Contents/MacOS/Clodex --compact-session-check "<name>"   what compact_session would do with that session
+///   Clodex.app/Contents/MacOS/Clodex --compact-session "<name>"         that Codex thread compacted now (irreversible)
 ///   Clodex.app/Contents/MacOS/Clodex --routing-shadow [hours]            the shadow routing's rows and agreement (24 h)
 ///   Clodex.app/Contents/MacOS/Clodex --routing-try <folder> "task" [tool] [--no-holders]   that row (ask_codex, give_task,
 ///                                                                        hand_fix_to_agent; as if nobody held the area), not kept;
@@ -197,6 +199,24 @@ enum Cli {
             check(Brain.namedHeld("What we did", [chat], open: false, why: { _ in nil }, show: { shown.append($0.id) }) == nil, "one that takes it: it goes")
             say(failed.isEmpty ? "session-find: all checks passed" : "session-find: \(failed.count) failed")
             exit(failed.isEmpty ? 0 : 1)
+        }
+        if let i = args.firstIndex(where: { $0 == "--compact-session-check" || $0 == "--compact-session" }), i + 1 < args.count {
+            let found = Executors.named(args[i + 1])
+            say(found.isEmpty ? "no session fits" : Executors.listed(found, limit: 40))
+            guard found.count == 1, let s = found.first else {
+                say(found.count > 1 ? "would not compact: \(found.count) fit, the owner chooses" : "would not compact: none fits"); exit(found.isEmpty ? 1 : 0)
+            }
+            let plan = CodexCompact.plan(s)
+            let lock = CodexCompact.lock(s.id).path
+            say("writer lock: " + (FileManager.default.fileExists(atPath: lock) ? "\(lock), held by \(CodexCompact.holders(s.id))" : "none"))
+            guard plan == .go else { say("would not compact: \(plan)"); exit(0) }
+            guard args[i] == "--compact-session" else { say("would compact it: codex app-server, thread/resume, thread/compact/start"); exit(0) }
+            do {
+                let r = try CodexCompact.run(thread: s.id, cwd: s.cwd) { say($0) }
+                say("compacted: \(CodexCompact.tokens(r.before)) → \(CodexCompact.tokens(r.after)) tokens"); exit(0)
+            } catch {
+                say("not compacted: \(error)"); exit(1)
+            }
         }
         if let i = args.firstIndex(of: "--session-find"), i + 1 < args.count {
             let found = Executors.named(args[i + 1])

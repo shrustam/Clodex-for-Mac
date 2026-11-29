@@ -156,6 +156,8 @@ enum CodexTurn {
         private var closed = false
         private let lock = NSLock(), ready = DispatchSemaphore(value: 0)
         private var nextId = 1
+        /// The notifications a request passes by on the way to its answer (CodexCompact reads the token counts in them).
+        var passed: (([String: Any]) -> Void)?
 
         init(binary: String, cwd: String) {
             process.executableURL = URL(fileURLWithPath: binary)
@@ -232,13 +234,26 @@ enum CodexTurn {
             let end = Date().addingTimeInterval(timeout)
             while let m = try next(until: end) {
                 if handled(m) { continue }
-                guard (m["id"] as? Int) == id else { continue }
+                guard (m["id"] as? Int) == id else {
+                    if m["method"] != nil { passed?(m) }
+                    continue
+                }
                 if let error = m["error"] as? [String: Any] {
                     throw Failure(description: "\(method): \(error["message"] as? String ?? "error")")
                 }
                 return m["result"] as? [String: Any] ?? [:]
             }
             throw Failure(description: "\(method): Codex app-server did not answer in \(Int(timeout)) s")
+        }
+
+        /// The server's notifications to `seen` until it says the end (true) or the limit passes (false).
+        func watch(for seconds: TimeInterval, _ seen: ([String: Any]) -> Bool) throws -> Bool {
+            let end = Date().addingTimeInterval(seconds)
+            while let m = try next(until: end) {
+                if handled(m) { continue }
+                if m["method"] != nil, seen(m) { return true }
+            }
+            return false
         }
 
         /// Until turn/completed of this turn: its status, error and last agent message; message(text) at each one.
