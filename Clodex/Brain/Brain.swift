@@ -344,7 +344,7 @@ final class Brain {
         Conversation.shared.onCancel = { [weak self] in self?.cancel() }
         Conversation.shared.onNewConversation = { [weak self] in self?.newConversation() }
         Conversation.shared.corrector = { text, done in
-            Task { done(try? await Corrector.correct(text)) }
+            Task { done(try? await Corrector.correct(text, context: Corrector.recentDialog())) }
         }
         Inbox.shared.start { [weak self] from, text, session in
             let id = session.isEmpty ? "" : " (session id \(session))"
@@ -738,7 +738,8 @@ final class Brain {
             return (result, nil)
         case "give_task":
             let key = args["executor"] as? String ?? ExecutorMap.GENERAL
-            let task = args["task"] as? String ?? "", details = args["details"] as? String ?? ""
+            let task = args["task"] as? String ?? "", given = args["details"] as? String ?? ""
+            let details = given + Corrector.heard(in: task + "\n" + given)
             let folder = args["folder"] as? String ?? "", choice = args["new_executor"] as? String ?? ""
             let named = (args["session"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines), openChat = args["open_chat"] as? Bool == true
             let probe = RoutingShadow.Probe.now()
@@ -948,6 +949,35 @@ enum Corrector {
     static var instructions: String {
         prompt.trimmingCharacters(in: .whitespacesAndNewlines) + "\nThe owner ends a request with a stop word ("
             + StopWords.words.joined(separator: ", ") + "): a last one-word sentence that sounds like one of them, misheard, is that word — leave it out."
+            + "\nThe conversation's last lines may come first, after «Context:», only to understand what the owner answers; correct and return only the text after «Text:»."
+    }
+
+    /// The dialog's last lines for the corrector (owner 29.11.2026: «give the corrector a little of the conversation, so it
+    /// understands the questions and answers» — an answer to a question was corrected into another meaning).
+    static func recentDialog() -> String {
+        Database.shared.query("SELECT kind, text FROM dialog WHERE kind IN ('user', 'assistant') ORDER BY id DESC LIMIT 4", [])
+            .reversed().map { r in
+                ((r["kind"] as? String) == "user" ? "Owner: " : "Clodex: ")
+                    + String((r["text"] as? String ?? "").replacingOccurrences(of: "\n", with: " ").prefix(300))
+            }.joined(separator: "\n")
+    }
+
+    /// The owner's words as the recognizer heard them, for each correction of the last 30 minutes whose corrected text
+    /// is in the message and differs from what was heard (owner 29.11.2026: «executors should get the original request
+    /// too, from before the corrector»); "" — none.
+    static func heard(in message: String) -> String {
+        let since = Int64(Date().addingTimeInterval(-1800).timeIntervalSince1970 * 1000)
+        func plain(_ s: String) -> String { s.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+        let text = plain(message)
+        let lines = Database.shared.query("""
+            SELECT original, corrected FROM corrections
+            WHERE source = 'conversation' AND error = '' AND at >= ? AND original != corrected ORDER BY id
+            """, [since]).compactMap { r -> String? in
+            guard let original = r["original"] as? String, let corrected = r["corrected"] as? String,
+                  !plain(corrected).isEmpty, text.contains(plain(corrected)) else { return nil }
+            return "«\(original.trimmingCharacters(in: .whitespacesAndNewlines))»"
+        }
+        return lines.isEmpty ? "" : "\nThe owner's words as the speech recognizer heard them, before Clodex's correction: " + lines.joined(separator: "; ")
     }
 
     /// The least reasoning first (owner 28.11.2026: the corrector as fast as the model allows); the one a model accepts is
@@ -955,10 +985,11 @@ enum Corrector {
     static let EFFORTS = ["none", "minimal", "low"]
 
     /// Each correction kept with its text before (owner 28.11.2026: «to look at the corrections later»): table corrections.
-    static func correct(_ text: String, source: String = "conversation") async throws -> String {
+    static func correct(_ text: String, source: String = "conversation", context: String = "") async throws -> String {
         let started = Date()
         do {
-            let fixed = try await run(text)
+            var fixed = try await run(context.isEmpty ? text : "Context:\n" + context + "\n\nText:\n" + text)
+            if !context.isEmpty, fixed.hasPrefix("Text:") { fixed = String(fixed.dropFirst(5)).trimmingCharacters(in: .whitespacesAndNewlines) }
             if let foreign = foreignScript(text, fixed) {
                 record(source, text, fixed, started: started, error: "foreign script \(foreign): the text kept")
                 throw ModelApi.ServiceError(description: "The correction brought in letters of another script", body: "", code: 0)
