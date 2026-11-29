@@ -133,10 +133,12 @@ final class Conversation: ObservableObject {
 
     /// The greeting is being said: clicks wait for it (owner 27.11.2026: a second click cut it off unheard).
     private(set) var greeting = false
+    /// When the owner last ended the conversation with a click: news ready after it stays unsaid (owner 29.11.2026).
+    private(set) var endedByClick = Date.distantPast
 
     func toggle() {
         if greeting { Log.info("conversation", "click during the greeting: ignored"); return }
-        if active { stop("click"); return }
+        if active { endedByClick = Date(); stop("click"); return }
         if Greeting.due { greet(); return }
         start()
     }
