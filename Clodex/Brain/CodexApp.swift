@@ -1,0 +1,131 @@
+import AppKit
+import Foundation
+import SQLite3
+
+/// The Codex app's own way into its threads (owner 29.11.2026: «use the existing sessions; the ones Clodex makes do not
+/// show until Codex restarts, and then they cannot be written in: "This is open in another app"»). A thread has one
+/// writer: the app-server that has it loaded. A turn Clodex ran through its own app-server made Clodex's process the
+/// writer, and the Codex app showed the thread read-only while it lived. `codex queue --thread <id> --message <text>`
+/// puts a message in the thread's queue (queue_*.sqlite) and `codex://threads/wake/<id>` tells the Codex app to take
+/// it: the app runs the turn itself, so the thread stays the app's — listed at once, shown live, open to the owner's
+/// next message. Checked 29.11.2026 on Codex 0.171: a queued message to an old thread and the first message of a
+/// thread just made (thread/start, no turn) both ran in the app within 5 s, and the new one was in its list.
+/// Turns are read from the app's thread history (thread_history_*.sqlite), threads from its state (state_*.sqlite).
+enum CodexApp {
+    static let BUNDLE = "com.openai.codex"
+
+    static var running: Bool { !NSRunningApplication.runningApplications(withBundleIdentifier: BUNDLE).isEmpty }
+
+    /// Queues the message for the thread; throws with Codex's own words when it refuses.
+    static func queue(thread: String, message: String) throws {
+        guard let binary = CodexJobs.binary else { throw CodexTurn.Failure(description: "Codex is not installed: no codex command found.") }
+        let p = Process(), out = Pipe()
+        p.executableURL = URL(fileURLWithPath: binary)
+        p.arguments = ["queue", "--thread", thread, "--message", message]
+        p.standardOutput = out
+        p.standardError = out
+        p.standardInput = FileHandle.nullDevice
+        try p.run()
+        let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        p.waitUntilExit()
+        guard p.terminationStatus == 0 else {
+            throw CodexTurn.Failure(description: "codex queue: " + text.trimmingCharacters(in: .whitespacesAndNewlines).suffix(300))
+        }
+    }
+
+    /// Tells the Codex app to take the thread's queued messages, in the background (it starts the app if it is closed).
+    static func wake(_ thread: String) {
+        guard let url = URL(string: "codex://threads/wake/\(thread)") else { return }
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = false
+        NSWorkspace.shared.open(url, configuration: config)
+    }
+
+    /// Messages of the thread still waiting in the queue.
+    static func queued(_ thread: String) -> Int {
+        guard let db = file("queue_") else { return 0 }
+        return Int(query(db, "SELECT COUNT(*) AS n FROM queued_items WHERE thread_id = ?", [thread]).first?["n"] as? Int64 ?? 0)
+    }
+
+    /// The turn that began with this message, sent at or after `since` (ms): its id, status (inProgress, completed,
+    /// interrupted, failed), error and last agent message; nil until it began.
+    static func turn(thread: String, message: String, since: Int64) -> (id: String, status: String, error: String, last: String)? {
+        guard let db = file("thread_history_") else { return nil }
+        let rows = query(db, """
+            SELECT t.turn_id, t.status, COALESCE(t.error_json, '') AS error,
+                   COALESCE((SELECT json_extract(a.item_json, '$.text') FROM thread_items a
+                             WHERE a.thread_id = t.thread_id AND a.item_id = t.final_agent_item_id), '') AS last
+            FROM thread_items u JOIN thread_turns t ON t.thread_id = u.thread_id AND t.turn_id = u.turn_id
+            WHERE u.thread_id = ? AND u.item_type = 'userMessage' AND u.created_at_ms >= ?
+              AND json_extract(u.item_json, '$.content[0].text') = ?
+            ORDER BY u.created_at_ms LIMIT 1
+            """, [thread, String(since - 5000), message])
+        guard let r = rows.first, let id = r["turn_id"] as? String else { return nil }
+        return (id, r["status"] as? String ?? "", r["error"] as? String ?? "", r["last"] as? String ?? "")
+    }
+
+    /// The agent messages of a turn so far, in order (the job's log shows the work as it goes).
+    static func messages(thread: String, turn: String) -> [String] {
+        guard let db = file("thread_history_") else { return [] }
+        return query(db, """
+            SELECT json_extract(item_json, '$.text') AS text FROM thread_items
+            WHERE thread_id = ? AND turn_id = ? AND item_type = 'agentMessage' ORDER BY rollout_ordinal
+            """, [thread, turn]).compactMap { $0["text"] as? String }
+    }
+
+    struct Thread { let id: String; let title: String; let cwd: String }
+
+    /// The thread a task for this folder goes on in (owner 29.11.2026: a suitable session, not a new one), the way a
+    /// Claude task goes to its folder's executor: the folder's Codex executor (Settings → Executors), else the Codex
+    /// app's latest thread started by the owner in exactly this folder, not archived, used in the last 14 days.
+    static func thread(for folder: String) -> Thread? {
+        let path = ExecutorMap.expand(folder)
+        if let e = ExecutorMap.owner(of: path, in: ExecutorMap.load()), e.agent == "codex", !e.session.isEmpty {
+            return Thread(id: e.session, title: e.title, cwd: path)
+        }
+        guard let db = file("state_") else { return nil }
+        let since = Int64(Date().addingTimeInterval(-14 * 86400).timeIntervalSince1970)
+        let row = query(db, """
+            SELECT id, COALESCE(NULLIF(name, ''), title) AS title, cwd FROM threads
+            WHERE archived = 0 AND source = 'vscode' AND thread_source = 'user' AND cwd = ? AND updated_at >= ?
+            ORDER BY updated_at DESC LIMIT 1
+            """, [path, String(since)]).first
+        guard let id = row?["id"] as? String else { return nil }
+        return Thread(id: id, title: row?["title"] as? String ?? "Codex thread", cwd: row?["cwd"] as? String ?? path)
+    }
+
+    /// The newest of the Codex app's databases with this prefix (their names carry a schema version: state_5.sqlite).
+    static func file(_ prefix: String) -> String? {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: Executors.codexHome.path)) ?? []
+        return names.filter { $0.hasPrefix(prefix) && $0.hasSuffix(".sqlite") }
+            .max { (Int($0.dropFirst(prefix.count).dropLast(7)) ?? 0) < (Int($1.dropFirst(prefix.count).dropLast(7)) ?? 0) }
+            .map { Executors.codexHome.appendingPathComponent($0).path }
+    }
+
+    /// Rows of a read-only query, column name to Int64 or String; the app's writes go on beside it (WAL).
+    static func query(_ path: String, _ sql: String, _ args: [String]) -> [[String: Any]] {
+        var db: OpaquePointer?
+        guard sqlite3_open_v2(path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else { sqlite3_close(db); return [] }
+        defer { sqlite3_close(db) }
+        sqlite3_busy_timeout(db, 2000)
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else { return [] }
+        defer { sqlite3_finalize(statement) }
+        let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+        for (i, arg) in args.enumerated() { sqlite3_bind_text(statement, Int32(i + 1), arg, -1, transient) }
+        var rows: [[String: Any]] = []
+        while sqlite3_step(statement) == SQLITE_ROW {
+            var row: [String: Any] = [:]
+            for i in 0..<sqlite3_column_count(statement) {
+                let name = String(cString: sqlite3_column_name(statement, i))
+                switch sqlite3_column_type(statement, i) {
+                case SQLITE_INTEGER: row[name] = sqlite3_column_int64(statement, i)
+                case SQLITE_TEXT: row[name] = String(cString: sqlite3_column_text(statement, i))
+                default: break
+                }
+            }
+            rows.append(row)
+        }
+        return rows
+    }
+}
