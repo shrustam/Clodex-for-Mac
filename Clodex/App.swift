@@ -561,9 +561,27 @@ struct UpdateStatus: View {
     var body: some View {
         if let progress = updater.progress {
             ProgressView(value: progress) { Text(updater.step).font(.caption) }
+        } else if !updater.problem.isEmpty {
+            UpdateProblem(text: updater.problem, font: .caption)
         } else if !updater.status.isEmpty {
             Text(updater.status).font(.caption).foregroundStyle(.secondary)
         }
+    }
+}
+
+/// What went wrong with an update and what to do, with a warning sign (owner 30.11.2026: a grey caption under the
+/// version read like an update still running).
+struct UpdateProblem: View {
+    let text: String
+    var font: Font = .callout
+
+    var body: some View {
+        Label {
+            Text(text).fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+        }
+        .font(font)
     }
 }
 
@@ -589,12 +607,14 @@ struct UpdatesRow: View {
         } else if !updater.brought.isEmpty {
             changes("The last update brought:", updater.brought)
         }
+        if !updater.problem.isEmpty { UpdateProblem(text: updater.problem) }
         if !updater.status.isEmpty { Text(updater.status).font(.caption).foregroundStyle(.secondary) }
         // owner 28.11.2026: no build path here; an app not built from its source becomes one on the Developer tab
-        Text(Updater.source != nil
-             ? "Built from source: you and your AI agents can change it (on the branch «mine»); an update merges Clodex's main into your changes."
-             : "Not built from source on this Mac, so it cannot update itself: Settings → Developer builds it from its source.")
-            .font(.caption).foregroundStyle(.secondary)
+        // (owner 30.11.2026: no line for a build from the source)
+        if Updater.source == nil {
+            Text("Not built from source on this Mac, so it cannot update itself: Settings → Developer builds it from its source.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
     }
 
     private func changes(_ title: String, _ points: [String]) -> some View {
