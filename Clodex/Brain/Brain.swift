@@ -32,7 +32,8 @@ final class Brain {
         You do no development work yourself: you pass tasks on and report the results briefly. A project's task goes to \
         its executor and anything else to «general» (give_task); a change of Clodex itself to hand_fix_to_agent; \
         ask_codex gives Codex a task in a folder. Write a task complete: what to do, where, how to check it, what to report. \
-        The owner telling you to pass something on («tell him», «ask Claude») is the yes: do it at once.
+        The owner telling you to pass something on («tell him», «ask Claude») is the yes: do it at once; so is a request \
+        put as a question («can you…?»): do it, do not answer that you can.
         When something of Clodex itself fails, say so and ask whether to hand the fix to the owner's AI agent.
         Developer messages are events: an agent's message, a finished job. Your answer to one is not spoken: it waits \
         as a notice — what the sender said, faithfully, without conclusions of your own. Begin it with its priority: [p2] — the owner must decide or act soon, [p1] — normal, [p0] — minor.
@@ -623,39 +624,42 @@ final class Brain {
         case "ask_codex":
             let task = args["task"] as? String ?? "", folder = args["folder"] as? String ?? "~/Developer/Clodex-for-Mac"
             guard !task.isEmpty else { return ("No task given.", nil) }
+            let probe = RoutingShadow.Probe.now()   // the sessions' states before this task changes them
             let ended: (Int, Bool, String) -> Void = { [weak self] job, ok, last in self?.codexEnded(job, ok, last) }
             // the folder's thread goes on (owner 29.11.2026: a suitable session, not a new one each time)
             if args["new"] as? Bool != true, CodexJobs.project(folder) != nil, let t = CodexApp.thread(for: folder),
                let job = try? codex.follow(task: task, thread: t.id, folder: t.cwd, title: t.title, done: ended) {
                 await MainActor.run { Conversation.shared.note("→ Codex · \(t.title) · job \(job)") }
                 let result = "Sent to the Codex thread «\(t.title)» in \(folder) (job \(job)); it goes on there."
-                RoutingShadow.record(tool: name, task: task, folder: folder, routed: .init(id: t.id, title: t.title), result: result)
+                RoutingShadow.record(tool: name, task: task, folder: folder, routed: .init(id: t.id, title: t.title), result: result, probe: probe)
                 return (result, nil)
             }
             let job = codex.start(task: task, folder: folder, done: ended)
             await MainActor.run { Conversation.shared.note("→ Codex · \((folder as NSString).lastPathComponent) · job \(job)") }
             let result = "Started Codex job \(job) in a new thread in \(folder)."
-            RoutingShadow.record(tool: name, task: task, folder: folder, routed: .init(id: "codex-job-\(job)", title: "a new Codex thread"), result: result)
+            RoutingShadow.record(tool: name, task: task, folder: folder, routed: .init(id: "codex-job-\(job)", title: "a new Codex thread"), result: result, probe: probe)
             return (result, nil)
         case "hand_fix_to_agent":
             let problem = args["problem"] as? String ?? "", details = args["details"] as? String ?? ""
+            let probe = RoutingShadow.Probe.now()
             let (result, routed) = await MainActor.run { () -> (String, RoutingShadow.Routed?) in
                 RoutingShadow.routed = nil
                 return (Self.handFix(problem: problem, details: details), RoutingShadow.routed)
             }
-            RoutingShadow.record(tool: name, task: problem + " " + details, folder: "", routed: routed, result: result)
+            RoutingShadow.record(tool: name, task: problem + " " + details, folder: "", routed: routed, result: result, probe: probe)
             return (result, nil)
         case "give_task":
             let key = args["executor"] as? String ?? ExecutorMap.GENERAL
             let task = args["task"] as? String ?? "", details = args["details"] as? String ?? ""
             let folder = args["folder"] as? String ?? "", choice = args["new_executor"] as? String ?? ""
+            let probe = RoutingShadow.Probe.now()
             let (result, routed) = await MainActor.run { () -> (String, RoutingShadow.Routed?) in
                 RoutingShadow.routed = nil
                 return (Self.giveTask(key: key, task: task, details: details, folder: folder, choice: choice), RoutingShadow.routed)
             }
             // an offer of an executor waits for the owner's choice: nothing was routed yet
             if routed != nil || !result.hasPrefix("Not sent yet") {
-                RoutingShadow.record(tool: name, task: task + " " + details, folder: folder, routed: routed, result: result)
+                RoutingShadow.record(tool: name, task: task + " " + details, folder: folder, routed: routed, result: result, probe: probe)
             }
             return (result, nil)
         case "read_settings":
