@@ -14,7 +14,11 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --tts-golden <tests folder>   TextNorm and G2p against the shared golden files
 ///   Clodex.app/Contents/MacOS/Clodex --say-to-file "text" out.wav [--show-phonemes]   the chosen voice into a file
 ///   Clodex.app/Contents/MacOS/Clodex --session-start-hook claude|codex   the agents' SessionStart hook (ExecutorMap)
+///   Clodex.app/Contents/MacOS/Clodex --edit-hook claude                  Claude's PostToolUse hook of file edits (AreaClaims)
 ///   Clodex.app/Contents/MacOS/Clodex --send-to <session id> "task"       a task into that Claude chat or Codex thread
+///   Clodex.app/Contents/MacOS/Clodex --routing-shadow [hours]            the shadow routing's rows and agreement (24 h)
+///   Clodex.app/Contents/MacOS/Clodex --routing-try <folder> "task"       that row for a task to the folder, not kept
+///   Clodex.app/Contents/MacOS/Clodex --routing-test                      the shadow routing's rules without a model
 ///   Clodex.app/Contents/MacOS/Clodex --correct "text"                    the corrector's answer (or its error)
 ///   Clodex.app/Contents/MacOS/Clodex --fix-task "problem"                the task a fix is handed over with
 ///   Clodex.app/Contents/MacOS/Clodex --echo-test                          the microphone with echo cancellation, 2 s
@@ -48,6 +52,8 @@ enum Cli {
             guard let i = args.firstIndex(of: flag), i + 1 < args.count else { return nil }
             return args[i + 1]
         }
+        // the edit hook first: it runs in every agent's file edit
+        if args.count > 2, args[1] == AreaClaims.FLAG { exit(AreaClaims.runHook(agent: args[2])) }
         if let prefix = value(CodexTurn.FLAG) {
             exit(CodexTurn.run(prefix: prefix, cwd: value("--cwd") ?? NSHomeDirectory(), thread: value("--thread"), name: value("--name")))
         }
@@ -74,6 +80,30 @@ enum Cli {
             let failed = StopWords.selfTest()
             failed.forEach { say("FAIL \($0)") }
             say(failed.isEmpty ? "stop words: all checks passed" : "stop words: \(failed.count) failed")
+            exit(failed.isEmpty ? 0 : 1)
+        }
+        if args.contains("--routing-shadow") {
+            let hours = value("--routing-shadow").flatMap(Double.init) ?? 24
+            RoutingShadow.report(hours: hours).forEach(say)
+            exit(0)
+        }
+        if let i = args.firstIndex(of: "--routing-try"), i + 2 < args.count {
+            // the shadow row for a task to that folder, shown, not kept (no real routing; the quick model may be asked)
+            var finished = false
+            Task {
+                let started = Date()
+                let r = await RoutingShadow.shadow(tool: "ask_codex", task: args[i + 2], folder: args[i + 1], routed: nil, result: "")
+                say("area: \(r.area)\ncandidates: \(r.candidates)\nwould choose: \(r.chosen.isEmpty ? "none" : r.chosen) (\(r.reason))")
+                say("\(Int(Date().timeIntervalSince(started) * 1000)) ms")
+                finished = true
+            }
+            wait(120) { finished }
+            exit(0)
+        }
+        if args.contains("--routing-test") {
+            let failed = RoutingShadow.selfTest()
+            failed.forEach { say("FAIL \($0)") }
+            say(failed.isEmpty ? "routing: all checks passed" : "routing: \(failed.count) failed")
             exit(failed.isEmpty ? 0 : 1)
         }
         if args.contains("--corrector-test") {
