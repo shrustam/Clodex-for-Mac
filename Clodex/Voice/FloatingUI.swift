@@ -882,6 +882,10 @@ struct BubbleView: View {
             if listening && !talk.images.isEmpty {
                 ForEach(Array(talk.images.enumerated()), id: \.offset) { i, image in PictureChip(image: image) { talk.detach(i) } }
             }
+            // a notice or a question being told: its icon where pasted pictures stand (owner 29.11.2026)
+            if talk.state == .speaking, let icon = talk.receivedIcon {
+                Image(systemName: icon).font(.system(size: 20)).foregroundStyle(BubbleColor.cyan).frame(width: 26)
+            }
             VStack(alignment: .leading, spacing: 2) {
                 switch talk.state {
                 case .listening:

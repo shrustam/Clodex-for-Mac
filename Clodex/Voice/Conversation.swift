@@ -64,6 +64,8 @@ final class Conversation: ObservableObject {
     /// When the notices being told came (Notices.received), shown under the subtitles while the telling is spoken, never
     /// said (owner 29.11.2026); gone when it ends or the next request starts.
     @Published private(set) var received: String?
+    /// The told thing's icon (a notice's bell, a question's mark), at the bubble's left while it is spoken.
+    @Published private(set) var receivedIcon: String?
     @Published private(set) var problem: String?
     /// A line the bubble shows outside a conversation: the speech model downloading, a missing permission.
     @Published private(set) var notice: String?
@@ -421,6 +423,7 @@ final class Conversation: ObservableObject {
         system = nil
         Speaker.shared.stop()
         received = nil
+        receivedIcon = nil
         if !quiet { Cues.shared.stopped(); Notices.shared.stopReading("dialog ended") }
         armUnload()
         Log.info("conversation", "stop", ["reason": reason, "s": Int(Date().timeIntervalSince(startedAt))])
@@ -454,6 +457,7 @@ final class Conversation: ObservableObject {
         lastRequest = text
         requestAt = Date()
         received = nil
+        receivedIcon = nil
         asked = text
         let pictures = images.compactMap { Clipboard.png($0, maxSide: 1600) }
         images = []
@@ -517,7 +521,9 @@ final class Conversation: ObservableObject {
         add(Message(who: .clodex, text: text))
         reply = text
         lastSaid = text
-        received = Notices.shared.takeTold()
+        let told = Notices.shared.takeTold()
+        received = told?.text
+        receivedIcon = told?.icon
         state = .speaking
         // without echo cancellation the microphone's speech is not taken while Clodex speaks: he must not hear himself
         if !(Self.TALK_OVER && Speaker.shared.listening && Speaker.shared.echoCancelled) { work.async { self.muteUntil = .infinity } }
@@ -525,7 +531,7 @@ final class Conversation: ObservableObject {
             guard let self else { return }
             self.work.async { self.muteUntil = Date().timeIntervalSince1970 + Self.TAIL_S }
             self.spokeAt = Date()
-            if self.reply == text { self.received = nil }
+            if self.reply == text { self.received = nil; self.receivedIcon = nil }
             if self.state == .speaking && self.reply == text { self.state = .listening }
         }
     }
@@ -547,6 +553,7 @@ final class Conversation: ObservableObject {
         guard state == .speaking || Speaker.shared.speaking else { return }
         Speaker.shared.stop()
         received = nil
+        receivedIcon = nil
         if state == .speaking { state = .listening }
         Notices.shared.stopReading("hushed")
         Log.info("conversation", "hushed by the button")
