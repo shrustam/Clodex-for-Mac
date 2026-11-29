@@ -256,6 +256,9 @@ final class Notices {
     /// When the notices being told came, shown in the bubble while their telling is spoken (owner 29.11.2026: «show the
     /// time the notice was received»): set by tell and the quick yes, taken by the next answer, dropped at a turn's start.
     private var toldAts: [Int64] = []
+    /// What is told: a notice («bell») or an open question («questionmark»), its icon at the bubble's left (owner
+    /// 29.11.2026).
+    private var toldIcon = "bell.fill"
     func dropTold() { toldAts = [] }
     /// A telling not said because the owner began speaking: kept again as a notice of the same task, so it is told at
     /// the next quiet moment (as the latest task's update when it was one).
@@ -268,15 +271,15 @@ final class Notices {
     }
 
     /// An open question being put (open_questions next): its time shows the same way.
-    func showReceived(_ at: Int64) { toldAts = [at] }
+    func showReceived(_ at: Int64) { toldAts = [at]; toldIcon = "questionmark.circle.fill" }
     /// The bubble's line for the told notices, nil when the answer tells none.
-    func takeTold() -> String? {
-        defer { toldAts = [] }
-        return Self.received(toldAts)
+    func takeTold() -> (text: String, icon: String)? {
+        defer { toldAts = []; toldIcon = "bell.fill" }
+        return Self.received(toldAts).map { ($0, toldIcon) }
     }
 
-    /// «Received 04:51» today, «Received yesterday 22:15», «Received 27 Nov 14:02» before (no year: little room);
-    /// several — a range within one day, else the earliest «and later».
+    /// «04:51» today, «yesterday 22:15», «27 Nov 14:02» before (no year: little room; owner 29.11.2026: the time alone,
+    /// no «Received»); several — a range within one day, else the earliest and «…».
     static func received(_ ats: [Int64], now: Date = Date()) -> String? {
         guard let first = ats.min(), let last = ats.max() else { return nil }
         let calendar = Calendar.current
@@ -290,9 +293,9 @@ final class Notices {
         }
         let a = Date(timeIntervalSince1970: Double(first) / 1000), b = Date(timeIntervalSince1970: Double(last) / 1000)
         let from = day(a) + Times.local(first, "HH:mm"), to = Times.local(last, "HH:mm")
-        if Times.local(first, "yyyy-MM-dd HH:mm") == Times.local(last, "yyyy-MM-dd HH:mm") { return "Received " + from }
-        if calendar.isDate(a, inSameDayAs: b) { return "Received \(from)–\(to)" }
-        return "Received \(from) and later"
+        if Times.local(first, "yyyy-MM-dd HH:mm") == Times.local(last, "yyyy-MM-dd HH:mm") { return from }
+        if calendar.isDate(a, inSameDayAs: b) { return "\(from)–\(to)" }
+        return "\(from)…"
     }
 
     /// Checks (--received-test) of the bubble's line, on fixed clocks around midnight.
@@ -305,22 +308,22 @@ final class Notices {
         func ms(_ d: Date) -> Int64 { Int64(d.timeIntervalSince1970 * 1000) }
         let cases: [([Date], Date, String?)] = [
             ([], at(2026, 11, 29, 12, 0), nil),
-            ([at(2026, 11, 29, 4, 51)], at(2026, 11, 29, 12, 0), "Received 04:51"),
-            ([at(2026, 11, 28, 22, 15)], at(2026, 11, 29, 12, 0), "Received yesterday 22:15"),
-            ([at(2026, 11, 27, 14, 2)], at(2026, 11, 29, 12, 0), "Received 27 Nov 14:02"),
+            ([at(2026, 11, 29, 4, 51)], at(2026, 11, 29, 12, 0), "04:51"),
+            ([at(2026, 11, 28, 22, 15)], at(2026, 11, 29, 12, 0), "yesterday 22:15"),
+            ([at(2026, 11, 27, 14, 2)], at(2026, 11, 29, 12, 0), "27 Nov 14:02"),
             // around midnight: a minute before it is yesterday a minute after, the same day a minute before
-            ([at(2026, 11, 28, 23, 59)], at(2026, 11, 29, 0, 1), "Received yesterday 23:59"),
-            ([at(2026, 11, 29, 0, 0)], at(2026, 11, 29, 0, 1), "Received 00:00"),
-            ([at(2026, 11, 28, 23, 59)], at(2026, 11, 28, 23, 59), "Received 23:59"),
-            ([at(2026, 11, 27, 23, 59)], at(2026, 11, 29, 0, 0), "Received 27 Nov 23:59"),
+            ([at(2026, 11, 28, 23, 59)], at(2026, 11, 29, 0, 1), "yesterday 23:59"),
+            ([at(2026, 11, 29, 0, 0)], at(2026, 11, 29, 0, 1), "00:00"),
+            ([at(2026, 11, 28, 23, 59)], at(2026, 11, 28, 23, 59), "23:59"),
+            ([at(2026, 11, 27, 23, 59)], at(2026, 11, 29, 0, 0), "27 Nov 23:59"),
             // across a year: still no year
-            ([at(2025, 12, 31, 9, 5)], at(2026, 1, 2, 10, 0), "Received 31 Dec 09:05"),
-            ([at(2025, 12, 31, 23, 30)], at(2026, 1, 1, 0, 10), "Received yesterday 23:30"),
+            ([at(2025, 12, 31, 9, 5)], at(2026, 1, 2, 10, 0), "31 Dec 09:05"),
+            ([at(2025, 12, 31, 23, 30)], at(2026, 1, 1, 0, 10), "yesterday 23:30"),
             // several: a range within one day, else the earliest and later
-            ([at(2026, 11, 29, 5, 10), at(2026, 11, 29, 4, 51)], at(2026, 11, 29, 12, 0), "Received 04:51–05:10"),
-            ([at(2026, 11, 28, 21, 0), at(2026, 11, 28, 22, 15)], at(2026, 11, 29, 12, 0), "Received yesterday 21:00–22:15"),
-            ([at(2026, 11, 28, 23, 50), at(2026, 11, 29, 0, 20)], at(2026, 11, 29, 12, 0), "Received yesterday 23:50 and later"),
-            ([at(2026, 11, 29, 4, 51), at(2026, 11, 29, 4, 51)], at(2026, 11, 29, 12, 0), "Received 04:51"),
+            ([at(2026, 11, 29, 5, 10), at(2026, 11, 29, 4, 51)], at(2026, 11, 29, 12, 0), "04:51–05:10"),
+            ([at(2026, 11, 28, 21, 0), at(2026, 11, 28, 22, 15)], at(2026, 11, 29, 12, 0), "yesterday 21:00–22:15"),
+            ([at(2026, 11, 28, 23, 50), at(2026, 11, 29, 0, 20)], at(2026, 11, 29, 12, 0), "yesterday 23:50…"),
+            ([at(2026, 11, 29, 4, 51), at(2026, 11, 29, 4, 51)], at(2026, 11, 29, 12, 0), "04:51"),
         ]
         for (dates, now, want) in cases {
             let got = received(dates.map(ms), now: now)
