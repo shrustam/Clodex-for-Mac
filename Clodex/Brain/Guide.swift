@@ -26,7 +26,7 @@ enum Guide {
         - Speech: Dictation — Replace macOS dictation (🎤 and macOS's dictation shortcut), Stop after silence (10 s … 10 \
         min or Infinite, 30 s by default), the pointer colored while dictating, a link to macOS's Dictation (the bottom of its Keyboard settings); without \
         Accessibility it says Paused with a button to allow Clodex again; \
-        Speech to text — macOS | Custom (macOS: its own recognizer in the keyboard layout's language; Custom: a speech \
+        Speech to text — macOS | Custom (macOS: its own recognizer in the system language by default, with options to follow the keyboard layout or choose a language; Custom: a speech \
         model on this Mac, one for the conversation and the dictation; More models to download, Add by link inside; a \
         change restarts a dictation or conversation that is on); Text to speech — Speed (0.5–2×, for both voices; \
         Clodex changes it by voice too), then macOS | Custom (macOS: the voices installed on this Mac and the owner's \
