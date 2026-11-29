@@ -1,17 +1,23 @@
 #!/bin/zsh
 # Build Clodex for Mac, put it into /Applications (~/Applications without write access there) and start it.
-# Needs Xcode and XcodeGen (brew install xcodegen). Usage: ./run.sh
+# With Xcode it builds with xcodebuild (and XcodeGen: brew install xcodegen); without Xcode, with the Command Line Tools
+# alone (tools/build-clt.sh). Usage: ./run.sh
 set -e
 cd "${0:A:h}"
 [[ -d /Applications/Xcode.app ]] && export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 [[ -f Local.xcconfig ]] || cp Local.xcconfig.example Local.xcconfig
 # ONNX Runtime for the dictation (not in git: 48 MB), checked by NuGet's SHA-512
 [[ -f Vendor/onnxruntime/lib/libonnxruntime.1.dylib ]] || python3 -B Shared/Speech/onnxruntime.py --mac Vendor/onnxruntime
-xcodegen generate --quiet
-# no -allowProvisioningUpdates: the Mac app needs no profile from Apple, and every build that asks Xcode's account for
-# one is a chance for that account's sign-in to break (owner 28.11.2026: Xcode signed out twice)
-xcodebuild -project Clodex.xcodeproj -scheme Clodex -configuration Release -derivedDataPath build -quiet build
-APP=build/Build/Products/Release/Clodex.app
+if xcodebuild -version >/dev/null 2>&1; then
+  xcodegen generate --quiet
+  # no -allowProvisioningUpdates: the Mac app needs no profile from Apple, and every build that asks Xcode's account for
+  # one is a chance for that account's sign-in to break (owner 28.11.2026: Xcode signed out twice)
+  xcodebuild -project Clodex.xcodeproj -scheme Clodex -configuration Release -derivedDataPath build -quiet build
+  APP=build/Build/Products/Release/Clodex.app
+else
+  tools/build-clt.sh
+  APP=build/clt/Clodex.app
+fi
 DEST=/Applications
 [[ -w $DEST ]] || DEST=~/Applications
 mkdir -p "$DEST"
