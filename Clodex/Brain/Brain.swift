@@ -483,9 +483,11 @@ final class Brain {
         Conversation.shared.intro(Greeting.counter(notices: counter == .notices))   // starts the conversation when off
         if counter == .notices { Notices.shared.startReading() }
         Log.info("brain", "counter clicked", ["counter": "\(counter)"])
-        ask(["role": "developer", "content": counter == .notices
+        let item: [String: Any] = ["role": "developer", "content": counter == .notices
             ? "\(Self.CLICK_HEAD) the notices one after another, the most important first (the notices counter): tell the first now (notices tell)."
-            : "\(Self.CLICK_HEAD) the open questions one after another, the most important first (the questions counter): put the first now (open_questions next)."])
+            : "\(Self.CLICK_HEAD) the open questions one after another, the most important first (the questions counter): put the first now (open_questions next)."]
+        guard counter == .notices else { ask(item); return }
+        Task { await Notices.shared.vetFirst(); self.ask(item) }
     }
 
     /// The owner listens to the notices one after another (Notices.reading): the next one is told, spoken.

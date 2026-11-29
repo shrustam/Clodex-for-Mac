@@ -414,6 +414,22 @@ final class Notices {
     /// is dropped (QuestionReview.vet). Those older than OLD_S, with a session, not checked in AGAIN_S; nil — offer them.
     static let OLD_S = 300.0
     private var vetted: [Int64: Date] = [:]
+
+    /// The first notice the counter tells is checked too, while its opening phrase is said (29.11.2026: an outdated
+    /// one was told at once, as the counter's telling went straight to the model).
+    func vetFirst() async {
+        // the tick's own check waits meanwhile (vetting): one model call per notice
+        let due = await MainActor.run { () -> [Notice] in
+            let now = Date()
+            self.vetting = true
+            return Self.first(self.waiting()).filter { n in
+                !n.session.isEmpty && now.timeIntervalSince1970 - Double(n.at) / 1000 > Self.OLD_S
+                    && now.timeIntervalSince(self.vetted[n.id] ?? .distantPast) > Self.AGAIN_S
+            }
+        }
+        for n in due { await QuestionReview.vet(n) }
+        await MainActor.run { for n in due { self.vetted[n.id] = Date() }; self.vetting = false }
+    }
     private var vetting = false
     private func vet(_ list: [Notice]) -> String? {
         let now = Date()
