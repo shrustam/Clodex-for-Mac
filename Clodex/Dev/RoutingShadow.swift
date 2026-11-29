@@ -58,6 +58,7 @@ enum RoutingShadow {
         var general = false       // the general executor's chat, added for a task no session works on
         var fit = 0               // how well its title and requests fit the task
         var first = ""            // the owner's first request in it: with the title and the last ones, what it is for
+        var works = false         // it works in the task's folder (not only made for the request)
     }
 
     // MARK: recording
@@ -240,10 +241,11 @@ enum RoutingShadow {
         return out
     }
 
-    /// The holders first, then the best fit to the task, the open ones, the newest.
+    /// The holders first, then those working in the folder, then the best fit to the task, the open ones, the newest.
     static func ordered(_ list: [Candidate], held: Set<String>) -> [Candidate] {
         list.sorted { a, b in
-            let ka = (held.contains(a.id) ? 1 : 0, a.fit, a.live ? 1 : 0), kb = (held.contains(b.id) ? 1 : 0, b.fit, b.live ? 1 : 0)
+            let ka = (held.contains(a.id) ? 1 : 0, a.works ? 1 : 0, a.fit, a.live ? 1 : 0)
+            let kb = (held.contains(b.id) ? 1 : 0, b.works ? 1 : 0, b.fit, b.live ? 1 : 0)
             return ka != kb ? ka > kb : a.updated > b.updated
         }
     }
@@ -255,21 +257,23 @@ enum RoutingShadow {
 
     /// How well a session fits the task by what it is for: its title's stems in the task (twice) and its owner's
     /// requests' stems in it.
-    static func fit(task: String, title: String, requests: [String]) -> (title: Int, total: Int) {
-        let t = stems(task)
-        let inTitle = t.intersection(stems(title)).count
-        return (inTitle, 2 * inTitle + t.intersection(stems(requests.joined(separator: " "))).count)
+    static func fit(task: String, title: String, requests: [String]) -> (title: Int, total: Int, share: Double) {
+        let t = stems(task), words = stems(title)
+        let inTitle = t.intersection(words).count
+        return (inTitle, 2 * inTitle + t.intersection(stems(requests.joined(separator: " "))).count,
+                words.isEmpty ? 0 : Double(inTitle) / Double(words.count))
     }
 
-    /// Made for this kind of request: a word of its title in the task (the model then reads its title and requests).
-    static func madeFor(_ f: (title: Int, total: Int)) -> Bool { f.title >= 1 }
+    /// Made for this kind of request: at least half of its title's words are in the task (29.11.2026: one shared word
+    /// let dozens of old chats in, «Daily check: …» for any task that checks something).
+    static func madeFor(_ f: (title: Int, total: Int, share: Double)) -> Bool { f.title >= 1 && f.share >= 0.5 }
 
     private static func claude(area: [String], also: Set<String>, task: String, now: Date) -> [Candidate] {
         let fm = FileManager.default
         let live = Set(ClaudeDesktop.live().compactMap { $0["hostSessionId"] as? String })
         let since = now.addingTimeInterval(-DAYS * 86400)
         let dirs = (try? fm.contentsOfDirectory(at: Executors.claudeHome.appendingPathComponent("projects"), includingPropertiesForKeys: nil)) ?? []
-        var out: [Candidate] = []
+        var out: [Candidate] = [], seen = Set<String>()
         for account in (try? fm.contentsOfDirectory(at: Executors.claudeMeta, includingPropertiesForKeys: nil)) ?? [] {
             for org in (try? fm.contentsOfDirectory(at: account, includingPropertiesForKeys: nil)) ?? [] {
                 let files = (try? fm.contentsOfDirectory(at: org, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
@@ -278,9 +282,10 @@ enum RoutingShadow {
                     let changed = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
                     // every record is read (small files); an older chat's transcript only when its title fits the task
                     let recent = changed > since || live.contains(id) || also.contains(id)
-                    guard let data = try? Data(contentsOf: file), let r = JSON.object(data), let cli = r["cliSessionId"] as? String else { continue }
+                    // a chat can have a record under more than one account: once, judged by the one sending reads
+                    guard !seen.contains(id), let data = try? Data(contentsOf: file), let r = JSON.object(data), let cli = r["cliSessionId"] as? String else { continue }
                     let cwd = r["cwd"] as? String ?? ""
-                    if !recent && fit(task: task, title: r["title"] as? String ?? "", requests: []).title == 0 { continue }
+                    if !recent && !madeFor(fit(task: task, title: r["title"] as? String ?? "", requests: [])) { continue }
                     // a refusing chat (Bypass, a scheduled task's) only when it is made for this request: the reach names it
                     guard also.contains(id) || open(claude: r, live: live.contains(id), now: now, any: !recent) else { continue }
                     var c = Candidate(kind: .claude, id: id, cli: cli, title: r["title"] as? String ?? "Claude chat", cwd: cwd,
@@ -290,9 +295,10 @@ enum RoutingShadow {
                     c.requests = requests(c, dirs: dirs)
                     let f = fit(task: task, title: c.title, requests: c.requests)
                     c.fit = f.total
-                    let takes = ClaudeDesktop.neverTakes(record: r) == nil
-                    guard also.contains(id) || madeFor(f)
-                            || (recent && takes && (inArea(cwd, area) || works(claudeWork(id: id, cli: cli, now: now), in: area))) else { continue }
+                    seen.insert(id)
+                    let takes = ClaudeDesktop.neverTakes(id) == nil
+                    c.works = recent && takes && (inArea(cwd, area) || works(claudeWork(id: id, cli: cli, now: now), in: area))
+                    guard also.contains(id) || madeFor(f) || c.works else { continue }
                     c.first = firstRequest(cli: cli, dirs: dirs)
                     out.append(c)
                 }
@@ -316,7 +322,8 @@ enum RoutingShadow {
             c.requests = requests(c, dirs: [])
             let f = fit(task: task, title: c.title, requests: c.requests)
             c.fit = f.total
-            guard also.contains(id) || madeFor(f) || inArea(cwd, area) || works(codexEvents(thread: id, since: from), in: area) else { return nil }
+            c.works = inArea(cwd, area) || works(codexEvents(thread: id, since: from), in: area)
+            guard also.contains(id) || madeFor(f) || c.works else { return nil }
             c.first = CodexApp.file("thread_history_").flatMap {
                 CodexApp.query($0, "SELECT json_extract(item_json, '$.content[0].text') AS text FROM thread_items WHERE thread_id = ? AND item_type = 'userMessage' ORDER BY rollout_ordinal LIMIT 1",
                                [id]).first?["text"] as? String
@@ -576,8 +583,8 @@ extension RoutingShadow {
             e.handedTo = captures(run + #"--send-to\s+"?([A-Za-z0-9_-]{8,80})"#, command).first
             e.asked = command.range(of: run + #"--ask\s"#, options: .regularExpression) != nil
         case "SendMessage":
-            // a subagent's report to its parent is no handing on
-            if let to = input["to"] as? String, to != "main" { e.handedTo = to }
+            // a subagent's report to its parent, a message to one's own subagent are no handing on
+            if let to = input["to"] as? String, to != "main", to.range(of: #"^a[0-9a-f]{16}$"#, options: .regularExpression) == nil { e.handedTo = to }
         default: break
         }
         return e.dirs.isEmpty && e.handedTo == nil && !e.asked ? nil : e
@@ -692,7 +699,7 @@ extension RoutingShadow {
     static func verdict(chosen: String, chosenTitle: String = "", actual: String, chosenBlocked: Bool, actualBlocked: Bool,
                         actualNew: Bool, after: [Event], chosenWork: [Event], area: [String],
                         root: (String) -> String = { AreaClaims.repository(of: $0)?.0 ?? $0 }) -> Verdict {
-        let asked = after.contains(where: \.asked) ? "; the actual asked its user through Clodex" : ""
+        var asked = after.contains(where: \.asked) ? "; the actual asked its user through Clodex" : ""
         if actual.isEmpty || actual.hasPrefix("not sent") { return Verdict(verdict: "unclear", why: "the task was not sent") }
         if chosen.isEmpty {
             return actualBlocked ? Verdict(verdict: "both-wrong", why: "the shadow found none, the actual could not take it either")
@@ -703,7 +710,8 @@ extension RoutingShadow {
             if to == chosen || (!chosenTitle.isEmpty && to == chosenTitle) {
                 return Verdict(verdict: "shadow-better", why: "the actual handed it on to the shadow's choice" + asked)
             }
-            return Verdict(verdict: "both-wrong", why: "the actual handed it on to \(to)" + asked)
+            // a part handed to a third session says nothing of the choice
+            asked += "; the actual handed work to \(to)"
         }
         if chosenBlocked && !actualBlocked { return Verdict(verdict: "actual-better", why: "the shadow's choice could not take it then" + asked) }
         if actualBlocked && !chosenBlocked { return Verdict(verdict: "shadow-better", why: "the actual could not take it then" + asked) }
@@ -754,6 +762,10 @@ extension RoutingShadow {
             return parts.count == 2 && stuck(Reach(reachable: parts[0], state: parts[1], why: ""))
         }
         let a = id(actual)
+        // a replay after the fact: the chosen thread is the one this very task made
+        if a.hasPrefix("codex-job-"), let job = Int(a.dropFirst(10)), CodexJobs.thread(job) == id(chosen) {
+            return Verdict(verdict: "unclear", why: "the chosen thread is the one this task made (judged after the fact)")
+        }
         let events = (after ?? afterEvents(a, since: at)).filter { $0.at >= at && Double($0.at - at) < WINDOW_MIN * 60_000 }
         return verdict(chosen: id(chosen), chosenTitle: title(chosen), actual: actual.hasPrefix("not sent") ? actual : a,
                        chosenBlocked: isBlocked(chosenReach), actualBlocked: isBlocked(actualReach),
@@ -1094,7 +1106,8 @@ extension RoutingShadow {
         check(v("codex-new", new: true) == "agree" && v("codex-new", after: [edit!]) == "actual-better", "a new thread both ways, against an existing one")
         check(v("b", after: [hand]) == "shadow-better", "the actual handed it to the shadow's choice")
         hand.handedTo = "c"
-        check(v("b", after: [hand]) == "both-wrong", "the actual handed it to a third")
+        check(v("b", after: [hand]) == "unclear" && v("b", after: [hand, edit!]) == "actual-better", "a part handed to a third")
+        check(event(tool: "SendMessage", input: ["to": "a0123456789abcdef"], at: 1) == nil, "a message to one's own subagent")
         check(v("b", cb: true) == "actual-better" && v("b", ab: true) == "shadow-better", "one could not take it")
         check(v("b", new: true, work: [edit!]) == "shadow-better", "a new thread where the choice works")
         check(v("b", after: [edit!]) == "actual-better" && v("b", after: [edit!], work: [edit!]) == "unclear", "the work in the task's folder")
@@ -1118,6 +1131,7 @@ extension RoutingShadow {
         let f1 = fit(task: "Tell me what I did today", title: "What we did", requests: daily.requests)
         let f2 = fit(task: "Tell me what I did today", title: "Executor: Notes", requests: ["tell the board to fix the index"])
         check(madeFor(f1) && !madeFor(f2), "a chat made for the request, by its title and requests")
+        check(!madeFor(fit(task: "Check the menu order", title: "Daily check: board and notes", requests: [])), "one shared word of a long title")
         daily.fit = f1.total
         check(ordered([holderChat, daily], held: []).first?.id == "local_daily", "the fitting chat first among those not holding")
         let holds = AreaClaims.Holder(session: "local_holder", agent: "claude", last: t, files: [], dirty: true, job: nil)
