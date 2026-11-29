@@ -109,7 +109,7 @@ final class Notices {
         guard let l = latest, Date().timeIntervalSince(l.at) < Self.LATEST_S,
               n.at >= Int64(l.at.timeIntervalSince1970 * 1000) else { return false }
         if !l.session.isEmpty, n.session == l.session || n.cause.contains(l.session) { return true }
-        return l.job > 0 && n.cause.hasPrefix("Codex job \(l.job) ")
+        return l.job > 0 && (n.cause.hasPrefix("Codex job \(l.job) ") || n.cause.contains("«Codex job \(l.job)»"))
     }
 
     /// Why a waiting notice is not said now, logged when it changes (29.11.2026: one waited unsaid and the log did not
