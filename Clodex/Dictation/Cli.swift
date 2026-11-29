@@ -32,6 +32,9 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --mcp-check                          the MCP tools the model gets
 ///   Clodex.app/Contents/MacOS/Clodex --questions-test add|check|clear|list   test open questions (answers never sent)
 ///   Clodex.app/Contents/MacOS/Clodex --questions-scan [days]   one look over the changed sessions for open questions (3 days)
+///   Clodex.app/Contents/MacOS/Clodex --questions-review [--dry] [--ids 1,2]   open questions checked in their sessions
+///       (--dry: verdicts only, nothing changed; --ids: these questions whatever their state, all their later lines)
+///   Clodex.app/Contents/MacOS/Clodex --questions-review-test [model]   the review's checks on made-up sessions (model: its verdicts too)
 ///   Clodex.app/Contents/MacOS/Clodex --read-session <executor|session id> [words]   what read_session gives the model
 ///   Clodex.app/Contents/MacOS/Clodex --notices-test     the notices' queue: kept, waiting, told
 ///   Clodex.app/Contents/MacOS/Clodex --first-dialog-test [folder …]   the first dialog's steps on a test key, the
@@ -306,6 +309,24 @@ enum Cli {
             Task { @MainActor in say(await QuestionScan.shared.gather(days: days)); done.signal() }
             while done.wait(timeout: .now() + 0.1) == .timedOut { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
             for q in Questions.open() { say("- p\(q.priority) \(q.title): \(q.text.prefix(160))") }
+            exit(0)
+        }
+        if args.contains("--questions-review") || args.contains("--questions-review-test") {
+            let done = DispatchSemaphore(value: 0)
+            let test = args.contains("--questions-review-test"), model = args.contains("model"), dry = args.contains("--dry")
+            let ids = value("--ids").map { $0.split(separator: ",").compactMap { Int64($0) } }
+            Task.detached {
+                if test {
+                    say(await QuestionReview.selfTest(model: model))
+                } else {
+                    let r = await QuestionReview.run(minAge: 0, ids: ids, dry: dry)
+                    for v in r.verdicts { say("\(v.id) \(v.resolved)\(v.how.isEmpty ? "" : "/" + v.how) · \(v.title.prefix(40)) · \(v.kept)") }
+                    for q in r.gone { say("\(q.id) gone · \(q.title.prefix(40)): its session is not on this Mac") }
+                    say(r.text)
+                }
+                done.signal()
+            }
+            while done.wait(timeout: .now() + 0.1) == .timedOut { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
             exit(0)
         }
         if args.contains("--deliver-kept") {   // the kept answers and tasks tried now, as the app does every 2 minutes

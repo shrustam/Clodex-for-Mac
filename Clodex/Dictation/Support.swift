@@ -107,6 +107,10 @@ final class Database {
         sqlite3_finalize(statement)
         if !columns.contains("session") { sqlite3_exec(db, "ALTER TABLE notices ADD COLUMN session TEXT NOT NULL DEFAULT ''", nil, nil, nil) }
         if !columns.contains("priority") { sqlite3_exec(db, "ALTER TABLE notices ADD COLUMN priority INTEGER NOT NULL DEFAULT 1", nil, nil, nil) }
+        // the check that an old notice is still worth telling (owner 29.11.2026, QuestionReview.vet)
+        for (c, type) in QuestionReview.NOTICE_COLUMNS where !columns.contains(c) {
+            sqlite3_exec(db, "ALTER TABLE notices ADD COLUMN \(c) \(type)", nil, nil, nil)
+        }
         // the answer as it goes to the session, kept while it cannot go (owner 28.11.2026)
         columns = []
         if sqlite3_prepare_v2(db, "PRAGMA table_info(questions)", -1, &statement, nil) == SQLITE_OK {
@@ -116,6 +120,10 @@ final class Database {
         if !columns.contains("message") { sqlite3_exec(db, "ALTER TABLE questions ADD COLUMN message TEXT", nil, nil, nil) }
         // what a question is about, for the owner who has not read its session (owner 28.11.2026)
         if !columns.contains("context") { sqlite3_exec(db, "ALTER TABLE questions ADD COLUMN context TEXT NOT NULL DEFAULT ''", nil, nil, nil) }
+        // the review's last verdict and how far it read the session (owner 29.11.2026, QuestionReview)
+        for (c, type) in QuestionReview.COLUMNS where !columns.contains(c) {
+            sqlite3_exec(db, "ALTER TABLE questions ADD COLUMN \(c) \(type)", nil, nil, nil)
+        }
     }
 
     /// The rows of a query, column name to value (Int64, Double, String, Data or NSNull).

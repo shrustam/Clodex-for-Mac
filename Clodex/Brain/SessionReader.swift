@@ -122,8 +122,12 @@ enum SessionReader {
                     else if let blocks = message["content"] as? [[String: Any]] {
                         if blocks.contains(where: { $0["type"] as? String == "tool_result" }) {
                             // a tool's result; the answer of the agent's question form is the user's
-                            if blocks.contains(where: { forms.contains($0["tool_use_id"] as? String ?? "") }) {
-                                out.append(Line(user: true, text: "(answered the agent's question form)", at: at))
+                            // with what was chosen (owner 29.11.2026: the questions' review must see the answer)
+                            if let b = blocks.first(where: { forms.contains($0["tool_use_id"] as? String ?? "") }) {
+                                let said = (b["content"] as? String)
+                                    ?? (b["content"] as? [[String: Any]] ?? []).compactMap { $0["text"] as? String }.joined(separator: "\n")
+                                let chosen = redact(said.trimmingCharacters(in: .whitespacesAndNewlines))
+                                out.append(Line(user: true, text: "(answered the agent's question form" + (chosen.isEmpty ? ")" : ": " + String(chosen.prefix(600)) + ")"), at: at))
                             }
                             continue
                         }
