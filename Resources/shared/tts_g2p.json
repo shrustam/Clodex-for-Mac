@@ -1,0 +1,102 @@
+{
+  "packs": {
+    "ru": {
+      "version": "2026.11.22",
+      "license": "Apache-2.0",
+      "attribution": "Words: RUAccent dictionary (MIT), Tatoeba (CC BY 2.0 FR). Model: DeepPhonemizer (MIT).",
+      "files": [
+        {
+          "path": "pack.json",
+          "url": "https://github.com/shrustam/Clodex-for-Mac/releases/download/g2p-2026.11.22/g2p-ru-pack.json",
+          "sha256": "5e4f245fc77dfdc9149d7f571c28d9610f7df456635ed5e92e1b91eeac822bf1",
+          "size": 169
+        },
+        {
+          "path": "model.json",
+          "url": "https://github.com/shrustam/Clodex-for-Mac/releases/download/g2p-2026.11.22/g2p-ru-model.json",
+          "sha256": "9e2cf8b556662ae0b69f192227cb21851abbc4e69211074ebb457629bb504334",
+          "size": 967
+        },
+        {
+          "path": "model.onnx",
+          "url": "https://github.com/shrustam/Clodex-for-Mac/releases/download/g2p-2026.11.22/g2p-ru-model.onnx",
+          "sha256": "4039f0fa5536b073bdb282962bf864b1687b2e44f8dc06083f2473702ed1b92c",
+          "size": 16634875
+        },
+        {
+          "path": "lexicon.tsv",
+          "url": "https://github.com/shrustam/Clodex-for-Mac/releases/download/g2p-2026.11.22/g2p-ru-lexicon.tsv",
+          "sha256": "b1f0e61b4d5da5c028572b9ba9071f5134faf3193ab6bb9c5412e5c7918d1964",
+          "size": 3149109
+        },
+        {
+          "path": "context.json",
+          "url": "https://github.com/shrustam/Clodex-for-Mac/releases/download/g2p-2026.11.22/g2p-ru-context.json",
+          "sha256": "34e9b98c0f0241470388bc2b364067fd6e36b3900411f3983bd20664bef954df",
+          "size": 9475
+        },
+        {
+          "path": "endings.json",
+          "url": "https://github.com/shrustam/Clodex-for-Mac/releases/download/g2p-2026.11.22/g2p-ru-endings.json",
+          "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "size": 2
+        },
+        {
+          "path": "pairs.json",
+          "url": "https://github.com/shrustam/Clodex-for-Mac/releases/download/g2p-2026.11.22/g2p-ru-pairs.json",
+          "sha256": "cfa482f585b263a9e3719b80a7d67aee258f2113791c76a720c9dcd06ce6c06f",
+          "size": 585
+        }
+      ]
+    },
+    "en": {
+      "version": "2026.11.22",
+      "license": "Apache-2.0",
+      "attribution": "Word lists: CMUdict (BSD-2-Clause), Tatoeba (CC BY 2.0 FR), Webster's Second International (public domain). Model: DeepPhonemizer (MIT).",
+      "files": [
+        {
+          "path": "pack.json",
+          "url": "https://github.com/shrustam/Clodex-for-Mac/releases/download/g2p-2026.11.22/g2p-en-pack.json",
+          "sha256": "12433ec2ac362025da05abfc0f2a61ed6b500f5d8ae4ff571ad2df8d997881f1",
+          "size": 219
+        },
+        {
+          "path": "model.json",
+          "url": "https://github.com/shrustam/Clodex-for-Mac/releases/download/g2p-2026.11.22/g2p-en-model.json",
+          "sha256": "83506e417b58b2b887c841a25063f8070afde1649d8e540ca0af9ac3c8359048",
+          "size": 1017
+        },
+        {
+          "path": "model.onnx",
+          "url": "https://github.com/shrustam/Clodex-for-Mac/releases/download/g2p-2026.11.22/g2p-en-model.onnx",
+          "sha256": "33cb1a1493fa558406ecd72ee628c2a82398c5609447804b5c6f352220f50f08",
+          "size": 16636849
+        },
+        {
+          "path": "lexicon.tsv",
+          "url": "https://github.com/shrustam/Clodex-for-Mac/releases/download/g2p-2026.11.22/g2p-en-lexicon.tsv",
+          "sha256": "5227298fa5eba29c2a6447649ba37fa3c32c783f084e92482e0995307c87602b",
+          "size": 1770077
+        },
+        {
+          "path": "context.json",
+          "url": "https://github.com/shrustam/Clodex-for-Mac/releases/download/g2p-2026.11.22/g2p-en-context.json",
+          "sha256": "cf9b5909d417ba4a1ce20ac71839772dac72d8746cbeee94fe930327423ed2ea",
+          "size": 21100
+        },
+        {
+          "path": "endings.json",
+          "url": "https://github.com/shrustam/Clodex-for-Mac/releases/download/g2p-2026.11.22/g2p-en-endings.json",
+          "sha256": "e268829ed040141b660e0ff1bb602607afecc993c30b590395fa7ee961eea4dc",
+          "size": 186
+        },
+        {
+          "path": "pairs.json",
+          "url": "https://github.com/shrustam/Clodex-for-Mac/releases/download/g2p-2026.11.22/g2p-en-pairs.json",
+          "sha256": "85ba40c8f88aad833bcca34fe47e0d4fabb7b3bb432aea5613fc05bf406c13e8",
+          "size": 3789
+        }
+      ]
+    }
+  }
+}

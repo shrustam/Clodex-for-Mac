@@ -332,7 +332,7 @@ struct VoiceSection: View {
             .pickerStyle(.segmented)
             if custom {
                 if !Speaker.synthesisPossible {
-                    Text("Custom is not available in this build: Piper's voices need pronunciation packs, which have no public download yet. macOS's voice speaks.")
+                    Text("Custom is not available in this build: no voice has a pronunciation pack for its language. macOS's voice speaks.")
                         .font(.caption).foregroundStyle(.secondary)
                 } else {
                     if speakable.isEmpty {

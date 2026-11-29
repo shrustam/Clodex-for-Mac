@@ -19,8 +19,15 @@ final class ModelDownloads: NSObject, URLSessionDownloadDelegate {
     static let POST_S = 0.5
     private var tasks: [String: Task<Void, Never>] = [:]
     private var running: [Int: (key: String, before: Int64, total: Int64, title: String)] = [:]
-    private lazy var session = URLSession(configuration: .default, delegate: self, delegateQueue: nil)
+    /// One session, made at once: a lazy var made from two threads (the packs of two languages fetched side by side)
+    /// gave two sessions whose task ids collide in running and waiting, and one download never ended.
+    private var session: URLSession!
     private let lock = NSLock()
+
+    override init() {
+        super.init()
+        session = URLSession(configuration: .default, delegate: self, delegateQueue: nil)
+    }
 
     static func key(_ model: SpeechModel) -> String { "model:" + model.id }
     static func key(_ voice: VoicePack) -> String { "voice:" + voice.id }

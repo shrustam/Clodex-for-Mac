@@ -49,10 +49,8 @@ targets:
         buildPhase: {copyFiles: {destination: resources, subpath: shared}}
       - path: Resources/shared/tts_ruaccent.json
         buildPhase: {copyFiles: {destination: resources, subpath: shared}}
-      # the pronunciation packs' catalog: until the packs have a public home, a local build brings its own
-      # (a folder, not the file: XcodeGen keeps a missing optional file in the project and the build fails)
-      - path: Private/Resources/shared
-        optional: true
+      # the pronunciation packs (G2P) for the voices: files of the GitHub release g2p-2026.11.22
+      - path: Resources/shared/tts_g2p.json
         buildPhase: {copyFiles: {destination: resources, subpath: shared}}
     dependencies:
       # ONNX Runtime 1.32.0 (Shared/Speech/onnxruntime.py --mac Vendor/onnxruntime, run.sh), into Contents/Frameworks

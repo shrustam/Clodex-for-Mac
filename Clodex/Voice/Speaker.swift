@@ -219,8 +219,8 @@ final class Speaker: ObservableObject {
     var chosenId: String { Settings.shared.voice }
     var chosen: VoicePack? { VoiceStore.find(chosenId) ?? VoiceStore.catalog.first { $0.id == chosenId } }
     var installed: Bool { VoiceStore.find(chosenId) != nil }
-    /// A Piper voice speaks only a language with a pronunciation pack (G2pPacks): a build without the packs' catalog
-    /// (the public one, until the packs have a public home), or while they download, speaks with macOS's own voice
+    /// A Piper voice speaks only a language with a pronunciation pack (G2pPacks: Russian and English); another
+    /// language, or the time the pack downloads, speaks with macOS's own voice
     /// (owner 27.11.2026: macOS's default voices until then).
     var canSpeak: Bool { G2pPacks.supported(chosen?.language ?? Defaults.language) }
     /// Some Piper voice can speak in this build at all (a pronunciation pack for its language): else Use Custom
