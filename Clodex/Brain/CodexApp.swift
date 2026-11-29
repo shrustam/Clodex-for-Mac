@@ -102,6 +102,17 @@ enum CodexApp {
         var model = ""; var updated = Date.distantPast
     }
 
+    /// The current model in the app's thread record, rather than an old turn at the start of its rollout.
+    static func thread(_ id: String) -> Thread? {
+        guard let db = file("state_"), let r = query(db, """
+            SELECT id, COALESCE(NULLIF(name, ''), title) AS title, cwd, COALESCE(model, '') AS model, updated_at
+            FROM threads WHERE id = ? AND archived = 0
+            """, [id]).first else { return nil }
+        return Thread(id: id, title: r["title"] as? String ?? "Codex thread", cwd: r["cwd"] as? String ?? "",
+                      model: r["model"] as? String ?? "",
+                      updated: Date(timeIntervalSince1970: Double(r["updated_at"] as? Int64 ?? 0)))
+    }
+
     /// The Codex app's threads used in the last `days`, not archived, the newest first: the ones a session the owner
     /// names is looked up among (Executors.named; the app's own threads, so codex queue and the wake link take them).
     static func threads(days: Double = 30) -> [Thread] {

@@ -132,6 +132,10 @@ removes only Clodex's entries.
   What it reads goes to your AI subscription, like the conversation, and counts as text from outside: tasks to agents
   in that turn wait for your yes.
 - **Changing its settings and deleting history** happen only in a turn your own request began.
+- **The Clodex fixes chat** must use Sol or Astra in Codex, or Opus, Fable or Mythos in Claude. A weaker or unknown
+  model is rejected when you choose the chat and before fixes or watching use it. Codex's model is read from its current
+  local thread record and checked again before each watching message; a downgrade stops watching. Your other
+  executors and ordinary tasks have no model threshold.
 - **Closed Claude chats.** A task or an answer for a chat that is not open waits on this Mac; Clodex opens that chat
   with Claude Desktop's own link (`claude://code/continue?session=…`) to deliver it — once for each task or answer,
   never a scheduled task's chat or a Bypass permissions chat (they cannot take messages), never while Claude Desktop runs
