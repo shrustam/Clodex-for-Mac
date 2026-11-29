@@ -28,10 +28,10 @@ enum SelfSettings {
     }
 
     /// A switch that needs macOS's Accessibility access, turned on by voice without it: the user sees what to allow
-    /// (KeyboardSwitch.allowed) and the switch stays off.
-    static func access(_ on: Bool, _ feature: String) throws -> Bool {
-        if on && !KeyboardSwitch.allowed(feature) {
-            throw Failure(description: "needs macOS's Accessibility access: a note with the steps is shown to the user; the switch stays off")
+    /// (KeyboardSwitch.allowed); the switch stays off until the access comes, then turnOn turns it on.
+    static func access(_ on: Bool, _ feature: String, turnOn: @escaping () -> Void) throws -> Bool {
+        if on && !KeyboardSwitch.allowed(feature, turnOn: turnOn) {
+            throw Failure(description: "needs macOS's Accessibility access: a note with the steps is shown to the user; the switch turns on by itself once the user allows it")
         }
         return on
     }
@@ -72,9 +72,9 @@ enum SelfSettings {
                      guard Settings.speechRates.contains(x) else { throw Failure(description: "speech_rate: a number from 0.5 to 2") }
                      s.speechRate = (x * 10).rounded() / 10; return s.speechRate }),
             Item(id: "right_shift_retype", label: "Right Shift twice retypes in the other layout", confirm: false,
-                 get: { s.doubleShift }, set: { s.doubleShift = try access(bool($0), "Switching the layout with Shift"); return s.doubleShift }),
+                 get: { s.doubleShift }, set: { s.doubleShift = try access(bool($0), "Switching the layout with Shift") { s.doubleShift = true }; return s.doubleShift }),
             Item(id: "left_shift_fix", label: "Left Shift twice has the corrector fix the text", confirm: false,
-                 get: { s.tripleShift }, set: { s.tripleShift = try access(bool($0), "Fixing mistakes with Shift"); return s.tripleShift }),
+                 get: { s.tripleShift }, set: { s.tripleShift = try access(bool($0), "Fixing mistakes with Shift") { s.tripleShift = true }; return s.tripleShift }),
             Item(id: "use_custom_recognizer", label: "The recognizer for conversations and the dictation: true — a speech model on this Mac, false — macOS's own", confirm: false,
                  get: { d.enabled }, set: { d.enabled = try bool($0); return d.enabled }),
             Item(id: "speech_model", label: "Speech model id: " + SpeechStore.downloaded().map(\.id).joined(separator: ", "), confirm: false,
@@ -97,10 +97,10 @@ enum SelfSettings {
                      d.quietStopS = n; return n
                  }),
             Item(id: "replace_macos_dictation", label: "Replace macOS dictation: Clodex takes the 🎤 key and macOS's dictation shortcut", confirm: true,
-                 get: { d.replaceSystem }, set: { d.replaceSystem = try access(bool($0), "Replacing macOS dictation"); return d.replaceSystem }),
+                 get: { d.replaceSystem }, set: { d.replaceSystem = try access(bool($0), "Replacing macOS dictation") { d.replaceSystem = true }; return d.replaceSystem }),
             Item(id: "fn_switch", label: "A Fn tap switches the layout (macOS's own Fn use goes to Do Nothing)", confirm: true,
                  get: { s.fnSwitch }, set: { v in
-                     let on = try access(bool(v), "Switching the layout with Fn")
+                     let on = try access(bool(v), "Switching the layout with Fn") { if KeyboardSwitch.fnAllowed() { s.fnSwitch = true } }
                      if on && !KeyboardSwitch.fnAllowed() {
                          throw Failure(description: "macOS's «Automatically switch to a document's input source» is on: a note asks the user to turn it off first; the switch stays off")
                      }

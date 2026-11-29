@@ -130,8 +130,8 @@ run locally (ad hoc), not notarized: downloaded with `gh` or `curl` it opens dir
 
 ### Updates
 
-Clodex checks GitHub releases every 6 hours and says when a newer one is out; it installs it only when you press
-Check now, or by itself if you turn on «Install updates automatically» (off by default). From the source it rebuilds
+Clodex checks GitHub releases every 6 hours and installs a newer one by itself while «Install updates automatically» is
+on (on by default); with it off, it says when a newer one is out and installs it when you press Check now. From the source it rebuilds
 itself from the folder it was installed from (`tools/update.sh`: the release tag into the checkout, `./run.sh`; a
 failed build leaves the old app running and the checkout as it was). Settings → General → Updates; the log is `~/Library/Logs/Clodex/update.log`. Keep the install folder and do not
 edit tracked files there (your `Local.xcconfig` and `Private/` are not tracked and stay). By hand:

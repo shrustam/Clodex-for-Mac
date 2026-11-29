@@ -108,7 +108,7 @@ enum MainWindow {
         // a panel, not a plain window (owner 28.11.2026: shown over a full-screen app): macOS lets a regular app's
         // panel onto another app's full-screen Space, as the floating button's; it does not activate the app, so the
         // user's full-screen app stays where it is
-        let window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 760, height: 652),
+        let window = ActivatingPanel(contentRect: NSRect(x: 0, y: 0, width: 760, height: 652),
                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .nonactivatingPanel], backing: .buffered, defer: false)
         window.contentViewController = host
         window.title = "Clodex"
@@ -119,6 +119,21 @@ enum MainWindow {
         window.isReleasedWhenClosed = false
         window.setFrameAutosaveName("ClodexSettings")
         return window
+    }
+}
+
+/// A panel that makes Clodex the active app once the user works in it (owner 29.11.2026: in a panel that left Clodex
+/// inactive the settings' pop-up lists did not open). Shown, it still does not activate Clodex by itself, so the
+/// user's full-screen app stays where it is; a click, a key or the panel made key does.
+final class ActivatingPanel: NSPanel {
+    override func sendEvent(_ event: NSEvent) {
+        if !NSApp.isActive, [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown].contains(event.type) { NSApp.activate() }
+        super.sendEvent(event)
+    }
+
+    override func becomeKey() {
+        super.becomeKey()
+        if !NSApp.isActive { NSApp.activate() }
     }
 }
 

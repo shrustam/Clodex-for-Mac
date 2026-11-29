@@ -54,12 +54,13 @@ struct KeyboardView: View {
         .onAppear { KeyboardSwitch.shared.apply() }
     }
 
-    /// A switch shown on only while it is on and Clodex has Accessibility access; turned on without it, it stays off
-    /// and says what to allow (KeyboardSwitch.allowed).
+    /// A switch shown on only while it is on and Clodex has Accessibility access; turned on without it, it says what to
+    /// allow (KeyboardSwitch.allowed) and turns on by itself once the access comes (owner 29.11.2026).
     private func gated(_ value: Binding<Bool>, _ feature: String, fn: Bool = false) -> Binding<Bool> {
         Binding(get: { value.wrappedValue && keyboard.trusted },
                 set: { on in
-                    if on && !KeyboardSwitch.allowed(feature) { return }
+                    let turnOn = { if !fn || KeyboardSwitch.fnAllowed() { value.wrappedValue = true } }
+                    if on && !KeyboardSwitch.allowed(feature, turnOn: turnOn) { return }
                     if on && fn && !KeyboardSwitch.fnAllowed() { return }
                     value.wrappedValue = on
                 })

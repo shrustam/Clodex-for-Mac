@@ -84,11 +84,52 @@ final class KeyboardSwitch: ObservableObject {
         }
         let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
         trusted = AXIsProcessTrustedWithOptions(options)
-        if !trusted, let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-            NSWorkspace.shared.open(url)
+        // macOS's own window asks first and its button opens System Settings (owner 29.11.2026: Clodex opened them
+        // too, so macOS asked to open what was already open); Clodex opens them only when macOS shows nothing
+        if !trusted {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                guard !AXIsProcessTrusted(), !Self.macOSAsking,
+                      let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") else { return }
+                NSWorkspace.shared.open(url)
+            }
         }
-        // the user turns it on in System Settings: look again for a while
-        for delay in [2.0, 5, 10, 20, 40, 60] { DispatchQueue.main.asyncAfter(deadline: .now() + delay) { self.refresh() } }
+        watchAccess()
+    }
+
+    /// macOS's window «Clodex would like to control this computer using accessibility features» is on screen (its
+    /// process, by name: no Screen Recording needed for a window's owner).
+    private static var macOSAsking: Bool {
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+        return windows.contains { ($0[kCGWindowOwnerName as String] as? String) == "universalAccessAuthWarn" }
+    }
+
+    /// The switches turned on without Accessibility (owner 29.11.2026: «remember the attempt; once the user allows it,
+    /// turn the switch on»): each turns on when the access comes, unless the user said Not Now.
+    private var waiting: [(feature: String, turnOn: () -> Void)] = []
+    private var accessWatch: Timer?
+
+    /// Looks at the access each second for 15 minutes while the user is in System Settings: at once the switches
+    /// waiting for it go on and the keys are heard.
+    private func watchAccess() {
+        accessWatch?.invalidate()
+        let until = Date().addingTimeInterval(900)
+        accessWatch = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] t in
+            guard let self else { t.invalidate(); return }
+            if AXIsProcessTrusted() {
+                t.invalidate()
+                self.accessWatch = nil
+                self.refresh()
+                let turn = self.waiting
+                self.waiting = []
+                for w in turn { w.turnOn() }
+                Log.info("keyboard", "accessibility allowed", ["turned_on": turn.map(\.feature).joined(separator: ", ")])
+                Dictation.shared.apply()
+            } else if Date() > until {
+                t.invalidate()
+                self.accessWatch = nil
+                self.waiting = []
+            }
+        }
     }
 
     private func refresh() {
@@ -160,7 +201,6 @@ final class KeyboardSwitch: ObservableObject {
     static func fnAllowed() -> Bool {
         guard perDocumentInput else { return true }
         DispatchQueue.main.async {
-            NSApp.activate(ignoringOtherApps: true)
             let alert = NSAlert()
             alert.messageText = "Turn off macOS's automatic layout switching first"
             alert.informativeText = "macOS's «Automatically switch to a document's input source» is on: the app in front takes its own layout back right after Fn switches it.\n\n"
@@ -169,10 +209,11 @@ final class KeyboardSwitch: ObservableObject {
                 + "3. Come back and turn this switch on again."
             alert.addButton(withTitle: "Open System Settings")
             alert.addButton(withTitle: "Not Now")
-            let answer = alert.runModal()
-            Log.info("keyboard", "per-document input source: fn switch refused", ["open": answer == .alertFirstButtonReturn])
-            if answer == .alertFirstButtonReturn, let url = URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension") {
-                NSWorkspace.shared.open(url)
+            Ask.show(alert) { answer in
+                Log.info("keyboard", "per-document input source: fn switch refused", ["open": answer == 0])
+                if answer == 0, let url = URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension") {
+                    NSWorkspace.shared.open(url)
+                }
             }
         }
         return false
@@ -182,25 +223,27 @@ final class KeyboardSwitch: ObservableObject {
     static var systemFnUsage: Int { UserDefaults(suiteName: "com.apple.HIToolbox")?.integer(forKey: "AppleFnUsageType") ?? 0 }
     /// Clodex's Fn switch on: macOS's own use of Fn goes to Do Nothing (both would switch, back to the same layout),
     /// the old value kept; off: it comes back (owner 27.11.2026: «can Clodex turn it off itself?»).
-    /// A switch that needs Accessibility, turned on without it (owner 28.11.2026): it stays off, and a short note says
-    /// what to allow and where; «Open System Settings» asks macOS (requestAccess). False when access is missing.
+    /// A switch that needs Accessibility, turned on without it (owner 28.11.2026): it stays off for now, and a short
+    /// note says what to allow and where; Continue asks macOS (requestAccess). turnOn runs once the access comes
+    /// (owner 29.11.2026), unless the user says Not Now. False when access is missing.
     @discardableResult
-    static func allowed(_ feature: String) -> Bool {
+    static func allowed(_ feature: String, turnOn: (() -> Void)? = nil) -> Bool {
         if AXIsProcessTrusted() { return true }
         DispatchQueue.main.async {
-            NSApp.activate(ignoringOtherApps: true)
+            if let turnOn { shared.waiting.removeAll { $0.feature == feature }; shared.waiting.append((feature, turnOn)) }
             let alert = NSAlert()
             alert.messageText = "Clodex needs Accessibility access"
             alert.informativeText = "\(feature) needs macOS's Accessibility access, which Clodex doesn't have yet.\n\n"
-                + "1. Click Open System Settings (macOS may ask first: allow it).\n"
-                + "2. In Privacy & Security → Accessibility, turn Clodex on.\n"
-                + "3. Come back and turn this switch on again.\n\n"
-                + "After an update of Clodex macOS may ask for it once more."
-            alert.addButton(withTitle: "Open System Settings")
+                + "1. Click Continue. macOS asks for the access: click Open System Settings in its window.\n"
+                + "2. In Privacy & Security → Accessibility, turn Clodex on.\n\n"
+                + (turnOn == nil ? "Then come back and turn this switch on again." : "The switch turns on by itself once Clodex is allowed.")
+                + " After an update of Clodex macOS may ask for it once more."
+            alert.addButton(withTitle: "Continue")
             alert.addButton(withTitle: "Not Now")
-            let answer = alert.runModal()
-            Log.info("keyboard", "accessibility needed", ["feature": feature, "open": answer == .alertFirstButtonReturn])
-            if answer == .alertFirstButtonReturn { shared.requestAccess() }
+            Ask.show(alert) { answer in
+                Log.info("keyboard", "accessibility needed", ["feature": feature, "open": answer == 0])
+                if answer == 0 { shared.requestAccess() } else { shared.waiting.removeAll { $0.feature == feature } }
+            }
         }
         return false
     }
@@ -219,7 +262,21 @@ final class KeyboardSwitch: ObservableObject {
             CFPreferencesSetValue(key, before as CFNumber, domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
         }
         CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+        activateSettings()
         Log.info("keyboard", "macOS's Fn use", ["now": systemFnUsage, "clodex_fn": off])
+    }
+
+    /// macOS reads its keyboard settings again (System Settings does this after a change). Without it the value written
+    /// waits for the next login (owner 29.11.2026: with «Do Nothing» written macOS still switched on Fn too, so the
+    /// layout went back and forth).
+    static func activateSettings() {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings")
+        p.arguments = ["-u"]
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        p.terminationHandler = { p in Log.info("keyboard", "macOS settings applied", ["status": Int(p.terminationStatus)]) }
+        do { try p.run() } catch { Log.warn("keyboard", "macOS settings not applied", ["why": "\(error)"]) }
     }
 
     static var systemFnName: String {
@@ -756,5 +813,42 @@ enum CaretSpinner {
         follow?.invalidate()
         follow = nil
         panel?.orderOut(nil)
+    }
+}
+
+
+/// Clodex's notes with buttons, never modal (owner 29.11.2026: a modal note under the settings window froze it, and
+/// Clodex could not even be quit): a sheet on the settings window when it is open, else a window of its own over
+/// everything. done gets the button's index, 0 the first. On the main thread.
+enum Ask {
+    private static var open: [Box] = []
+
+    private final class Box: NSObject {
+        let alert: NSAlert
+        let done: (Int) -> Void
+        init(_ alert: NSAlert, _ done: @escaping (Int) -> Void) { self.alert = alert; self.done = done }
+        @objc func pressed(_ sender: NSButton) {
+            alert.window.orderOut(nil)
+            Ask.open.removeAll { $0 === self }
+            done(sender.tag)
+        }
+    }
+
+    static func show(_ alert: NSAlert, _ done: @escaping (Int) -> Void) {
+        if let window = NSApp.windows.first(where: { $0.identifier?.rawValue == "main" && $0.isVisible && $0.attachedSheet == nil }) {
+            alert.beginSheetModal(for: window) { r in done(r.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue) }
+            return
+        }
+        let box = Box(alert, done)
+        for (i, b) in alert.buttons.enumerated() { b.tag = i; b.target = box; b.action = #selector(Box.pressed(_:)) }
+        alert.layout()
+        let w = alert.window
+        w.level = .floating
+        w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        w.center()
+        open.append(box)
+        NSApp.activate()
+        w.makeKeyAndOrderFront(nil)
+        w.orderFrontRegardless()
     }
 }
