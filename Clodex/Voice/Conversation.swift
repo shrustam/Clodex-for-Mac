@@ -416,6 +416,8 @@ final class Conversation: ObservableObject {
     /// quiet — no stop cue (a restart of the recognizer, not the conversation's end).
     func stop(_ reason: String, quiet: Bool = false) {
         guard active else { return }
+        introducing = false
+        afterIntro = nil
         Speaker.shared.stopListening()
         active = false
         partial = ""
@@ -517,8 +519,36 @@ final class Conversation: ObservableObject {
         }
     }
 
+    /// A phrase said at once, before the model answers (a counter of the menu clicked): the answer that comes
+    /// meanwhile waits for its end instead of cutting it off.
+    private var introducing = false
+    private var afterIntro: (() -> Void)?
+
+    func intro(_ text: String) {
+        introducing = true
+        let say = { [weak self] in
+            guard let self, self.active, self.introducing else { return }
+            self.add(Message(who: .clodex, text: text))
+            self.state = .speaking
+            if !(Self.TALK_OVER && Speaker.shared.listening && Speaker.shared.echoCancelled) { self.work.async { self.muteUntil = .infinity } }
+            Speaker.shared.speak(text) { [weak self] in
+                guard let self, self.introducing else { return }
+                self.work.async { self.muteUntil = Date().timeIntervalSince1970 + Self.TAIL_S }
+                self.spokeAt = Date()
+                self.introducing = false
+                if self.state == .speaking { self.state = .listening }
+                let next = self.afterIntro
+                self.afterIntro = nil
+                next?()
+            }
+        }
+        // the microphone first when the click starts the conversation: the phrase in place of the listening cue
+        if active { say() } else { start(quiet: true, listening: say) }
+    }
+
     /// The brain's answer: said (subtitles in the bubble) and kept in the history; listening again after it.
     func answer(_ text: String, tool: String? = nil) {
+        if introducing && active { afterIntro = { [weak self] in self?.answer(text, tool: tool) }; return }
         if let tool { add(Message(who: .tool, text: tool)) }
         add(Message(who: .clodex, text: text))
         reply = text
@@ -553,6 +583,8 @@ final class Conversation: ObservableObject {
     /// A click on the button while he speaks: his speech stops, the conversation goes on (owner 28.11.2026).
     func hush() {
         guard state == .speaking || Speaker.shared.speaking else { return }
+        introducing = false
+        afterIntro = nil
         Speaker.shared.stop()
         received = nil
         receivedIcon = nil

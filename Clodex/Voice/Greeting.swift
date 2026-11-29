@@ -45,6 +45,27 @@ enum Greeting {
 
     static var stopWord: String { STOP_WORDS[String(Defaults.language.prefix(2)).lowercased()] ?? "over" }
 
+    /// Said at once when a counter of the button's menu is clicked, before the model's answer (owner 29.11.2026: «I click
+    /// the button, the request goes to the model, for a long time nothing happens, and it is unclear what it does»).
+    static func counter(notices: Bool) -> String {
+        let pair = COUNTER[String(Defaults.language.prefix(2)).lowercased()] ?? COUNTER["en"]!
+        return notices ? pair.0 : pair.1
+    }
+
+    static let COUNTER: [String: (String, String)] = [
+        "en": ("Let's go through the notices.", "Let's go through the questions."),
+        "ru": ("Давай обсудим уведомления.", "Давай обсудим вопросы."),
+        "uk": ("Давай обговоримо сповіщення.", "Давай обговоримо питання."),
+        "de": ("Gehen wir die Mitteilungen durch.", "Gehen wir die Fragen durch."),
+        "fr": ("Passons en revue les notifications.", "Passons en revue les questions."),
+        "es": ("Repasemos los avisos.", "Repasemos las preguntas."),
+        "it": ("Vediamo le notifiche.", "Vediamo le domande."),
+        "pt": ("Vamos ver os avisos.", "Vamos ver as perguntas."),
+        "pl": ("Przejdźmy przez powiadomienia.", "Przejdźmy przez pytania."),
+        "zh": ("我们来看看通知。", "我们来看看问题。"),
+        "ja": ("通知を見ていきましょう。", "質問を見ていきましょう。"),
+    ]
+
     static let TEXTS: [String: String] = [
         "en": "Hi, I'm Clodex, a voice secretary for your AI agents, Claude and Codex. Talk to me: I'll show what I hear, pass your tasks on and tell you the results in a sentence or two. When you finish a request, say \u{201C}{stop}\u{201D}. Right-click my button for the menu. Now I'll ask for your microphone.",
         "ru": "Привет, я Clodex, голосовой секретарь для ваших ИИ-агентов, Claude и Codex. Говорите со мной: я покажу, что слышу, передам поручения и коротко расскажу результат. Закончив просьбу, скажите «{stop}». Меню — правой кнопкой по моей кнопке. Сейчас я попрошу доступ к микрофону.",
