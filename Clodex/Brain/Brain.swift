@@ -330,7 +330,7 @@ final class Brain {
         // owner 28.11.2026: what a turn without the owner's request has to say waits as a notice and is asked about
         // first; the owner's turns and the notices' question are spoken
         let asks = items.contains { ($0["content"] as? String)?.hasPrefix(Notices.ASK_HEAD) == true }
-        let clicked = items.contains { ($0["content"] as? String)?.hasPrefix(Self.CLICK_HEAD) == true }
+        let clicked = items.contains { ($0["content"] as? String).map { $0.hasPrefix(Self.CLICK_HEAD) || $0.hasPrefix(Self.LATEST_HEAD) } == true }
         let spoken = turnByOwner || asks || clicked
         // the first dialog's next step goes with the owner's request (FirstDialog)
         let first = turnByOwner && !asks && !clicked ? await FirstDialog.shared.message(signedIn: Models.answering != nil) : nil
@@ -471,6 +471,13 @@ final class Brain {
     }
 
     /// The owner listens to the notices one after another (Notices.reading): the next one is told, spoken.
+    /// An update on the owner's latest task, told at once at the first quiet moment (Notices.isLatest).
+    static let LATEST_HEAD = "An update on the owner's latest task"
+    func tellLatest() {
+        Log.info("brain", "latest task's update told")
+        ask(["role": "developer", "content": "\(Self.LATEST_HEAD) waits: tell it now, briefly (notices tell)."])
+    }
+
     func tellNext() {
         Log.info("brain", "next notice told")
         ask(["role": "developer", "content": "\(Self.CLICK_HEAD) the notices one after another until they stop you: tell the next one now (notices tell)."])
