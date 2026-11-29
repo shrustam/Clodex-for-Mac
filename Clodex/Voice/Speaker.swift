@@ -34,7 +34,9 @@ final class Speaker: ObservableObject {
         s = s.replacingOccurrences(of: #"\s*[→⇒›]\s*"#, with: ", ", options: .regularExpression)
         s = s.replacingOccurrences(of: #"[←↑↓⇧↩⌘⌥⌃•●▪︎✓✔︎]"#, with: "", options: .regularExpression)
         // the Russian abbreviation for AI is said as letters (owner 29.11.2026: macOS's voice read it as the Roman numeral two)
-        s = s.replacingOccurrences(of: #"(?<!\p{L})ИИ(?!\p{L})"#, with: "и-и", options: .regularExpression)
+        for (written, said) in Words.SAID_AS_LETTERS {
+            s = s.replacingOccurrences(of: "(?<!\\p{L})\(written)(?!\\p{L})", with: said, options: .regularExpression)
+        }
         s = s.replacingOccurrences(of: #"[ \t]{2,}"#, with: " ", options: .regularExpression)
         return s.trimmingCharacters(in: .whitespaces)
     }
