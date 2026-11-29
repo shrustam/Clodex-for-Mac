@@ -22,6 +22,20 @@ enum Layouts {
         return list.compactMap(layout)
     }
 
+    /// The enabled layouts' languages ("en", "ru"), in their order, once each (Speech to text → Language).
+    static func languages() -> [String] {
+        let filter = [kTISPropertyInputSourceCategory: kTISCategoryKeyboardInputSource as CFString,
+                      kTISPropertyInputSourceIsSelectCapable: true] as CFDictionary
+        guard let list = TISCreateInputSourceList(filter, false)?.takeRetainedValue() as? [TISInputSource] else { return [] }
+        var seen = Set<String>()
+        return list.compactMap { source -> String? in
+            guard let ptr = TISGetInputSourceProperty(source, kTISPropertyInputSourceLanguages),
+                  let first = (Unmanaged<CFArray>.fromOpaque(ptr).takeUnretainedValue() as? [String])?.first else { return nil }
+            let code = String(first.prefix(2)).lowercased()
+            return seen.insert(code).inserted ? code : nil
+        }
+    }
+
     /// Any installed layout by its id, on or not (the checks).
     static func installed(_ id: String) -> Layout? {
         let filter = [kTISPropertyInputSourceID: id] as CFDictionary

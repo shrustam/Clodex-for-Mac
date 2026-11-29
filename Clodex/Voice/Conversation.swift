@@ -296,11 +296,12 @@ final class Conversation: ObservableObject {
         return nil
     }
 
-    /// The locales to try: the layout's language with the user's region or its usual one (en-US, ru-RU, de-DE), any
+    /// The locales to try: the chosen language (Speech to text → Language), else the layout's, with the user's region or its usual one (en-US, ru-RU, de-DE), any
     /// other macOS knows for it, then the system's language.
     static func recognizerLocales() -> [String] {
         var ids: [String] = []
-        if let lang = Layouts.language, !lang.isEmpty {
+        let chosen = UserDefaults.standard.string(forKey: "recognition_language") ?? ""
+        if let lang = chosen.isEmpty ? Layouts.language : chosen, !lang.isEmpty {
             ids += Locale.preferredLanguages.filter { $0.hasPrefix(lang + "-") || $0 == lang }
             if let region = Locale.current.region?.identifier { ids.append(lang + "-" + region) }
             ids.append(["en": "en-US", "zh": "zh-CN", "ja": "ja-JP", "ko": "ko-KR", "uk": "uk-UA", "pt": "pt-BR"][lang] ?? lang + "-" + lang.uppercased())

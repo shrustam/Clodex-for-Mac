@@ -98,7 +98,7 @@ struct DictationView: View {
                            : "No model on this Mac yet: download one in More models.")
                         : "Conversations and the dictation are recognized on this Mac by the model chosen below.")
                      : Conversation.systemRecognizer != nil
-                        ? "macOS's own on-device recognizer, in the language of your keyboard layout (else your system's), for conversations and the dictation."
+                        ? "macOS's own on-device recognizer, for conversations and the dictation."
                         : "macOS has no on-device recognizer for your language: a conversation downloads a model, and the dictation needs Custom.")
                     .font(.caption).foregroundStyle(.secondary)
                 if let p = talk.problem { Text(p).font(.callout).foregroundStyle(.red) }
@@ -113,6 +113,22 @@ struct DictationView: View {
                                 .contentShape(Rectangle()).onTapGesture { withAnimation { more = !(more ?? models.isEmpty) } }
                         }
                 } else {
+                    // owner 29.11.2026: the language macOS's recognizer hears — one of the keyboard's, or the layout's,
+                    // switched on the fly with it
+                    let languages = Layouts.languages()
+                    let chosenLanguage = dictation.recognitionLanguage
+                    Picker("Language", selection: $dictation.recognitionLanguage) {
+                        Text("Keyboard layout's (switches with it)").tag("")
+                        ForEach(languages + (chosenLanguage.isEmpty || languages.contains(chosenLanguage) ? [] : [chosenLanguage]),
+                                id: \.self) { code in
+                            Text(Locale(identifier: "en").localizedString(forLanguageCode: code) ?? code).tag(code)
+                        }
+                    }
+                    let wanted = chosenLanguage.isEmpty ? Layouts.language : chosenLanguage
+                    if let wanted, let heard = Conversation.systemRecognizer?.locale.language.languageCode?.identifier, heard != wanted {
+                        Text("macOS has no on-device recognizer for \(Locale(identifier: "en").localizedString(forLanguageCode: wanted) ?? wanted) on this Mac: Clodex hears \(Locale(identifier: "en").localizedString(forLanguageCode: heard) ?? heard) instead. Add the language in Dictation languages.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                     // owner 28.11.2026: with macOS chosen, where macOS's own is set (its languages come from the dictation's)
                     HStack {
                         Spacer()
