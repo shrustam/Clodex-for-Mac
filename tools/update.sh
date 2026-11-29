@@ -21,12 +21,15 @@ say "update from main in $SOURCE (${BRANCH:-detached})"
 [[ $BRANCH == main || $BRANCH == mine ]] || { say "on the branch ${BRANCH:-(detached HEAD)}: updates come to main or mine only"; exit 12; }
 if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then say "the checkout has changes: not updating"; exit 3; fi
 OLD=$(git rev-parse HEAD)
+# «step …:» lines: Clodex follows them in this log for its progress bar (Updater.stage)
+say "step fetch: downloading Clodex's main"
 git fetch --quiet "$UPSTREAM" +main:refs/remotes/clodex/main || { say "fetch failed"; exit 4; }
 NEW=$(git rev-parse refs/remotes/clodex/main)
 if git merge-base --is-ancestor "$NEW" "$OLD"; then say "main ($NEW) is in the checkout already"; exit 7; fi
 
 # git's own words when an untracked file stands where main brings one: nothing was changed
 in_the_way() { [[ $1 == *"untracked working tree files would be overwritten"* ]] }
+say "step merge: main into $BRANCH"
 if git merge-base --is-ancestor "$OLD" "$NEW"; then
   out=$(git merge --ff-only "$NEW" 2>&1) || {
     print -r -- "$out"
@@ -44,6 +47,7 @@ else
     exit 11
   }
 fi
+say "step build: ./run.sh"
 if ! ./run.sh; then
   say "build failed: back to $OLD"
   git reset -q --hard "$OLD"

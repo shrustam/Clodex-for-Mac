@@ -244,7 +244,7 @@ struct MenuView: View {
             ForEach(Array(Extensions.all.enumerated()), id: \.offset) { _, e in
                 if let status = e.menuStatus { Divider(); status }
             }
-            if !Updater.shared.status.isEmpty { Text(Updater.shared.status).font(.caption).foregroundStyle(.secondary) }
+            UpdateStatus()
             Divider()
             HStack {
                 Button("Open Clodex…") { close(); Delegate.showMain() }
@@ -554,6 +554,19 @@ enum AppLog {
     }
 }
 
+/// The menu's line about an update: its progress bar while it runs, else what the last check or update said.
+struct UpdateStatus: View {
+    @ObservedObject private var updater = Updater.shared
+
+    var body: some View {
+        if let progress = updater.progress {
+            ProgressView(value: progress) { Text(updater.step).font(.caption) }
+        } else if !updater.status.isEmpty {
+            Text(updater.status).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+}
+
 /// General → Updates (owner 30.11.2026): the version (main's commit this build stands on), updates from GitHub's main
 /// by hand only, what is new before the update and what the last one brought (Updater.swift).
 struct UpdatesRow: View {
@@ -566,6 +579,10 @@ struct UpdatesRow: View {
             if updater.busy { ProgressView().controlSize(.small) }
             if updater.available != nil { Button("Update") { updater.update() }.disabled(updater.busy) }
             Button("Check for Updates") { updater.check() }.disabled(updater.busy || Updater.source == nil)
+        }
+        if let progress = updater.progress {
+            // owner 30.11.2026: an update shows how far it got
+            ProgressView(value: progress) { Text(updater.step).font(.caption) }
         }
         if let update = updater.available {
             changes("What's new (\(update.count) \(update.count == 1 ? "change" : "changes") in Clodex's main):", update.changes)

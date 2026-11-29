@@ -24,6 +24,9 @@ final class Updater: ObservableObject {
 
     @Published private(set) var status = ""
     @Published private(set) var busy = false
+    /// The running update's progress, 0…1 (nil: none running), and its step in words: read from update.log.
+    @Published private(set) var progress: Double?
+    @Published private(set) var step = ""
     /// main found past this build, with what is new in it; nil: none found (yet).
     @Published private(set) var available: Update?
     /// What the last update brought, kept until the next one.
@@ -133,6 +136,12 @@ final class Updater: ObservableObject {
         let parsed = points("1. New voice\n- Fixed the button\n\n• Faster start\n2) Four\n* Five\nSix")
         let ok = parsed == ["New voice", "Fixed the button", "Faster start", "Four", "Five"]
         lines.append(ok ? "points: parsed right" : "FAIL points: \(parsed)")
+        let sample = ["2026-11-30T10:00:00Z step fetch: downloading Clodex's main", "2026-11-30T10:00:02Z step merge: main into main",
+                      "2026-11-30T10:00:03Z step build: ./run.sh", "Clodex: /x/build/clt/Clodex.app (compiled in 150 s, all in 163 s)",
+                      "Clodex is busy (speaking): waiting for a quiet moment…", "random line"]
+        let stages = sample.map { stage(of: $0) }
+        let staged = stages == [.fetch, .merge, .build, .install, .quiet, nil] && buildSeconds(in: sample[3]) == 163
+        lines.append(staged ? "update steps: parsed right" : "FAIL update steps: \(stages)")
         return lines
     }
 
@@ -181,7 +190,8 @@ final class Updater: ObservableObject {
         guard FileManager.default.isExecutableFile(atPath: script) else { status = "This checkout has no tools/update.sh: update by hand (git pull, ./run.sh)."; return }
         UserDefaults.standard.set(["commit": update.commit, "changes": update.changes], forKey: Self.PENDING)
         busy = true
-        status = "Updating: Clodex builds itself and restarts (a few minutes)…"
+        status = ""
+        follow(from: Self.log)
         Log.info("update", "installing", ["to": update.commit, "source": source])
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/zsh")
@@ -193,6 +203,7 @@ final class Updater: ObservableObject {
         }
         do { try p.run() } catch {
             busy = false
+            unfollow()
             UserDefaults.standard.removeObject(forKey: Self.PENDING)
             status = "Update did not start: \(error)"
         }
@@ -200,6 +211,7 @@ final class Updater: ObservableObject {
 
     private func ended(_ code: Int32, source: String) {
         busy = false
+        unfollow()
         UserDefaults.standard.removeObject(forKey: Self.PENDING)
         let see = " See ~/Library/Logs/Clodex/update.log"
         switch code {
@@ -223,6 +235,111 @@ final class Updater: ObservableObject {
             Brain.shared.problem("update", "the update from main failed (exit \(code)); the log is ~/Library/Logs/Clodex/update.log")
         }
         Log.warn("update", "ended", ["status": code])
+    }
+
+    // MARK: progress
+
+    /// The steps of an update as update.sh and run.sh write them into update.log, and where each one starts on the bar.
+    enum Stage: Equatable {
+        case fetch, merge, build, install, quiet
+        var words: String {
+            switch self {
+            case .fetch: "Downloading Clodex's main…"
+            case .merge: "Merging it into your Clodex…"
+            case .build: "Building the new Clodex…"
+            case .install: "Installing the new Clodex and restarting…"
+            case .quiet: "Waiting until Clodex is not speaking or listening, then restarting…"
+            }
+        }
+        var at: Double {
+            switch self {
+            case .fetch: 0.02
+            case .merge: 0.07
+            case .build: 0.10
+            case .install: 0.90
+            case .quiet: 0.93
+            }
+        }
+    }
+
+    /// The step a line of update.log begins, if any (update.sh's «step …:», run.sh's own words).
+    static func stage(of line: String) -> Stage? {
+        if line.contains(" step fetch:") { return .fetch }
+        if line.contains(" step merge:") { return .merge }
+        if line.contains(" step build:") { return .build }
+        if line.contains("waiting for a quiet moment") { return .quiet }
+        if line.hasPrefix("Clodex: "), line.contains("compiled in") { return .install }   // build-clt.sh's last line
+        return nil
+    }
+
+    /// How long the last build took (build-clt.sh's «all in N s»), for the bar while it builds.
+    static func buildSeconds(in line: String) -> Double? {
+        guard let r = line.range(of: #"all in (\d+) s"#, options: .regularExpression) else { return nil }
+        return Double(line[r].split(separator: " ")[2])
+    }
+
+    static let BUILD_SECONDS = "update_build_seconds"
+    private var watch: Timer?
+    private var offset: UInt64 = 0
+    private var stage: Stage?
+    private var since = Date()
+    private var rest = ""
+
+    /// Reads what update.log gets from now on, twice a second; the build's part of the bar moves by the time the last
+    /// build took (one swiftc call says nothing while it compiles), never past its end before the build says it ended.
+    private func follow(from log: URL) {
+        offset = (try? FileManager.default.attributesOfItem(atPath: log.path)[.size] as? UInt64) ?? 0
+        rest = ""
+        stage = nil
+        enter(.fetch)
+        watch?.invalidate()
+        watch = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.tick(log) }
+    }
+
+    private func unfollow() {
+        watch?.invalidate()
+        watch = nil
+        progress = nil
+        step = ""
+        stage = nil
+    }
+
+    private func enter(_ next: Stage) {
+        guard next != stage else { return }
+        stage = next
+        since = Date()
+        step = next.words
+        progress = max(progress ?? 0, next.at)
+    }
+
+    private func tick(_ log: URL) {
+        if let h = try? FileHandle(forReadingFrom: log) {
+            defer { try? h.close() }
+            try? h.seek(toOffset: offset)
+            let data = h.readDataToEndOfFile()
+            offset += UInt64(data.count)
+            let lines = (rest + String(decoding: data, as: UTF8.self)).components(separatedBy: "\n")
+            rest = lines.last ?? ""
+            for line in lines.dropLast() {
+                if let seconds = Self.buildSeconds(in: line) { UserDefaults.standard.set(seconds, forKey: Self.BUILD_SECONDS) }
+                if let next = Self.stage(of: line) { enter(next) }
+            }
+        }
+        guard stage == .build else { return }
+        let expected = max(30, UserDefaults.standard.double(forKey: Self.BUILD_SECONDS).nonZero ?? 120)
+        let elapsed = Date().timeIntervalSince(since)
+        progress = Stage.build.at + (Stage.install.at - Stage.build.at) * min(0.97, elapsed / expected)
+        let left = Int(max(0, expected - elapsed).rounded())
+        step = Stage.build.words + (left > 0 ? " about \(left / 60):\(String(format: "%02d", left % 60)) left" : " almost done")
+    }
+
+    /// `--snapshot … --tab updates`: the row as it looks while the new version builds.
+    func preview() {
+        busy = true
+        available = Update(commit: "", count: 2, changes: ["Sign in to Claude with Claude Code's own login", "A progress bar while Clodex updates"])
+        stage = .build
+        progress = 0.46
+        step = Stage.build.words + " about 2:10 left"
     }
 
     // MARK: tools
@@ -269,4 +386,8 @@ final class Updater: ObservableObject {
         stop.cancel()
         return (p.terminationStatus, String(decoding: data, as: UTF8.self))
     }
+}
+
+private extension Double {
+    var nonZero: Double? { self == 0 ? nil : self }
 }
