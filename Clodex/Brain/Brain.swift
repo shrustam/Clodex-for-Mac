@@ -351,11 +351,12 @@ final class Brain {
                 // over him (owner 29.11.2026: an update on the latest task was said over his new request)
                 let talk = Conversation.shared
                 let interrupted = talk.ownerSpeaking || talk.heardAt > began
-                // owner 29.11.2026: news ready just after the owner ended the conversation with a click is not said («stay quiet»)
-                let ended = talk.endedByClick > began
-                let why = ended ? "the owner ended the conversation" : "the owner began speaking"
-                if clicked && !self.turnByOwner && (interrupted || ended) {
-                    Notices.shared.keepUnsaid(text)
+                // owner 29.11.2026: «when the dialog ends Clodex is silent: no notices, no questions, nothing at all»: an
+                // answer ready after the dialog was turned off, the owner's own included, waits as a notice
+                let ended = talk.endedByClick > began || !talk.active
+                let why = ended ? "the dialog is off" : "the owner began speaking"
+                if (clicked || self.turnByOwner) && !asks && ended || clicked && !self.turnByOwner && interrupted {
+                    Notices.shared.keepUnsaid(text, why: why)
                     self.input.append(["role": "developer", "content": "Your answer above was not said: \(why). It waits as a notice."])
                     return
                 }

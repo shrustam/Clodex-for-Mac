@@ -263,12 +263,12 @@ final class Notices {
     func dropTold() { toldAts = [] }
     /// A telling not said because the owner began speaking: kept again as a notice of the same task, so it is told at
     /// the next quiet moment (as the latest task's update when it was one).
-    func keepUnsaid(_ text: String) {
+    func keepUnsaid(_ text: String, why: String = "the owner began speaking") {
         dropTold()
         Database.shared.run("INSERT INTO notices (at, cause, text, session, priority) VALUES (?, ?, ?, ?, ?)",
-                            [Int64(Date().timeIntervalSince1970 * 1000), "Not said: the owner began speaking", text,
+                            [Int64(Date().timeIntervalSince1970 * 1000), "Not said: " + why, text,
                              latest?.session ?? "", Int64(1)])
-        Log.info("notices", "telling kept: the owner speaks", ["chars": text.count])
+        Log.info("notices", "telling kept: not said", ["chars": text.count, "why": why])
     }
 
     /// An open question being put (open_questions next): its time shows the same way.

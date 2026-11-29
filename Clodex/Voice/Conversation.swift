@@ -548,7 +548,14 @@ final class Conversation: ObservableObject {
 
     /// The brain's answer: said (subtitles in the bubble) and kept in the history; listening again after it.
     func answer(_ text: String, tool: String? = nil) {
-        if introducing && active { afterIntro = { [weak self] in self?.answer(text, tool: tool) }; return }
+        // owner 29.11.2026: «when Clodex is not in the dialog it says nothing at all»: shown in the history, not spoken
+        guard active else {
+            if let tool { add(Message(who: .tool, text: tool)) }
+            add(Message(who: .clodex, text: text))
+            Log.info("conversation", "not said: the dialog is off", ["chars": text.count])
+            return
+        }
+        if introducing { afterIntro = { [weak self] in self?.answer(text, tool: tool) }; return }
         if let tool { add(Message(who: .tool, text: tool)) }
         add(Message(who: .clodex, text: text))
         reply = text
