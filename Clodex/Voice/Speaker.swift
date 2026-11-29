@@ -122,7 +122,13 @@ final class Speaker: ObservableObject {
         waiters.forEach { $0() }
     }
 
-    /// Starts listening for one listener (id) on the speaking engine with Voice Processing; its tap gets mono buffers.
+    /// macOS's echo cancellation (Voice Processing) while listening: off (owner 29.11.2026, «noise cancelling is likely
+    /// not needed any more»). The microphone is deaf while Clodex speaks (Conversation.TALK_OVER off), and it took about
+    /// 22% of a core for the whole conversation; with it went noise suppression and level evening.
+    static let ECHO_CANCEL = false
+
+    /// Starts listening for one listener (id) on the speaking engine (with Voice Processing when ECHO_CANCEL); its tap
+    /// gets mono buffers.
     @discardableResult
     func startListening(_ id: String = "conversation", _ tap: @escaping (AVAudioPCMBuffer) -> Void) throws -> AVAudioFormat {
         tapsLock.withLock { taps[id] = tap }
@@ -137,7 +143,10 @@ final class Speaker: ObservableObject {
         unload?.cancel()
         engine.stop()
         let input = engine.inputNode
-        do {
+        if !Self.ECHO_CANCEL {
+            if input.isVoiceProcessingEnabled { try? input.setVoiceProcessingEnabled(false) }
+            echoCancelled = false
+        } else { do {
             if !input.isVoiceProcessingEnabled { try input.setVoiceProcessingEnabled(true) }
             // other apps' sound is not turned down while Clodex listens
             if #available(macOS 14.0, *) {
@@ -147,7 +156,7 @@ final class Speaker: ObservableObject {
         } catch {
             echoCancelled = false
             Log.warn("voice", "echo cancellation not available", ["error": "\(error)"])
-        }
+        } }
         connected = nil
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else {
@@ -184,6 +193,7 @@ final class Speaker: ObservableObject {
         }
         listening = true
         self.mono = mono
+        if !echoCancelled { settle() }   // no Voice Processing coming on: no audio setup change follows
         Log.info("voice", "listening", ["echo_cancelled": echoCancelled, "rate": Int(format.sampleRate), "channels": format.channelCount])
         return mono
     }
