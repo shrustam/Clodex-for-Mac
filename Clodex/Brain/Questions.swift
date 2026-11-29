@@ -13,9 +13,9 @@ enum Questions {
 
     static let TOOL: [String: Any] = [
         "type": "function", "name": "open_questions",
-        "description": "Questions the owner's agent sessions asked and wait for. estimate — what a gather would read and how long it takes (no model). gather — look for new ones in the sessions active in the last days (on the owner's request). summary — how many, in how many sessions. review — check every open one in its session (done, answered there, superseded, moot) and close those settled, with evidence: say how many were checked and closed, and which stay open and why. next — the most important one: who asked, when, the question, its options and context. answer — send the owner's answer to the session that asked: their words, and the decision in a line. later — put it off for an hour. drop — settled, no longer needed. message — ask the session that asked something about it; its reply comes as a notice. route — pass an answered question its chat cannot take to the executor of that chat's folder (only after the owner's yes to that).",
+        "description": "Questions the owner's agent sessions asked and wait for. estimate — what a gather would read and how long it takes (no model). gather — look for new ones in the sessions active in the last days (on the owner's request). summary — how many, in how many sessions. list — every open one in a line (id, who, when, the question's start): to check whether something is among them. review — check every open one in its session (done, answered there, superseded, moot) and close those settled, with evidence: say how many were checked and closed, and which stay open and why. next — the most important one: who asked, when, the question, its options and context. answer — send the owner's answer to the session that asked: their words, and the decision in a line. later — put it off for an hour. drop — settled, no longer needed. message — ask the session that asked something about it; its reply comes as a notice. route — pass an answered question its chat cannot take to the executor of that chat's folder (only after the owner's yes to that).",
         "parameters": ["type": "object", "additionalProperties": false, "required": ["action"], "properties": [
-            "action": ["type": "string", "enum": ["estimate", "gather", "summary", "review", "next", "answer", "later", "drop", "message", "route"]],
+            "action": ["type": "string", "enum": ["estimate", "gather", "summary", "list", "review", "next", "answer", "later", "drop", "message", "route"]],
             "days": ["type": "integer", "description": "For estimate and gather: sessions active in this many last days, 1–30; 3 when the owner names none."],
             "id": ["type": "integer", "description": "The question's id from next or a notice; for answer, later, drop, route."],
             "words": ["type": "string", "description": "For answer: exactly what the owner said in answer, their words, nothing added."],
@@ -109,6 +109,14 @@ enum Questions {
             guard !list.isEmpty else { return "No open questions." }
             let sessions = Set(list.map(\.session)).count
             return "\(list.count) open questions in \(sessions) sessions. Offer to go through them one at a time, the most important first."
+        case "list":
+            // owner 29.11.2026: «are these problems among the open questions?» — Clodex had only the count
+            let list = open()
+            guard !list.isEmpty else { return "No open questions." }
+            return list.map { q in
+                let start = q.text.replacingOccurrences(of: "\n", with: " ")
+                return "id \(q.id) · \(q.title) · \(Times.local(q.at, "dd.MM HH:mm")) · " + (start.count > 160 ? String(start.prefix(160)) + "…" : start)
+            }.joined(separator: "\n")
         case "next":
             guard let q = open().first else { return "No open questions." }
             Log.info("questions", "next", ["id": q.id, "left": open().count])
