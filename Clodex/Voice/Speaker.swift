@@ -210,7 +210,7 @@ final class Speaker: ObservableObject {
     static var synthesisPossible: Bool { (VoiceStore.all() + VoiceStore.catalog).contains { G2pPacks.supported($0.language) } }
     /// The gender of the voice that speaks now (owner 29.11.2026: Clodex speaks of itself in its voice's grammatical
     /// gender): a voice of Clodex's own by its model.json or the catalog, macOS's by the system; nil when not known
-    /// (a Personal Voice, Sam, a voice of many speakers).
+    /// (a Personal Voice, Sam, ARU). A voice of many speakers speaks with its default one, whose gender the catalog gives.
     var gender: String? {
         if ready, let pack = chosen {
             let known = pack.gender.isEmpty ? VoiceStore.catalog.first { $0.id == pack.id }?.gender ?? "" : pack.gender

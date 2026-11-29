@@ -33,7 +33,7 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --corrector-test    the corrector's guard against letters of another script
 ///   Clodex.app/Contents/MacOS/Clodex --voice-gender      the speaking voice's gender and the line the dialog gets about it
 ///   Clodex.app/Contents/MacOS/Clodex --keyboard-test     the double/triple Shift's gesture rules and layout mirror
-///   Clodex.app/Contents/MacOS/Clodex --codex-check [folder] [--thread id]   a tiny Codex task («reply with the single
+///   Clodex.app/Contents/MacOS/Clodex --codex-check [folder] [--thread id]   a tiny Codex task through the Codex app's queue («reply with the single
 ///       word: ok») in a scratch folder (/tmp/clodex-codex-check): a new thread the Codex app lists, or the next turn
 ///       of that thread, through the detached helper as a Codex job; waits for the turn, prints the thread, the last
 ///       message and whether Codex's session index lists it (its files in the folder; no job, the running Clodex not told)
@@ -418,6 +418,7 @@ enum Cli {
     /// A tiny task as a Codex job would run it (CodexJobs.spawn, the detached helper), its files in the folder.
     private static func codexCheck(_ folder: String, thread: String?) -> Int32 {
         try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        say("ask_codex here goes on in: " + (CodexApp.thread(for: folder).map { "\($0.title) (\($0.id))" } ?? "a new thread"))
         let prefix = folder + "/.clodex-check-\(Int(Date().timeIntervalSince1970))"
         let pid: pid_t
         do {

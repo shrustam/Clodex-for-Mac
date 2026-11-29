@@ -287,7 +287,8 @@
     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/libritts/high/samples/speaker_0.mp3",
     "sha256": "fa31ed4050f4e50c62f5b4d9903d8c97ffd20fd339259097c246b13b7dc42e16",
     "size": 86784
-   }
+   },
+   "gender": "female"
   },
   {
    "format": 1,
@@ -401,7 +402,8 @@
     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_GB/vctk/medium/samples/speaker_0.mp3",
     "sha256": "3456f78f344dc2096086208b96584cf33cfb4e90ae28fc01ed49fdc302d2e83c",
     "size": 66062
-   }
+   },
+   "gender": "female"
   },
   {
    "format": 1,

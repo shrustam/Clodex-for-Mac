@@ -1,22 +1,21 @@
 import Foundation
 
 /// One Codex turn the owner can follow in the Codex app (owner 29.11.2026: «I want to see these sessions in my Codex
-/// app»). The app lists only threads made like its own: through `codex app-server` with the client «Codex Desktop» and
-/// the thread source «user». A thread from `codex exec` (originator codex_exec, source exec) stays out of its list,
-/// and resuming such a thread through app-server does not bring it in (its source stays exec). An empty thread has no
-/// journal and `exec resume` refuses it, so the first turn goes through the same app-server, which must live until the
-/// turn ends: this helper is the Clodex binary run detached (CodexJobs.spawn, its own session), so a job outlives a
-/// restart of Clodex.
+/// app», then: «use the existing sessions; I cannot write in the ones Clodex makes»). The turn is queued in the thread
+/// and the Codex app runs it (CodexApp): the thread stays the app's, listed and open to the owner's next message. A new
+/// thread is made empty first through `codex app-server` with the client «Codex Desktop» and the thread source «user»
+/// (as the app makes its own; a `codex exec` thread stays out of its list). Only when the queue refuses (a Codex
+/// without `codex queue`) the turn runs through this helper's own app-server, which must live until the turn ends.
+/// This helper is the Clodex binary run detached (CodexJobs.spawn, its own session), so a job outlives a restart of
+/// Clodex.
 ///
 ///   Clodex --codex-turn <prefix> --cwd <folder> [--thread <id>] [--name <thread name>]   the task on stdin
 ///
 /// Without --thread: a new thread in the folder, named, with the task as its first turn. With --thread: the task as a
-/// new turn of that thread (thread/resume first; it waits while another turn of that thread runs). Sandbox
-/// workspace-write in the thread's folder (network as config.toml says, as `codex exec -s workspace-write`), approvals
-/// never asked, and any request for one declined: nobody is there to answer. It writes <prefix>.thread (the thread
-/// id, once the turn started), <prefix>.last.md (the turn's last agent message) and <prefix>.status (JSON: status,
-/// error, thread); its stdout (the job's log) gets a line per command, file change and message. Exit 0: the turn
-/// completed.
+/// new turn of that thread (it waits while another turn of that thread runs). Sandbox workspace-write in the thread's
+/// folder, approvals never asked: the app's own settings for a queued turn. It writes <prefix>.thread (the thread id),
+/// <prefix>.last.md (the turn's last agent message) and <prefix>.status (JSON: status, error, thread); its stdout (the
+/// job's log) gets a line per step and message. Exit 0: the turn completed.
 enum CodexTurn {
     static let FLAG = "--codex-turn"
     /// A thread busy with another turn: waited for this long, then the task fails.
@@ -37,36 +36,85 @@ enum CodexTurn {
         }
         guard !task.isEmpty else { return finish("failed", "no task") }
         guard let binary = CodexJobs.binary else { return finish("failed", "Codex is not installed: no codex command found.") }
-        if !thread.isEmpty, let file = Executors.rollouts([thread])[thread], CodexJobs.busy(file) {
-            say("thread \(thread) is busy with another turn: waiting")
-            let end = Date().addingTimeInterval(QUEUE_LIMIT)
-            while CodexJobs.busy(file) && Date() < end { Thread.sleep(forTimeInterval: 10) }
-            if CodexJobs.busy(file) { return finish("failed", "the thread was still busy with another turn after \(Int(QUEUE_LIMIT / 3600)) h") }
-        }
         let server = Server(binary: binary, cwd: FileManager.default.fileExists(atPath: cwd) ? cwd : NSHomeDirectory())
         defer { server.stop() }
         do {
-            try server.start()
-            _ = try server.request("initialize", ["clientInfo": ["name": "Codex Desktop", "title": "Codex", "version": "1"]])
-            server.notify("initialized")
             let policy: [String: Any] = ["sandbox": "workspace-write", "approvalPolicy": "never"]
+            func connect() throws {
+                guard !server.process.isRunning else { return }
+                try server.start()
+                _ = try server.request("initialize", ["clientInfo": ["name": "Codex Desktop", "title": "Codex", "version": "1"]])
+                server.notify("initialized")
+            }
             if thread.isEmpty {
+                // a new thread, made empty: its first turn goes through the Codex app like any other
+                try connect()
                 let started = try server.request("thread/start", policy.merging(["cwd": cwd, "threadSource": "user"]) { $1 })
                 thread = (started["thread"] as? [String: Any])?["id"] as? String ?? ""
                 guard !thread.isEmpty else { throw Failure(description: "thread/start gave no thread id") }
                 if let name, !name.isEmpty { _ = try server.request("thread/name/set", ["threadId": thread, "name": name]) }
-            } else {
-                _ = try server.request("thread/resume", policy.merging(["threadId": thread, "excludeTurns": true]) { $1 }, timeout: 180)
+                server.stop()
             }
+            try? thread.write(toFile: prefix + ".thread", atomically: true, encoding: .utf8)
+            // the Codex app runs the turn (CodexApp): the thread stays the app's and open to the owner
+            do {
+                let end = try viaApp(thread: thread, task: task) { last = $0 }
+                return finish(end.status, end.error)
+            } catch {
+                say("the Codex app's queue refused it (\(error)): the turn runs here")
+            }
+            if let file = Executors.rollouts([thread])[thread], CodexJobs.busy(file) {
+                say("thread \(thread) is busy with another turn: waiting")
+                let end = Date().addingTimeInterval(QUEUE_LIMIT)
+                while CodexJobs.busy(file) && Date() < end { Thread.sleep(forTimeInterval: 10) }
+                if CodexJobs.busy(file) { return finish("failed", "the thread was still busy with another turn after \(Int(QUEUE_LIMIT / 3600)) h") }
+            }
+            try connect()
+            _ = try server.request("thread/resume", policy.merging(["threadId": thread, "excludeTurns": true]) { $1 }, timeout: 180)
             let turn = try server.request("turn/start", ["threadId": thread, "input": [["type": "text", "text": task]]])
             let turnId = (turn["turn"] as? [String: Any])?["id"] as? String ?? ""
-            try? thread.write(toFile: prefix + ".thread", atomically: true, encoding: .utf8)
             say("thread \(thread) turn \(turnId)")
             let end = try server.turnEnd(thread: thread, turn: turnId) { last = $0 }
             if !end.last.isEmpty { last = end.last }
             return finish(end.status, end.error)
         } catch {
             return finish("failed", "\(error)")
+        }
+    }
+
+    /// The task queued in the thread and the Codex app woken to take it; its turn watched in the app's history to the
+    /// end (the agent's messages go to the job's log as they come). Throws only when the queue refuses the task.
+    static func viaApp(thread: String, task: String, message: (String) -> Void) throws -> (status: String, error: String) {
+        let since = Int64(Date().timeIntervalSince1970 * 1000)
+        try CodexApp.queue(thread: thread, message: task)
+        CodexApp.wake(thread)
+        say("queued in thread \(thread); the Codex app takes it")
+        var turnId = "", seen = 0, woken = Date()
+        let taken = Date().addingTimeInterval(QUEUE_LIMIT)
+        var ends = Date.distantFuture
+        while true {
+            Thread.sleep(forTimeInterval: 3)
+            guard let t = CodexApp.turn(thread: thread, message: task, since: since) else {
+                if Date() > taken { return ("failed", "the Codex app did not take the task in \(Int(QUEUE_LIMIT / 3600)) h: is it open and signed in?") }
+                // woken again while the app is open (a turn of the thread may hold the queue); a closed app is not reopened
+                if Date().timeIntervalSince(woken) > 60, CodexApp.running { CodexApp.wake(thread); woken = Date() }
+                continue
+            }
+            if turnId.isEmpty {
+                turnId = t.id
+                ends = Date().addingTimeInterval(TURN_LIMIT)
+                say("the Codex app took it: turn \(t.id)")
+            }
+            let said = CodexApp.messages(thread: thread, turn: t.id)
+            for m in said.dropFirst(seen) { say("codex: " + m.replacingOccurrences(of: "\n", with: " ").prefix(300)) }
+            seen = max(seen, said.count)
+            if let l = said.last { message(l) }
+            if t.status != "inProgress" {
+                if !t.last.isEmpty { message(t.last) }
+                let error = JSON.object(Data(t.error.utf8))?["message"] as? String ?? t.error
+                return (t.status, error)
+            }
+            if Date() > ends { return ("failed", "the turn ran over \(Int(TURN_LIMIT / 3600)) h") }
         }
     }
 

@@ -1,9 +1,9 @@
 import Foundation
 
-/// Codex jobs: the brain's ask_codex (a new thread in a project folder) and the tasks to a Codex executor's thread
-/// (Executors.send). Each runs as a Codex app-server turn in a detached helper (CodexTurn: the Clodex binary in its own
-/// session), so the owner sees and follows the thread in the Codex app (owner 29.11.2026), and the job outlives a
-/// restart of Clodex. Sandbox workspace-write in the folder, approvals never asked. Its files in Application Support/
+/// Codex jobs: the brain's ask_codex (the folder's thread, a new one only when there is none) and the tasks to a Codex
+/// executor's thread (Executors.send). Each is a turn the Codex app runs, watched by a detached helper (CodexTurn: the
+/// Clodex binary in its own session), so the owner sees the thread in the Codex app and can go on writing in it
+/// (owner 29.11.2026), and the job outlives a restart of Clodex. Sandbox workspace-write in the folder, approvals never asked. Its files in Application Support/
 /// Clodex/codex/: job-N.log (the helper's lines), job-N.last.md (Codex's last message), job-N.thread (the thread id),
 /// job-N.status (how the turn ended), job-N.json (what the job is); when the helper ends, done(job, ok, last message)
 /// runs — or, for a job this run did not start (a previous run's, one an agent started with `Clodex --send-to`), the
@@ -45,12 +45,7 @@ final class CodexJobs {
     func start(task: String, folder: String, name: String? = nil, done: ((Int, Bool, String) -> Void)? = nil) -> Int {
         let job = Self.take()
         let done = done ?? { [weak self] in self?.report?($0, $1, $2) }
-        let path = URL(fileURLWithPath: (folder as NSString).expandingTildeInPath).standardizedFileURL.resolvingSymlinksInPath().path
-        // a project's folder, not the whole home or the disk (the security audit, 28.11.2026): Codex may write there
-        let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.resolvingSymlinksInPath().path
-        var isDir: ObjCBool = false
-        guard path.hasPrefix(home + "/"), !path.hasPrefix(home + "/Library"),
-              FileManager.default.fileExists(atPath: path, isDirectory: &isDir), isDir.boolValue else {
+        guard let path = Self.project(folder) else {
             done(job, false, "Not started: \(folder) is not a project folder inside the home folder (not the home itself, not Library).")
             return job
         }
@@ -58,6 +53,17 @@ final class CodexJobs {
             done(job, false, error)
         }
         return job
+    }
+
+    /// The folder as a project's folder Codex may write in, or nil: inside the home folder, not the home itself, not
+    /// Library (the security audit, 28.11.2026), and there.
+    static func project(_ folder: String) -> String? {
+        let path = URL(fileURLWithPath: (folder as NSString).expandingTildeInPath).standardizedFileURL.resolvingSymlinksInPath().path
+        let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.resolvingSymlinksInPath().path
+        var isDir: ObjCBool = false
+        guard path.hasPrefix(home + "/"), !path.hasPrefix(home + "/Library"),
+              FileManager.default.fileExists(atPath: path, isDirectory: &isDir), isDir.boolValue else { return nil }
+        return path
     }
 
     /// A task to an existing thread (an executor's, a session that asked a question): a new turn of it, shown in the

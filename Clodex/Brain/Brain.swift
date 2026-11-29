@@ -31,7 +31,7 @@ final class Brain {
         last request, in one or two short sentences, without lists or markdown.
         You do no development work yourself: you pass tasks on and report the results briefly. A project's task goes to \
         its executor and anything else to «general» (give_task); a change of Clodex itself to hand_fix_to_agent; \
-        ask_codex starts Codex in a folder. Write a task complete: what to do, where, how to check it, what to report. \
+        ask_codex gives Codex a task in a folder. Write a task complete: what to do, where, how to check it, what to report. \
         The owner telling you to pass something on («tell him», «ask Claude») is the yes: do it at once.
         When something of Clodex itself fails, say so and ask whether to hand the fix to the owner's AI agent.
         Developer messages are events: an agent's message, a finished job. Your answer to one is not spoken: it waits \
@@ -44,10 +44,11 @@ final class Brain {
 
     static let TOOLS: [[String: Any]] = [
         ["type": "function", "name": "ask_codex",
-         "description": "Start the Codex agent on a development task in a project folder (it edits files there).",
+         "description": "Give Codex a development task in a project folder (it edits files there): it goes on in the folder's Codex thread, a new thread only when there is none.",
          "parameters": ["type": "object", "additionalProperties": false, "required": ["task", "folder"], "properties": [
             "task": ["type": "string", "description": "The complete task for Codex."],
             "folder": ["type": "string", "description": "The project folder, e.g. ~/Projects/Clodex-for-Mac."],
+            "new": ["type": "boolean", "description": "True only when the owner asks for a new Codex thread."],
             "confirmed": ["type": "boolean", "description": Brain.CONFIRMED]]]],
         ["type": "function", "name": "hand_fix_to_agent",
          "description": "Hand a fix or a change of Clodex itself to the user's AI agent session (it changes the code and, asking the user, sends a pull request). Only after the user said yes. The conversation's last lines go with it.",
@@ -594,9 +595,16 @@ final class Brain {
         case "ask_codex":
             let task = args["task"] as? String ?? "", folder = args["folder"] as? String ?? "~/Projects/Clodex-for-Mac"
             guard !task.isEmpty else { return ("No task given.", nil) }
-            let job = codex.start(task: task, folder: folder) { [weak self] job, ok, last in self?.codexEnded(job, ok, last) }
+            let ended: (Int, Bool, String) -> Void = { [weak self] job, ok, last in self?.codexEnded(job, ok, last) }
+            // the folder's thread goes on (owner 29.11.2026: a suitable session, not a new one each time)
+            if args["new"] as? Bool != true, CodexJobs.project(folder) != nil, let t = CodexApp.thread(for: folder),
+               let job = try? codex.follow(task: task, thread: t.id, folder: t.cwd, title: t.title, done: ended) {
+                await MainActor.run { Conversation.shared.note("→ Codex · \(t.title) · job \(job)") }
+                return ("Sent to the Codex thread «\(t.title)» in \(folder) (job \(job)); it goes on there.", nil)
+            }
+            let job = codex.start(task: task, folder: folder, done: ended)
             await MainActor.run { Conversation.shared.note("→ Codex · \((folder as NSString).lastPathComponent) · job \(job)") }
-            return ("Started Codex job \(job) in \(folder).", nil)
+            return ("Started Codex job \(job) in a new thread in \(folder).", nil)
         case "hand_fix_to_agent":
             let problem = args["problem"] as? String ?? "", details = args["details"] as? String ?? ""
             return (await MainActor.run { Self.handFix(problem: problem, details: details) }, nil)
