@@ -362,7 +362,7 @@ final class FloatingUI {
         if questions > 0 { items.append(("questionmark", "Open questions: put the most important", "\(questions)", { Brain.shared.clicked(.questions) })) }
         // owner 29.11.2026: the Clodex for Mac executor watches Clodex for an hour (Watch)
         items.append(Watch.on ? ("eye.slash", "Stop watching Clodex (\(Watch.minutesLeft) min left)", nil, { Watch.stop("menu") })
-                              : ("eye", "Watch Clodex: the «Clodex fixes» chat sees each line for an hour", nil, { _ = Task<Void, Never> { @MainActor in Watch.start() } }))
+                              : ("eye", "Watch Clodex: the «Clodex fixes» session sees each line for an hour", nil, { _ = Task<Void, Never> { @MainActor in Watch.start() } }))
         Log.info("menu", "opened", ["notices": notices, "questions": questions])
         for (symbol, title, count, action) in items {
             let side = Self.MENU_SIZE + 24   // room for the shadow

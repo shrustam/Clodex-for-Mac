@@ -152,7 +152,8 @@ removes only Clodex's entries.
 question for you) and `Clodex --send-to` let other programs and agent sessions on your Mac talk to Clodex, and
 `Clodex --show-settings` and `--show-welcome` bring its windows forward. `Clodex --watch` prints the conversation, the
 corrector's text before and after and notable log lines while watching is on (an hour, from the floating button's menu,
-which asks your «Clodex fixes» agent session to run it, so those lines reach that session and its AI provider). Any
+which asks your «Clodex fixes» agent session to run it, so those lines reach that session and its AI provider). When
+that session is a Codex thread, Clodex sends it the same lines itself, as the thread's next turns. Any
 program running as you can use them, as it could talk to those sessions directly. A message or a question is told
 and may be answered, but it cannot by itself start a task, change a setting or delete anything (see above).
 

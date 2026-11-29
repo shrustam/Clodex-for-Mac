@@ -178,6 +178,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
         Updater.shared.start()
         Uninstall.watchTrash()
         HookInstaller.sync()
+        Watch.resume()   // a Codex thread's watching goes on after a restart
         KeyboardSwitch.shared.apply()
         Dictation.shared.apply()
         AppLog.write("launched, open window: \(Self.openOnLaunch)")
