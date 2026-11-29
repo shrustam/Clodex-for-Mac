@@ -906,7 +906,7 @@ struct BubbleView: View {
                 case .speaking:
                     // the piece being said, as subtitles (owner 28.11.2026), not the whole answer cut at its head
                     let line = speaker.subtitle.isEmpty ? talk.reply : speaker.subtitle
-                    Text(line).font(.system(size: 14)).lineLimit(lines).truncationMode(.head)
+                    Text(Linked.text(line)).font(.system(size: 14)).lineLimit(lines).truncationMode(.head)
                         .frame(width: width(line), alignment: .leading)
                     // owner 29.11.2026: a notice or a question told shows when it came, in the hint's dress (shown, not
                     // said), in the bottom corner on the button's side: the bubble's other edge moves as the words go by
@@ -1203,7 +1203,7 @@ struct HistoryView: View {
             ForEach(newestFirst ? feed.lines.reversed() : feed.lines) { m in
                 HStack {
                     if m.who == .me { Spacer(minLength: 40) }
-                    Text(m.text)
+                    Text(Linked.text(m.text))
                         .font(.system(size: m.who == .tool ? 11.5 : 13))
                         .padding(.horizontal, m.who == .tool ? 9 : 12).padding(.vertical, m.who == .tool ? 3 : 8)
                         .foregroundStyle(m.who == .me ? BubbleColor.userText : BubbleColor.text)
@@ -1424,5 +1424,28 @@ final class DialogFeed: ObservableObject {
         let page = Self.rows("SELECT id, kind, text FROM dialog WHERE id < ? ORDER BY id DESC LIMIT ?", [first, Int64(Self.PAGE)])
         more = page.count == Self.PAGE
         if !page.isEmpty { lines.insert(contentsOf: page.reversed(), at: 0) }
+    }
+}
+
+
+/// Web addresses in the dialog and the bubble are links: a click opens them in the browser (owner 29.11.2026: «are
+/// the links clickable?» — they were plain text). Found once per text and kept.
+enum Linked {
+    private static var made: [String: AttributedString] = [:]
+    private static let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+
+    static func text(_ s: String) -> AttributedString {
+        if let done = made[s] { return done }
+        var out = AttributedString(s)
+        let ns = s as NSString
+        for m in detector?.matches(in: s, range: NSRange(location: 0, length: ns.length)) ?? [] {
+            guard let url = m.url, ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+                  let r = Range(m.range, in: s), let a = Range(r, in: out) else { continue }
+            out[a].link = url
+            out[a].underlineStyle = .single
+        }
+        if made.count > 500 { made.removeAll() }
+        made[s] = out
+        return out
     }
 }

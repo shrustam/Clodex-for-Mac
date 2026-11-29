@@ -257,6 +257,16 @@ final class Notices {
     /// time the notice was received»): set by tell and the quick yes, taken by the next answer, dropped at a turn's start.
     private var toldAts: [Int64] = []
     func dropTold() { toldAts = [] }
+    /// A telling not said because the owner began speaking: kept again as a notice of the same task, so it is told at
+    /// the next quiet moment (as the latest task's update when it was one).
+    func keepUnsaid(_ text: String) {
+        dropTold()
+        Database.shared.run("INSERT INTO notices (at, cause, text, session, priority) VALUES (?, ?, ?, ?, ?)",
+                            [Int64(Date().timeIntervalSince1970 * 1000), "Not said: the owner began speaking", text,
+                             latest?.session ?? "", Int64(1)])
+        Log.info("notices", "telling kept: the owner speaks", ["chars": text.count])
+    }
+
     /// An open question being put (open_questions next): its time shows the same way.
     func showReceived(_ at: Int64) { toldAts = [at] }
     /// The bubble's line for the told notices, nil when the answer tells none.
