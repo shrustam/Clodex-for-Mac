@@ -478,7 +478,7 @@ final class Brain {
     enum Counter { case notices, questions }
     static let CLICK_HEAD = "The owner asked to hear"
     func clicked(_ counter: Counter) {
-        if !Conversation.shared.active { Conversation.shared.start() }
+        Conversation.shared.intro(Greeting.counter(notices: counter == .notices))   // starts the conversation when off
         if counter == .notices { Notices.shared.startReading() }
         Log.info("brain", "counter clicked", ["counter": "\(counter)"])
         ask(["role": "developer", "content": counter == .notices
