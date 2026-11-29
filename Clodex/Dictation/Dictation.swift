@@ -75,6 +75,15 @@ final class Dictation: ObservableObject {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self?.apply() }
         }
         NotificationCenter.default.addObserver(forName: SpeechStore.changed, object: nil, queue: .main) { [weak self] _ in self?.apply() }
+        // a dictation shortcut set in System Settings while Clodex holds macOS's (owner 29.11.2026: Fn twice became Control
+        // twice, Clodex kept catching Fn and both dictations started): checked every second while System Settings is in
+        // front and when another app comes forward, then taken anew
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil,
+                                                          queue: .main) { [weak self] n in
+            let app = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            self?.watchSettings(app?.bundleIdentifier == "com.apple.systempreferences")
+            self?.recheckShortcut()
+        }
         // another layout: macOS's recognizer follows its language, so a dictation or conversation hearing with it restarts
         DistributedNotificationCenter.default().addObserver(
             forName: NSNotification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String), object: nil, queue: .main
@@ -128,6 +137,19 @@ final class Dictation: ObservableObject {
         keyCaught = tap.running
         DispatchQueue.main.async { Conversation.shared.recheckRecognizer() }
         problem = on && !tap.running ? "Allow Clodex in Accessibility: until then 🎤 starts macOS dictation." : nil
+    }
+
+    private var settingsWatch: Timer?
+
+    private func watchSettings(_ front: Bool) {
+        settingsWatch?.invalidate()
+        settingsWatch = front ? Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.recheckShortcut() } : nil
+    }
+
+    /// macOS's dictation shortcut on again while Clodex replaces macOS's dictation: taken anew with the new modifier.
+    private func recheckShortcut() {
+        guard tap.running, DictationShortcut.pending else { return }
+        apply()
     }
 
     func toggle() { recording ? stop("key") : start() }
