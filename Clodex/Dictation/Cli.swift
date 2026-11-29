@@ -18,7 +18,9 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --send-to <session id> "task"       a task into that Claude chat or Codex thread
 ///   Clodex.app/Contents/MacOS/Clodex --routing-shadow [hours]            the shadow routing's rows and agreement (24 h)
 ///   Clodex.app/Contents/MacOS/Clodex --routing-try <folder> "task" [tool] [--no-holders]   that row (ask_codex, give_task,
-///                                                                        hand_fix_to_agent; as if nobody held the area), not kept
+///                                                                        hand_fix_to_agent; as if nobody held the area), not kept;
+///                                                                        with --actual <id> --at <ms>: its verdict against where it went
+///   Clodex.app/Contents/MacOS/Clodex --routing-judge [hours]             the shadow rows' verdicts, judged again (24 h)
 ///   Clodex.app/Contents/MacOS/Clodex --routing-test                      the shadow routing's rules without a model
 ///   Clodex.app/Contents/MacOS/Clodex --correct "text"                    the corrector's answer (or its error)
 ///   Clodex.app/Contents/MacOS/Clodex --fix-task "problem"                the task a fix is handed over with
@@ -102,10 +104,20 @@ enum Cli {
                                                    holders: !args.contains("--no-holders"))
                 say("tool: \(tool)\narea: \(r.area)\ncandidates: \(r.candidates)\nwould choose: \(r.chosen.isEmpty ? "none" : r.chosen) (\(r.reason))")
                 say("reach: " + (r.reach?.line ?? "none chosen"))
+                if let actual = value("--actual"), let at = value("--at").flatMap(Int64.init) {
+                    let area = r.area.components(separatedBy: ", ").filter { !$0.isEmpty }.map(ExecutorMap.expand)
+                    let v = RoutingShadow.judge(at: at, area: area, chosen: r.chosen, actual: actual, chosenReach: r.reach?.line ?? "",
+                                                actualReach: RoutingShadow.reach(actual, .now()).line)
+                    say("verdict: \(v.verdict): \(v.why)")
+                }
                 say("\(Int(Date().timeIntervalSince(started) * 1000)) ms")
                 finished = true
             }
             wait(120) { finished }
+            exit(0)
+        }
+        if args.contains("--routing-judge") {
+            RoutingShadow.judge(redo: true, hours: value("--routing-judge").flatMap(Double.init) ?? 24).forEach(say)
             exit(0)
         }
         if args.contains("--routing-test") {
