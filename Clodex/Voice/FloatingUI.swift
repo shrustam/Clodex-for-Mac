@@ -362,7 +362,7 @@ final class FloatingUI {
         if questions > 0 { items.append(("questionmark", "Open questions: put the most important", "\(questions)", { Brain.shared.clicked(.questions) })) }
         // owner 29.11.2026: the Clodex for Mac executor watches Clodex for an hour (Watch)
         items.append(Watch.on ? ("eye.slash", "Stop watching Clodex (\(Watch.minutesLeft) min left)", nil, { Watch.stop("menu") })
-                              : ("eye", "Watch Clodex: the «Clodex fixes» chat sees each line for an hour", nil, { _ = Task<Void, Never> { @MainActor in Watch.start() } }))
+                              : ("eye", "Watch Clodex: the «Clodex fixes» session sees each line for an hour", nil, { _ = Task<Void, Never> { @MainActor in Watch.start() } }))
         Log.info("menu", "opened", ["notices": notices, "questions": questions])
         for (symbol, title, count, action) in items {
             let side = Self.MENU_SIZE + 24   // room for the shadow
@@ -1318,14 +1318,17 @@ struct HistoryView: View {
                     Image(systemName: pin.pinned ? "pin.slash" : "pin").font(.system(size: 10, weight: .medium))
                     Text(pin.pinned ? "Unpin" : "Keep shown").font(.system(size: 11, weight: .medium))
                 }
-                .foregroundStyle(Color.white.opacity(hoverLink ? 1 : 0.8))
-                .shadow(color: .black.opacity(0.6), radius: 2)
-                .contentShape(Rectangle())
+                .foregroundStyle(Color.white.opacity(hoverLink ? 1 : 0.85))
+                // owner 29.11.2026: on a light page the white text alone was not seen — a dark capsule as the menu bubbles
+                .padding(.horizontal, 8).padding(.vertical, 3)
+                .background(Capsule().fill(Color.black.opacity(hoverLink ? 0.6 : 115.0 / 255)))
+                .overlay(Capsule().strokeBorder(Color.white.opacity(90.0 / 255), lineWidth: 0.5))
+                .contentShape(Capsule())
             }
             .buttonStyle(.plain)
             .onHover { hoverLink = $0 }
             .help(pin.pinned ? "Show the conversation only from the menu" : "Keep the conversation shown")
-            .padding(.trailing, 10).padding(.top, 4)
+            .padding(.trailing, 8).padding(newestFirst ? .bottom : .top, 3)
             .transition(.opacity)
         }
     }

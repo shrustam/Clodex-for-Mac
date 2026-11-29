@@ -54,6 +54,9 @@ No analytics, no telemetry, no server of the authors.
 - `~/Library/Logs/Clodex`: the app's and the updater's logs — events and lengths, not your words.
 
 Dragging Clodex to the Trash signs it out and removes its login item and its hooks from Claude's and Codex's settings.
+Removed any other way (not running, deleted by another app), its hooks take themselves out of those two files the next
+time Claude or Codex runs them: with the app gone, the hook's command runs macOS's `osascript` on that one file, which
+removes only Clodex's entries.
 
 ## What Clodex can make other programs do
 
@@ -149,7 +152,8 @@ Dragging Clodex to the Trash signs it out and removes its login item and its hoo
 question for you) and `Clodex --send-to` let other programs and agent sessions on your Mac talk to Clodex, and
 `Clodex --show-settings` and `--show-welcome` bring its windows forward. `Clodex --watch` prints the conversation, the
 corrector's text before and after and notable log lines while watching is on (an hour, from the floating button's menu,
-which asks your «Clodex fixes» agent session to run it, so those lines reach that session and its AI provider). Any
+which asks your «Clodex fixes» agent session to run it, so those lines reach that session and its AI provider). When
+that session is a Codex thread, Clodex sends it the same lines itself, as the thread's next turns. Any
 program running as you can use them, as it could talk to those sessions directly. A message or a question is told
 and may be answered, but it cannot by itself start a task, change a setting or delete anything (see above).
 
