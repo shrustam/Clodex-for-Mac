@@ -60,6 +60,8 @@ final class Speaker: ObservableObject {
     private var connected: AVAudioFormat?
     private var generation = 0
     private var pending = 0
+    /// Pieces waiting for the engine that did not start; tried once more on a reset engine (see play).
+    private var held: [(buffer: AVAudioPCMBuffer, g: Int, piece: Int?)] = []
     private var synthDone = true
     private var finish: (() -> Void)?
     private var unload: DispatchWorkItem?
@@ -378,7 +380,8 @@ final class Speaker: ObservableObject {
         }
     }
 
-    private func play(_ buffer: AVAudioPCMBuffer, _ g: Int, piece: Int? = nil) {
+    private func play(_ buffer: AVAudioPCMBuffer, _ g: Int, piece: Int? = nil, again: Bool = false) {
+        if !held.isEmpty && !again { held.append((buffer, g, piece)); return }
         // outside a conversation Voice Processing goes off before playing: with it on the engine opens the microphone
         if !listening && engine.inputNode.isVoiceProcessingEnabled {
             engine.stop()
@@ -390,7 +393,17 @@ final class Speaker: ObservableObject {
             engine.connect(player, to: engine.mainMixerNode, format: buffer.format)
             connected = buffer.format
         }
-        if !engine.isRunning { do { try engine.start() } catch { Log.warn("voice", "audio did not start", ["error": "\(error)"]); return } }
+        if !engine.isRunning {
+            do { try engine.start() } catch {
+                // 29.11.2026: right after Voice Processing went off the output had no valid format for a moment
+                // (-10875) and a whole answer went unheard; its pieces wait and are played once more on a reset engine
+                guard !again else { Log.error("voice", "audio did not start again", ["error": "\(error)"]); return }
+                Log.warn("voice", "audio did not start: tried again shortly", ["error": "\(error)"])
+                held = [(buffer, g, piece)]
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.playHeld() }
+                return
+            }
+        }
         pending += 1
         playing.append(piece ?? -1)
         if playing.count == 1, let piece, pieces.indices.contains(piece) { subtitle = pieces[piece] }
@@ -406,8 +419,19 @@ final class Speaker: ObservableObject {
         if !player.isPlaying { player.play(); soundAt = Date() }
     }
 
+    private func playHeld() {
+        let waiting = held.filter { $0.g == generation }
+        held = []
+        guard !waiting.isEmpty else { return }
+        engine.stop()
+        engine.reset()
+        connected = nil
+        for w in waiting { play(w.buffer, w.g, piece: w.piece, again: true) }
+        ended(generation)
+    }
+
     private func ended(_ g: Int) {
-        guard generation == g, synthDone, pending <= 0 else { return }
+        guard generation == g, synthDone, pending <= 0, held.isEmpty else { return }
         speaking = false
         subtitle = ""
         let done = finish
@@ -420,6 +444,7 @@ final class Speaker: ObservableObject {
     func stop() {
         generation += 1
         playing = []
+        held = []
         subtitle = ""
         player.stop()
         system.stop()
