@@ -86,11 +86,20 @@ final class Notices {
     /// Where the owner's latest task went: a session (Claude chat, Codex thread) or a Codex job (owner 29.11.2026: «the
     /// updates on my latest task come at once, without waiting» — he waited for a report that sat in the queue unsaid).
     /// Its notices are told without the question first, also while Clodex's last question waits for an answer.
-    private var latest: (session: String, job: Int, at: Date)?
+    /// Kept across restarts: an agent's install restarts Clodex just before it reports.
+    private var latest: (session: String, job: Int, at: Date)? = {
+        let d = UserDefaults.standard
+        guard let at = d.object(forKey: "notices_latest_at") as? Date else { return nil }
+        return (d.string(forKey: "notices_latest_session") ?? "", d.integer(forKey: "notices_latest_job"), at)
+    }()
     static let LATEST_S = 3600.0
 
     func handed(session: String = "", job: Int = 0) {
         latest = (session, job, Date())
+        let d = UserDefaults.standard
+        d.set(session, forKey: "notices_latest_session")
+        d.set(job, forKey: "notices_latest_job")
+        d.set(Date(), forKey: "notices_latest_at")
         Log.info("notices", "latest task", ["session": session, "job": job])
     }
 
