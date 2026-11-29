@@ -5,6 +5,7 @@
 # Needs: xcode-select --install (swiftc, codesign, iconutil), python3, Vendor/onnxruntime (run.sh downloads it).
 # Usage: tools/build-clt.sh [output folder]   (default build/clt)
 set -e
+setopt extendedglob
 cd "${0:A:h}/.."
 ROOT=$PWD
 OUT=${1:-build/clt}
@@ -24,15 +25,46 @@ SDK=$(xcrun --show-sdk-path)
 start=$SECONDS
 
 rm -rf "$APP" "$STAGE"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/models" "$APP/Contents/Resources/shared" \
-  "$APP/Contents/Frameworks" "$STAGE"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks" "$STAGE"
 
-# The sources of project.yml's target. The SDK's SwiftUI declares @State a macro too, and its plugin (SwiftUIMacros)
-# comes only with Xcode: here the files that use it are compiled from a copy where @State is an alias of the same
-# property wrapper (State<Value>), which is what @State was before the macro. Line numbers stay; errors name the source.
+# project.yml's target, read from project.yml itself (one description for both builds): «src DIR» for a folder of
+# Swift sources, «res PATH SUBPATH» for a file or folder copied into Contents/Resources/SUBPATH; an optional one that is
+# missing is left out, a missing required one stops the build
+parts=("${(@f)$(python3 -B - "$ROOT/project.yml" <<'PY'
+import os, re, sys
+text = open(sys.argv[1], encoding="utf-8").read()
+block = re.search(r"^    sources:\n(.*?)^    \w", text, re.M | re.S)
+items = re.split(r"^ +- path: *", block.group(1) if block else "", flags=re.M)[1:]
+if not items:
+    sys.exit("project.yml: no sources found")
+for item in items:
+    path = item.split()[0]
+    optional = re.search(r"^\s+optional: *true", item, re.M) is not None
+    if not os.path.exists(path):
+        if optional:
+            continue
+        sys.exit(f"project.yml: {path} is missing")
+    copy = re.search(r"copyFiles: *\{destination: *resources, *subpath: *(\w+)\}", item)
+    if copy:
+        print("res", path, copy.group(1))
+    elif os.path.isdir(path):
+        print("src", path)
+    else:
+        sys.exit(f"project.yml: {path} is neither a folder of sources nor a resource this build knows")
+PY
+)}")
+(( ${#parts} )) || exit 1
+
+# The sources. The SDK's SwiftUI declares @State a macro too, and its plugin (SwiftUIMacros) comes only with Xcode:
+# here the files that use it are compiled from a copy where @State is an alias of the same property wrapper
+# (State<Value>), which is what @State was before the macro. Line numbers stay; errors name the source.
+# Anything else in a source folder Xcode would put into the app too: this build stops rather than leave it out.
 files=()
-for dir in Clodex Private/Sources Shared/Speech/ML Shared/Speech/Speech Shared/AI Shared/Menu; do
-  [[ -d $dir ]] || continue
+for part in $parts; do
+  kind=${part%% *}; dir=${${part#* }%% *}
+  [[ $kind = src ]] || continue
+  extra=($dir/**/*~*.swift~*.h~*/Info.plist~*.xcassets~*.xcassets/*(N.))
+  (( ${#extra} == 0 )) || { print -u2 "tools/build-clt.sh does not know what to do with: $extra"; exit 1; }
   for f in $dir/**/*.swift(N); do
     if grep -qE '@State([^A-Za-z0-9_]|$)' $f; then
       mkdir -p "$STAGE/${f:h}"
@@ -58,12 +90,12 @@ swiftc -O -wmo -num-threads "$(sysctl -n hw.ncpu)" -swift-version 5 -module-name
 compiled=$SECONDS
 
 # Resources at project.yml's paths
-cp Shared/Speech/Resources/models/silero_vad.onnx "$APP/Contents/Resources/models/"
-for f in asr_catalog.json sound_listen.wav sound_think.wav sound_stop.wav metronome.wav assistant_default.md \
-         prices.json tts_catalog.json tts_ruaccent.json; do
-  cp Resources/shared/$f "$APP/Contents/Resources/shared/"
+for part in $parts; do
+  kind=${part%% *}; rest=${part#* }; src=${rest% *}; sub=${rest##* }
+  [[ $kind = res ]] || continue
+  mkdir -p "$APP/Contents/Resources/$sub"
+  if [[ -d $src ]]; then cp -R "$src/." "$APP/Contents/Resources/$sub/"; else cp "$src" "$APP/Contents/Resources/$sub/"; fi
 done
-[[ -d Private/Resources/shared ]] && cp -R Private/Resources/shared/. "$APP/Contents/Resources/shared/"
 
 # The asset catalog without actool (Xcode's): the app icon as AppIcon.icns, the menu bar icon as a 1x+2x TIFF that
 # NSImage(named: "MenuIcon") finds as it finds it in Assets.car
