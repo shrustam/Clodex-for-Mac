@@ -24,6 +24,15 @@ struct SpeechListStyle {
     var outline: Color? = nil
     var chosenOutline: Color? = nil
     var minRowHeight: CGFloat = 0
+    /// Inside a row's ground, before its minimum height (the iPhone: 4 above and below, 8 at the end).
+    var rowPadding = EdgeInsets()
+    /// The radio's column (nil: as wide as the radio) and the gap between a row's parts.
+    var radioWidth: CGFloat? = nil
+    var rowSpacing: CGFloat = 8
+    /// Add by link's text field: its font and, on the iPhone, its ground and outline (nil: the platform's field).
+    var fieldFont: Font = .body
+    var fieldGround: Color? = nil
+    var fieldOutline: Color? = nil
     /// The sample's link while it is still and while it plays.
     var listen = "Listen"
     var stop = "Stop"
@@ -75,10 +84,11 @@ struct SpeechChoiceRow<Trailing: View>: View {
     @ViewBuilder var trailing: () -> Trailing
 
     var body: some View {
-        HStack(alignment: .center, spacing: 8) {
+        HStack(alignment: .center, spacing: style.rowSpacing) {
             Image(systemName: selected ? "largecircle.fill.circle" : "circle")
                 .font(style.radioSize.map { .system(size: $0) } ?? .body)
                 .foregroundColor(selected ? style.radio : style.muted)
+                .frame(width: style.radioWidth)
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(style.title).foregroundColor(style.ink)
                 ForEach(details.filter { !$0.isEmpty }, id: \.self) { Text($0).font(style.detail).foregroundColor(style.muted) }
@@ -87,6 +97,7 @@ struct SpeechChoiceRow<Trailing: View>: View {
             Spacer(minLength: 0)
             trailing()
         }
+        .padding(style.rowPadding)
         .frame(minHeight: style.minRowHeight)
         .background(RoundedRectangle(cornerRadius: 9).fill((selected ? style.chosenGround : style.ground) ?? .clear))
         .overlay(RoundedRectangle(cornerRadius: 9).stroke((selected ? style.chosenOutline : style.outline) ?? .clear))
@@ -161,13 +172,33 @@ struct SpeechLinkField: View {
         let link = text.trimmingCharacters(in: .whitespaces)
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 8) {
-                TextField("Add by link", text: $text, prompt: Text(hint))
+                field
                 SpeechLink(busy ? "Cancel" : "Download") {
                     if busy { ModelDownloads.shared.cancel(key) } else { download(link) }
                 }
                 .disabled(!busy && !link.hasPrefix("https://"))
             }
             SpeechProgress(key: key)
+        }
+    }
+}
+
+extension SpeechLinkField {
+    /// A URL field: never capitalized or corrected on the iPhone, with the app's ground and outline when it gives them.
+    @ViewBuilder var field: some View {
+        let plain = TextField("Add by link", text: $text, prompt: Text(hint)).font(style.fieldFont).foregroundColor(style.ink)
+        #if os(iOS)
+        let url = plain.textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+        #else
+        let url = plain
+        #endif
+        if style.fieldGround != nil || style.fieldOutline != nil {
+            url.textFieldStyle(.plain)
+                .padding(.horizontal, 10).frame(minHeight: 44)
+                .background(RoundedRectangle(cornerRadius: 8).fill(style.fieldGround ?? .clear))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(style.fieldOutline ?? .clear))
+        } else {
+            url
         }
     }
 }
