@@ -388,8 +388,7 @@ final class Notices {
         Brain.shared.ask(["role": "developer", "content": """
             \(Self.ASK_HEAD); the next one:
             \(Self.lines(one))
-            Ask the owner in one short sentence whether to tell it now, naming from whom and its topic in a few words, \
-            not what it says; \
+            Ask the owner in one short sentence whether to tell it now, naming from whom and about what; \
             not how many more wait (\(list.count - one.count)) unless the owner asks. Then a line \(Self.TELL_MARK) \
             and the telling you would give on a yes (not spoken now). Then: yes — notices tell; later — notices later; \
             no — notices hold. A question in it is answered with open_questions (its id). If you were going through \
