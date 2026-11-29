@@ -287,8 +287,7 @@ final class Conversation: ObservableObject {
 
     // MARK: macOS's own recognizer (Speech framework, on this Mac only)
 
-    /// The on-device recognizer of the keyboard layout's language, as macOS's dictation does (owner 28.11.2026: with the
-    /// English layout it must hear English), else of the system's language; nil when macOS has neither on this Mac.
+    /// The on-device recognizer for the selected language, falling back to the system language.
     static var systemRecognizer: SFSpeechRecognizer? {
         for id in recognizerLocales() {
             if let r = SFSpeechRecognizer(locale: Locale(identifier: id)), r.supportsOnDeviceRecognition { return r }
@@ -296,18 +295,29 @@ final class Conversation: ObservableObject {
         return nil
     }
 
-    /// The locales to try: the chosen language (Speech to text → Language), else the layout's, with the user's region or its usual one (en-US, ru-RU, de-DE), any
-    /// other macOS knows for it, then the system's language.
+    private static var systemLanguageLocale: String { Locale.preferredLanguages.first ?? "en-US" }
+
+    static func recognizerLanguage(for selection: String) -> String? {
+        switch selection {
+        case Dictation.defaultRecognitionLanguage:
+            return Locale(identifier: systemLanguageLocale).language.languageCode?.identifier
+        case "": return Layouts.language
+        default: return selection
+        }
+    }
+
+    /// Try the selected language with the user's preferred regions, then other supported regions and the system locale.
     static func recognizerLocales() -> [String] {
-        var ids: [String] = []
-        let chosen = UserDefaults.standard.string(forKey: "recognition_language") ?? ""
-        if let lang = chosen.isEmpty ? Layouts.language : chosen, !lang.isEmpty {
+        let chosen = Dictation.savedRecognitionLanguage
+        let systemLocale = systemLanguageLocale
+        var ids = chosen == Dictation.defaultRecognitionLanguage ? [systemLocale] : []
+        if let lang = recognizerLanguage(for: chosen), !lang.isEmpty {
             ids += Locale.preferredLanguages.filter { $0.hasPrefix(lang + "-") || $0 == lang }
             if let region = Locale.current.region?.identifier { ids.append(lang + "-" + region) }
             ids.append(["en": "en-US", "zh": "zh-CN", "ja": "ja-JP", "ko": "ko-KR", "uk": "uk-UA", "pt": "pt-BR"][lang] ?? lang + "-" + lang.uppercased())
             ids += cachedSupported.filter { $0.hasPrefix(lang + "-") || $0.hasPrefix(lang + "_") }.sorted()
         }
-        ids.append(Locale.preferredLanguages.first ?? "en-US")
+        ids.append(systemLocale)
         var seen = Set<String>()
         return ids.filter { seen.insert($0).inserted }
     }
