@@ -29,7 +29,7 @@ enum Outbox {
         // Claude Desktop not running or signed out: none of its chats has an agent running — opening would only
         // bring its window up (28.11.2026)
         if let why = ClaudeDesktop.neverTakes(id) { return why }
-        if ClaudeDesktop.live().isEmpty { return "Claude Desktop is not running or not signed in, so its chats cannot start" }
+        if ClaudeDesktop.live().isEmpty { return "Claude Desktop is not running or not signed in: start it and sign in, and the task goes by itself" }
         if attempts(id).count >= OPENS { return "Clodex opened that chat and it did not take the message; open it in Claude Desktop yourself" }
         return nil
     }

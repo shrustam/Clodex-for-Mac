@@ -18,7 +18,7 @@ enum CodexApp {
 
     /// Queues the message for the thread; throws with Codex's own words when it refuses.
     static func queue(thread: String, message: String) throws {
-        guard let binary = CodexJobs.binary else { throw CodexTurn.Failure(description: "Codex is not installed: no codex command found.") }
+        guard let binary = CodexJobs.binary else { throw CodexTurn.Failure(description: "Codex is not installed: install the Codex app (it brings the codex command), then ask again.") }
         let p = Process(), out = Pipe()
         p.executableURL = URL(fileURLWithPath: binary)
         p.arguments = ["queue", "--thread", thread, "--message", message]
@@ -97,7 +97,27 @@ enum CodexApp {
         return type.hasSuffix("_call")
     }
 
-    struct Thread { let id: String; let title: String; let cwd: String }
+    struct Thread {
+        let id: String; let title: String; let cwd: String
+        var model = ""; var updated = Date.distantPast
+    }
+
+    /// The Codex app's threads used in the last `days`, not archived, the newest first: the ones a session the owner
+    /// names is looked up among (Executors.named; the app's own threads, so codex queue and the wake link take them).
+    static func threads(days: Double = 30) -> [Thread] {
+        guard let db = file("state_") else { return [] }
+        let since = Int64(Date().addingTimeInterval(-days * 86400).timeIntervalSince1970)
+        return query(db, """
+            SELECT id, COALESCE(NULLIF(name, ''), title) AS title, cwd, COALESCE(model, '') AS model, updated_at FROM threads
+            WHERE archived = 0 AND source = 'vscode' AND attached_thread_parent_id IS NULL AND updated_at >= ?
+            ORDER BY updated_at DESC
+            """, [String(since)]).compactMap { r in
+            guard let id = r["id"] as? String else { return nil }
+            return Thread(id: id, title: r["title"] as? String ?? "Codex thread", cwd: r["cwd"] as? String ?? "",
+                          model: r["model"] as? String ?? "",
+                          updated: Date(timeIntervalSince1970: Double(r["updated_at"] as? Int64 ?? 0)))
+        }
+    }
 
     /// The thread a task for this folder goes on in (owner 29.11.2026: a suitable session, not a new one), the way a
     /// Claude task goes to its folder's executor: the folder's Codex executor (Settings → Executors), else the Codex
