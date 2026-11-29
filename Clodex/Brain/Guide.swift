@@ -8,10 +8,11 @@ enum Guide {
         it heard as subtitles, passes tasks to the agents and answers briefly by voice.
 
         The floating button over all windows, always there (it cannot be hidden): click — start or stop talking, or stop \
-        Clodex speaking; right click — the menu (Settings) with the \
+        Clodex speaking; pointing at it — the \
         conversation above it, whose «Keep shown» link keeps it shown (a line about an agent session — a task sent there, \
         a session read, an answer telling its message, notice or question — has a small arrow at its bottom right that \
-        opens that Claude chat or Codex thread); drag — move it. The bubble next to it holds the draft: editable, \
+        opens that Claude chat or Codex thread); right click — the menu (Settings, the counters), the conversation \
+        hidden while it is open; drag — move it. The bubble next to it holds the draft: editable, \
         new speech goes in at the cursor; a stop word at the end of a phrase (by default the system language's first, then «over» \
         for every language; Settings → Speech) or Send sends it; Correct fixes it with the corrector, a second Correct undoes \
         that; Cancel stops a request while Clodex thinks; a picture pasted into it (⌘V) goes with the request; × clears \

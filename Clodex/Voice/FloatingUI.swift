@@ -39,10 +39,10 @@ final class FloatingUI {
     }
     private var historyVisible: Bool {
         let talk = Conversation.shared
-        // the menu shows it too (owner 27.11.2026: a right click shows the conversation above the button and bubble);
-        // not while the button is dragged: the panel of up to 200 lines moved on every step and turned over when the
+        // owner 29.11.2026: the pointer on the button shows it, so a right click hides it (hushed) instead of showing
+        // it with the menu; not while the button is dragged: the panel of up to 200 lines moved on every step and turned over when the
         // button crossed the screen's middle, and the drag stuttered (owner 29.11.2026) — it is back on the drop
-        return !dragging && !DialogFeed.shared.lines.isEmpty && (!menu.isEmpty || historyPeek || (talk.active ? showsHistory : historyOpen))
+        return !dragging && !DialogFeed.shared.lines.isEmpty && !hushed && (historyPeek || (talk.active ? showsHistory : historyOpen))
     }
 
     /// Shows or hides everything by the setting; called on launch and when the setting changes.
@@ -115,7 +115,13 @@ final class FloatingUI {
             // owner 27.11.2026: the end of a conversation hides the bubble at once (the pointer is still on the button)
             if let self, was, !Conversation.shared.active { self.hideAfterStop() }
         }
-        view.onRight = { [weak self] in self?.toggleMenu() }
+        view.onRight = { [weak self] in
+            guard let self else { return }
+            self.hushed = true
+            self.historyPeek = false
+            self.toggleMenu()
+            self.layout()
+        }
         view.onHover = { [weak self] inside in
             self?.buttonHover(inside)
         }
@@ -184,9 +190,9 @@ final class FloatingUI {
         if !bubbleVisible, menu.isEmpty { tipTimer?.cancel(); tip?.orderOut(nil) }
         // the conversation: during a conversation, or the last one when the menu opens it
         // the dialog's showing and why, in the journal when that changes (29.11.2026: it was gone once, nobody knew why)
-        let dialogWhy = historyVisible ? [menu.isEmpty ? "" : "menu", historyPeek ? "hover" : "",
+        let dialogWhy = historyVisible ? [historyPeek ? "hover" : "",
                                           (talk.active ? showsHistory : historyOpen) ? "kept" : ""].filter { !$0.isEmpty }.joined(separator: ",")
-            : DialogFeed.shared.lines.isEmpty ? "hidden: no lines" : "hidden"
+            : DialogFeed.shared.lines.isEmpty ? "hidden: no lines" : hushed ? "hidden: right click" : "hidden"
         if dialogWhy != lastDialogWhy { lastDialogWhy = dialogWhy; Log.info("dialog", "shown", ["why": dialogWhy]) }
         placeStack(c, bubble: bubbleVisible, dialog: historyVisible)
     }
@@ -327,8 +333,8 @@ final class FloatingUI {
     }
 
     // MARK: the menu (owner 27.11.2026): a right click puts a row of equal buttons where the bubble stands (the bubble
-    // steps aside) and shows the conversation above the button and the row; a right click again, a button, or five
-    // seconds close it.
+    // steps aside) and hides the conversation (owner 29.11.2026: the pointer on the button shows it now); a right click
+    // again, a button, or five seconds close the menu.
 
     static let MENU_SIZE: CGFloat = 44, MENU_GAP: CGFloat = 10
     /// From the button to what stands beside it: the bubble and the menu's first button alike (owner 28.11.2026).
@@ -456,6 +462,7 @@ final class FloatingUI {
         tip?.orderOut(nil)
         menu.forEach { $0.orderOut(nil) }
         menu = []
+        if !hoverButton { hushed = false }
         layout()
     }
 
@@ -528,8 +535,13 @@ final class FloatingUI {
         layout()
     }
 
+    /// A right click hid the dialog: while the menu is open and the pointer is on the button, the pointer's dialog
+    /// and a kept one stay hidden (owner 29.11.2026).
+    private var hushed = false
+
     func buttonHover(_ inside: Bool) {
         if quiet { if !inside { quietLeft = true } else if quietLeft { quiet = false } }
+        if !inside && menu.isEmpty { hushed = false }
         hoverButton = inside
         hoverChanged()
         layout()
@@ -562,7 +574,7 @@ final class FloatingUI {
         if hoverButton || hoverBubble || hoverDialog {
             var changed = false
             if (hoverButton || hoverBubble) && !peek { peek = true; changed = true }
-            if hoverButton && !quiet && !historyPeek { historyPeek = true; changed = true }
+            if hoverButton && !quiet && !hushed && !historyPeek { historyPeek = true; changed = true }
             if changed { layout() }
             return
         }
