@@ -258,6 +258,7 @@ enum Executors {
     @discardableResult
     static func send(_ task: String, to s: AgentSession, strongOnly: Bool = true) throws -> Bool {
         guard s.strong || !strongOnly else { throw Failure(description: "\(s.title) runs \(short(s.model)): fixes need Opus or stronger.") }
+        if s.kind == .claude { Notices.shared.handed(session: s.id) }   // a Codex task is noted by its job (CodexJobs)
         switch s.kind {
         case .claude:
             let queued = try ClaudeDesktop.send(cli: s.cli, message: task, from: "Clodex for Mac")
@@ -465,8 +466,9 @@ enum ClaudeDesktop {
 
     /// Why the chat cannot take Clodex's messages even when open, or nil (owner 29.11.2026: Clodex kept switching
     /// Claude Desktop to the daily checks' chats): a scheduled task's chat gets no message channel, a Bypass chat refuses.
-    static func neverTakes(_ host: String) -> String? {
-        guard let r = record(host) else { return nil }
+    static func neverTakes(_ host: String) -> String? { record(host).flatMap(neverTakes(record:)) }
+
+    static func neverTakes(record r: [String: Any]) -> String? {
         if let task = r["scheduledTaskId"] as? String, !task.isEmpty {
             return "it is a scheduled task's chat, and Claude Desktop gives those no message channel; type it into that chat yourself"
         }

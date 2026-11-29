@@ -117,7 +117,10 @@ run locally (ad hoc), not notarized: downloaded with `gh` or `curl` it opens dir
    resumed, cleared or compacted session gets the list, the rule «a folder belongs to the executor with the longest
    matching path; a task in another executor's folder goes to that executor» and, for an executor, its own area.
    Claude sessions hand a task over with SendMessage, Codex ones with `Clodex --send-to <session id> "<task>"`. Codex
-   runs the hook once its hooks are on and you trust it. The list is `~/Library/Application Support/Clodex/executors.json`;
+   runs the hook once its hooks are on and you trust it. A PostToolUse hook in Claude's settings (`Clodex --edit-hook
+   claude`) notes which session edits files in which folder (the path and the time only, in Clodex's database), for a
+   trial of choosing the session by itself: Clodex works out and keeps the session it would pick for each task beside
+   the one the task went to (`Clodex --routing-shadow`), without changing where it goes. The list is `~/Library/Application Support/Clodex/executors.json`;
    switching it off, an empty list or the app in the Trash takes out only Clodex's own entry.
 7. **Codex tasks** need the Codex CLI: the ChatGPT app for Mac brings it, or install `codex` so that it is on the
    PATH (`/opt/homebrew/bin` or `/usr/local/bin`). Clodex runs them through `codex app-server` as threads of the Codex
@@ -142,7 +145,7 @@ Maintainers publish a release with `tools/release.sh X.Y.Z "what changed"`.
 ### Remove
 
 Drag Clodex from Applications to the Trash: it removes itself from the login items, signs out of Claude and ChatGPT
-(the tokens leave the Keychain), takes its SessionStart hook out of Claude's and Codex's settings and quits. Settings and downloaded models stay in
+(the tokens leave the Keychain), takes its hooks out of Claude's and Codex's settings and quits. Settings and downloaded models stay in
 `~/Library/Application Support/Clodex`; delete that folder too to remove everything.
 
 ### If something goes wrong

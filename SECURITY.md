@@ -47,7 +47,7 @@ No analytics, no telemetry, no server of the authors.
 - Keychain (service `Clodex`): sign-in tokens and MCP keys.
 - `~/Library/Logs/Clodex`: the app's and the updater's logs — events and lengths, not your words.
 
-Dragging Clodex to the Trash signs it out and removes its login item and its hook from Claude's and Codex's settings.
+Dragging Clodex to the Trash signs it out and removes its login item and its hooks from Claude's and Codex's settings.
 
 ## What Clodex can make other programs do
 
@@ -71,6 +71,11 @@ Dragging Clodex to the Trash signs it out and removes its login item and its hoo
   worked there most lately (their transcripts, on this Mac, no model) and offers that session, or a new Codex session
   started in that folder (Codex's `workspace-write` sandbox, as Codex jobs); it changes `executors.json` or starts
   Codex only after your yes in a later request, checked in code.
+- **Shadow routing (a trial):** after each task Clodex passes on, it works out which of your existing sessions it
+  would have chosen and keeps that on this Mac (`routing_shadow`) beside where the task went; it changes no routing.
+  When several sessions fit, their titles, folders, models and your last three requests in each (one line each, at
+  most 200 characters, keys and tokens cut out) and the task's first 600 characters go to your AI subscription's quick
+  model, once per task.
 - **Reading an agent session** (to explain a question or a notice, or to say what an agent is doing): only the
   executors' sessions and those a question or a notice came from; only your messages and the agent's answers — no
   commands, their output or files — with anything like a key, a token or a password cut out, at most 6 KB at a time.
@@ -85,7 +90,11 @@ Dragging Clodex to the Trash signs it out and removes its login item and its hoo
   reads that chat's socket address and key from `~/.claude/sessions` (your own files) and refuses chats in Bypass
   permissions mode.
 - **The executors' hook** (off by default, Settings → Executors) adds one SessionStart hook to `~/.claude/settings.json`
-  and `~/.codex/hooks.json` that tells new sessions which session leads which folder.
+  and `~/.codex/hooks.json` that tells new sessions which session leads which folder, and one PostToolUse hook to
+  Claude's settings for its file edits (Edit, Write, MultiEdit, NotebookEdit): it keeps only the session's id, the
+  edited file's path and the time in Clodex's database (`area_claims`), so Clodex knows which session writes in which
+  folder; nothing of the edit's content is read or kept, and nothing is sent anywhere. To tell whether a session's
+  edits are committed, Clodex runs `git status` (without optional locks) or `hg status` on those files.
 
 ## Local messages
 

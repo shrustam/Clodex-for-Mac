@@ -134,7 +134,8 @@ enum ExecutorMap {
     }
 }
 
-/// Clodex puts its SessionStart hook into ~/.claude/settings.json and ~/.codex/hooks.json only when the user has turned
+/// Clodex puts its SessionStart hook into ~/.claude/settings.json and ~/.codex/hooks.json (and Claude's PostToolUse hook
+/// of file edits, AreaClaims) only when the user has turned
 /// it on in the Executors tab and the list is not empty; it takes it out when switched off, when the list is empty or
 /// when the app goes to the Trash (only its own entry: the other hooks stay). Only an installed app (in Applications) does it, so a
 /// build run from elsewhere never points the agents at itself. Other hooks are left as they are.
@@ -164,11 +165,34 @@ enum HookInstaller {
         update(Executors.codexHome.appendingPathComponent("hooks.json"), agent: "codex", on: false)
     }
 
-    static func command(_ agent: String) -> String {
-        "\"\(Bundle.main.executablePath ?? "/Applications/Clodex.app/Contents/MacOS/Clodex")\" \(FLAG) \(agent)"
+    static func command(_ agent: String, flag: String = FLAG) -> String {
+        "\"\(Bundle.main.executablePath ?? "/Applications/Clodex.app/Contents/MacOS/Clodex")\" \(flag) \(agent)"
     }
 
-    /// Adds, updates or removes Clodex's SessionStart group in one agent's hook file; writes only on a change.
+    /// Puts Clodex's group (the one whose command has the flag) into an event's list, or takes it out; true on a change.
+    static func set(_ hooks: inout [String: Any], event: String, flag: String, group: [String: Any], on: Bool) -> Bool {
+        var groups = hooks[event] as? [Any] ?? []
+        let ours = { (g: Any) -> Bool in
+            ((g as? [String: Any])?["hooks"] as? [[String: Any]] ?? []).contains { ($0["command"] as? String ?? "").contains(flag) }
+        }
+        let had = groups.firstIndex(where: ours)
+        if on {
+            if let i = had {
+                guard !NSDictionary(dictionary: groups[i] as? [String: Any] ?? [:]).isEqual(to: group) else { return false }
+                groups[i] = group
+            } else {
+                groups.append(group)
+            }
+        } else {
+            guard had != nil else { return false }
+            groups.removeAll(where: ours)
+        }
+        if groups.isEmpty { hooks.removeValue(forKey: event) } else { hooks[event] = groups }
+        return true
+    }
+
+    /// Adds, updates or removes Clodex's groups in one agent's hook file; writes only on a change. Claude also gets the
+    /// PostToolUse hook of its file edits (AreaClaims: only the edited file's path is kept, in Clodex's database).
     static func update(_ file: URL, agent: String, on: Bool) {
         let exists = FileManager.default.fileExists(atPath: file.path)
         guard on || exists else { return }
@@ -181,31 +205,19 @@ enum HookInstaller {
             root = json
         }
         var hooks = root["hooks"] as? [String: Any] ?? [:]
-        var groups = hooks["SessionStart"] as? [Any] ?? []
-        let ours = { (g: Any) -> Bool in
-            ((g as? [String: Any])?["hooks"] as? [[String: Any]] ?? []).contains { ($0["command"] as? String ?? "").contains(FLAG) }
-        }
-        var group: [String: Any] = ["hooks": [["type": "command", "command": command(agent), "timeout": 5]]]
-        if agent == "codex" { group["matcher"] = "" }
-        let had = groups.firstIndex(where: ours)
-        if on {
-            if let i = had {
-                guard !NSDictionary(dictionary: groups[i] as? [String: Any] ?? [:]).isEqual(to: group) else { return }
-                groups[i] = group
-            } else {
-                groups.append(group)
-            }
-        } else {
-            guard had != nil else { return }
-            groups.removeAll(where: ours)
-        }
-        if groups.isEmpty { hooks.removeValue(forKey: "SessionStart") } else { hooks["SessionStart"] = groups }
+        var start: [String: Any] = ["hooks": [["type": "command", "command": command(agent), "timeout": 5]]]
+        if agent == "codex" { start["matcher"] = "" }
+        var changed = set(&hooks, event: "SessionStart", flag: FLAG, group: start, on: on)
+        let edits: [String: Any] = ["matcher": AreaClaims.MATCHER,
+                                    "hooks": [["type": "command", "command": command(agent, flag: AreaClaims.FLAG), "timeout": 5]]]
+        if set(&hooks, event: "PostToolUse", flag: AreaClaims.FLAG, group: edits, on: on && agent == "claude") { changed = true }
+        guard changed else { return }
         if hooks.isEmpty { root.removeValue(forKey: "hooks") } else { root["hooks"] = hooks }
         guard let data = try? JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]) else { return }
         do {
             try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try data.write(to: file, options: .atomic)
-            Log.info("executors", on ? "hook installed" : "hook removed", ["agent": agent])
+            Log.info("executors", on ? "hooks installed" : "hooks removed", ["agent": agent])
         } catch {
             Log.warn("executors", "hook not written", ["agent": agent, "error": error.localizedDescription])
         }

@@ -3,7 +3,7 @@ import ServiceManagement
 
 /// Removing Clodex (owner 26.11.2026; the window's button removed 27.11.2026): from Finder →
 /// Applications. Dragging the app to the Trash is noticed within 2 s: the login item goes, the tokens leave the Keychain
-/// (signed out of Claude and ChatGPT), the agents' SessionStart hook goes (ExecutorMap), the extensions stop and the app quits. A bundle that only disappeared (run.sh
+/// (signed out of Claude and ChatGPT), the agents' hooks go (ExecutorMap), the extensions stop and the app quits. A bundle that only disappeared (run.sh
 /// replacing it) keeps the login item and the tokens.
 /// What stays: the settings and the downloaded models in ~/Library/Application Support/Clodex.
 enum Uninstall {

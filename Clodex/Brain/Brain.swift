@@ -179,6 +179,7 @@ final class Brain {
             case .ask(let text): return text
             case .executor(let e): return giveTask(key: e.key, task: task, details: details)
             case .codex(let path):
+                RoutingShadow.routed = .init(id: "codex-new", title: "a new Codex thread", paths: [path])
                 return ExecutorProposal.startCodex(task: Executors.userTask(task: task, details: details), folder: path, name: CodexJobs.name(task))
             }
         }
@@ -190,10 +191,12 @@ final class Brain {
             return "\(e.title)'s session (\(e.agent)) is not among this Mac's sessions of the last 30 days: the user should choose another in Settings → Executors."
         }
         let text = Executors.userTask(task: task, details: details, session: session)
+        let routed = RoutingShadow.Routed(id: session.id, title: session.title, paths: e.paths)
         // a closed chat cannot take it now: it waits and goes once the chat is open (owner 28.11.2026)
-        if session.kind == .claude && !session.open { return Outbox.keep(text, to: session) }
+        if session.kind == .claude && !session.open { RoutingShadow.routed = routed; return Outbox.keep(text, to: session) }
         do {
             let queued = try Executors.send(text, to: session, strongOnly: false)
+            RoutingShadow.routed = routed
             Conversation.shared.note("→ \(e.title) · task" + (queued ? " · queued" : ""))
             return queued ? Self.queuedText(e.title, session) : "Sent to \(e.title)."
         } catch {
@@ -564,6 +567,7 @@ final class Brain {
         }
         do {
             let queued = try Executors.send(Executors.fixTask(problem: problem, details: details, session: session), to: session)
+            RoutingShadow.routed = .init(id: session.id, title: session.title)
             Conversation.shared.note("→ \(session.title) · fix" + (queued ? " · queued" : ""))
             return queued ? Self.queuedText(session.title, session) : "Sent to \(session.title)."
         } catch {
@@ -600,19 +604,36 @@ final class Brain {
             if args["new"] as? Bool != true, CodexJobs.project(folder) != nil, let t = CodexApp.thread(for: folder),
                let job = try? codex.follow(task: task, thread: t.id, folder: t.cwd, title: t.title, done: ended) {
                 await MainActor.run { Conversation.shared.note("→ Codex · \(t.title) · job \(job)") }
-                return ("Sent to the Codex thread «\(t.title)» in \(folder) (job \(job)); it goes on there.", nil)
+                let result = "Sent to the Codex thread «\(t.title)» in \(folder) (job \(job)); it goes on there."
+                RoutingShadow.record(tool: name, task: task, folder: folder, routed: .init(id: t.id, title: t.title), result: result)
+                return (result, nil)
             }
             let job = codex.start(task: task, folder: folder, done: ended)
             await MainActor.run { Conversation.shared.note("→ Codex · \((folder as NSString).lastPathComponent) · job \(job)") }
-            return ("Started Codex job \(job) in a new thread in \(folder).", nil)
+            let result = "Started Codex job \(job) in a new thread in \(folder)."
+            RoutingShadow.record(tool: name, task: task, folder: folder, routed: .init(id: "codex-job-\(job)", title: "a new Codex thread"), result: result)
+            return (result, nil)
         case "hand_fix_to_agent":
             let problem = args["problem"] as? String ?? "", details = args["details"] as? String ?? ""
-            return (await MainActor.run { Self.handFix(problem: problem, details: details) }, nil)
+            let (result, routed) = await MainActor.run { () -> (String, RoutingShadow.Routed?) in
+                RoutingShadow.routed = nil
+                return (Self.handFix(problem: problem, details: details), RoutingShadow.routed)
+            }
+            RoutingShadow.record(tool: name, task: problem + " " + details, folder: "", routed: routed, result: result)
+            return (result, nil)
         case "give_task":
             let key = args["executor"] as? String ?? ExecutorMap.GENERAL
             let task = args["task"] as? String ?? "", details = args["details"] as? String ?? ""
             let folder = args["folder"] as? String ?? "", choice = args["new_executor"] as? String ?? ""
-            return (await MainActor.run { Self.giveTask(key: key, task: task, details: details, folder: folder, choice: choice) }, nil)
+            let (result, routed) = await MainActor.run { () -> (String, RoutingShadow.Routed?) in
+                RoutingShadow.routed = nil
+                return (Self.giveTask(key: key, task: task, details: details, folder: folder, choice: choice), RoutingShadow.routed)
+            }
+            // an offer of an executor waits for the owner's choice: nothing was routed yet
+            if routed != nil || !result.hasPrefix("Not sent yet") {
+                RoutingShadow.record(tool: name, task: task + " " + details, folder: folder, routed: routed, result: result)
+            }
+            return (result, nil)
         case "read_settings":
             return (await MainActor.run { SelfSettings.read() }, nil)
         case "change_settings":

@@ -86,6 +86,8 @@ final class Database {
             CREATE TABLE IF NOT EXISTS confirmations (
                 tool TEXT PRIMARY KEY, ids TEXT NOT NULL, asked_at INTEGER NOT NULL);
             """, nil, nil, nil)
+        // the shadow routing's trial and the folders' writers (owner 29.11.2026)
+        sqlite3_exec(db, RoutingShadow.TABLE + AreaClaims.TABLE, nil, nil, nil)
         // a column added after the table was made (owner 28.11.2026: a notice keeps the session it came from)
         var columns: [String] = []
         var statement: OpaquePointer?
