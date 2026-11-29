@@ -1315,16 +1315,13 @@ struct HistoryView: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    /// The top of the list while earlier lines are in the database: a spinner and its words, then the page comes
-    /// (owner 30.11.2026: the spinner was never seen — the page came at once; now it shows for a moment first).
+    /// The top of the list while earlier lines are in the database: a spinner, then the page comes (owner 30.11.2026:
+    /// the system's spinner and its words were not seen on a dark desktop — a turning arc in a glass bubble of the
+    /// messages' own style, in the middle of the strip the pin link leaves free; it shows for a moment first).
     private var earlier: some View {
-        HStack(spacing: 6) {
-            ProgressView().controlSize(.small)
-            Text("Loading earlier messages…").font(.system(size: 11)).foregroundStyle(.secondary)
-        }
-        .padding(.vertical, 6)
-        .frame(maxWidth: .infinity)
-        .onAppear { feed.loadEarlierSoon() }
+        PageSpinner()
+            .frame(maxWidth: .infinity)
+            .onAppear { feed.loadEarlierSoon() }
     }
 
     @ViewBuilder
@@ -1484,6 +1481,24 @@ struct BubbleTopEdge: View {
                 }
                 .onEnded { _ in start = nil })
             .help("Drag to change the height")
+    }
+}
+
+/// The dialog's spinner while earlier lines come: a cyan arc turning in a glass bubble, as the messages are drawn,
+/// so it shows on any desktop, dark or light.
+struct PageSpinner: View {
+    @State private var turning = false
+
+    var body: some View {
+        Circle()
+            .trim(from: 0.12, to: 0.82)
+            .stroke(BubbleColor.accent, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+            .frame(width: 16, height: 16)
+            .rotationEffect(.degrees(turning ? 360 : 0))
+            .animation(.linear(duration: 0.9).repeatForever(autoreverses: false), value: turning)
+            .padding(.horizontal, 16).padding(.vertical, 8)
+            .glassBubble(radius: 14, tint: BubbleColor.clodexTint, bar: .clear)
+            .onAppear { turning = true }
     }
 }
 

@@ -9,7 +9,7 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --transcribe file.wav [--model id] [--whole]
 ///   Clodex.app/Contents/MacOS/Clodex --plain-errors   what is said of a failed model call (a timeout, no connection, HTTP 500)
 ///   Clodex.app/Contents/MacOS/Clodex --catalogs   the speech catalogs fetched from the repository now, then listed
-///   Clodex.app/Contents/MacOS/Clodex --snapshot out.png [--tab dictation|ai|updates|update-problem|developer|executors|sessions|watch]
+///   Clodex.app/Contents/MacOS/Clodex --snapshot out.png [--tab dictation|ai|updates|update-problem|developer|executors|sessions|watch|spinner]
 ///                                                                 that tab (the session list, the watch window) drawn off screen
 ///   Clodex.app/Contents/MacOS/Clodex --stack-bench [stack.png]    the bubble and the dialog shown and hidden off screen: ms
 ///   Clodex.app/Contents/MacOS/Clodex --transcript-search "<words>" [--from T --to T]   the kept history searched
@@ -685,6 +685,10 @@ enum Cli {
         case "sessions": (AnyView(SessionList(sessions: sessions, selection: Settings.shared.executorId, clodex: true, strongOnly: true, none: "None") { _ in }),
                           NSSize(width: 440, height: 420))
         case "watch": (AnyView(WatchChooser(sessions: sessions) {}), NSSize(width: 480, height: 420))
+        case "spinner": (AnyView(HStack(spacing: 0) {   // the dialog's paging spinner on a black and a white desktop
+                            PageSpinner().frame(width: 150, height: 100).background(Color.black)
+                            PageSpinner().frame(width: 150, height: 100).background(Color.white)
+                         }), NSSize(width: 300, height: 100))
         default: (AnyView(DictationView()), NSSize(width: 600, height: 900))
         }
         let view = NSHostingView(rootView: root.frame(width: size.width, height: size.height))
