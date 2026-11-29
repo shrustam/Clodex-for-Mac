@@ -34,6 +34,15 @@ final class Dictation: ObservableObject {
     @Published var colorPointer: Bool {
         didSet { UserDefaults.standard.set(colorPointer, forKey: "dictation_color_pointer"); if recording { colorPointer ? PointerColors.dictating() : PointerColors.giveBack() } }
     }
+    /// The language macOS's recognizer hears (owner 29.11.2026: a choice of the keyboard's languages, or the layout's —
+    /// then it switches with the layout, the default): "" or a language code ("ru", "en").
+    @Published var recognitionLanguage: String {
+        didSet {
+            UserDefaults.standard.set(recognitionLanguage, forKey: "recognition_language")
+            Log.info("dictation", "recognition language", ["language": recognitionLanguage.isEmpty ? "layout" : recognitionLanguage])
+            if recording { apply() } else { Conversation.shared.recheckRecognizer() }
+        }
+    }
     @Published private(set) var recording = false
     /// When the dictation last heard speech (a partial result): Busy holds a restart for a phrase being said.
     private(set) var heardAt = Date.distantPast
@@ -69,6 +78,7 @@ final class Dictation: ObservableObject {
         quietStopS = Self.QUIET_STOP_CHOICES.contains(saved) ? saved
             : Self.QUIET_STOP_CHOICES.first { $0 > saved } ?? 0
         colorPointer = UserDefaults.standard.object(forKey: "dictation_color_pointer") as? Bool ?? true
+        recognitionLanguage = UserDefaults.standard.string(forKey: "recognition_language") ?? ""
         // Accessibility given or taken (System Settings posts it): the key's tap again, no polling
         DistributedNotificationCenter.default().addObserver(forName: .init("com.apple.accessibility.api"), object: nil,
                                                             queue: .main) { [weak self] _ in
