@@ -142,6 +142,8 @@ final class Delegate: NSObject, NSApplicationDelegate {
         Crashes.reportPrevious()
         Executors.suggestOnce()   // the developer session: the newest named after Clodex, on a new install
         StatusIcon.shared.apply()
+        // the speech catalogs as the repository's main has them (owner 30.11.2026), once the start has settled
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30) { Catalogs.refresh() }
         // owner 29.11.2026: after a click in Clodex's window the layout switched back to Russian and Clodex kept hearing
         // English — AppKit holds distributed notifications (the layout's change among them) while the app is inactive,
         // and Clodex is inactive nearly always; they are delivered at once instead

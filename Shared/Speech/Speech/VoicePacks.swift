@@ -95,15 +95,14 @@ enum VoiceStore {
     static func dir(_ pack: VoicePack) -> URL { root.appendingPathComponent(pack.id, isDirectory: true) }
 
     /// The voices offered for download (More voices), in the order shown within a language: the catalog
-    /// (Resources/shared/tts_catalog.json, tools/shared.py).
-    static let catalog: [VoicePack] = {
-        guard let url = Bundle.main.url(forResource: "tts_catalog", withExtension: "json", subdirectory: "shared"),
-              let data = try? Data(contentsOf: url), let json = JSON.object(data),
-              let voices = json["voices"] as? [[String: Any]] else { return [] }
-        return voices.compactMap { v in
-            do { return try VoicePack.parse(v) } catch { Log.warn("voice", "catalog entry skipped", ["error": "\(error)"]); return nil }
+    /// (Catalogs: Resources/shared/tts_catalog.json or a newer one from the repository).
+    static var catalog: [VoicePack] {
+        Catalogs.memo("tts_catalog") { json in
+            (json?["voices"] as? [[String: Any]] ?? []).compactMap { v in
+                do { return try VoicePack.parse(v) } catch { Log.warn("voice", "catalog entry skipped", ["error": "\(error)"]); return nil }
+            }
         }
-    }()
+    }
 
     static func all() -> [VoicePack] { installed.get() }
     private static let installed = Cached(2) { scan() }
@@ -173,11 +172,7 @@ struct FileSet {
 
     var bytes: Int64 { files.reduce(0) { $0 + $1.file.size } }
 
-    static func load(_ name: String) -> [String: Any]? {
-        guard let url = Bundle.main.url(forResource: name, withExtension: "json", subdirectory: "shared"),
-              let data = try? Data(contentsOf: url) else { return nil }
-        return JSON.object(data)
-    }
+    static func load(_ name: String) -> [String: Any]? { Catalogs.object(name) }
 
     /// Whether dir holds the set (its "ok" says the set's mark).
     func ready(_ dir: URL) -> Bool {
@@ -196,10 +191,9 @@ enum G2pPacks {
     static func key(_ lang: String) -> String { "g2p:" + lang }
 
     /// The packs known, by language.
-    static let catalog: [String: FileSet] = {
-        let packs = FileSet.load("tts_g2p")?["packs"] as? [String: [String: Any]] ?? [:]
-        return packs.compactMapValues(FileSet.init)
-    }()
+    static var catalog: [String: FileSet] {
+        Catalogs.memo("tts_g2p") { json in (json?["packs"] as? [String: [String: Any]] ?? [:]).compactMapValues(FileSet.init) }
+    }
 
     static func supported(_ lang: String) -> Bool { catalog[lang] != nil }
 
@@ -243,7 +237,7 @@ enum RuStress {
     static let SPEAKS = true
     static let KEY = "stress:ru"
 
-    static let pack: FileSet? = FileSet.load("tts_ruaccent").flatMap(FileSet.init)
+    static var pack: FileSet? { Catalogs.memo("tts_ruaccent") { json in json.flatMap(FileSet.init) } }
 
     static let dir = VoiceStore.root.appendingPathComponent(".ruaccent", isDirectory: true)
 

@@ -7,6 +7,7 @@ import SwiftUI
 /// Hidden runs of the app's binary for checks without the microphone and the window (the app itself is not touched):
 ///   Clodex.app/Contents/MacOS/Clodex --download gigaam-v3-ru     a catalog model through the app's ModelDownloads
 ///   Clodex.app/Contents/MacOS/Clodex --transcribe file.wav [--model id] [--whole]
+///   Clodex.app/Contents/MacOS/Clodex --catalogs   the speech catalogs fetched from the repository now, then listed
 ///   Clodex.app/Contents/MacOS/Clodex --snapshot out.png [--tab dictation|ai|updates|update-problem|developer|executors|sessions|watch]
 ///                                                                 that tab (the session list, the watch window) drawn off screen
 ///   Clodex.app/Contents/MacOS/Clodex --stack-bench [stack.png]    the bubble and the dialog shown and hidden off screen: ms
@@ -342,6 +343,7 @@ enum Cli {
             exit(code)
         }
         if let id = value("--download") { exit(download(id)) }
+        if args.contains("--catalogs") { exit(catalogs()) }
         if let path = value("--snapshot") { exit(snapshot(path, tab: value("--tab") ?? "dictation")) }
         if args.contains("--stack-bench") { exit(stackBench(value)) }
         if let path = value("--converse") { exit(converse(path)) }
@@ -629,10 +631,16 @@ enum Cli {
         while !done() && Date() < end { RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.1)) }
     }
 
-    static func catalogJson(_ id: String) -> [String: Any]? {
-        guard let url = Bundle.main.url(forResource: "asr_catalog", withExtension: "json", subdirectory: "shared"),
-              let data = try? Data(contentsOf: url), let json = JSON.object(data) else { return nil }
-        return (json["models"] as? [[String: Any]])?.first { $0["id"] as? String == id }
+    static func catalogJson(_ id: String) -> [String: Any]? { SpeechStore.catalogEntry(id) }
+
+    /// The speech catalogs fetched from the repository now; what is read afterwards.
+    private static func catalogs() -> Int32 {
+        Catalogs.refresh(force: true)
+        wait(90) { !Catalogs.busy }
+        say("models: " + SpeechStore.catalog.map(\.id).joined(separator: ", "))
+        say("voices: " + VoiceStore.catalog.map(\.id).joined(separator: ", "))
+        say("pronunciation packs: " + G2pPacks.catalog.keys.sorted().joined(separator: ", ") + " · stress: " + (RuStress.pack == nil ? "none" : "yes"))
+        return 0
     }
 
     private static func download(_ id: String) -> Int32 {

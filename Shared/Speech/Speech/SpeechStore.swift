@@ -87,12 +87,15 @@ enum SpeechStore {
     static let builtIns = [SpeechModel(apple: "ru-RU", language: "Russian"), SpeechModel(apple: "en-US", language: "English")]
     #endif
 
-    static let catalog: [SpeechModel] = {
-        guard let url = Bundle.main.url(forResource: "asr_catalog", withExtension: "json", subdirectory: "shared"),
-              let data = try? Data(contentsOf: url), let json = JSON.object(data),
-              let models = json["models"] as? [[String: Any]] else { return [] }
-        return models.compactMap(SpeechModel.init)
-    }()
+    /// The models offered for download: the catalog (Catalogs: the app's own or a newer one from the repository).
+    static var catalog: [SpeechModel] {
+        Catalogs.memo("asr_catalog") { json in (json?["models"] as? [[String: Any]] ?? []).compactMap(SpeechModel.init) }
+    }
+
+    /// A catalog model's own entry (its model.json once downloaded).
+    static func catalogEntry(_ id: String) -> [String: Any]? {
+        (Catalogs.object("asr_catalog")?["models"] as? [[String: Any]])?.first { $0["id"] as? String == id }
+    }
 
     static func dir(_ model: SpeechModel) -> URL { root.appendingPathComponent(model.id, isDirectory: true) }
 

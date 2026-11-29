@@ -159,7 +159,7 @@ struct DictationView: View {
         .onReceive(refresh) { _ in tick += 1; pickModel() }
         .onChange(of: dictation.enabled) { _, _ in pickModel() }
         .onReceive(downloads) { _ in tick += 1 }
-        .onAppear { pickModel() }
+        .onAppear { pickModel(); Catalogs.refresh() }   // the lists as the repository has them now (at most hourly)
         .alert(item: Binding(get: { askDelete.map { Identified(model: $0) } }, set: { askDelete = $0?.model })) { item in
             Alert(title: Text("Delete \(item.model.name)?"), message: Text("Its files are removed from this Mac."),
                   primaryButton: .destructive(Text("Delete")) { SpeechStore.delete(item.model) }, secondaryButton: .cancel())
@@ -183,7 +183,7 @@ struct DictationView: View {
             var files = G2pPacks.needed([voice.language]).compactMap { lang in
                 G2pPacks.catalog[lang].map { "Pronunciation (\(lang)): \($0.license). \($0.attribution)" }
             }
-            if voice.language == "ru" && RuStress.SPEAKS, let stress = FileSet.load("tts_ruaccent").flatMap(FileSet.init) {
+            if voice.language == "ru" && RuStress.SPEAKS, let stress = RuStress.pack {
                 files.append("Russian stress: \(stress.license). \(stress.attribution)")
             }
             lines += files
