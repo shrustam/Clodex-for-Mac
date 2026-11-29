@@ -103,11 +103,14 @@ final class Notices {
 
     /// Why a waiting notice is not said now, logged when it changes (29.11.2026: one waited unsaid and the log did not
     /// tell why).
-    private var blocker = ""
+    private var blocker = "", loggedAt = Date.distantPast
     private func held(_ why: String) {
         guard why != blocker else { return }
         blocker = why
-        if !why.isEmpty { Log.info("notices", "waits", ["why": why, "count": waiting().count]) }
+        // at most one line in 30 s: during a talk the reason changes every few seconds
+        guard !why.isEmpty, Date().timeIntervalSince(loggedAt) > 30 else { return }
+        loggedAt = Date()
+        Log.info("notices", "waits", ["why": why, "count": waiting().count])
     }
 
     func waiting() -> [Notice] {
@@ -272,8 +275,7 @@ final class Notices {
         held("")
         if latest {
             nextAt = Date().addingTimeInterval(Self.READ_GAP_S)
-            Log.info("notices", "latest task's update told at once")
-            Brain.shared.tellNext()
+            Brain.shared.tellLatest()
             return
         }
         if reading {
