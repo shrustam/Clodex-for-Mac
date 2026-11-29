@@ -382,6 +382,7 @@ final class FloatingUI {
     private var hoverDialog = false
     func dialogHover(_ inside: Bool) {
         hoverDialog = inside
+        DialogFeed.shared.reading = inside
         hoverChanged()
         layout()   // the pointer on the dialog keeps the bubble too (idleCheck)
         guard !menu.isEmpty else { return }
@@ -1242,9 +1243,13 @@ struct HistoryView: View {
         // its whole height goes to the panel, up to the limit; a longer one scrolls, its end in view (owner 28.11.2026:
         // the earlier messages are scrolled to, not left out)
         ScrollViewReader { reader in
-            ScrollView(.vertical, showsIndicators: true) {
+            ScrollView(.vertical) {
                 lines.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { FloatingUI.shared.reported(dialogFull: $0) }
             }
+            // owner 30.11.2026: no scroll bar at the dialog's right edge. With a mouse connected macOS draws legacy
+            // scrollers (a white track and a grey knob, always shown) where a trackpad gets fading overlay ones;
+            // .never hides both, the wheel and the trackpad still scroll
+            .scrollIndicators(.never)
             .defaultScrollAnchor(newestFirst ? .top : .bottom)
             .defaultScrollAnchor(newestFirst ? .top : .bottom, for: .sizeChanges)
             // a new message brings the newest end into view
@@ -1410,7 +1415,10 @@ final class StackModel: ObservableObject {
         if self.right != right { self.right = right }
         if self.top != top { self.top = top }
         if showBubble != bubble { showBubble = bubble }
-        if showDialog != dialog { showDialog = dialog }
+        if showDialog != dialog {
+            DialogFeed.shared.trim()   // lines scrolled back or come while hidden do not stay drawn
+            showDialog = dialog
+        }
         if dialogHeight > 0, abs(self.dialogHeight - dialogHeight) > 0.5 { self.dialogHeight = dialogHeight }
     }
 }
@@ -1465,17 +1473,31 @@ struct BubbleTopEdge: View {
 }
 
 /// The dialog's lines from the database (owner 28.11.2026: the whole history, scrolled back): the last PAGE at first,
-/// an earlier PAGE each time the top is reached; new lines are added as they are written.
+/// an earlier PAGE each time the top is reached; new lines are added as they are written. Owner 30.11.2026: fewer lines
+/// shown, the dialog was slow — the panel measures the whole list (its height), so every line is laid out and drawn
+/// with its glass however lazy the stack: PAGE is 50 (200 before; «30 is too few, at least 50 and paging»), and the
+/// lines go back to the last PAGE (trim) each time the dialog is hidden or shown, and every TRIM_S while the pointer is
+/// not on it.
 final class DialogFeed: ObservableObject {
     static let shared = DialogFeed()
-    static let PAGE = 200
+    static let PAGE = 50
+    static let TRIM_S = 60.0
+    /// The pointer on the dialog (FloatingUI.dialogHover): reading, the lines scrolled back stay.
+    var reading = false
+    private var trimmer: Timer?
     /// session — the agent session the line is about (SessionLink), nil for none.
     struct Line: Identifiable, Equatable { let id: Int64; let who: Message.Who; let text: String; var session: String? = nil }
     @Published private(set) var lines: [Line] = []
     /// Whether earlier lines are in the database.
     @Published private(set) var more = false
 
-    private init() { reload() }
+    private init() {
+        reload()
+        trimmer = Timer.scheduledTimer(withTimeInterval: Self.TRIM_S, repeats: true) { [weak self] _ in
+            guard let self, !self.reading else { return }
+            self.trim()
+        }
+    }
 
     private static func rows(_ sql: String, _ args: [Any?]) -> [Line] {
         Database.shared.query(sql, args).compactMap { row in
@@ -1497,6 +1519,13 @@ final class DialogFeed: ObservableObject {
     func refresh() {
         let new = Self.rows("SELECT id, kind, text, session FROM dialog WHERE id > ? ORDER BY id", [lines.last?.id ?? 0])
         if !new.isEmpty { lines += new }
+    }
+
+    /// Only the last PAGE lines, the earlier ones left to scrolling back.
+    func trim() {
+        guard lines.count > Self.PAGE else { return }
+        lines.removeFirst(lines.count - Self.PAGE)
+        more = true
     }
 
     func loadEarlier() {
