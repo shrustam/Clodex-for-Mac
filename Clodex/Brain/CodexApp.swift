@@ -122,10 +122,20 @@ enum CodexApp {
             .map { Executors.codexHome.appendingPathComponent($0).path }
     }
 
+    private static func readable(_ db: OpaquePointer?) -> Bool {
+        sqlite3_exec(db, "SELECT 1 FROM sqlite_master LIMIT 1", nil, nil, nil) == SQLITE_OK
+    }
+
     /// Rows of a read-only query, column name to Int64 or String; the app's writes go on beside it (WAL).
     static func query(_ path: String, _ sql: String, _ args: [String]) -> [[String: Any]] {
         var db: OpaquePointer?
-        guard sqlite3_open_v2(path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else { sqlite3_close(db); return [] }
+        // read-only first; when the app has closed its WAL files a read-only connection cannot make them (SQLite error
+        // 14, 29.11.2026), so then an ordinary one — only SELECTs run on it either way
+        if sqlite3_open_v2(path, &db, SQLITE_OPEN_READONLY, nil) != SQLITE_OK || !readable(db) {
+            sqlite3_close(db)
+            db = nil
+            guard sqlite3_open_v2(path, &db, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK else { sqlite3_close(db); return [] }
+        }
         defer { sqlite3_close(db) }
         sqlite3_busy_timeout(db, 2000)
         var statement: OpaquePointer?
