@@ -12,6 +12,8 @@ struct McpSections: View {
     @State private var status: [String: (ok: Bool, text: String, detail: String)] = [:]
     @State private var testing: String?
 
+    private var address: String { url.trimmingCharacters(in: .whitespacesAndNewlines) }
+
     var body: some View {
         Group {
             Section {
@@ -34,7 +36,7 @@ struct McpSections: View {
                     }
                 }
                 Button("Add a server…") {
-                    let server = McpServer(id: UUID().uuidString.lowercased().prefix(8).description, url: "https://")
+                    let server = McpServer(id: UUID().uuidString, url: "https://")
                     servers.append(server)
                     McpServer.save(servers)
                     expand(server)
@@ -67,10 +69,15 @@ struct McpSections: View {
     }
 
     @ViewBuilder private func panel(_ server: McpServer) -> some View {
-        TextField("URL", text: $url, prompt: Text("https://…/mcp")).onSubmit { saveFields(server); test(server) }
-        SecureField("API key", text: $key, prompt: Text("optional")).onSubmit { saveFields(server); test(server) }
+        TextField("URL", text: Binding(get: { url }, set: { value in
+            let enteredAddress = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            if address != enteredAddress { key = enteredAddress == server.url ? (server.key ?? "") : "" }
+            url = value
+        }), prompt: Text("https://…/mcp")).onSubmit { saveAndTest(server) }
+        SecureField("API key", text: $key, prompt: Text(address == server.url ? "optional" : "Enter the key for this URL"))
+            .onSubmit { saveAndTest(server) }
         HStack {
-            Button(testing == server.id ? "Testing…" : "Test connection") { saveFields(server); test(server) }
+            Button(testing == server.id ? "Testing…" : "Test connection") { saveAndTest(server) }
                 .disabled(testing != nil)
             if let s = status[server.id] {
                 Text(s.ok ? "✓ Connected" : s.text).foregroundStyle(s.ok ? Color.green : Color.orange)
@@ -78,7 +85,7 @@ struct McpSections: View {
             Spacer()
             Button("Delete", role: .destructive) {
                 servers.removeAll { $0.id == server.id }
-                Keys.set("mcp:" + server.id, "")
+                server.setKey("")
                 McpServer.save(servers)
                 open = nil
             }
@@ -99,12 +106,21 @@ struct McpSections: View {
         }
     }
 
-    private func saveFields(_ server: McpServer) {
+    private func saveAndTest(_ server: McpServer) {
         guard let i = servers.firstIndex(where: { $0.id == server.id }) else { return }
-        let clean = url.trimmingCharacters(in: .whitespaces)
-        if servers[i].url != clean { servers[i].url = clean; servers[i].name = ""; tools[server.id] = nil }
-        Keys.set("mcp:" + server.id, key.trimmingCharacters(in: .whitespaces))
+        if server.url != address {
+            // A new endpoint gets a new row identity, even if a legacy key could not be removed from disk.
+            let replacement = McpServer(id: UUID().uuidString, url: address, off: servers[i].off)
+            server.setKey("")
+            servers[i] = replacement
+            tools[server.id] = nil
+            status[server.id] = nil
+            open = replacement.id
+        }
+        let current = servers[i]
+        current.setKey(key.trimmingCharacters(in: .whitespacesAndNewlines))
         McpServer.save(servers)
+        test(current)
     }
 
     private func flip(_ server: McpServer, _ name: String) {
@@ -118,20 +134,23 @@ struct McpSections: View {
         testing = server.id
         Task {
             let client = McpClient(current)
+            defer { if testing == server.id { testing = nil } }
             do {
                 let list = try await client.tools()
+                guard let i = servers.firstIndex(where: { $0.id == server.id }) else { return }
                 tools[server.id] = list
                 status[server.id] = (true, "", "")
-                if let i = servers.firstIndex(where: { $0.id == server.id }), !client.serverName.isEmpty, servers[i].name != client.serverName {
+                if !client.serverName.isEmpty, servers[i].name != client.serverName {
                     servers[i].name = client.serverName
                     McpServer.save(servers)
                 }
             } catch let error as McpClient.Failure {
+                guard servers.contains(where: { $0.id == server.id }) else { return }
                 status[server.id] = (false, error.description, error.detail)
             } catch {
+                guard servers.contains(where: { $0.id == server.id }) else { return }
                 status[server.id] = (false, "Failed", "\(error)")
             }
-            testing = nil
         }
     }
 }
