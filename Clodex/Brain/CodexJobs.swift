@@ -96,6 +96,7 @@ final class CodexJobs {
             return "Codex did not start: \(error)"
         }
         Self.kept[String(job)] = Int(pid)
+        Notices.shared.handed(session: thread ?? "", job: job)
         Log.info("codex", thread == nil ? "job started" : "follow-up started",
                  ["job": job, "folder": cwd, "task_chars": task.count, "log": prefix.path + ".log", "thread": thread ?? ""])
         // watched as this run's child first, then told: the running app (when this is a CLI run) watches it too

@@ -20,7 +20,7 @@ final class Notices {
         "parameters": ["type": "object", "additionalProperties": false, "required": ["action"], "properties": [
             "action": ["type": "string", "enum": ["tell", "later", "hold", "count"]]]]]
 
-    struct Notice { let id: Int64; let at: Int64; let cause: String; let text: String }
+    struct Notice { let id: Int64; let at: Int64; let cause: String; let text: String; var session = "" }
 
     private var locked = false
     /// The earliest time of the next question, kept across restarts (owner 28.11.2026: a «later» was forgotten by a
@@ -83,10 +83,38 @@ final class Notices {
         if nextAt > Date() { nextAt = Date() }
     }
 
+    /// Where the owner's latest task went: a session (Claude chat, Codex thread) or a Codex job (owner 29.11.2026: «the
+    /// updates on my latest task come at once, without waiting» — he waited for a report that sat in the queue unsaid).
+    /// Its notices are told without the question first, also while Clodex's last question waits for an answer.
+    private var latest: (session: String, job: Int, at: Date)?
+    static let LATEST_S = 3600.0
+
+    func handed(session: String = "", job: Int = 0) {
+        latest = (session, job, Date())
+        Log.info("notices", "latest task", ["session": session, "job": job])
+    }
+
+    /// A notice about the latest task: from its session, or the end of its Codex job (cause «Codex job N …»).
+    func isLatest(_ n: Notice) -> Bool {
+        guard let l = latest, Date().timeIntervalSince(l.at) < Self.LATEST_S else { return false }
+        if !l.session.isEmpty, n.session == l.session || n.cause.contains(l.session) { return true }
+        return l.job > 0 && n.cause.hasPrefix("Codex job \(l.job) ")
+    }
+
+    /// Why a waiting notice is not said now, logged when it changes (29.11.2026: one waited unsaid and the log did not
+    /// tell why).
+    private var blocker = ""
+    private func held(_ why: String) {
+        guard why != blocker else { return }
+        blocker = why
+        if !why.isEmpty { Log.info("notices", "waits", ["why": why, "count": waiting().count]) }
+    }
+
     func waiting() -> [Notice] {
-        let list = Database.shared.query("SELECT id, at, cause, text FROM notices WHERE told_at IS NULL ORDER BY priority DESC, id DESC").compactMap { row -> Notice? in
+        let list = Database.shared.query("SELECT id, at, cause, text, session FROM notices WHERE told_at IS NULL ORDER BY priority DESC, id DESC").compactMap { row -> Notice? in
             guard let id = row["id"] as? Int64, let text = row["text"] as? String else { return nil }
-            return Notice(id: id, at: row["at"] as? Int64 ?? 0, cause: row["cause"] as? String ?? "", text: text)
+            return Notice(id: id, at: row["at"] as? Int64 ?? 0, cause: row["cause"] as? String ?? "", text: text,
+                          session: row["session"] as? String ?? "")
         }
         // a notice of questions no longer open (answered, dropped, or settled in their session) is not news
         let stale = list.filter { n in
@@ -215,26 +243,39 @@ final class Notices {
 
     private func tick() {
         if asking { watchAnswer(); return }
-        guard !locked, Date() >= nextAt, !Brain.shared.isBusy else { return }
+        guard !locked, Date() >= nextAt else { return }
+        let list = waiting()
+        guard list.contains(where: { $0.id > heldUpTo }) else { held(""); stopReading("none left"); return }
+        if Brain.shared.isBusy { return held("thinking") }
         let talk = Conversation.shared
+        let latest = Self.first(list).contains(where: isLatest)
         // only while the dialog is on (owner 28.11.2026): else they wait and are offered once it is turned on
-        guard talk.active, talk.state == .listening, talk.partial.isEmpty, !Dictation.shared.recording else { return }
+        guard talk.active else { return held("dialog off") }
+        guard talk.state == .listening, talk.partial.isEmpty, !Dictation.shared.recording else { return held("busy: \(talk.state)") }
         // notices come before the open questions being talked over (owner 28.11.2026), but between the turns: a few
         // seconds after Clodex spoke and after the owner's last request, not over the owner's answer being thought of
         // (owner 28.11.2026: one came 2 s after the owner began saying an answer)
         // and not right after the owner turned the dialog on: he did it to say something (29.11.2026: asked at the
         // very start, the model's question came over his first words)
-        guard Date().timeIntervalSince(talk.startedAt) > Self.START_S,
-              Date().timeIntervalSince(talk.spokeAt) > Self.GAP_S, Date().timeIntervalSince(talk.requestAt) > Self.GAP_S,
-              Date().timeIntervalSince(talk.heardAt) > Self.GAP_S else { return }
+        guard latest || Date().timeIntervalSince(talk.startedAt) > Self.START_S else { return held("dialog just on") }
+        guard Date().timeIntervalSince(talk.spokeAt) > Self.GAP_S, Date().timeIntervalSince(talk.requestAt) > Self.GAP_S,
+              Date().timeIntervalSince(talk.heardAt) > Self.GAP_S else { return held("not quiet") }
         // nor while the owner is saying a request (a draft not sent yet; owner 28.11.2026: it came between two parts),
         // nor while a sound says he began one, nor while Clodex's last words — a question, an offer to tell — wait for
-        // his answer: nothing new until he answers (owner 28.11.2026); the notices wait in the database meanwhile
-        guard !(talk.active && !talk.pending.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty), !talk.ownerSpeaking else { return }
+        // his answer: nothing new until he answers (owner 28.11.2026); the notices wait in the database meanwhile —
+        // except an update on his latest task, which he waits for (owner 29.11.2026)
+        guard !(talk.active && !talk.pending.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty), !talk.ownerSpeaking else { return held("owner speaking") }
         // (29.11.2026: a dialog started again cleared reply, and a notice came over Clodex's unanswered question)
-        if talk.lastSaid.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("?"), talk.requestAt < talk.spokeAt { return }
-        let list = waiting()
-        guard list.contains(where: { $0.id > heldUpTo }) else { stopReading("none left"); return }
+        if !latest, talk.lastSaid.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("?"), talk.requestAt < talk.spokeAt {
+            return held("Clodex's question waits for an answer")
+        }
+        held("")
+        if latest {
+            nextAt = Date().addingTimeInterval(Self.READ_GAP_S)
+            Log.info("notices", "latest task's update told at once")
+            Brain.shared.tellNext()
+            return
+        }
         if reading {
             // a pause after the last one for the owner to react, then the next — no question first
             guard Date().timeIntervalSince(talk.spokeAt) > Self.READ_GAP_S else { return }
