@@ -31,6 +31,7 @@ import SwiftUI
 ///       questions' estimate, the executor that would be offered for each folder, the routes of undelivered answers
 ///       (read only: nothing is saved, sent or started)
 ///   Clodex.app/Contents/MacOS/Clodex --corrector-test    the corrector's guard against letters of another script
+///   Clodex.app/Contents/MacOS/Clodex --voice-gender      the speaking voice's gender and the line the dialog gets about it
 ///   Clodex.app/Contents/MacOS/Clodex --keyboard-test     the double/triple Shift's gesture rules and layout mirror
 ///   Clodex.app/Contents/MacOS/Clodex --codex-check [folder] [--thread id]   a tiny Codex task («reply with the single
 ///       word: ok») in a scratch folder (/tmp/clodex-codex-check): a new thread the Codex app lists, or the next turn
@@ -81,6 +82,14 @@ enum Cli {
             failed.forEach { say("FAIL \($0)") }
             say(failed.isEmpty ? "corrector: all checks passed" : "corrector: \(failed.count) failed")
             exit(failed.isEmpty ? 0 : 1)
+        }
+        if args.contains("--voice-gender") {
+            // the voice that speaks now and the line about its grammatical gender the dialog's model gets
+            let s = Speaker.shared
+            say("voice: " + (s.ready ? s.chosenId : "macOS " + (Settings.shared.systemVoice.isEmpty ? "default" : Settings.shared.systemVoice))
+                + ", gender: " + (s.gender ?? "not known"))
+            say("line:" + (Brain.genderLine(s.gender).isEmpty ? " (none)" : Brain.genderLine(s.gender)))
+            exit(0)
         }
         if args.contains("--keyboard-test") {
             // the double and triple Shift without keys pressed: the gesture rules and the layout mirror

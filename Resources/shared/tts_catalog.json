@@ -27,7 +27,8 @@
     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/kristin/medium/samples/speaker_0.mp3",
     "sha256": "1dae7f1de1230ee75c89225af7a4dad4adb37097ae57c0e3ea8a812cab77f1e8",
     "size": 98782
-   }
+   },
+   "gender": "female"
   },
   {
    "format": 1,
@@ -55,7 +56,8 @@
     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/john/medium/samples/speaker_0.mp3",
     "sha256": "5e81ac34067678c46888a052cf4b2a5aa973f20aa0b012b9f3aa242a11969ecf",
     "size": 97118
-   }
+   },
+   "gender": "male"
   },
   {
    "format": 1,
@@ -83,7 +85,8 @@
     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/norman/medium/samples/speaker_0.mp3",
     "sha256": "6875560f2e23e73733ecf7a992fbde6056e0a9589d0edac483e4ddd9f20b7ec9",
     "size": 91296
-   }
+   },
+   "gender": "male"
   },
   {
    "format": 1,
@@ -111,7 +114,8 @@
     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/ljspeech/medium/samples/speaker_0.mp3",
     "sha256": "082d5adf95158748ace6f08cd013bafad6a01e3a457e9e5c06f92e3732824db5",
     "size": 103447
-   }
+   },
+   "gender": "female"
   },
   {
    "format": 1,
@@ -139,7 +143,8 @@
     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/hifi_tts_92/medium/samples/speaker_0.mp3",
     "sha256": "8f573cf3a7c242c709793bf6728cfbb82e395cd26a6b2297d070c42fe96f7a62",
     "size": 91137
-   }
+   },
+   "gender": "female"
   },
   {
    "format": 1,
@@ -167,7 +172,8 @@
     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/kathleen/medium/samples/speaker_0.mp3",
     "sha256": "37a191e1b432c7b45ccb3d8c9d3936791eb8f737de0a4f8ba75d35d604ac9efc",
     "size": 83117
-   }
+   },
+   "gender": "female"
   },
   {
    "format": 1,
@@ -195,7 +201,8 @@
     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/joe/medium/samples/speaker_0.mp3",
     "sha256": "36cc405f042314b1656fe7eb5052cbb7ed1206bab8c695197facaab30b998c33",
     "size": 90241
-   }
+   },
+   "gender": "male"
   },
   {
    "format": 1,
@@ -223,7 +230,8 @@
     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/mike/medium/samples/speaker_0.mp3",
     "sha256": "bb961d066c9b9726222df3fa5a043fd0ec79354f5c1d358b7c29539bc810cbca",
     "size": 83089
-   }
+   },
+   "gender": "male"
   },
   {
    "format": 1,
@@ -307,7 +315,8 @@
     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_GB/cori/medium/samples/speaker_0.mp3",
     "sha256": "a6aaad8f95bedab7128b47ecf64c37090758c05f6c965bd3c58db40d8565d720",
     "size": 98887
-   }
+   },
+   "gender": "female"
   },
   {
    "format": 1,
@@ -335,7 +344,8 @@
     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_GB/alba/medium/samples/speaker_0.mp3",
     "sha256": "971cc5c4f8d44544224ea62595d0aec5f5e0cb1fe200cce432b27840b7a9f7f3",
     "size": 91550
-   }
+   },
+   "gender": "female"
   },
   {
    "format": 1,
@@ -419,7 +429,8 @@
     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/ru/ru_RU/denis/medium/samples/speaker_0.mp3",
     "sha256": "e41b492e408aa93958b19f6cbbdd28c5ae592f40861ba8d97d0d6e30432d5095",
     "size": 75250
-   }
+   },
+   "gender": "male"
   },
   {
    "format": 1,
@@ -447,7 +458,8 @@
     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/ru/ru_RU/dmitri/medium/samples/speaker_0.mp3",
     "sha256": "9b1c2f9a61b7fe8ab4abce0afb4e80b0f3d8b05b3a0bd05956f775f3713bb7a9",
     "size": 69781
-   }
+   },
+   "gender": "male"
   }
  ]
 }

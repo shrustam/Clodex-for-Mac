@@ -218,7 +218,15 @@ final class Brain {
             Settings change only on the owner's clear request in the last phrase; «speak faster» or «slower» is one \
             (speech_rate, a step of 0.2). A lasting wish about how you act or speak: say the line you would add to your \
             Assistant Prompt and rewrite it whole only after the owner's yes. A remark or a guess is not a request.
-            """ + executorsLine() + (mine.isEmpty ? "" : "\n\nYour Assistant Prompt (the user's standing instructions):\n" + mine)
+            """ + genderLine(Speaker.shared.gender) + executorsLine() + (mine.isEmpty ? "" : "\n\nYour Assistant Prompt (the user's standing instructions):\n" + mine)
+    }
+
+    /// The grammatical gender of the voice speaking (Speaker.gender): nothing when it is not known.
+    static func genderLine(_ gender: String?) -> String {
+        guard let gender else { return "" }
+        let (mine, other) = gender == "male" ? ("masculine", "feminine") : ("feminine", "masculine")
+        return " Your voice is \(mine): in languages with grammatical gender use the \(mine) forms of verbs, adjectives "
+            + "and pronouns that refer to yourself, never the \(other)."
     }
 
     /// The executors for give_task (Settings → Executors), one line each.
