@@ -5,9 +5,10 @@ import Foundation
 /// minutes). The Claude and Codex sessions active in the last days and changed since their last look are read: only the
 /// agent's messages after the user's last one count. Exact questions — the agent's question form, its turn's closing
 /// question — are taken as they are; the agent's other text after the user's last message goes to the quick model (the
-/// corrector's), only when it may hold a question, and gives the questions the agent waits for. The user's message in a
-/// session closes that session's open questions asked before it. The table question_scan keeps, per session, the
-/// user's last message and the agent's last line looked at.
+/// corrector's), only when it may hold a question, and gives the questions the agent waits for. Then QuestionReview
+/// reads the looked-at sessions after their open questions (owner 29.11.2026: a question found already settled is not
+/// left open; before, any message of the user closed all the session's earlier questions, without evidence). The
+/// table question_scan keeps, per session, the user's last message and the agent's last line looked at.
 final class QuestionScan {
     static let shared = QuestionScan()
     /// The days looked back when the model gives none, and at most.
@@ -40,6 +41,10 @@ final class QuestionScan {
     func start() {
         Timer.scheduledTimer(withTimeInterval: 120, repeats: true) { _ in Questions.deliverKept(); Outbox.deliver() }
         DispatchQueue.main.asyncAfter(deadline: .now() + 15) { Questions.deliverKept(); Outbox.deliver() }   // and soon after a launch
+        // the open questions settled in their sessions since (owner 29.11.2026), only the changed sessions read
+        Timer.scheduledTimer(withTimeInterval: QuestionReview.PERIOD_S, repeats: true) { _ in
+            Task.detached(priority: .utility) { _ = await QuestionReview.run() }
+        }
     }
 
     /// One look over the sessions active in the last `days` days: what it found, for the model; a look longer than
@@ -84,6 +89,7 @@ final class QuestionScan {
 
     private func look(days: Int) async -> Report {
         var report = Report()
+        var looked = Set<String>()
         // sessions active in the last days the model asked for: older ones are not news
         let since = Date().addingTimeInterval(-Double(days) * 86400)
         let seen = Dictionary(Database.shared.query("SELECT session, updated FROM question_scan").compactMap { row -> (String, Int64)? in
@@ -94,6 +100,7 @@ final class QuestionScan {
             let updated = Int64(session.updated.timeIntervalSince1970 * 1000)
             if let last = seen[session.id], last >= updated { continue }
             report.looked += 1
+            looked.insert(session.id)
             let first = Database.shared.query("SELECT COALESCE(MAX(id), 0) AS n FROM questions").first?["n"] as? Int64 ?? 0
             let (added, closed, called) = await scan(session, updated: updated, days: days)
             if added > 0 {
@@ -101,6 +108,12 @@ final class QuestionScan {
             }
             report.added += added; report.closed += closed; report.calls += called ? 1 : 0
             if added > 0 { report.sessions.append(session.title) }
+        }
+        // the looked-at sessions' open questions, the new ones too, settled when their later lines show it
+        if !looked.isEmpty {
+            let review = await QuestionReview.run(sessions: looked, minAge: 0)
+            report.closed += review.settled.count
+            report.calls += review.calls
         }
         Log.info("questions", "look", ["looked": report.looked, "calls": report.calls, "added": report.added, "closed": report.closed])
         fillContexts()
@@ -143,15 +156,9 @@ final class QuestionScan {
         let lines = SessionReader.parse(Executors.tail(file, bytes: 3_000_000), kind: s.kind)
         let lastOwner = lines.lastIndex { $0.user }
         let newOwnerAt = lastOwner.map { lines[$0].at } ?? 0
-        // the user wrote: what the session asked before it is settled
-        var closed = 0
-        if newOwnerAt > ownerAt {
-            closed = Int(db.query("SELECT COUNT(*) AS n FROM questions WHERE session = ? AND state = 'open' AND at < ?", [s.id, newOwnerAt])
-                .first?["n"] as? Int64 ?? 0)
-            db.run("UPDATE questions SET state = 'settled', answered_at = ? WHERE session = ? AND state = 'open' AND at < ?",
-                   [Int64(Date().timeIntervalSince1970 * 1000), s.id, newOwnerAt])
-            ownerAt = newOwnerAt
-        }
+        // the user wrote: whether that settles the earlier questions is QuestionReview's to judge, by the lines
+        let closed = 0
+        if newOwnerAt > ownerAt { ownerAt = newOwnerAt }
         // the agent's lines after the user's last message, not looked at before, and not older than the days asked
         // for (owner 28.11.2026: questions of 22.11 came long settled)
         let oldest = Int64(Date().addingTimeInterval(-Double(days) * 86400).timeIntervalSince1970 * 1000)

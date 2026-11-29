@@ -72,6 +72,17 @@ enum ClaudeCli {
         try await ClaudeSpare.shared.text(system: system, user: user, source: source, keepWarm: warm, timeout: timeout)
     }
 
+    /// A JSON answer by a schema from a fresh process (the open questions' review), ended after it.
+    static func json(system: String, user: String, schema: [String: Any], source: String, timeout: TimeInterval = 60) async throws -> [String: Any] {
+        let p = try ClaudeProcess(system: system, schema: schema)
+        defer { p.terminate() }
+        let started = Date()
+        let answer = try ClaudeCli.answer(try await p.ask([["type": "text", "text": user]], timeout: timeout), schema: true,
+                                          source: source, started: started)
+        guard let json = answer.json else { throw Failure(description: "Claude: the answer was not JSON") }
+        return json
+    }
+
     // MARK: the brain's turns
 
     /// The answer's schema: what to say, and the tool calls (arguments as a JSON object written as a string, as the

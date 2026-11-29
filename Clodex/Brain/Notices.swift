@@ -380,6 +380,7 @@ final class Notices {
             Brain.shared.tellLatest()
             return
         }
+        if let why = vet(Self.first(list)) { return held(why) }
         if reading {
             // a pause after the last one for the owner to react, then the next — no question first
             guard Date().timeIntervalSince(talk.spokeAt) > Self.READ_GAP_S else { return }
@@ -406,6 +407,32 @@ final class Notices {
             """])
         // the answer is heard: the conversation listens, and ends when quiet again if it was started for this
 
+    }
+
+    /// An old notice is checked against its session before it is offered (owner 29.11.2026: «with old messages and
+    /// questions, first make sure they are still relevant before offering to read them to me»): one reliably outdated
+    /// is dropped (QuestionReview.vet). Those older than OLD_S, with a session, not checked in AGAIN_S; nil — offer them.
+    static let OLD_S = 300.0
+    private var vetted: [Int64: Date] = [:]
+    private var vetting = false
+    private func vet(_ list: [Notice]) -> String? {
+        let now = Date()
+        let due = list.filter { n in
+            !n.session.isEmpty && now.timeIntervalSince1970 - Double(n.at) / 1000 > Self.OLD_S
+                && now.timeIntervalSince(vetted[n.id] ?? .distantPast) > Self.AGAIN_S
+        }
+        guard !due.isEmpty else { return nil }
+        if !vetting {
+            vetting = true
+            Task.detached(priority: .utility) {
+                for n in due { await QuestionReview.vet(n) }
+                DispatchQueue.main.async {
+                    for n in due { self.vetted[n.id] = Date() }
+                    self.vetting = false
+                }
+            }
+        }
+        return "checking it is still worth telling"
     }
 
     /// The question's conversation: quiet for ANSWER_S (Clodex neither thinks nor speaks, nothing said or added to the

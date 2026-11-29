@@ -13,9 +13,9 @@ enum Questions {
 
     static let TOOL: [String: Any] = [
         "type": "function", "name": "open_questions",
-        "description": "Questions the owner's agent sessions asked and wait for. estimate — what a gather would read and how long it takes (no model). gather — look for new ones in the sessions active in the last days (on the owner's request). summary — how many, in how many sessions. next — the most important one: who asked, when, the question, its options and context. answer — send the owner's answer to the session that asked: their words, and the decision in a line. later — put it off for an hour. drop — settled, no longer needed. message — ask the session that asked something about it; its reply comes as a notice. route — pass an answered question its chat cannot take to the executor of that chat's folder (only after the owner's yes to that).",
+        "description": "Questions the owner's agent sessions asked and wait for. estimate — what a gather would read and how long it takes (no model). gather — look for new ones in the sessions active in the last days (on the owner's request). summary — how many, in how many sessions. review — check every open one in its session (done, answered there, superseded, moot) and close those settled, with evidence: say how many were checked and closed, and which stay open and why. next — the most important one: who asked, when, the question, its options and context. answer — send the owner's answer to the session that asked: their words, and the decision in a line. later — put it off for an hour. drop — settled, no longer needed. message — ask the session that asked something about it; its reply comes as a notice. route — pass an answered question its chat cannot take to the executor of that chat's folder (only after the owner's yes to that).",
         "parameters": ["type": "object", "additionalProperties": false, "required": ["action"], "properties": [
-            "action": ["type": "string", "enum": ["estimate", "gather", "summary", "next", "answer", "later", "drop", "message", "route"]],
+            "action": ["type": "string", "enum": ["estimate", "gather", "summary", "review", "next", "answer", "later", "drop", "message", "route"]],
             "days": ["type": "integer", "description": "For estimate and gather: sessions active in this many last days, 1–30; 3 when the owner names none."],
             "id": ["type": "integer", "description": "The question's id from next or a notice; for answer, later, drop, route."],
             "words": ["type": "string", "description": "For answer: exactly what the owner said in answer, their words, nothing added."],
@@ -117,6 +117,10 @@ enum Questions {
             if q.options != "[]", !q.options.isEmpty { text += "\nOptions: \(q.options)" }
             let context = Database.shared.query("SELECT context FROM questions WHERE id = ?", [q.id]).first?["context"] as? String ?? ""
             if !context.isEmpty { text += "\nContext: \(context)" }
+            // owner 29.11.2026: a question whose session is gone stays open, but is told as such
+            if q.session != TEST, Executors.find(q.session) == nil {
+                text += "\nIts session is no longer on this Mac (gone or archived): it cannot be checked there, and an answer cannot go to it."
+            }
             return text + "\n\(open().count - 1) more after this one. Check it is still open (read_session of \(q.session)), then put it so it is clear without the session: what it is about, what is proposed, what the owner decides. Too little to explain it — say what is unclear and offer to put it off."
         case "message":
             // owner 28.11.2026: a request about a question went to a project's executor, not to the session that asked

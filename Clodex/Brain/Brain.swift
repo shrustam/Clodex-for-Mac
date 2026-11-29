@@ -719,6 +719,14 @@ final class Brain {
                 // after an estimate the owner said yes to, the conversation goes on meanwhile (the first dialog)
                 return (await QuestionScan.shared.gather(days: days, background: QuestionScan.shared.estimatedRecently), nil)
             }
+            if args["action"] as? String == "review" {
+                await MainActor.run { Conversation.shared.note("🔎 open questions · review") }
+                return (await QuestionReview.told(), nil)
+            }
+            // owner 29.11.2026: an old question is checked in its session before it is put (only changed sessions read)
+            if args["action"] as? String == "next" {
+                await QuestionReview.soon(Set(Questions.open().prefix(3).map(\.session)))
+            }
             let result = await MainActor.run { Questions.tool(args) }
             if ["answer", "message", "route"].contains(args["action"] as? String ?? ""), result.hasPrefix("Sent") || result.hasPrefix("A test") {
                 await MainActor.run { Conversation.shared.note("→ answer · question \(args["id"] ?? "")") }

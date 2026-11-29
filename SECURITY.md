@@ -63,10 +63,18 @@ Dragging Clodex to the Trash signs it out and removes its login item and its hoo
 - **Gathering your agent sessions' open questions:** only when you ask, Clodex looks at the Claude and Codex sessions
   active in the last days (3 unless you name more) and changed since its last look; of each, only the agent's messages after your last one, text only, keys and tokens
   cut out, at most 4 KB, go to your AI subscription's quick model to find what the agent waits for from you. The
-  questions are kept on this Mac; your next message in a session closes its questions. Before it, Clodex can estimate
+  questions are kept on this Mac. Before it, Clodex can estimate
   the gathering (at the first answer through your subscription it offers one, once): it reads those sessions'
   transcripts on this Mac only, sends nothing anywhere, and gathers only after your yes. An answer a scheduled task's
   chat cannot take goes to the executor of that chat's folder only after your yes to that.
+- **Checking open questions and old notices in their sessions:** every 10 minutes, after a gathering, before a
+  question is put to you and when you ask, Clodex reads, for each open question older than a few minutes whose session
+  changed since its last look, that session's messages after the question (text only, keys and tokens cut out, at
+  most 10 KB) and the subjects of the commits made since in that session's folder's git or Mercurial repository, and
+  sends them to your AI subscription's quick model, one call per session. A question is closed only when the model
+  quotes a later line that shows it settled and the quote is found in that line; the quote is kept with the question
+  on this Mac. Nothing is answered for you and nothing is sent to the session. A notice older than a few minutes is
+  checked the same way, once, before Clodex offers to tell it; one shown outdated is not offered.
 - **Executors for new folders:** at the first task for a folder no executor leads, Clodex reads which of your sessions
   worked there most lately (their transcripts, on this Mac, no model) and offers that session, or a new Codex session
   started in that folder (Codex's `workspace-write` sandbox, as Codex jobs); it changes `executors.json` or starts
