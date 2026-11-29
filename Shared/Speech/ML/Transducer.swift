@@ -1,3 +1,4 @@
+import Accelerate
 import Foundation
 
 /// Kaldi's fbank as kaldi-native-fbank computes it for the speech models (the reference reference features, sherpa-onnx):
@@ -8,6 +9,7 @@ struct Fbank {
     static let RATE = 16000, LENGTH = 400, SHIFT = 160
     let bins: Int
     private let window: [Double]
+    /// The DFT as one matrix product: [LENGTH × bins of the spectrum], row t the cosines (sines) of sample t.
     private let cosTable: [Double], sinTable: [Double]
     private let banks: [(first: Int, weights: [Double])]
 
@@ -17,7 +19,7 @@ struct Fbank {
         window = (0..<n).map { 0.5 - 0.5 * cos(2 * Double.pi * Double($0) / Double(n - 1)) }
         let half = n / 2 + 1
         var c = [Double](repeating: 0, count: half * n), s = c
-        for k in 0..<half { for t in 0..<n { let a = 2 * Double.pi * Double(k * t % n) / Double(n); c[k * n + t] = cos(a); s[k * n + t] = sin(a) } }
+        for k in 0..<half { for t in 0..<n { let a = 2 * Double.pi * Double(k * t % n) / Double(n); c[t * half + k] = cos(a); s[t * half + k] = sin(a) } }
         cosTable = c; sinTable = s
         func mel(_ f: Double) -> Double { 1127 * log(1 + f / 700) }
         let lowMel = mel(low), highMel = mel(high), delta = (highMel - lowMel) / Double(bins + 1)
@@ -44,28 +46,36 @@ struct Fbank {
         let half = Self.LENGTH / 2 + 1
         var out: [[Float]] = []
         out.reserveCapacity(frames)
-        var frame = [Double](repeating: 0, count: Self.LENGTH)
-        var power = [Double](repeating: 0, count: half)
-        for f in 0..<frames {
-            let start = f * Self.SHIFT + Self.SHIFT / 2 - Self.LENGTH / 2
-            for t in 0..<Self.LENGTH {
-                var i = start + t
-                if i < 0 { i = -i - 1 }
-                if i >= n { i = 2 * n - 1 - i }
-                i = min(max(i, 0), n - 1)
-                frame[t] = Double(samples[i]) * window[t]
+        // the frames' DFTs a block at a time as two matrix products (29.11.2026: the plain sums took a fifth of every
+        // recognition, the partial results of a long phrase over and over); the same sums in another order
+        let block = 256
+        var x = [Double](repeating: 0, count: block * Self.LENGTH)
+        var re = [Double](repeating: 0, count: block * half), im = re
+        for first in stride(from: 0, to: frames, by: block) {
+            let count = min(block, frames - first)
+            for r in 0..<count {
+                let start = (first + r) * Self.SHIFT + Self.SHIFT / 2 - Self.LENGTH / 2
+                for t in 0..<Self.LENGTH {
+                    var i = start + t
+                    if i < 0 { i = -i - 1 }
+                    if i >= n { i = 2 * n - 1 - i }
+                    i = min(max(i, 0), n - 1)
+                    x[r * Self.LENGTH + t] = Double(samples[i]) * window[t]
+                }
             }
-            for k in 0..<half {
-                var re = 0.0, im = 0.0
-                let row = k * Self.LENGTH
-                for t in 0..<Self.LENGTH { re += frame[t] * cosTable[row + t]; im -= frame[t] * sinTable[row + t] }
-                power[k] = re * re + im * im
+            vDSP_mmulD(x, 1, cosTable, 1, &re, 1, vDSP_Length(count), vDSP_Length(half), vDSP_Length(Self.LENGTH))
+            vDSP_mmulD(x, 1, sinTable, 1, &im, 1, vDSP_Length(count), vDSP_Length(half), vDSP_Length(Self.LENGTH))
+            for r in 0..<count {
+                let row = r * half
+                out.append(banks.map { bank in
+                    var e = 0.0
+                    for (j, w) in bank.weights.enumerated() {
+                        let k = row + bank.first + j
+                        e += (re[k] * re[k] + im[k] * im[k]) * w
+                    }
+                    return Float(log(max(e, Double(Float.ulpOfOne))))
+                })
             }
-            out.append(banks.map { bank in
-                var e = 0.0
-                for (j, w) in bank.weights.enumerated() { e += power[bank.first + j] * w }
-                return Float(log(max(e, Double(Float.ulpOfOne))))
-            })
         }
         return out
     }

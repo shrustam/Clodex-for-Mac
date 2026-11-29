@@ -59,11 +59,61 @@ enum ButtonMood {
     }
 }
 
-/// An animated WebP played frame by frame by ImageIO inside the round button, the app's icon under it hidden.
+/// An emoji's animation decoded once (29.11.2026: ImageIO's animator decoded the 512 px WebP anew on the main thread for
+/// every frame of every loop — about a tenth of a core all the time the button played it): its frames at the button's
+/// size, made off the main thread, kept for the last few emoji, played by Core Animation.
+enum EmojiFrames {
+    struct Animation { let frames: [CGImage]; let keyTimes: [NSNumber]; let duration: Double }
+    static let PIXELS = 128, KEPT = 3
+    private static var made: [(url: URL, animation: Animation)] = []
+    private static let queue = DispatchQueue(label: "clodex.emoji-frames", qos: .userInitiated)
+
+    /// The animation of a kept file, on the main thread: at once when made before, nil when it cannot be read.
+    static func load(_ url: URL, done: @escaping (Animation?) -> Void) {
+        if let i = made.firstIndex(where: { $0.url == url }) {
+            let hit = made.remove(at: i)
+            made.append(hit)
+            done(hit.animation)
+            return
+        }
+        queue.async {
+            let animation = decode(url)
+            DispatchQueue.main.async {
+                if let animation, !made.contains(where: { $0.url == url }) {
+                    made.append((url, animation))
+                    if made.count > KEPT { made.removeFirst() }
+                }
+                done(animation)
+            }
+        }
+    }
+
+    private static func decode(_ url: URL) -> Animation? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        let count = CGImageSourceGetCount(source)
+        let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: PIXELS,
+                                        kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceShouldCacheImmediately: true]
+        var frames: [CGImage] = [], delays: [Double] = []
+        for i in 0..<count {
+            guard let frame = CGImageSourceCreateThumbnailAtIndex(source, i, options as CFDictionary) else { continue }
+            let webp = (CGImageSourceCopyPropertiesAtIndex(source, i, nil) as? [CFString: Any])?[kCGImagePropertyWebPDictionary] as? [CFString: Any]
+            let delay = (webp?[kCGImagePropertyWebPUnclampedDelayTime] as? Double) ?? (webp?[kCGImagePropertyWebPDelayTime] as? Double) ?? 0.1
+            frames.append(frame)
+            delays.append(delay > 0.01 ? delay : 0.1)   // as browsers: a frame of no delay shows for 0.1 s
+        }
+        guard !frames.isEmpty else { return nil }
+        let duration = delays.reduce(0, +)
+        var at = 0.0, keyTimes: [NSNumber] = []
+        for d in delays { keyTimes.append(NSNumber(value: at / duration)); at += d }
+        keyTimes.append(1)   // discrete: one more key time than frames
+        return Animation(frames: frames, keyTimes: keyTimes, duration: duration)
+    }
+}
+
+/// An animated emoji played by Core Animation inside the round button, the app's icon under it hidden.
 final class EmojiLayerView: NSView {
-    private var stop: UnsafeMutablePointer<Bool>?
     private(set) var showing: String?
-    private let image = NSImageView()
+    private let face = CALayer()
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -71,9 +121,9 @@ final class EmojiLayerView: NSView {
         layer?.cornerRadius = frame.width / 2
         layer?.masksToBounds = true
         layer?.backgroundColor = NSColor(white: 0.12, alpha: 1).cgColor
-        image.frame = bounds.insetBy(dx: 6, dy: 6)
-        image.imageScaling = .scaleProportionallyUpOrDown
-        addSubview(image)
+        face.frame = bounds.insetBy(dx: 6, dy: 6)
+        face.contentsGravity = .resizeAspect
+        layer?.addSublayer(face)
         isHidden = true
     }
 
@@ -85,22 +135,27 @@ final class EmojiLayerView: NSView {
     func show(_ emoji: String?) {
         guard emoji != showing else { return }
         showing = emoji
-        stop?.pointee = true
-        stop = nil
         guard let emoji else { fade(false); return }
         guard let url = NotoEmoji.file(emoji, fetched: { [weak self] in
             guard let self, self.showing == emoji else { return }
             self.showing = nil
             self.show(emoji)
         }) else { return }
-        let flag = UnsafeMutablePointer<Bool>.allocate(capacity: 1)
-        flag.initialize(to: false)
-        stop = flag
-        CGAnimateImageAtURLWithBlock(url as CFURL, nil) { [weak self] _, frame, stopNow in
-            if flag.pointee { stopNow.pointee = true; return }
-            self?.image.image = NSImage(cgImage: frame, size: .zero)
+        EmojiFrames.load(url) { [weak self] animation in
+            guard let self, self.showing == emoji, let animation else { return }
+            let play = CAKeyframeAnimation(keyPath: "contents")
+            play.values = animation.frames
+            play.keyTimes = animation.keyTimes
+            play.calculationMode = .discrete
+            play.duration = animation.duration
+            play.repeatCount = .infinity
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            self.face.contents = animation.frames[0]
+            self.face.add(play, forKey: "frames")
+            CATransaction.commit()
+            self.fade(true)
         }
-        fade(true)
     }
 
     private func fade(_ visible: Bool) {
@@ -108,6 +163,9 @@ final class EmojiLayerView: NSView {
         NSAnimationContext.runAnimationGroup({ context in
             context.duration = 0.25
             animator().alphaValue = visible ? 1 : 0
-        }, completionHandler: { [weak self] in if !visible { self?.isHidden = true } })
+        }, completionHandler: { [weak self] in
+            // hidden: the animation goes too, nothing plays behind the icon
+            if !visible, let self, self.showing == nil { self.isHidden = true; self.face.removeAnimation(forKey: "frames") }
+        })
     }
 }

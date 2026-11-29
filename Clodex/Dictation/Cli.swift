@@ -8,6 +8,7 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --download gigaam-v3-ru     a catalog model through the app's ModelDownloads
 ///   Clodex.app/Contents/MacOS/Clodex --transcribe file.wav [--model id] [--whole]
 ///   Clodex.app/Contents/MacOS/Clodex --snapshot dictation.png     the Dictation tab drawn off screen
+///   Clodex.app/Contents/MacOS/Clodex --stack-bench [stack.png]    the bubble and the dialog shown and hidden off screen: ms
 ///   Clodex.app/Contents/MacOS/Clodex --transcript-search "<words>" [--from T --to T]   the kept history searched
 ///   Clodex.app/Contents/MacOS/Clodex --crash-test exception|trap   a crash's records (last-crash.txt, its .signal file)
 ///   Clodex.app/Contents/MacOS/Clodex --hold-sign-ins | --restore-sign-ins   sign-ins aside in the Keychain and back
@@ -315,6 +316,7 @@ enum Cli {
         }
         if let id = value("--download") { exit(download(id)) }
         if let path = value("--snapshot") { exit(snapshot(path)) }
+        if args.contains("--stack-bench") { exit(stackBench(value)) }
         if let path = value("--converse") { exit(converse(path)) }
         if let link = value("--add-voice") {
             var finished = false, got: VoicePack?
@@ -631,6 +633,45 @@ enum Cli {
         guard let png = bitmap.representation(using: .png, properties: [:]) else { return 1 }
         do { try png.write(to: URL(fileURLWithPath: path)) } catch { say("\(error)"); return 1 }
         say("snapshot: \(path)")
+        return 0
+    }
+
+    /// The floating stack (bubble and dialog, FloatingUI's StackView) drawn off screen: how long the main thread takes
+    /// from «show the dialog» to the panel laid out and drawn, five times, with the dialog's lines of the database.
+    private static func stackBench(_ value: (String) -> String?) -> Int32 {
+        _ = NSApplication.shared
+        let model = StackModel()
+        let panel = KeyPanel(contentRect: NSRect(x: -10000, y: -10000, width: 480, height: 560),
+                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        let host = NSHostingView(rootView: AnyView(StackView(model: model).environmentObject(Conversation.shared)))
+        host.sizingOptions = []
+        panel.contentView = host
+        panel.orderFrontRegardless()
+        say("dialog lines: \(DialogFeed.shared.lines.count)")
+        func pass(_ bubble: Bool, _ dialog: Bool) -> Int {
+            let t = Date()
+            model.set(right: true, top: false, bubble: bubble, dialog: dialog, dialogHeight: 480)
+            host.layoutSubtreeIfNeeded()
+            panel.displayIfNeeded()
+            CATransaction.flush()
+            return Int(Date().timeIntervalSince(t) * 1000)
+        }
+        _ = pass(true, false)
+        wait(0.5) { false }
+        var shows: [Int] = [], hides: [Int] = []
+        for _ in 0..<5 {
+            shows.append(pass(true, true)); wait(0.3) { false }
+            hides.append(pass(true, false)); wait(0.3) { false }
+        }
+        say("show bubble+dialog ms: \(shows) · hide the dialog ms: \(hides) · lines now: \(DialogFeed.shared.lines.count)")
+        if let path = value("--stack-bench"), !path.hasPrefix("--") {   // the shown stack as a picture
+            _ = pass(true, true)
+            wait(0.5) { false }
+            if let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                host.cacheDisplay(in: host.bounds, to: bitmap)
+                try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+            }
+        }
         return 0
     }
 

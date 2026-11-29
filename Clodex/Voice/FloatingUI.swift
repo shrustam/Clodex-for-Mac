@@ -125,11 +125,10 @@ final class FloatingUI {
             self.dragging = false
             self.layout()
             self.hoverChanged()   // the hide timer starts again only now
-            self.historyHoverChanged()
         }
         view.onDrag = { [weak self] in
             // owner 27.11.2026: the bubble moves with the button and no hide timer runs while it is dragged
-            if let self, !self.dragging { self.dragging = true; self.unpeek?.cancel(); self.historyUnpeek?.cancel() }
+            if let self, !self.dragging { self.dragging = true; self.unpeek?.cancel(); self.unpeek = nil }
             self?.placeMenu()
             self?.layout()
             // a menu being moved stays open: its five seconds start again
@@ -197,11 +196,7 @@ final class FloatingUI {
     /// than the room up to the screen's top (a longer one scrolls, its last lines in view).
     private var movedAt = Date.distantPast, refrontedAt = Date.distantPast
     private func placeStack(_ c: NSRect, bubble showBubble: Bool, dialog showDialog: Bool) {
-        guard showBubble || showDialog else {
-            stack?.orderOut(nil)
-            stackModel.set(right: onRightHalf, top: onTopHalf, bubble: false, dialog: false, dialogHeight: 0)
-            return
-        }
+        guard showBubble || showDialog else { hideStack(); return }
         if stack == nil {
             // a key panel: the draft takes the keyboard and the conversation's texts can be selected and copied
             let p = KeyPanel(contentRect: NSRect(x: 0, y: 0, width: 400, height: 200),
@@ -229,10 +224,19 @@ final class FloatingUI {
         let width = max(showDialog ? 400 : 0, showBubble ? bubbleWidth + Self.SIZE + Self.SIDE_GAP : 0)
         let height = (showBubble ? row : 0) + (showDialog ? dialogHeight - (showBubble ? StackView.OVERLAP : 0) : 0)
         let x = onRightHalf ? c.maxX - width : c.minX
+        if fading != nil {   // shown again while it faded out
+            fading = nil
+            NSAnimationContext.runAnimationGroup { $0.duration = 0.1; stack.animator().alphaValue = 1 }
+        }
         stackModel.set(right: onRightHalf, top: down, bubble: showBubble, dialog: showDialog, dialogHeight: dialogHeight)
         let frame = NSRect(x: x, y: down ? near - height : near, width: width, height: height)
-        if stack.frame != frame { stack.setFrame(frame, display: true); movedAt = Date() }
+        if stack.frame != frame { stack.setFrame(frame, display: false); movedAt = Date() }
+        // the bubble and the dialog laid out and drawn now, in the same frame as the panel's place (owner 29.11.2026:
+        // they came and went one after the other), not on a later pass of SwiftUI's
+        stack.contentView?.layoutSubtreeIfNeeded()
+        stack.displayIfNeeded()
         if !stack.isVisible {
+            stack.alphaValue = 1
             stack.orderFrontRegardless()
             button?.orderFrontRegardless()   // the button stays over the panel's empty corner beside the bubble
             return
@@ -248,6 +252,30 @@ final class FloatingUI {
             stack.orderFrontRegardless()
             button?.orderFrontRegardless()
         }
+    }
+
+    /// Neither the bubble nor the dialog: the panel fades out (owner 29.11.2026: shown fast, hidden smoothly, both
+    /// together), then it is ordered out and its views let go; at once while the button is dragged. Shown again
+    /// meanwhile, the fade is turned back (placeStack).
+    static let FADE_S = 0.2
+    private var fading: UUID?
+    private func hideStack() {
+        guard let stack, stack.isVisible, !dragging else {
+            stack?.orderOut(nil)
+            fading = nil
+            stackModel.set(right: onRightHalf, top: onTopHalf, bubble: false, dialog: false, dialogHeight: 0)
+            return
+        }
+        guard fading == nil else { return }
+        let mine = UUID()
+        fading = mine
+        NSAnimationContext.runAnimationGroup({ $0.duration = Self.FADE_S; stack.animator().alphaValue = 0 }, completionHandler: { [weak self] in
+            guard let self, self.fading == mine else { return }
+            self.fading = nil
+            stack.orderOut(nil)
+            stack.alphaValue = 1
+            self.stackModel.set(right: self.onRightHalf, top: self.onTopHalf, bubble: false, dialog: false, dialogHeight: 0)
+        })
     }
 
     /// The bubble's outer edge dragged (owner 28.11.2026): it grows away from the button's level, the conversation beyond it.
@@ -344,7 +372,8 @@ final class FloatingUI {
     private var hoverDialog = false
     func dialogHover(_ inside: Bool) {
         hoverDialog = inside
-        historyHoverChanged()
+        hoverChanged()
+        layout()   // the pointer on the dialog keeps the bubble too (idleCheck)
         guard !menu.isEmpty else { return }
         if inside { menuClose?.cancel() } else { armMenuClose() }
     }
@@ -446,6 +475,10 @@ final class FloatingUI {
     static let BUBBLE_HIDE_S = 3.0
     private var idle = false
     private var idleTimer: DispatchWorkItem?
+    private var idleDue = Date.distantPast
+    /// Two hidings due this close are done in one pass (the idle bubble's and the pointer's, both BUBBLE_HIDE_S after
+    /// the pointer left: they hid one after the other, owner 29.11.2026).
+    static let TOGETHER_S = 0.5
     private var lastContent = ""
     private var lastWhy = ""
 
@@ -453,7 +486,7 @@ final class FloatingUI {
         guard talk.active else { idle = false; idleTimer?.cancel(); idleTimer = nil; lastContent = ""; return }
         let content = [talk.pending, talk.partial, talk.reply, "\(talk.images.count)", "\(talk.state)", "\(talk.correcting)"].joined(separator: "|")
         // owner 28.11.2026: the caret in it or the pointer on it keeps it shown
-        let busy = editing || hoverBubble || hoverButton || talk.state != .listening || talk.correcting
+        let busy = editing || hoverBubble || hoverButton || hoverDialog || talk.state != .listening || talk.correcting
         if content != lastContent || busy {
             lastContent = content
             idle = false
@@ -464,9 +497,12 @@ final class FloatingUI {
             guard let self else { return }
             self.idleTimer = nil
             self.idle = true
+            // the pointer's hiding due about now goes in the same pass
+            if self.unpeek != nil, self.unpeekDue.timeIntervalSinceNow < Self.TOGETHER_S { self.unpeek?.cancel(); self.unpeek = nil; _ = self.dropPeeks() }
             self.layout()
         }
         idleTimer = item
+        idleDue = Date().addingTimeInterval(Self.BUBBLE_HIDE_S)
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.BUBBLE_HIDE_S, execute: item)
     }
 
@@ -482,8 +518,8 @@ final class FloatingUI {
     private func hideAfterStop() {
         quiet = true; quietLeft = false
         peek = false
-        historyPeek = false; historyUnpeek?.cancel()
-        unpeek?.cancel()
+        historyPeek = false
+        unpeek?.cancel(); unpeek = nil
         stack?.makeFirstResponder(nil)
         layout()
     }
@@ -492,29 +528,13 @@ final class FloatingUI {
         if quiet { if !inside { quietLeft = true } else if quietLeft { quiet = false } }
         hoverButton = inside
         hoverChanged()
-        historyHoverChanged()
         layout()
     }
-    func bubbleHover(_ inside: Bool) { hoverBubble = inside; hoverChanged(); historyHoverChanged(); layout() }
+    func bubbleHover(_ inside: Bool) { hoverBubble = inside; hoverChanged(); layout() }
 
     /// The dialog shown while the pointer is on the button (owner 29.11.2026), and BUBBLE_HIDE_S more after it
     /// leaves the button, the bubble and the dialog; on the dialog it stays, to be read and scrolled.
     private var historyPeek = false
-    private var historyUnpeek: DispatchWorkItem?
-    private func historyHoverChanged() {
-        historyUnpeek?.cancel()
-        if dragging { return }
-        if hoverButton && !quiet { if !historyPeek { historyPeek = true; layout() }; return }
-        guard historyPeek, !hoverBubble, !hoverDialog else { return }
-        let item = DispatchWorkItem { [weak self] in
-            guard let self, self.historyPeek, !self.hoverButton, !self.hoverBubble, !self.hoverDialog else { return }
-            self.historyPeek = false
-            self.layout()
-        }
-        historyUnpeek = item
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.BUBBLE_HIDE_S, execute: item)
-    }
-
     /// A menu button pressed (owner 27.11.2026): the bubble takes the menu's place at once and stays a few seconds,
     /// longer while the pointer is on it or on the button.
     private func showBubbleAfterMenu() {
@@ -523,23 +543,51 @@ final class FloatingUI {
         layout()
         let item = DispatchWorkItem { [weak self] in self?.hoverChanged() }
         unpeek = item
+        unpeekDue = .distantFuture   // not a hiding: the pointer's rules again after it
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.BUBBLE_HIDE_S, execute: item)
     }
 
+    /// What the pointer shows — the bubble (peek) and the dialog (historyPeek) — stays while it is on the button, the
+    /// bubble or the dialog, and goes in one pass once it has left them all (owner 29.11.2026: the bubble and the
+    /// dialog hid one after the other): BUBBLE_HIDE_S later while the dialog would go with the bubble, 0.4 s for the
+    /// bubble alone.
+    private var unpeekDue = Date.distantPast
     private func hoverChanged() {
-        unpeek?.cancel()
+        unpeek?.cancel(); unpeek = nil
         if dragging { return }
-        if hoverButton || hoverBubble { if !peek { peek = true; layout() }; return }
+        if hoverButton || hoverBubble || hoverDialog {
+            var changed = false
+            if (hoverButton || hoverBubble) && !peek { peek = true; changed = true }
+            if hoverButton && !quiet && !historyPeek { historyPeek = true; changed = true }
+            if changed { layout() }
+            return
+        }
         // while the caret stands in the draft it stays (owner 28.11.2026); a click elsewhere takes the caret out
         // (watchClicks), and then it hides as usual — the draft and its pictures stay for the next time
         watchClicks()
+        let delay = historyPeek && !shownHistory && menu.isEmpty ? Self.BUBBLE_HIDE_S : 0.4
         let item = DispatchWorkItem { [weak self] in
-            guard let self, self.peek, !self.editingDraft else { return }
-            self.peek = false
-            self.layout()
+            guard let self else { return }
+            self.unpeek = nil
+            guard !self.hoverButton, !self.hoverBubble, !self.hoverDialog, !self.dragging else { return }
+            var changed = self.dropPeeks()
+            // the idle bubble's hiding due about now goes in the same pass
+            if self.idleTimer != nil, self.idleDue.timeIntervalSinceNow < Self.TOGETHER_S {
+                self.idleTimer?.cancel(); self.idleTimer = nil; self.idle = true; changed = true
+            }
+            if changed { self.layout() }
         }
         unpeek = item
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: item)
+        unpeekDue = Date().addingTimeInterval(delay)
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
+    }
+
+    /// The pointer's bubble (unless its draft is being edited) and dialog taken back; whether anything changed.
+    private func dropPeeks() -> Bool {
+        var changed = false
+        if peek && !editingDraft { peek = false; changed = true }
+        if historyPeek { historyPeek = false; changed = true }
+        return changed
     }
 
     /// A click in another app ends the draft's editing: a panel that never activates the app stayed key after it,
@@ -1200,8 +1248,11 @@ struct HistoryView: View {
         .environment(\.colorScheme, .light)
     }
 
+    /// Lazy: only the messages in view are made (29.11.2026: a plain stack made all of them, each with its own frosted
+    /// glass, on every show — over a second for a thousand lines after a few hovers, the hover's long wait; and its
+    /// «earlier» row appeared at once, loading another page on every show).
     private var lines: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        LazyVStack(alignment: .leading, spacing: 6) {
             // the earlier lines come when the far end is scrolled to (owner 28.11.2026: the whole history, not the last 30)
             if feed.more && !newestFirst { earlier }
             ForEach(newestFirst ? feed.lines.reversed() : feed.lines) { m in
