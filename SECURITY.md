@@ -178,8 +178,8 @@ macOS may ask again for the microphone and Accessibility after an update.
 ## Changing your own Clodex
 
 A source install lives in a git checkout (a ready-made app becomes one on Settings → Developer: Download clones this
-repository into `~/Developer/Clodex-for-Mac`, «Run Clodex from its source» rebuilds Clodex there with `./run.sh`, with
-the Command Line Tools alone or with Xcode). You and your AI agents may change that code; it runs with Clodex's permissions,
+repository into `~/Developer/Clodex-for-Mac`, «Run Clodex from its source» rebuilds Clodex there with `./run.sh` and the
+Command Line Tools). You and your AI agents may change that code; it runs with Clodex's permissions,
 so change it only with agents you trust. Your commits stay on the branch `mine`; an update merges the release into
 them, and a conflict leaves the running version untouched.
 

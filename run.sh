@@ -1,23 +1,16 @@
 #!/bin/zsh
 # Build Clodex for Mac, put it into /Applications (~/Applications without write access there) and start it.
-# With Xcode and XcodeGen (brew install xcodegen) it builds with xcodebuild; otherwise with swiftc alone
-# (tools/build-clt.sh: the Command Line Tools are enough). Usage: ./run.sh
+# One build for everyone (owner 29.11.2026): tools/build-clt.sh, swiftc with the Command Line Tools — the release and
+# CI build the same way; Xcode is not needed (project.yml stays for opening the project in Xcode). Usage: ./run.sh
 set -e
 cd "${0:A:h}"
-[[ -d /Applications/Xcode.app ]] && export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+# the Command Line Tools when installed, as in CI's clt job, even where Xcode is selected; else what is selected
+[[ -x /Library/Developer/CommandLineTools/usr/bin/swiftc ]] && export DEVELOPER_DIR=/Library/Developer/CommandLineTools
 [[ -f Local.xcconfig ]] || cp Local.xcconfig.example Local.xcconfig
 # ONNX Runtime for the dictation (not in git: 48 MB), checked by NuGet's SHA-512
 [[ -f Vendor/onnxruntime/lib/libonnxruntime.1.dylib ]] || python3 -B Shared/Speech/onnxruntime.py --mac Vendor/onnxruntime
-if xcodebuild -version >/dev/null 2>&1 && command -v xcodegen >/dev/null; then
-  xcodegen generate --quiet
-  # no -allowProvisioningUpdates: the Mac app needs no profile from Apple, and every build that asks Xcode's account for
-  # one is a chance for that account's sign-in to break (owner 28.11.2026: Xcode signed out twice)
-  xcodebuild -project Clodex.xcodeproj -scheme Clodex -configuration Release -derivedDataPath build -quiet build
-  APP=build/Build/Products/Release/Clodex.app
-else
-  tools/build-clt.sh
-  APP=build/clt/Clodex.app
-fi
+tools/build-clt.sh
+APP=build/clt/Clodex.app
 DEST=/Applications
 [[ -w $DEST ]] || DEST=~/Applications
 mkdir -p "$DEST"

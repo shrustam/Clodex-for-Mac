@@ -75,7 +75,7 @@ final class Updater: ObservableObject {
         let log = Self.log
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/zsh")
-        // a login shell: Homebrew's PATH (xcodegen) as in Terminal; the script outlives the app it replaces
+        // a login shell: Homebrew's PATH as in Terminal; the script outlives the app it replaces
         p.arguments = ["-l", "-c", "\"$0\" \"$1\" \"$2\" >> \"$3\" 2>&1", script, source, tag, log.path]
         p.terminationHandler = { proc in
             DispatchQueue.main.async {

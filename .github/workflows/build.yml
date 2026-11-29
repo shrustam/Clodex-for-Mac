@@ -1,6 +1,9 @@
 name: build
-# Builds Clodex on every pull request and push to main, so a change can be checked without Xcode on one's own Mac:
-# the ready app (ad hoc signed) is attached to the run — `gh run download <run id> -n Clodex-macOS-arm64`.
+# Builds Clodex on every pull request and push to main; main accepts a pull request only when both jobs pass.
+# clt: the build every Clodex, the release and run.sh use (tools/build-clt.sh, the Command Line Tools); its app (ad hoc
+# signed) is attached to the run — `gh run download <run id> -n Clodex-macOS-arm64`.
+# app: Xcode still builds project.yml (for opening the project in Xcode), and an early sign when a new SDK breaks
+# build-clt.sh's way around the SwiftUIMacros plugin.
 on:
   pull_request:
   push:
@@ -33,17 +36,10 @@ jobs:
           xcodebuild -version
           xcodegen generate --quiet
           xcodebuild -project Clodex.xcodeproj -scheme Clodex -configuration Release -derivedDataPath build -quiet build
-          ditto -c -k --keepParent build/Build/Products/Release/Clodex.app Clodex-macOS-arm64.zip
-          shasum -a 256 Clodex-macOS-arm64.zip
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Clodex-macOS-arm64
-          path: Clodex-macOS-arm64.zip
-          retention-days: 14
 
-  # The build without Xcode (tools/build-clt.sh, what run.sh uses on a Mac with only the Command Line Tools): the
-  # runner has Xcode too, so the Command Line Tools are chosen explicitly, else xcrun would find Xcode's SDK and its
-  # SwiftUI macro plugin and the check would prove nothing
+  # The build without Xcode (tools/build-clt.sh, what run.sh and the release use): the runner has Xcode too, so the
+  # Command Line Tools are chosen explicitly, else xcrun would find Xcode's SDK and its SwiftUI macro plugin and the
+  # check would prove nothing
   clt:
     runs-on: macos-latest
     env:
@@ -65,3 +61,10 @@ jobs:
           codesign --remove-signature Vendor/onnxruntime/lib/libonnxruntime.1.dylib
           tools/build-clt.sh
           build/clt/Clodex.app/Contents/MacOS/Clodex --routing-test
+          ditto -c -k --keepParent build/clt/Clodex.app Clodex-macOS-arm64.zip
+          shasum -a 256 Clodex-macOS-arm64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Clodex-macOS-arm64
+          path: Clodex-macOS-arm64.zip
+          retention-days: 14

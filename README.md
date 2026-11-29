@@ -34,12 +34,12 @@ own Piper voice needs the pronunciation packs, not yet published: until then it 
 These steps are written so that an AI agent (Claude Code, Codex) can follow them for its user. Each step says how to
 check it. Requirements: **macOS 15 or later on Apple silicon** (M1 or newer).
 
-There are two ways. **Without Xcode** — the ready app from the latest release: quick, it updates from the releases'
+There are two ways; neither needs Xcode. **The ready app** from the latest release: quick, it updates from the releases'
 ready apps, but macOS may ask again for the microphone and Accessibility after each update. **From the source** — needs the
-Command Line Tools (`xcode-select --install`, about 1 GB) or Xcode, but updates from the source and keeps the permissions
+Command Line Tools (`xcode-select --install`, about 1 GB), but updates from the source and keeps the permissions
 when signed with your Apple team. A ready app becomes a source install on Settings → Developer.
 
-### Without Xcode: the ready app
+### The ready app
 
 ```sh
 cd /tmp && rm -rf clodex-install && mkdir clodex-install && cd clodex-install
@@ -58,27 +58,27 @@ run locally (ad hoc), not notarized: downloaded with `gh` or `curl` it opens dir
 ### From the source
 
 1. **The compiler.** `xcode-select -p` must print a folder; if not: `xcode-select --install` (Apple's installer, the
-   user clicks through it). That is enough: `./run.sh` then builds with `tools/build-clt.sh`. With Xcode 16 or later
-   (`xcodebuild -version`) and XcodeGen it builds with `xcodebuild` instead.
-2. **XcodeGen** — only for the Xcode build: `brew install xcodegen` (Homebrew: https://brew.sh). Without it `./run.sh`
-   uses `tools/build-clt.sh`.
-3. **Python 3.** `python3 --version` (the one macOS offers with the Xcode command line tools is enough; only the
+   user clicks through it). That is enough: `./run.sh` builds with `tools/build-clt.sh` and the Command Line Tools, as
+   the releases and CI do; with Xcode installed too, the Command Line Tools are still used, and Xcode's own build is not.
+   `project.yml` lists the sources and resources for both builds and opens the project in Xcode
+   (`brew install xcodegen && xcodegen generate`).
+2. **Python 3.** `python3 --version` (the one macOS offers with the Xcode command line tools is enough; only the
    standard library is used).
-4. **Get the code** into a new folder, for example:
+3. **Get the code** into a new folder, for example:
    ```sh
    mkdir -p ~/Developer && cd ~/Developer
    git clone https://github.com/shrustam/Clodex-for-Mac.git
    cd Clodex-for-Mac
    ```
-5. **Build and install:**
+4. **Build and install:**
    ```sh
    ./run.sh
    ```
-   It downloads ONNX Runtime from NuGet (48 MB, checked by its SHA-512), generates the Xcode project, builds the app,
+   It downloads ONNX Runtime from NuGet (48 MB, checked by its SHA-512), builds the app,
    copies it to `/Applications` (or `~/Applications` without write access there) and starts it. Without an Apple
    developer team the app is signed to run locally, which is enough. The last line must be
    `Clodex: /Applications/Clodex.app`. A build takes a few minutes the first time.
-6. **Check:** the Clodex icon appears in the menu bar and the Clodex window opens; a round button with the app's
+5. **Check:** the Clodex icon appears in the menu bar and the Clodex window opens; a round button with the app's
    icon sits in the bottom right corner of the screen.
 
 ### First run (the user does these: they need sign-ins and permissions)

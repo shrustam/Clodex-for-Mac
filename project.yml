@@ -1,6 +1,8 @@
 # Clodex for Mac: a menu bar app that will become a voice secretary for Claude and Codex. Today the window signs in to
 # Claude and to ChatGPT, picks the provider and the strength template, and has the dictation (🎤 → a local model).
-# run.sh generates Clodex.xcodeproj from this file with XcodeGen (the project is not kept in the repository).
+# Every build reads this file: tools/build-clt.sh (run.sh, the releases, CI's clt job) takes its sources, resources and
+# info properties; Xcode, for opening the project, gets Clodex.xcodeproj from it: xcodegen generate (not kept in git;
+# CI's app job checks that Xcode still builds it). A source or resource added here reaches both builds.
 #
 # Signing and the bundle identifier come from Local.xcconfig (not in git; run.sh copies Local.xcconfig.example):
 # without a team the app is signed to run locally.
