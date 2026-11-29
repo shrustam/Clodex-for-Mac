@@ -41,6 +41,12 @@ enum CodexApp {
         NSWorkspace.shared.open(url, configuration: config)
     }
 
+    /// Brings the thread up in the Codex app (owner 29.11.2026: «open the chat so I just click the permission»).
+    static func show(_ thread: String) {
+        guard let url = URL(string: "codex://threads/\(thread)") else { return }
+        NSWorkspace.shared.open(url)
+    }
+
     /// Messages of the thread still waiting in the queue.
     static func queued(_ thread: String) -> Int {
         guard let db = file("queue_") else { return 0 }
