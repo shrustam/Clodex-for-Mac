@@ -161,6 +161,13 @@ final class Delegate: NSObject, NSApplicationDelegate {
         Crashes.reportPrevious()
         Executors.suggestOnce()   // «Clodex fixes»: the session that installed Clodex, on a new install
         StatusIcon.shared.apply()
+        // owner 29.11.2026: after a click in Clodex's window the layout switched back to Russian and Clodex kept hearing
+        // English — AppKit holds distributed notifications (the layout's change among them) while the app is inactive,
+        // and Clodex is inactive nearly always; they are delivered at once instead
+        DistributedNotificationCenter.default().suspended = false
+        NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { _ in
+            DispatchQueue.main.async { DistributedNotificationCenter.default().suspended = false }
+        }
         DistributedNotificationCenter.default().addObserver(forName: Self.SHOW, object: nil, queue: .main) { note in
             if note.userInfo?["welcome"] != nil { Welcome.show(); return }
             if let section = note.userInfo?["section"] as? String, let tab = note.userInfo?["tab"] as? String {

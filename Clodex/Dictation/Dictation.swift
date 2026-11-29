@@ -88,7 +88,7 @@ final class Dictation: ObservableObject {
         DistributedNotificationCenter.default().addObserver(
             forName: NSNotification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String), object: nil, queue: .main
         ) { [weak self] _ in
-            _ = Layouts.language   // read anew on the main thread
+            Log.info("keyboard", "layout changed", ["language": Layouts.language ?? "?"])   // read anew on the main thread
             if self?.recording == true { self?.apply() } else { Conversation.shared.recheckRecognizer() }
         }
     }
