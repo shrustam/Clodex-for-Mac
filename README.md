@@ -111,7 +111,7 @@ run locally (ad hoc), not notarized: downloaded with `gh` or `curl` it opens dir
 6. **For developers:** Settings → Developer → Developer Mode lets Clodex change its own code with you in the loop: it
    fixes what goes wrong, changes how it behaves and builds your ideas, sending each change as a pull request with your
    yes. It turns on after three steps there: the Command Line Tools, Clodex's source (Download clones it), «Run Clodex
-   from its source». Then «Clodex Developer Session» suggests the session for it — first the one that installed Clodex
+   from its source». Then «Clodex Developer Session» suggests the session for it — the newest with «Clodex» in its title
    — which must run Opus or a stronger model (Claude: Opus, Fable, Mythos; Codex: Sol, Astra); «Watch Clodex» sends a
    session you choose each line of your conversation for an hour; your merged pull requests show as badges.
 7. **Executors:** Settings → Executors lists agent sessions (Claude Desktop or Codex) with the folders
@@ -184,8 +184,9 @@ clones this repository into `~/Developer/Clodex-for-Mac` and rebuilds Clodex fro
 5. Offer a pull request here only with your user's yes (below).
 
 **If you installed Clodex for your user:** at the end, offer them to make this very session Clodex's developer
-session (Settings → Developer → «Clodex Developer Session» suggests it, in Developer Mode; it needs Opus or a stronger
-model). Clodex then sends fix tasks into this session when something of it does not work. For such a task: reproduce,
+session (Settings → Developer → «Clodex Developer Session», in Developer Mode; it needs Opus or a stronger model). At its
+first launch Clodex picks by itself the newest session with «Clodex» in its title: as its developer session one with a
+strong model, for «Your tasks» one with any model; so name this session with «Clodex» in it before `./run.sh`. Clodex then sends fix tasks into this session when something of it does not work. For such a task: reproduce,
 fix in your clone, check it (`./run.sh`, or the pull request's CI app: `gh run download <run id> -n Clodex-macOS-arm64`), ask your
 user before the pull request, and report back with
 `/Applications/Clodex.app/Contents/MacOS/Clodex --message "<your session's name>" "<what you did>"`.

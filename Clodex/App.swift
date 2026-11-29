@@ -139,7 +139,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
         Busy.shared.start()
         PointerColors.giveBack()   // the user's pointer colors, if a crash left Clodex's on
         Crashes.reportPrevious()
-        Executors.suggestOnce()   // the developer session: the one that installed Clodex, on a new install
+        Executors.suggestOnce()   // the developer session: the newest named after Clodex, on a new install
         StatusIcon.shared.apply()
         // owner 29.11.2026: after a click in Clodex's window the layout switched back to Russian and Clodex kept hearing
         // English — AppKit holds distributed notifications (the layout's change among them) while the app is inactive,
