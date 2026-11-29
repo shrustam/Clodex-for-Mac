@@ -12,8 +12,9 @@ import Foundation
 ///   Clodex --codex-turn <prefix> --cwd <folder> [--thread <id>] [--name <thread name>]   the task on stdin
 ///
 /// Without --thread: a new thread in the folder, named, with the task as its first turn. With --thread: the task as a
-/// new turn of that thread (it waits while another turn of that thread runs). Sandbox workspace-write in the thread's
-/// folder, approvals never asked: the app's own settings for a queued turn. It writes <prefix>.thread (the thread id),
+/// new turn of that thread (it waits while another turn of that thread runs). A queued turn runs with the thread's own
+/// settings in the app; a new thread gets the app's defaults. Only the fallback turn here runs sandboxed in the folder
+/// with approvals never asked: nobody is there to answer them. It writes <prefix>.thread (the thread id),
 /// <prefix>.last.md (the turn's last agent message) and <prefix>.status (JSON: status, error, thread); its stdout (the
 /// job's log) gets a line per step and message. Exit 0: the turn completed.
 enum CodexTurn {
@@ -49,7 +50,10 @@ enum CodexTurn {
             if thread.isEmpty {
                 // a new thread, made empty: its first turn goes through the Codex app like any other
                 try connect()
-                let started = try server.request("thread/start", policy.merging(["cwd": cwd, "threadSource": "user"]) { $1 })
+                // the app's own defaults, as a thread the owner starts there: approvals «on request», answered by the app
+                // (29.11.2026: a thread made with approvals «never» kept it for the app's turns too, and Codex could not
+                // run ps to check for parallel sessions before publishing)
+                let started = try server.request("thread/start", ["cwd": cwd, "threadSource": "user"])
                 thread = (started["thread"] as? [String: Any])?["id"] as? String ?? ""
                 guard !thread.isEmpty else { throw Failure(description: "thread/start gave no thread id") }
                 if let name, !name.isEmpty { _ = try server.request("thread/name/set", ["threadId": thread, "name": name]) }
