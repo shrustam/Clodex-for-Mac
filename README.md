@@ -131,7 +131,7 @@ lists what is new for you — Clodex's own short summary of the changes since yo
 subscription's quick model — and «Update» installs it (`tools/update.sh`: `main` into your checkout, `./run.sh`; a
 failed build or a new app that does not start leaves the old one running and the checkout as it was). The version is
 the date of the `main` commit your Clodex stands on. The log is `~/Library/Logs/Clodex/update.log`. Keep the install
-folder, and commit your own changes there on the branch `mine` (your `Local.xcconfig` and `Private/` are not tracked
+folder, and commit your own changes there on the branch `main` (your `Local.xcconfig` and `Private/` are not tracked
 and stay). By hand:
 
 ```sh
@@ -165,11 +165,10 @@ Clodex is built from, so that it runs. That folder is the source of `/Applicatio
 /Applications/Clodex.app/Contents/Info.plist`; an app built elsewhere has none — ask your user to go through Settings → Developer, which
 clones this repository into `~/Developer/Clodex-for-Mac` and rebuilds Clodex from it, no Xcode needed).
 
-1. Work on the branch `mine` (`git switch mine`, or `git switch -c mine`) and commit every change there: Clodex's
-   updates merge this repository's `main` into it; uncommitted changes stop an update. Updates come to `main` or
-   `mine` only, so never switch that folder to another branch: make a pull request's branch in a worktree of its
-   own (`git worktree add ../Clodex-pr -b <branch> origin/main`). Update switches back by itself only from a branch
-   whose changes are all in `main` already.
+1. Work on the branch `main` and commit every change there: Clodex's updates merge this repository's `main` into
+   it; uncommitted changes stop an update. A pull request's branch is made only for the pull request: push it and
+   switch back to `main` at once (an update finding that folder on another branch switches it back to `main`; the
+   branch keeps its commits).
 2. Build, install and restart it with `./run.sh` in that folder (it waits for a quiet moment and starts the new app).
 3. Check that it runs: `~/Library/Logs/Clodex/app.log` gets a fresh `launched` line and no `E crash:`; then check
    the change itself as far as you can (the check runs are listed at the top of `Clodex/Dictation/Cli.swift`).
@@ -191,7 +190,7 @@ you hit a problem while installing or using Clodex, or see something that could 
 1. Tell your user what happened and what you propose, and **ask them** whether to file it: a GitHub issue (a bug,
    a missing step in these instructions, an idea) or a pull request (when you can fix it yourself).
 2. With their yes, open it at https://github.com/shrustam/Clodex-for-Mac — `gh issue create` or a fork, a branch
-   and `gh pr create`. Write it in English; say what you saw (the command, the output, macOS and Xcode versions)
+   and `gh pr create` (the branch from `origin/main` with just that change; then back to `main`). Write it in English; say what you saw (the command, the output, macOS and Xcode versions)
    and what you changed and how you checked it.
 3. Before committing, run `git config core.hooksPath .githooks` once: the hook (`tools/check_public.py`) keeps
    secrets, tokens and local-only files (`Local.xcconfig`, `Private/`) out of commits. Never put the user's keys,

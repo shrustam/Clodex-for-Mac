@@ -109,30 +109,26 @@ final class Updater: ObservableObject {
             changes = range.log.split(separator: "\n").filter { $0.hasPrefix("* ") }.prefix(5).map { String($0.dropFirst(2).prefix(200)) }
         }
         Log.info("update", "main is newer", ["from": range.from, "to": range.to, "commits": range.count])
-        return (Update(commit: range.to, count: range.count, changes: changes), "", blocker(source: source))
+        return (Update(commit: range.to, count: range.count, changes: changes), branchNote(source: source) ?? "", blocker(source: source))
     }
 
     /// What in the checkout would stop tools/update.sh, in the user's words with what to do; nil: nothing. The same
-    /// rules as update.sh: no uncommitted changes; the branch main or mine, or one whose changes are all in main
-    /// (update.sh switches back from it by itself).
+    /// rule as update.sh: no uncommitted changes (another branch is no problem: update.sh goes back to main).
     static func blocker(source: String) -> String? {
-        let folder = ExecutorMap.tilde(source)
         let changed = git(["status", "--porcelain", "--untracked-files=no"], in: source).out
             .split(separator: "\n").map { String($0.dropFirst(3)) }.filter { !$0.isEmpty }
-        if !changed.isEmpty {
-            let named = changed.prefix(3).joined(separator: ", ") + (changed.count > 3 ? " and \(changed.count - 3) more" : "")
-            return "Clodex cannot update: its source folder \(folder) has changes not committed (\(named)). "
-                + "Ask the AI agent that made them to commit them (or commit them yourself), then click Update."
-        }
+        guard !changed.isEmpty else { return nil }
+        let named = changed.prefix(3).joined(separator: ", ") + (changed.count > 3 ? " and \(changed.count - 3) more" : "")
+        return "Clodex cannot update: its source folder \(ExecutorMap.tilde(source)) has changes not committed (\(named)). "
+            + "Ask the AI agent that made them to commit them (or commit them yourself), then click Update."
+    }
+
+    /// The checkout on another branch than main (a pull request's, left by an agent): what Update will do about it.
+    static func branchNote(source: String) -> String? {
         let branch = git(["symbolic-ref", "-q", "--short", "HEAD"], in: source).out.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard branch != "main", branch != "mine" else { return nil }
-        let merged = git(["merge-tree", "--write-tree", MAIN, "HEAD"], in: source)
-        let tree = git(["rev-parse", MAIN + "^{tree}"], in: source).out.trimmingCharacters(in: .whitespacesAndNewlines)
-        if merged.status == 0, !tree.isEmpty, merged.out.split(separator: "\n").first.map(String.init) == tree { return nil }
-        let on = branch.isEmpty ? "is not on a branch" : "is on the branch «\(branch)»"
-        return "Clodex cannot update: its source folder \(folder) \(on), with changes not in Clodex's main yet "
-            + "(a pull request in progress?). Updates come to the branch «mine» or «main»: ask the AI agent working on it "
-            + "to finish and switch the folder back to «mine» (or run git switch mine there), then click Update."
+        guard branch != "main" else { return nil }
+        return "Clodex's source folder is " + (branch.isEmpty ? "not on a branch" : "on the branch «\(branch)»")
+            + ": Update switches it back to main (that branch keeps its commits)."
     }
 
     /// What of the fetched main (refs/remotes/clodex/main) this build lacks: its commits after `base` on main's first
@@ -163,6 +159,7 @@ final class Updater: ObservableObject {
                 lines += range.log.split(separator: "\n").filter { $0.hasPrefix("* ") }.prefix(10).map { "  " + $0 }
             } else { lines.append(why) }
             lines.append("blocker: " + (blocker(source: dir) ?? "none"))
+            lines.append("branch: " + (branchNote(source: dir) ?? "main"))
         }
         let parsed = points("1. New voice\n- Fixed the button\n\n• Faster start\n2) Four\n* Five\nSix")
         let ok = parsed == ["New voice", "Fixed the button", "Faster start", "Four", "Five"]
@@ -248,7 +245,8 @@ final class Updater: ObservableObject {
         switch code {
         case 0: return
         case 7: available = nil; say("Clodex is up to date.")
-        case 3, 12:
+        case 12: fail("Nothing was updated: Clodex could not switch its source folder back to the branch main." + see)
+        case 3:
             // the checkout changed since the check (or was never checked): its own words, found again
             fail("Clodex cannot update: its source folder is not ready." + see)
             Task.detached {
@@ -377,9 +375,8 @@ final class Updater: ObservableObject {
     func preview(problem: Bool = false) {
         available = Update(commit: "", count: 2, changes: ["Sign in to Claude with Claude Code's own login", "A progress bar while Clodex updates"])
         if problem {
-            fail("Clodex cannot update: its source folder ~/Developer/Clodex-for-Mac is on the branch «update-progress», with "
-                + "changes not in Clodex's main yet (a pull request in progress?). Updates come to the branch «mine» or «main»: "
-                + "ask the AI agent working on it to finish and switch the folder back to «mine» (or run git switch mine there), then click Update.")
+            fail("Clodex cannot update: its source folder ~/Developer/Clodex-for-Mac has changes not committed (Clodex/App.swift, "
+                + "tools/update.sh). Ask the AI agent that made them to commit them (or commit them yourself), then click Update.")
             return
         }
         busy = true
