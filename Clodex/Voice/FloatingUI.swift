@@ -218,8 +218,8 @@ final class FloatingUI {
         let near = down ? (showBubble ? c.maxY + 10 : c.minY - 8) : (showBubble ? c.minY - 10 : c.maxY + 8)
         let dialogNear = showBubble ? (down ? near - row + StackView.OVERLAP : near + row - StackView.OVERLAP) : near
         let room = down ? dialogNear - area.minY - 4 : area.maxY - 4 - dialogNear
-        // up to 2/3 of the screen (owner 28.11.2026); a longer conversation scrolls
-        let limit = max(80, min(area.height * 2 / 3, room))
+        // up to 40% of the screen's height (owner 29.11.2026; 2/3 before); a longer conversation scrolls
+        let limit = max(80, min(area.height * 0.4, room))
         let full = stackModel.dialogFull > 0 ? stackModel.dialogFull : 200
         let dialogHeight = showDialog ? min(limit, full) : 0
         let bubbleWidth = min(780, max(140, stackModel.bubbleWidth > 0 ? stackModel.bubbleWidth : 400))
