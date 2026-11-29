@@ -257,6 +257,8 @@ final class Notices {
     /// time the notice was received»): set by tell and the quick yes, taken by the next answer, dropped at a turn's start.
     private var toldAts: [Int64] = []
     func dropTold() { toldAts = [] }
+    /// An open question being put (open_questions next): its time shows the same way.
+    func showReceived(_ at: Int64) { toldAts = [at] }
     /// The bubble's line for the told notices, nil when the answer tells none.
     func takeTold() -> String? {
         defer { toldAts = [] }
