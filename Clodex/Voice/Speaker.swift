@@ -301,14 +301,14 @@ final class Speaker: ObservableObject {
                 synthDone = false
                 finish = done
                 speaking = true
-                pieces = Self.fragments(text)
+                pieces = Self.fragments(Linked.spoken(text))
                 renderPiece(0, g)
                 return
             }
             stop()
             speaking = true
             finish = done
-            pieces = Self.fragments(text)
+            pieces = Self.fragments(Linked.spoken(text))
             system.say(pieces, language: chosen?.language ?? Defaults.language, started: { [weak self] i in
                 guard let self, self.speaking, self.pieces.indices.contains(i) else { return }
                 self.subtitle = self.pieces[i]
@@ -329,7 +329,7 @@ final class Speaker: ObservableObject {
         synthDone = false
         finish = done
         speaking = true
-        pieces = Self.fragments(text)
+        pieces = Self.fragments(Linked.spoken(text))
         let parts = pieces
         unload?.cancel()
         let started = Date()

@@ -1438,18 +1438,48 @@ enum Linked {
     private static var made: [String: AttributedString] = [:]
     private static let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
 
+    /// A local address written without its scheme (29.11.2026: «localhost:8767/some-page» showed as plain text).
+    private static let local = try? NSRegularExpression(pattern: #"\b(?:https?://)?(?:localhost|127\.0\.0\.1)(?::\d{2,5})?(?:/[^\s«»"'<>]*)?"#)
+
+    /// The links in a text: what the detector finds as http(s), and local addresses.
+    static func links(_ s: String) -> [(range: Range<String.Index>, url: URL)] {
+        let all = NSRange(location: 0, length: (s as NSString).length)
+        var found: [(Range<String.Index>, URL)] = []
+        for m in detector?.matches(in: s, range: all) ?? [] {
+            guard let url = m.url, ["http", "https"].contains(url.scheme?.lowercased() ?? ""), let r = Range(m.range, in: s) else { continue }
+            found.append((r, url))
+        }
+        for m in local?.matches(in: s, range: all) ?? [] {
+            guard var r = Range(m.range, in: s), !found.contains(where: { $0.0.overlaps(r) }) else { continue }
+            while r.upperBound > r.lowerBound, ".,;:!?)".contains(s[s.index(before: r.upperBound)]) { r = r.lowerBound..<s.index(before: r.upperBound) }
+            let text = String(s[r])
+            guard let url = URL(string: text.hasPrefix("http") ? text : "http://" + text) else { continue }
+            found.append((r, url))
+        }
+        return found
+    }
+
     static func text(_ s: String) -> AttributedString {
         if let done = made[s] { return done }
         var out = AttributedString(s)
-        let ns = s as NSString
-        for m in detector?.matches(in: s, range: NSRange(location: 0, length: ns.length)) ?? [] {
-            guard let url = m.url, ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
-                  let r = Range(m.range, in: s), let a = Range(r, in: out) else { continue }
+        for (r, url) in links(s) {
+            guard let a = Range(r, in: out) else { continue }
             out[a].link = url
             out[a].underlineStyle = .single
         }
         if made.count > 500 { made.removeAll() }
         made[s] = out
         return out
+    }
+
+    /// The text to say: its links left out, they are shown, not read (owner 29.11.2026: «a link read aloud is pointless»).
+    static func spoken(_ s: String) -> String {
+        var out = s
+        for (r, _) in links(s).sorted(by: { $0.range.lowerBound > $1.range.lowerBound }) { out.removeSubrange(r) }
+        guard out.count != s.count else { return s }
+        return out.replacingOccurrences(of: #"[ \t]{2,}"#, with: " ", options: .regularExpression)
+            .replacingOccurrences(of: #"\s+([.,;:!?)])"#, with: "$1", options: .regularExpression)
+            .replacingOccurrences(of: #"\(\s*\)"#, with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
