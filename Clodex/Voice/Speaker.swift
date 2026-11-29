@@ -94,7 +94,9 @@ final class Speaker: ObservableObject {
         configWatch = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine,
                                                              queue: .main) { [weak self] _ in
             guard let self, self.listening else { return }
-            Log.warn("voice", "audio setup changed: the microphone starts again", ["running": self.engine.isRunning])
+            // the first start's change (Voice Processing coming on) is expected: 181 of 186 in a day (29.11.2026)
+            if self.settled { Log.warn("voice", "audio setup changed: the microphone starts again", ["running": self.engine.isRunning]) }
+            else { Log.info("voice", "audio setup settled after Voice Processing came on: the microphone starts again") }
             self.listening = false
             self.engine.inputNode.removeTap(onBus: 0)
             do { try self.startEngine() } catch { Log.warn("voice", "microphone did not start again", ["error": "\(error)"]) }

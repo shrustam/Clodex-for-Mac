@@ -194,7 +194,7 @@ final class FloatingUI {
     /// The stack's panel by the button: its outer edge at the button's outer edge, the bubble's row level with the
     /// button (10 pt of room for the shadow above and below), the conversation above it or above the button, no taller
     /// than the room up to the screen's top (a longer one scrolls, its last lines in view).
-    private var movedAt = Date.distantPast, refrontedAt = Date.distantPast
+    private var movedAt = Date.distantPast, refronted = false
     private func placeStack(_ c: NSRect, bubble showBubble: Bool, dialog showDialog: Bool) {
         guard showBubble || showDialog else { hideStack(); return }
         if stack == nil {
@@ -236,18 +236,22 @@ final class FloatingUI {
         stack.contentView?.layoutSubtreeIfNeeded()
         stack.displayIfNeeded()
         if !stack.isVisible {
+            refronted = false
             stack.alphaValue = 1
             stack.orderFrontRegardless()
             button?.orderFrontRegardless()   // the button stays over the panel's empty corner beside the bubble
             return
         }
         // «visible» to AppKit while macOS does not show it on this screen (29.11.2026: the dialog was reported shown
-        // and stayed unseen until a restart): put in front again — only once it stands still and at most once a second:
+        // and stayed unseen until a restart): put in front again — only once it stands still:
         // right after a move macOS has not updated its occlusion yet, and re-fronting on every step of a drag made the
-        // drag stutter (owner 29.11.2026)
-        guard Date().timeIntervalSince(movedAt) > 0.5, Date().timeIntervalSince(refrontedAt) > 1 else { return }
-        if !stack.isOnActiveSpace || !stack.occlusionState.contains(.visible) {
-            refrontedAt = Date()
+        // drag stutter (owner 29.11.2026). Once each time it goes unseen: macOS keeps a panel unseen while the screen
+        // is locked or asleep, and putting it in front every second then only filled the log (236 lines in 3.5 hours)
+        guard Date().timeIntervalSince(movedAt) > 0.5 else { return }
+        let seen = stack.isOnActiveSpace && stack.occlusionState.contains(.visible)
+        if seen { refronted = false }   // seen again: a later time it goes unseen is put in front once more
+        if !seen && !refronted {
+            refronted = true
             Log.warn("dialog", "panel not on screen: put in front again", ["space": stack.isOnActiveSpace])
             stack.orderFrontRegardless()
             button?.orderFrontRegardless()
