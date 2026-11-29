@@ -198,6 +198,12 @@ enum Cli {
             let opened = Brain.namedHeld("What we did", [chat], open: true, why: bypass, show: { shown.append($0.id) }) ?? ""
             check(opened.contains("is opened") && shown == [chat.id], "open_chat: exactly the named chat shown, nothing sent")
             check(Brain.namedHeld("What we did", [chat], open: false, why: { _ in nil }, show: { shown.append($0.id) }) == nil, "one that takes it: it goes")
+            // by id on this Mac's own records: the one chat's file only, the same session as the full list finds
+            if let real = Executors.quickList().first(where: { $0.kind == .claude }) {
+                let began = Date(), found = Executors.find(real.id), ms = Int(Date().timeIntervalSince(began) * 1000)
+                check(found?.cli == real.cli && found?.title == real.title && found?.open == real.open && ms < 100,
+                      "a real chat by its id: the same as the full list, \(ms) ms")
+            }
             say(failed.isEmpty ? "session-find: all checks passed" : "session-find: \(failed.count) failed")
             exit(failed.isEmpty ? 0 : 1)
         }

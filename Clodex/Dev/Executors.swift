@@ -98,7 +98,10 @@ enum Executors {
 
     /// One session by its id, without reading the transcripts (fast: the executors' hand-over).
     static func find(_ id: String) -> AgentSession? {
-        (claude(scan: false) + codex(scan: false)).first { $0.id == id } ?? codexThread(id)
+        // a Claude chat's record is the file named by its id: read that one, not all ~2000 (28.11.2026: the answers'
+        // delivery every 2 minutes read them all on the main thread, macOS reported 56% CPU over 3 minutes)
+        if id.hasPrefix("local_") { return claudeOne(id) }
+        return codex(scan: false).first { $0.id == id } ?? codexThread(id)
     }
 
     /// A Codex thread the session index does not list (one an earlier Clodex started with `codex exec`; the threads
@@ -148,17 +151,37 @@ enum Executors {
         for account in accounts {
             for org in (try? fm.contentsOfDirectory(at: account, includingPropertiesForKeys: nil)) ?? [] {
                 for file in (try? fm.contentsOfDirectory(at: org, includingPropertiesForKeys: nil)) ?? [] where file.lastPathComponent.hasPrefix("local_") {
-                    guard let data = try? Data(contentsOf: file), let m = JSON.object(data),
-                          m["isArchived"] as? Bool != true, let id = m["sessionId"] as? String, let cli = m["cliSessionId"] as? String else { continue }
-                    let updated = Date(timeIntervalSince1970: (m["lastActivityAt"] as? Double ?? 0) / 1000)
-                    guard updated > since else { continue }
-                    out.append(AgentSession(kind: .claude, id: id, cli: cli, title: m["title"] as? String ?? "Claude chat",
-                                            cwd: m["cwd"] as? String ?? "", model: m["model"] as? String ?? "",
-                                            updated: updated, open: open.contains(id), installedClodex: scan && transcriptMentions(cli)))
+                    guard let s = claudeRecord(file, open: open, scan: scan), s.updated > since else { continue }
+                    out.append(s)
                 }
             }
         }
         return out
+    }
+
+    /// One Claude chat by its id, from its own record file (any age, as the full scan's 30 days would drop an old one
+    /// the owner still answers).
+    private static func claudeOne(_ id: String) -> AgentSession? {
+        guard id.range(of: #"^local_[A-Za-z0-9-]{1,64}$"#, options: .regularExpression) != nil else { return nil }
+        let fm = FileManager.default
+        let open = Set(ClaudeDesktop.live().compactMap { $0["hostSessionId"] as? String })
+        for account in (try? fm.contentsOfDirectory(at: claudeMeta, includingPropertiesForKeys: nil)) ?? [] {
+            for org in (try? fm.contentsOfDirectory(at: account, includingPropertiesForKeys: nil)) ?? [] {
+                let file = org.appendingPathComponent(id + ".json")
+                if fm.fileExists(atPath: file.path), let s = claudeRecord(file, open: open, scan: false), s.id == id { return s }
+            }
+        }
+        return nil
+    }
+
+    /// A Claude Desktop chat record, nil when archived or not one.
+    private static func claudeRecord(_ file: URL, open: Set<String>, scan: Bool) -> AgentSession? {
+        guard let data = try? Data(contentsOf: file), let m = JSON.object(data),
+              m["isArchived"] as? Bool != true, let id = m["sessionId"] as? String, let cli = m["cliSessionId"] as? String else { return nil }
+        return AgentSession(kind: .claude, id: id, cli: cli, title: m["title"] as? String ?? "Claude chat",
+                            cwd: m["cwd"] as? String ?? "", model: m["model"] as? String ?? "",
+                            updated: Date(timeIntervalSince1970: (m["lastActivityAt"] as? Double ?? 0) / 1000),
+                            open: open.contains(id), installedClodex: scan && transcriptMentions(cli))
     }
 
     /// The session's conversation file: Claude Code's transcript of the chat, or the Codex thread's rollout.
