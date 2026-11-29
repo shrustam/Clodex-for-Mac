@@ -23,7 +23,8 @@ enum Guide {
         - AI: the subscriptions with their sign-in and a ✓ on the one answering (Claude or ChatGPT: the one signed in to last; «Use» picks the other), the \
         Assistant Prompt (the owner's standing instructions; Clodex rewrites it on request), the MCP servers.
         - Speech: Dictation — Replace macOS dictation (🎤 and macOS's dictation shortcut), Stop after silence (10 s … 10 \
-        min or Infinite, 30 s by default), the pointer colored while dictating, a link to macOS's dictation settings; \
+        min or Infinite, 30 s by default), the pointer colored while dictating, a link to macOS's Dictation (the bottom of its Keyboard settings); without \
+        Accessibility it says Paused with a button to allow Clodex again; \
         Speech to text — macOS | Custom (macOS: its own recognizer in the keyboard layout's language; Custom: a speech \
         model on this Mac, one for the conversation and the dictation; More models to download, Add by link inside; a \
         change restarts a dictation or conversation that is on); Text to speech — Speed (0.5–2×, for both voices; \
