@@ -105,7 +105,9 @@ final class Notices {
 
     /// A notice about the latest task: from its session, or the end of its Codex job (cause «Codex job N …»).
     func isLatest(_ n: Notice) -> Bool {
-        guard let l = latest, Date().timeIntervalSince(l.at) < Self.LATEST_S else { return false }
+        // only what came after the task was given: older notices of the same session are not about it
+        guard let l = latest, Date().timeIntervalSince(l.at) < Self.LATEST_S,
+              n.at >= Int64(l.at.timeIntervalSince1970 * 1000) else { return false }
         if !l.session.isEmpty, n.session == l.session || n.cause.contains(l.session) { return true }
         return l.job > 0 && n.cause.hasPrefix("Codex job \(l.job) ")
     }
