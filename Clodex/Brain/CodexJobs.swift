@@ -241,8 +241,12 @@ final class CodexJobs {
             watched[job] = nil
             Self.kept[String(job)] = nil
             let (ok, text) = Self.outcome(job)
-            Log.info("codex", w.child ? "job ended" : "job ended (adopted)", ["job": job, "ok": ok, "last_chars": text.count])
-            if Self.quiet.remove(job) != nil { continue }   // not told
+            let quiet = Self.quiet.remove(job) != nil
+            // Watch reads this log too: its successful turns must not start another watching turn.
+            if !quiet || !ok {
+                Log.info("codex", w.child ? "job ended" : "job ended (adopted)", ["job": job, "ok": ok, "last_chars": text.count])
+            }
+            if quiet { continue }   // not told; failures remain visible in the log
             w.done(job, ok, text)
         }
         if watched.isEmpty { watch?.invalidate(); watch = nil }
