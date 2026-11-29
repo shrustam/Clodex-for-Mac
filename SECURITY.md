@@ -54,6 +54,9 @@ No analytics, no telemetry, no server of the authors.
 - `~/Library/Logs/Clodex`: the app's and the updater's logs — events and lengths, not your words.
 
 Dragging Clodex to the Trash signs it out and removes its login item and its hooks from Claude's and Codex's settings.
+Removed any other way (not running, deleted by another app), its hooks take themselves out of those two files the next
+time Claude or Codex runs them: with the app gone, the hook's command runs macOS's `osascript` on that one file, which
+removes only Clodex's entries.
 
 ## What Clodex can make other programs do
 
