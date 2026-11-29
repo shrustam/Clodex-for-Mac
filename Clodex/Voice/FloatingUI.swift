@@ -39,8 +39,10 @@ final class FloatingUI {
     }
     private var historyVisible: Bool {
         let talk = Conversation.shared
-        // the menu shows it too (owner 27.11.2026: a right click shows the conversation above the button and bubble)
-        return !DialogFeed.shared.lines.isEmpty && (!menu.isEmpty || historyPeek || (talk.active ? showsHistory : historyOpen))
+        // the menu shows it too (owner 27.11.2026: a right click shows the conversation above the button and bubble);
+        // not while the button is dragged: the panel of up to 200 lines moved on every step and turned over when the
+        // button crossed the screen's middle, and the drag stuttered (owner 29.11.2026) — it is back on the drop
+        return !dragging && !DialogFeed.shared.lines.isEmpty && (!menu.isEmpty || historyPeek || (talk.active ? showsHistory : historyOpen))
     }
 
     /// Shows or hides everything by the setting; called on launch and when the setting changes.
@@ -193,6 +195,7 @@ final class FloatingUI {
     /// The stack's panel by the button: its outer edge at the button's outer edge, the bubble's row level with the
     /// button (10 pt of room for the shadow above and below), the conversation above it or above the button, no taller
     /// than the room up to the screen's top (a longer one scrolls, its last lines in view).
+    private var movedAt = Date.distantPast, refrontedAt = Date.distantPast
     private func placeStack(_ c: NSRect, bubble showBubble: Bool, dialog showDialog: Bool) {
         guard showBubble || showDialog else {
             stack?.orderOut(nil)
@@ -228,14 +231,22 @@ final class FloatingUI {
         let x = onRightHalf ? c.maxX - width : c.minX
         stackModel.set(right: onRightHalf, top: down, bubble: showBubble, dialog: showDialog, dialogHeight: dialogHeight)
         let frame = NSRect(x: x, y: down ? near - height : near, width: width, height: height)
-        if stack.frame != frame { stack.setFrame(frame, display: true) }
-        // ordered out, or «visible» to AppKit while macOS does not show it on this screen (29.11.2026: the dialog was
-        // reported shown and stayed unseen until a restart): put in front again
-        let unseen = stack.isVisible && (!stack.isOnActiveSpace || !stack.occlusionState.contains(.visible))
-        if !stack.isVisible || unseen {
-            if unseen { Log.warn("dialog", "panel not on screen: put in front again", ["space": stack.isOnActiveSpace]) }
+        if stack.frame != frame { stack.setFrame(frame, display: true); movedAt = Date() }
+        if !stack.isVisible {
             stack.orderFrontRegardless()
             button?.orderFrontRegardless()   // the button stays over the panel's empty corner beside the bubble
+            return
+        }
+        // «visible» to AppKit while macOS does not show it on this screen (29.11.2026: the dialog was reported shown
+        // and stayed unseen until a restart): put in front again — only once it stands still and at most once a second:
+        // right after a move macOS has not updated its occlusion yet, and re-fronting on every step of a drag made the
+        // drag stutter (owner 29.11.2026)
+        guard Date().timeIntervalSince(movedAt) > 0.5, Date().timeIntervalSince(refrontedAt) > 1 else { return }
+        if !stack.isOnActiveSpace || !stack.occlusionState.contains(.visible) {
+            refrontedAt = Date()
+            Log.warn("dialog", "panel not on screen: put in front again", ["space": stack.isOnActiveSpace])
+            stack.orderFrontRegardless()
+            button?.orderFrontRegardless()
         }
     }
 
