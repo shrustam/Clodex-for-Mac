@@ -771,7 +771,11 @@ final class ButtonView: NSView {
         let now = NSEvent.mouseLocation
         let dx = now.x - start.x, dy = now.y - start.y
         if !moved && abs(dx) + abs(dy) < 4 { return }
+        let first = !moved
         moved = true
+        // the drag begins before the first step: the dialog hides first, not after the button moved under it (owner
+        // 29.11.2026: a jerk at the start of a drag while the dialog was still there)
+        if first { onDrag?() }
         window.setFrameOrigin(NSPoint(x: window.frame.minX + dx, y: window.frame.minY + dy))
         downAt = now
         onDrag?()
