@@ -139,7 +139,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         Crashes.keepPreviousSignal()
         Crashes.install()   // a crash writes its cause; the next launch tells the owner (owner 28.11.2026)
-        Keys.prepare()   // before anything reads a sign-in: a password prompt is explained first (owner 28.11.2026)
+        _ = Keys.get("claude_token")   // the sign-ins are read (and moved from the former places) before anything else
         Extensions.all.forEach { $0.start() }
         Busy.shared.start()
         PointerColors.giveBack()   // the user's pointer colors, if a crash left Clodex's on
@@ -425,39 +425,26 @@ struct AIView: View {
     }
 }
 
-/// Settings → AI → Sign-ins (owner 28.11.2026): the Keychain or a file, and Ask Again after a cancelled prompt.
+/// Settings → AI → Sign-ins: where they are kept (an encrypted file, owner 29.11.2026), and why they were lost if so.
 struct SignInsSection: View {
-    @State private var inFile = Keys.inFile
-    @State private var denied = !Keys.denied.isEmpty
+    @State private var scheme = Keys.scheme
+    @State private var unreadable = Keys.unreadable
 
     var body: some View {
         LitSection("Sign-ins") {
-            Toggle("Keep sign-ins in a file", isOn: Binding(get: { inFile }, set: { on in
-                Keys.move(toFile: on)
-                inFile = Keys.inFile
-                denied = !Keys.denied.isEmpty
-                Extensions.settingsChanged()
-                Brain.shared.providerChanged()
-            }))
-            Text("Your Claude and ChatGPT sign-ins and the keys of the MCP servers you added. "
-                 + (inFile ? "Kept in ~/Library/Application Support/Clodex/Secrets, readable by your account only: macOS never asks for the password, but any app running as you could read it."
-                    : "Kept in your Mac's Keychain: after an update macOS may ask once for your Mac's password so the new version can read them."))
+            Text("Your Claude and ChatGPT sign-ins and the keys of the MCP servers you added are kept encrypted in "
+                 + "~/Library/Application Support/Clodex/Secrets, "
+                 + (scheme == "a key file"
+                    ? "with a key beside them (this Mac has no Secure Enclave). "
+                    : "with a key held by this Mac's Secure Enclave: a copy of the folder cannot be read on another Mac or from a backup. ")
+                 + "Apps running as you on this Mac could still have them decrypted. macOS never asks for your password.")
                 .font(.caption).foregroundStyle(.secondary)
-            if denied {
-                HStack {
-                    Text("macOS's password prompt was cancelled: the sign-ins are saved, but Clodex cannot use them yet.")
-                        .font(.caption).foregroundStyle(.red)
-                    Spacer()
-                    Button("Ask Again") {
-                        Keys.retry()
-                        denied = !Keys.denied.isEmpty
-                        Extensions.settingsChanged()
-                        Brain.shared.providerChanged()
-                    }
-                }
+            if let unreadable {
+                Text("The saved sign-ins could not be read on this Mac: sign in again.").font(.caption).foregroundStyle(.red)
+                    .help(unreadable)
             }
         }
-        .onAppear { inFile = Keys.inFile; denied = !Keys.denied.isEmpty }
+        .onAppear { scheme = Keys.scheme; unreadable = Keys.unreadable }
     }
 }
 
