@@ -3,9 +3,9 @@ import CryptoKit
 import Foundation
 
 /// An AI agent session on this Mac that can take Clodex's fixes (owner 27.11.2026): a Claude Desktop session or a
-/// Codex session (thread). Clodex suggests the one that installed it (its transcript names the repository), then ones working in a
-/// Clodex folder or named after it, then the newest. Only a strong model may change Clodex's code: Opus or stronger
-/// (owner: «not to spoil the code on weak models» — Claude's Opus, Fable, Mythos; Codex's Sol and Astra).
+/// Codex session (thread). Clodex suggests the newest one with «Clodex» in its title (owner 29.11.2026: the title only,
+/// no transcripts read). Only a strong model may change Clodex's code: Opus or stronger (owner: «not to spoil the code
+/// on weak models» — Claude's Opus, Fable, Mythos; Codex's Sol and Astra).
 struct AgentSession: Identifiable, Hashable {
     enum Kind: String { case claude, codex }
     let kind: Kind
@@ -16,7 +16,6 @@ struct AgentSession: Identifiable, Hashable {
     let model: String
     let updated: Date
     let open: Bool          // Claude: the chat's window is open in Claude Desktop (it can take a message now)
-    let installedClodex: Bool
     var score = 0
     var reason = ""
     /// Why Clodex can never write into it, in a few words (a scheduled task's session, Bypass permissions, approvals
@@ -53,21 +52,23 @@ enum Executors {
         return words.joined(separator: " ") + (model.lowercased().contains("[1m]") ? " 1M" : "")
     }
 
-    /// A new install (owner 28.11.2026: the session that installed Clodex was in the list and not chosen): «Clodex
-    /// fixes» takes a strong installing session; «Your tasks» accepts the installing session with any model,
-    /// once; until one is found it looks again at the next launch. The user's own choice, None
+    /// A new install, once (owner 29.11.2026: «leave one word, Clodex; the newer session wins»): among the sessions with
+    /// «Clodex» in their title that take messages, «Clodex fixes» takes the newest with a strong model and «Your tasks»
+    /// the newest with any model; until one is found it looks again at the next launch. The user's own choice, None
     /// included, is never changed.
     static func suggestOnce() {
         guard !UserDefaults.standard.bool(forKey: SUGGESTED) else { return }
         DispatchQueue.global(qos: .utility).async {
-            guard let best = list().first, best.installedClodex else { return }
+            let named = list().filter { $0.score > 0 && $0.blocked.isEmpty }
+            guard let best = named.first else { return }
+            let fixes = named.first { $0.strong }
             DispatchQueue.main.async {
                 guard !UserDefaults.standard.bool(forKey: SUGGESTED) else { return }
                 UserDefaults.standard.set(true, forKey: SUGGESTED)
-                if Settings.shared.executorId.isEmpty, (try? requireStrong(best)) != nil {
-                    Settings.shared.executorId = best.id
+                if Settings.shared.executorId.isEmpty, let fixes {
+                    Settings.shared.executorId = fixes.id
                     Settings.shared.executorEnabled = true
-                    Log.info("executors", "fixes session chosen by itself", ["session": best.id, "why": best.reason])
+                    Log.info("executors", "fixes session chosen by itself", ["session": fixes.id, "why": fixes.reason])
                 }
                 var map = ExecutorMap.load()
                 if !map.contains(where: { $0.key == ExecutorMap.GENERAL }) {
@@ -85,7 +86,7 @@ enum Executors {
     static let SUGGESTED = "executor_suggested"
 
     /// The sessions of the last 30 days, the suggested for Clodex first; kept 60 s (the Developer tab and the watch
-    /// window read it, and it reads every transcript's end).
+    /// window read it).
     static func list() -> [AgentSession] {
         if let (at, list) = fullLock.withLock({ full }), Date().timeIntervalSince(at) < 60 { return list }
         let list = rank(claude() + codex(), clodex: true)
@@ -96,18 +97,15 @@ enum Executors {
     nonisolated(unsafe) private static var full: (Date, [AgentSession])?
 
     /// The order of every session list (owner 29.11.2026: the pickers use Clodex's own choice of the best session).
-    /// clodex: the one that installed Clodex, then ones working in its folder, then named after it, a strong model before
-    /// a weak one of the same rank (the installing session stays first); folders: the sessions working there first (a
-    /// project's executor); prefer: that one first (the chosen); then the newest.
+    /// clodex: the ones with «Clodex» in their title first; folders: the sessions working there first (a project's
+    /// executor); prefer: that one first (the chosen); then the newest. A weak model is not moved down: where a strong
+    /// one is needed the list shows it grey with why.
     static func rank(_ sessions: [AgentSession], clodex: Bool = false, folders: [String] = [], prefer: String = "") -> [AgentSession] {
         let roots = folders.map(ExecutorMap.expand)
         return sessions.map { s in
             var s = s, score = 0, reason = ""
             if clodex {
-                if s.installedClodex { score += 100; reason = "it installed or worked on Clodex" }
-                if s.cwd.contains(REPO) { score += 50; if reason.isEmpty { reason = "works in the Clodex folder" } }
-                if s.title.localizedCaseInsensitiveContains("clodex") { score += 30; if reason.isEmpty { reason = "named after Clodex" } }
-                if !s.strong { score -= 40 }
+                if s.title.localizedCaseInsensitiveContains("clodex") { score += 100; reason = "named after Clodex" }
             }
             if roots.contains(where: { s.cwd == $0 || s.cwd.hasPrefix($0 + "/") }) { score += 200; if reason.isEmpty { reason = "works in this folder" } }
             if !prefer.isEmpty && s.id == prefer { score += 1000 }
@@ -125,9 +123,9 @@ enum Executors {
         if id.hasPrefix("local_") { return claudeOne(id) }
         if let s = CodexApp.thread(id) {
             return AgentSession(kind: .codex, id: s.id, cli: s.id, title: s.title, cwd: s.cwd, model: s.model,
-                                updated: s.updated, open: true, installedClodex: false)
+                                updated: s.updated, open: true)
         }
-        return codex(scan: false).first { $0.id == id } ?? codexThread(id)
+        return codex().first { $0.id == id } ?? codexThread(id)
     }
 
     /// Only the chat chosen for Clodex itself needs a strong model; ordinary executors accept any model.
@@ -157,21 +155,20 @@ enum Executors {
         let (cwd, model) = head(file)
         let title = ExecutorMap.load().first { $0.session == id }?.title ?? "Codex session"
         let updated = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
-        return AgentSession(kind: .codex, id: id, cli: id, title: title, cwd: cwd, model: model, updated: updated, open: true, installedClodex: false)
+        return AgentSession(kind: .codex, id: id, cli: id, title: title, cwd: cwd, model: model, updated: updated, open: true)
     }
 
-    /// The sessions without reading the transcripts, the newest first (the Executors tab's choice); kept 30 s, so
-    /// switching tabs does not read them again.
+    /// The sessions, the newest first (the Executors tab's choice); kept 30 s, so switching tabs does not read them again.
     static func quickList() -> [AgentSession] {
         if let (at, list) = quickLock.withLock({ quick }), Date().timeIntervalSince(at) < 30 { return list }
-        let list = (claude(scan: false) + codex(scan: false)).sorted { $0.updated > $1.updated }
+        let list = (claude() + codex()).sorted { $0.updated > $1.updated }
         quickLock.withLock { quick = (Date(), list) }
         return list
     }
     private static let quickLock = NSLock()
     nonisolated(unsafe) private static var quick: (Date, [AgentSession])?
 
-    /// The chosen session, found without reading the transcripts (it runs on the main thread when a fix is offered).
+    /// The chosen session, found by its id alone (it runs on the main thread when a fix is offered).
     static var chosen: AgentSession? {
         let id = Settings.shared.executorId
         return id.isEmpty ? nil : find(id)
@@ -187,7 +184,7 @@ enum Executors {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Claude/claude-code-sessions")
     }
 
-    private static func claude(scan: Bool = true) -> [AgentSession] {
+    private static func claude() -> [AgentSession] {
         let fm = FileManager.default
         let open = Set(ClaudeDesktop.live().compactMap { $0["hostSessionId"] as? String })
         var out: [AgentSession] = []
@@ -196,7 +193,7 @@ enum Executors {
         for account in accounts {
             for org in (try? fm.contentsOfDirectory(at: account, includingPropertiesForKeys: nil)) ?? [] {
                 for file in (try? fm.contentsOfDirectory(at: org, includingPropertiesForKeys: nil)) ?? [] where file.lastPathComponent.hasPrefix("local_") {
-                    guard let s = claudeRecord(file, open: open, scan: scan), s.updated > since else { continue }
+                    guard let s = claudeRecord(file, open: open), s.updated > since else { continue }
                     out.append(s)
                 }
             }
@@ -213,20 +210,20 @@ enum Executors {
         for account in (try? fm.contentsOfDirectory(at: claudeMeta, includingPropertiesForKeys: nil)) ?? [] {
             for org in (try? fm.contentsOfDirectory(at: account, includingPropertiesForKeys: nil)) ?? [] {
                 let file = org.appendingPathComponent(id + ".json")
-                if fm.fileExists(atPath: file.path), let s = claudeRecord(file, open: open, scan: false), s.id == id { return s }
+                if fm.fileExists(atPath: file.path), let s = claudeRecord(file, open: open), s.id == id { return s }
             }
         }
         return nil
     }
 
     /// A Claude Desktop chat record, nil when archived or not one.
-    private static func claudeRecord(_ file: URL, open: Set<String>, scan: Bool) -> AgentSession? {
+    private static func claudeRecord(_ file: URL, open: Set<String>) -> AgentSession? {
         guard let data = try? Data(contentsOf: file), let m = JSON.object(data),
               m["isArchived"] as? Bool != true, let id = m["sessionId"] as? String, let cli = m["cliSessionId"] as? String else { return nil }
         return AgentSession(kind: .claude, id: id, cli: cli, title: m["title"] as? String ?? "Claude session",
                             cwd: m["cwd"] as? String ?? "", model: m["model"] as? String ?? "",
                             updated: Date(timeIntervalSince1970: (m["lastActivityAt"] as? Double ?? 0) / 1000),
-                            open: open.contains(id), installedClodex: scan && transcriptMentions(cli),
+                            open: open.contains(id),
                             blocked: ClaudeDesktop.blockedShort(record: m))
     }
 
@@ -239,17 +236,6 @@ enum Executors {
             let dirs = (try? FileManager.default.contentsOfDirectory(at: projects, includingPropertiesForKeys: nil)) ?? []
             return dirs.map { $0.appendingPathComponent(s.cli + ".jsonl") }.first { FileManager.default.fileExists(atPath: $0.path) }
         }
-    }
-
-    /// The chat's Claude Code transcript names the repository (the session that installed Clodex).
-    private static func transcriptMentions(_ cli: String) -> Bool {
-        let projects = claudeHome.appendingPathComponent("projects")
-        guard let dirs = try? FileManager.default.contentsOfDirectory(at: projects, includingPropertiesForKeys: nil) else { return false }
-        for dir in dirs {
-            let file = dir.appendingPathComponent(cli + ".jsonl")
-            if FileManager.default.fileExists(atPath: file.path) { return tail(file).contains(REPO) }
-        }
-        return false
     }
 
     /// The last 2 MB of a file as text.
@@ -268,7 +254,7 @@ enum Executors {
             .replacingOccurrences(of: "~", with: NSHomeDirectory()))
     }
 
-    private static func codex(scan: Bool = true) -> [AgentSession] {
+    private static func codex() -> [AgentSession] {
         let index = codexHome.appendingPathComponent("session_index.jsonl")
         guard let text = try? String(contentsOf: index, encoding: .utf8) else { return [] }
         let iso = ISO8601DateFormatter()
@@ -288,7 +274,7 @@ enum Executors {
             guard let file = files[id] else { return nil }
             let (cwd, model) = head(file)
             return AgentSession(kind: .codex, id: id, cli: id, title: value.0, cwd: cwd, model: model, updated: value.1,
-                                open: true, installedClodex: scan && tail(file).contains(REPO),
+                                open: true,
                                 blocked: never.contains(id) ? "made with approvals «never»" : "")
         }
     }
@@ -584,9 +570,9 @@ extension Executors {
     /// with), else a title with every word of the name in some form (an ending may differ). Several: the owner chooses.
     static func named(_ name: String) -> [AgentSession] {
         let said = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let all = claude(scan: false) + CodexApp.threads().map {
+        let all = claude() + CodexApp.threads().map {
             AgentSession(kind: .codex, id: $0.id, cli: $0.id, title: $0.title, cwd: $0.cwd, model: $0.model,
-                         updated: $0.updated, open: true, installedClodex: false)
+                         updated: $0.updated, open: true)
         }
         if let s = all.first(where: { $0.id == said }) { return [s] }
         let scored = all.map { ($0, fit(said, $0.title)) }.filter { $0.1 > 0 }
