@@ -189,9 +189,11 @@ final class Notices {
         // one misheard word among two yes words still counts (owner 28.11.2026: a yes with one misheard word went to the model)
         let yes = words.filter { Self.YES.contains($0) }.count
         guard !words.isEmpty, words.count <= 4, yes == words.count || (yes >= 2 && words.count - yes == 1) else { return nil }
-        guard Self.first(waiting()).map(\.id) == askedIds else { return nil }   // another came first meanwhile: the model tells it
+        let told = Self.first(waiting())
+        guard told.map(\.id) == askedIds else { return nil }   // another came first meanwhile: the model tells it
         let now = Int64(Date().timeIntervalSince1970 * 1000)
         for id in askedIds { Database.shared.run("UPDATE notices SET told_at = ? WHERE id = ?", [now, id]) }
+        toldAts = told.map(\.at)
         prepared = nil
         Log.info("notices", "told at once", ["count": askedIds.count])
         return ready.text
@@ -231,6 +233,7 @@ final class Notices {
         let asked = all.filter { askedIds.contains($0.id) }
         let list = asked.isEmpty ? Self.first(all) : asked, now = Int64(Date().timeIntervalSince1970 * 1000)
         for n in list { Database.shared.run("UPDATE notices SET told_at = ? WHERE id = ?", [now, n.id]) }
+        toldAts = list.map(\.at)
         Log.info("notices", "told", ["count": list.count, "left": all.count - list.count])
         let left = all.count - list.count
         // owner 28.11.2026: the model took the telling it had made ready for already said and answered «the notices are told»
@@ -248,6 +251,70 @@ final class Notices {
 
     private static func lines(_ list: [Notice]) -> String {
         list.map { "- \(Times.local($0.at, "HH:mm")), \($0.cause): \($0.text)" }.joined(separator: "\n")
+    }
+
+    /// When the notices being told came, shown in the bubble while their telling is spoken (owner 29.11.2026: «show the
+    /// time the notice was received»): set by tell and the quick yes, taken by the next answer, dropped at a turn's start.
+    private var toldAts: [Int64] = []
+    func dropTold() { toldAts = [] }
+    /// The bubble's line for the told notices, nil when the answer tells none.
+    func takeTold() -> String? {
+        defer { toldAts = [] }
+        return Self.received(toldAts)
+    }
+
+    /// «Received 04:51» today, «Received yesterday 22:15», «Received 27 Nov 14:02» before (no year: little room);
+    /// several — a range within one day, else the earliest «and later».
+    static func received(_ ats: [Int64], now: Date = Date()) -> String? {
+        guard let first = ats.min(), let last = ats.max() else { return nil }
+        let calendar = Calendar.current
+        func day(_ d: Date) -> String {
+            if calendar.isDate(d, inSameDayAs: now) { return "" }
+            if let y = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(d, inSameDayAs: y) { return "yesterday " }
+            let f = DateFormatter()
+            f.locale = Locale(identifier: "en_US_POSIX")
+            f.dateFormat = "d MMM "
+            return f.string(from: d)
+        }
+        let a = Date(timeIntervalSince1970: Double(first) / 1000), b = Date(timeIntervalSince1970: Double(last) / 1000)
+        let from = day(a) + Times.local(first, "HH:mm"), to = Times.local(last, "HH:mm")
+        if Times.local(first, "yyyy-MM-dd HH:mm") == Times.local(last, "yyyy-MM-dd HH:mm") { return "Received " + from }
+        if calendar.isDate(a, inSameDayAs: b) { return "Received \(from)–\(to)" }
+        return "Received \(from) and later"
+    }
+
+    /// Checks (--received-test) of the bubble's line, on fixed clocks around midnight.
+    static func selfTest() -> [String] {
+        var failed: [String] = []
+        let calendar = Calendar.current
+        func at(_ y: Int, _ mo: Int, _ d: Int, _ h: Int, _ mi: Int) -> Date {
+            calendar.date(from: DateComponents(year: y, month: mo, day: d, hour: h, minute: mi))!
+        }
+        func ms(_ d: Date) -> Int64 { Int64(d.timeIntervalSince1970 * 1000) }
+        let cases: [([Date], Date, String?)] = [
+            ([], at(2026, 11, 29, 12, 0), nil),
+            ([at(2026, 11, 29, 4, 51)], at(2026, 11, 29, 12, 0), "Received 04:51"),
+            ([at(2026, 11, 28, 22, 15)], at(2026, 11, 29, 12, 0), "Received yesterday 22:15"),
+            ([at(2026, 11, 27, 14, 2)], at(2026, 11, 29, 12, 0), "Received 27 Nov 14:02"),
+            // around midnight: a minute before it is yesterday a minute after, the same day a minute before
+            ([at(2026, 11, 28, 23, 59)], at(2026, 11, 29, 0, 1), "Received yesterday 23:59"),
+            ([at(2026, 11, 29, 0, 0)], at(2026, 11, 29, 0, 1), "Received 00:00"),
+            ([at(2026, 11, 28, 23, 59)], at(2026, 11, 28, 23, 59), "Received 23:59"),
+            ([at(2026, 11, 27, 23, 59)], at(2026, 11, 29, 0, 0), "Received 27 Nov 23:59"),
+            // across a year: still no year
+            ([at(2025, 12, 31, 9, 5)], at(2026, 1, 2, 10, 0), "Received 31 Dec 09:05"),
+            ([at(2025, 12, 31, 23, 30)], at(2026, 1, 1, 0, 10), "Received yesterday 23:30"),
+            // several: a range within one day, else the earliest and later
+            ([at(2026, 11, 29, 5, 10), at(2026, 11, 29, 4, 51)], at(2026, 11, 29, 12, 0), "Received 04:51–05:10"),
+            ([at(2026, 11, 28, 21, 0), at(2026, 11, 28, 22, 15)], at(2026, 11, 29, 12, 0), "Received yesterday 21:00–22:15"),
+            ([at(2026, 11, 28, 23, 50), at(2026, 11, 29, 0, 20)], at(2026, 11, 29, 12, 0), "Received yesterday 23:50 and later"),
+            ([at(2026, 11, 29, 4, 51), at(2026, 11, 29, 4, 51)], at(2026, 11, 29, 12, 0), "Received 04:51"),
+        ]
+        for (dates, now, want) in cases {
+            let got = received(dates.map(ms), now: now)
+            if got != want { failed.append("\(dates.map { Times.local(ms($0)) }) at \(Times.local(ms(now))): «\(got ?? "nil")», wanted «\(want ?? "nil")»") }
+        }
+        return failed
     }
 
     private func screenLocked() {

@@ -325,7 +325,8 @@ final class Brain {
     }
 
     private func run(_ items: [[String: Any]]) async {
-        let g = await MainActor.run { () -> Int in self.turnStart = self.input.count; return self.generation }
+        // a telling marked by an earlier turn that was not spoken never shows its time on this one
+        let g = await MainActor.run { () -> Int in self.turnStart = self.input.count; Notices.shared.dropTold(); return self.generation }
         turnByOwner = items.contains { $0["role"] as? String == "user" }
         turnOutside = items.contains { $0["role"] as? String == "developer" }
         // owner 28.11.2026: what a turn without the owner's request has to say waits as a notice and is asked about
@@ -387,6 +388,7 @@ final class Brain {
             // provider rows lit, and the answer says so
             let signIn = error is Models.NotSignedIn || error is ChatGptSignIn.Failure || (error as? ClaudeCli.Failure)?.signIn == true || ((error as? ModelApi.ServiceError).map { $0.code == 401 || $0.code == 403 } ?? false)
             await MainActor.run {
+                Notices.shared.dropTold()   // a failure's words are not the notice told
                 // a turn the owner did not start (a notice's question, an agent's message) says nothing of it: it is
                 // the owner's next request that hears why (owner 29.11.2026: «sign in» said five times unasked)
                 if !spoken { if asks { Notices.shared.notAsked() }; return }
