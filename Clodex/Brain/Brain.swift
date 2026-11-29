@@ -81,6 +81,7 @@ final class Brain {
             "tab": ["type": "string", "description": "The tab's name as listed."],
             "section": ["type": "string", "description": "The section's title as listed; empty — only the tab."]]]],
         Notices.TOOL,
+        Usage.TOOL,
         Questions.TOOL,
         SessionReader.TOOL,
         ["type": "function", "name": "guide", "description": "What Clodex is and can do: the button and bubble, the settings tab by tab, the dictation, the keyboard gestures, the tools.",
@@ -665,6 +666,8 @@ final class Brain {
             return ("The clipboard is empty.", nil)
         case "guide":
             return (Guide.TEXT, nil)
+        case "usage":
+            return (Usage.tool(args), nil)
         case "notices":
             return (await MainActor.run { Notices.shared.tool(args) }, nil)
         case "read_session":
