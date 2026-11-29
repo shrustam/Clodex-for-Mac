@@ -602,8 +602,9 @@ final class Brain {
     /// A failure said in a sentence (29.11.2026: a timeout was read out with its whole error domain and user info);
     /// the details stay in the log.
     static func plain(_ error: Error) -> String {
-        if let e = error as? URLError {
-            switch e.code {
+        // owner 30.11.2026: a timeout was read out whole again: ModelApi had wrapped the URLError in its ServiceError
+        if let code = (error as? ModelApi.ServiceError)?.network ?? (error as? URLError)?.code {
+            switch code {
             case .timedOut: return "The model didn't answer in time. Say it again, please."
             case .notConnectedToInternet, .networkConnectionLost, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed:
                 return "No connection to the model now. Check the internet and say it again."
@@ -611,7 +612,8 @@ final class Brain {
             }
         }
         if let e = error as? ModelApi.ServiceError, e.code == 408 { return "The model didn't answer in time. Say it again, please." }
-        return "Something went wrong: " + String("\(error)".prefix(160))
+        // anything else: no error domain or user info read out, the details stay in the log
+        return "Something went wrong; the details are in the log. Say it again, please."
     }
 
     /// The tools, their names and the system prompt of a Claude turn.

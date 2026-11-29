@@ -11,6 +11,8 @@ enum ModelApi {
         let description: String
         let body: String
         let code: Int
+        /// The network failure it wraps (a URLError's code: a timeout, no connection), for saying it in plain words.
+        var network: URLError.Code? = nil
         /// a failure worth one more try: the network, 408/409/429 without a spent limit, 5xx (openai_answer.transient)
         var transient: Bool {
             code == 0 || code == 408 || code == 409 || code >= 500 || (code == 429 && !body.contains("insufficient_quota") && !body.contains("usage_limit"))
@@ -126,7 +128,7 @@ enum ModelApi {
             throw error
         } catch {
             ModelUsage.record(nil, profile: profile, source: source, started: started, error: "\(error)")
-            throw ServiceError(description: "\(error)", body: "", code: 0)
+            throw ServiceError(description: "\(error)", body: "", code: 0, network: (error as? URLError)?.code)
         }
     }
 

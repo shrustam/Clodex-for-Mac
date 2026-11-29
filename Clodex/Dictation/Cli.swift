@@ -7,6 +7,7 @@ import SwiftUI
 /// Hidden runs of the app's binary for checks without the microphone and the window (the app itself is not touched):
 ///   Clodex.app/Contents/MacOS/Clodex --download gigaam-v3-ru     a catalog model through the app's ModelDownloads
 ///   Clodex.app/Contents/MacOS/Clodex --transcribe file.wav [--model id] [--whole]
+///   Clodex.app/Contents/MacOS/Clodex --plain-errors   what is said of a failed model call (a timeout, no connection, HTTP 500)
 ///   Clodex.app/Contents/MacOS/Clodex --catalogs   the speech catalogs fetched from the repository now, then listed
 ///   Clodex.app/Contents/MacOS/Clodex --snapshot out.png [--tab dictation|ai|updates|update-problem|developer|executors|sessions|watch]
 ///                                                                 that tab (the session list, the watch window) drawn off screen
@@ -344,6 +345,14 @@ enum Cli {
         }
         if let id = value("--download") { exit(download(id)) }
         if args.contains("--catalogs") { exit(catalogs()) }
+        if args.contains("--plain-errors") {   // what the owner hears of failed model calls
+            let timeout = NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut, userInfo: [NSLocalizedDescriptionKey: "The request timed out."])
+            let samples: [Error] = [timeout, ModelApi.ServiceError(description: "\(timeout)", body: "", code: 0, network: (timeout as Error as? URLError)?.code),
+                                    URLError(.notConnectedToInternet), ModelApi.ServiceError(description: "HTTP 500", body: "", code: 500)]
+            let only = Int(value("--plain-errors") ?? "") ?? -1
+            for (i, e) in samples.enumerated() where only < 0 || only == i { say("\(i): " + Brain.plain(e)) }
+            exit(0)
+        }
         if let path = value("--snapshot") { exit(snapshot(path, tab: value("--tab") ?? "dictation")) }
         if args.contains("--stack-bench") { exit(stackBench(value)) }
         if let path = value("--converse") { exit(converse(path)) }
