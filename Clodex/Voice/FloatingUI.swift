@@ -1254,6 +1254,13 @@ struct HistoryView: View {
             .defaultScrollAnchor(newestFirst ? .top : .bottom, for: .sizeChanges)
             // a new message brings the newest end into view
             .onChange(of: feed.lines.last?.id) { _, last in if let last { reader.scrollTo(last, anchor: newestFirst ? .top : .bottom) } }
+            // owner 30.11.2026: earlier lines paged in above must not move what is read — the line that was first stays
+            // where it was (the bottom anchor for size changes would jump to the newest end)
+            .onChange(of: feed.lines.first?.id) { old, new in
+                guard let old, let new, new < old, !newestFirst else { return }
+                reader.scrollTo(old, anchor: .top)
+                DispatchQueue.main.async { reader.scrollTo(old, anchor: .top) }
+            }
             .onChange(of: height) { _, _ in if let last = feed.lines.last?.id { reader.scrollTo(last, anchor: newestFirst ? .top : .bottom) } }
         }
         .frame(width: 400, height: height)
@@ -1308,8 +1315,16 @@ struct HistoryView: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
+    /// The top of the list while earlier lines are in the database: a spinner and its words, then the page comes
+    /// (owner 30.11.2026: the spinner was never seen — the page came at once; now it shows for a moment first).
     private var earlier: some View {
-        ProgressView().controlSize(.small).frame(maxWidth: .infinity).onAppear { feed.loadEarlier() }
+        HStack(spacing: 6) {
+            ProgressView().controlSize(.small)
+            Text("Loading earlier messages…").font(.system(size: 11)).foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity)
+        .onAppear { feed.loadEarlierSoon() }
     }
 
     @ViewBuilder
@@ -1526,6 +1541,18 @@ final class DialogFeed: ObservableObject {
         guard lines.count > Self.PAGE else { return }
         lines.removeFirst(lines.count - Self.PAGE)
         more = true
+    }
+
+    private var paging = false
+
+    /// The earlier page after a moment, so the spinner over the list is seen; one at a time.
+    func loadEarlierSoon() {
+        guard more, !paging else { return }
+        paging = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [self] in
+            paging = false
+            loadEarlier()
+        }
     }
 
     func loadEarlier() {
