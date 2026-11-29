@@ -430,7 +430,7 @@ final class KeyboardSwitch: ObservableObject {
         // Accessibility may still tell that the field has no selection (Claude's quote reply: the quoted text stays
         // selected on the page, and ⌘C copied it — the quote was retyped, 28.11.2026); then ⌘C is not asked
         // with no field at all, a ⌘C may copy something outside it (a quote selected on the page): only the last word
-        let noSelection = field?.range.map { $0.length == 0 } ?? true
+        let noSelection = field?.noSelection ?? true
         if let to = Pasting.replaceSelectionOrLastWord(convert, noSelection: noSelection) {
             select(to)
             Log.info("keyboard", undo ? "retype undone" : "retyped", ["via": "clipboard", "app": Trace.app, "ms": ms(), "steps": Trace.steps])
@@ -465,7 +465,7 @@ final class KeyboardSwitch: ObservableObject {
             }
             return
         }
-        guard let (text, line, restore) = Pasting.copySelectionOrLine(noSelection: field?.range.map { $0.length == 0 } ?? true) else {
+        guard let (text, line, restore) = Pasting.copySelectionOrLine(noSelection: field?.noSelection ?? true) else {
             Log.info("keyboard", "nothing to correct", ["app": Trace.app, "steps": Trace.steps])
             done()
             return
@@ -529,6 +529,12 @@ struct Field {
     var value: String? { Self.copy(element, kAXValueAttribute) as? String }
     var selectedText: String? { Self.copy(element, kAXSelectedTextAttribute) as? String }
 
+    /// An unavailable AX range is unknown, not a collapsed caret: try copying before selecting a line.
+    var noSelection: Bool {
+        guard let r = range else { return false }
+        return r.length == 0 && (selectedText?.isEmpty ?? true)
+    }
+
     var range: NSRange? {
         guard let v = Self.copy(element, kAXSelectedTextRangeAttribute) else { return nil }
         var r = CFRange()
@@ -551,6 +557,7 @@ struct Field {
     /// caller tries the clipboard). Returns what convert says the text is in now.
     func replaceSelectionOrLastWord<T>(_ convert: (String) -> (String, T)?) -> T? {
         guard let r = range else { Trace.note("ax: no range"); return nil }
+        if r.length == 0, selectedText?.isEmpty == false { Trace.note("ax: stale selection range"); return nil }
         if r.length > 0 {
             guard let sel = selectedText, !sel.isEmpty else { Trace.note("ax: no selected text"); return nil }
             guard let (out, to) = convert(sel) else { Trace.note("ax: nothing to retype"); return nil }
@@ -591,6 +598,7 @@ struct Field {
     /// field selected the text but ignored the write (paste it), nil — the field changed meanwhile (leave it).
     func selectionOrLine() -> (String, (String) -> Bool?)? {
         guard let r = range, let value else { return nil }
+        if r.length == 0, selectedText?.isEmpty == false { Trace.note("ax: stale selection range"); return nil }
         let ns = value as NSString
         let span: NSRange
         if r.length > 0 {
