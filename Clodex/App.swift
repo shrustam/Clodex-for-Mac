@@ -494,23 +494,39 @@ enum AppLog {
     }
 }
 
-/// General → Updates: the version, automatic updates from GitHub releases (Updater.swift), a check now.
+/// General → Updates (owner 30.11.2026): the version (main's commit this build stands on), updates from GitHub's main
+/// by hand only, what is new before the update and what the last one brought (Updater.swift).
 struct UpdatesRow: View {
     @ObservedObject private var updater = Updater.shared
 
     var body: some View {
-        Toggle("Install updates automatically", isOn: $updater.auto)
         HStack {
-            Text("Clodex \(Updater.version)")
+            Text(Updater.shown).textSelection(.enabled)
             Spacer()
-            Button("Check now") { updater.check(install: true) }
+            if updater.busy { ProgressView().controlSize(.small) }
+            if updater.available != nil { Button("Update") { updater.update() }.disabled(updater.busy) }
+            Button("Check for Updates") { updater.check() }.disabled(updater.busy || Updater.source == nil)
+        }
+        if let update = updater.available {
+            changes("What's new (\(update.count) \(update.count == 1 ? "change" : "changes") in Clodex's main):", update.changes)
+        } else if !updater.brought.isEmpty {
+            changes("The last update brought:", updater.brought)
         }
         if !updater.status.isEmpty { Text(updater.status).font(.caption).foregroundStyle(.secondary) }
-        // owner 28.11.2026: no build path here; a ready-made app becomes a build from the source on the Developer tab
+        // owner 28.11.2026: no build path here; an app not built from its source becomes one on the Developer tab
         Text(Updater.source != nil
-             ? "Built from source: you and your AI agents can change it (on the branch «mine»), and updates merge new releases into your changes."
-             : "A ready-made app. To change Clodex yourself or with your AI agent: Settings → Developer.")
+             ? "Built from source: you and your AI agents can change it (on the branch «mine»); an update merges Clodex's main into your changes."
+             : "Not built from source on this Mac, so it cannot update itself: Settings → Developer builds it from its source.")
             .font(.caption).foregroundStyle(.secondary)
+    }
+
+    private func changes(_ title: String, _ points: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.caption.weight(.semibold))
+            ForEach(Array(points.enumerated()), id: \.offset) { _, point in
+                Text("• " + point).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 }
 
