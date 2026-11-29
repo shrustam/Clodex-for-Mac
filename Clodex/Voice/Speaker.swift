@@ -33,7 +33,7 @@ final class Speaker: ObservableObject {
         // Settings → AI is said «Settings, AI»; key signs are not said
         s = s.replacingOccurrences(of: #"\s*[→⇒›]\s*"#, with: ", ", options: .regularExpression)
         s = s.replacingOccurrences(of: #"[←↑↓⇧↩⌘⌥⌃•●▪︎✓✔︎]"#, with: "", options: .regularExpression)
-        // «ИИ» (Russian for AI) is said as letters (owner 29.11.2026: macOS's voice took it for the Roman II, «второй»)
+        // the Russian abbreviation for AI is said as letters (owner 29.11.2026: macOS's voice read it as the Roman numeral two)
         s = s.replacingOccurrences(of: #"(?<!\p{L})ИИ(?!\p{L})"#, with: "и-и", options: .regularExpression)
         s = s.replacingOccurrences(of: #"[ \t]{2,}"#, with: " ", options: .regularExpression)
         return s.trimmingCharacters(in: .whitespaces)
