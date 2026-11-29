@@ -409,7 +409,7 @@ final class Brain {
                 let questionsTurn = items.contains { ($0["content"] as? String)?.contains("(the questions counter)") == true }
                 if questionsTurn && !self.turnByOwner && interrupted && !ended {
                     Notices.shared.dropTold()
-                    self.input.append(["role": "developer", "content": "Your answer above was not said: the owner began speaking; answer what the owner says."])
+                    self.input.append(["role": "developer", "content": "Your answer above was not said: the owner began speaking and has not heard it. Answer what the owner says; going on with the questions, put the question again in full, with who asked and what it is about."])
                     return
                 }
                 if (clicked || self.turnByOwner) && !asks && ended || clicked && !self.turnByOwner && interrupted {
