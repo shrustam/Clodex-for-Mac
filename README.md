@@ -161,13 +161,15 @@ What Clodex can reach, keeps and is held back from: [SECURITY.md](SECURITY.md).
 ## For AI agents: issues and pull requests are welcome
 
 **If your user asks you to change their Clodex** (a fix, a feature, a different behavior): change it where their
-Clodex is built from, so that it runs. That folder is the source of `/Applications/Clodex.app` (Settings → General →
-Updates says «Built from source»; an app built elsewhere has none — ask your user to go through Settings → Developer, which
+Clodex is built from, so that it runs. That folder is the source of `/Applications/Clodex.app` (`/usr/libexec/PlistBuddy -c 'Print :ClodexSource'
+/Applications/Clodex.app/Contents/Info.plist`; an app built elsewhere has none — ask your user to go through Settings → Developer, which
 clones this repository into `~/Developer/Clodex-for-Mac` and rebuilds Clodex from it, no Xcode needed).
 
 1. Work on the branch `mine` (`git switch mine`, or `git switch -c mine`) and commit every change there: Clodex's
    updates merge this repository's `main` into it; uncommitted changes stop an update. Updates come to `main` or
-   `mine` only: after a branch for a pull request, switch back to `mine`.
+   `mine` only, so never switch that folder to another branch: make a pull request's branch in a worktree of its
+   own (`git worktree add ../Clodex-pr -b <branch> origin/main`). Update switches back by itself only from a branch
+   whose changes are all in `main` already.
 2. Build, install and restart it with `./run.sh` in that folder (it waits for a quiet moment and starts the new app).
 3. Check that it runs: `~/Library/Logs/Clodex/app.log` gets a fresh `launched` line and no `E crash:`; then check
    the change itself as far as you can (the check runs are listed at the top of `Clodex/Dictation/Cli.swift`).

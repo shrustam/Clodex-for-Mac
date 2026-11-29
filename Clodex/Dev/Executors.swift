@@ -421,8 +421,9 @@ enum Executors {
             you changed as far as you can without the user (the check runs listed at the top of Clodex/Dictation/Cli.swift).
             4. Tell Clodex in a sentence what you did (below).
             5. Offer the user a pull request to https://github.com/shrustam/Clodex-for-Mac only with their yes: a \
-            branch from origin/main with just this change, no personal data; then back to «mine» (updates come to main or \
-            mine only).
+            branch from origin/main with just this change, no personal data, in a worktree of its own (git worktree add \
+            ../Clodex-pr -b <branch> origin/main); never switch \(source) away from «mine»: updates come to main or mine \
+            only, and Update stops on a branch with changes main lacks.
             """
     }
 
