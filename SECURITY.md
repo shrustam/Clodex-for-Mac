@@ -92,8 +92,14 @@ Dragging Clodex to the Trash signs it out and removes its login item and its hoo
   folders are kept in memory, nothing of their content. Sessions are also found by what they are for: the titles of the
   chats on this Mac are compared with the task's words, and for those that share one, the last ten of your requests. 45 minutes after a task the same is read for the session it
   went to, to judge the shadow's choice (`verdict`: the folder the work went to and whether it handed the task on).
+- **A session you name.** A task (give_task, only after your yes) or a reading can go to a session you name: Clodex
+  compares the name with the titles of this Mac's Claude Desktop chats and Codex app threads of the last 30 days
+  (archived ones aside; read from their local records, nothing sent anywhere for it). When several fit or none,
+  nothing is sent and you are asked; no new session is started instead. Bypass permissions chats, Codex threads with
+  approvals «never» and threads another program holds are refused, and Clodex says what you can do there. «Open it»
+  only brings that session up in Claude Desktop or the Codex app.
 - **Reading an agent session** (to explain a question or a notice, or to say what an agent is doing): only the
-  executors' sessions and those a question or a notice came from; only your messages and the agent's answers — no
+  executors' sessions, those a question or a notice came from, and one you name (in a turn your own request began); only your messages and the agent's answers — no
   commands, their output or files — with anything like a key, a token or a password cut out, at most 6 KB at a time.
   What it reads goes to your AI subscription, like the conversation, and counts as text from outside: tasks to agents
   in that turn wait for your yes.

@@ -265,7 +265,7 @@ enum Executors {
             Log.info("executor", queued ? "task queued: the chat is busy" : "task sent", ["agent": s.kind.rawValue, "session": s.id, "chars": task.count])
             return queued
         case .codex:
-            guard CodexJobs.binary != nil else { throw Failure(description: "Codex is not installed.") }
+            guard CodexJobs.binary != nil else { throw Failure(description: "Codex is not installed: install the Codex app (it brings the codex command), then ask again.") }
             let busy = CodexJobs.busy(thread: s.cli)
             let job = try CodexJobs.shared.follow(task: task, thread: s.cli, folder: s.cwd, title: s.title)
             Log.info("executor", busy ? "task queued: the thread is busy" : "task sent",
@@ -391,7 +391,7 @@ enum ClaudeDesktop {
     static func send(cli: String, message: String, from: String) throws -> Bool {
         let rows = live().filter { $0["sessionId"] as? String == cli }
         guard rows.count == 1, let row = rows.first, let pid = row["pid"] as? Int else {
-            throw Executors.Failure(description: "Open that chat in Claude Desktop: Clodex can write only into an open chat.")
+            throw Executors.Failure(description: "That chat is not open in Claude Desktop: open it there (its title in the sidebar), then ask again.")
         }
         let queued = row["status"] as? String != "idle" || !(row["waitingFor"] as? String ?? "").isEmpty
         // some open chats have no message channel at all (28.11.2026: a daily check's chat, a scheduled task's chat):
@@ -400,10 +400,10 @@ enum ClaudeDesktop {
             throw Executors.Failure(description: "That chat takes no messages from other programs: Claude Desktop gives it no message channel (a scheduled task's chat is like that). Type it into the chat yourself.")
         }
         guard row["peerProtocol"] as? Int == 1, let path = row["messagingSocketPath"] as? String, path.hasPrefix("/") else {
-            throw Executors.Failure(description: "This Claude Desktop's chat channel is not supported.")
+            throw Executors.Failure(description: "This Claude Desktop's chat channel is not supported: update Claude Desktop and Clodex, then ask again.")
         }
         if let host = row["hostSessionId"] as? String, mode(host) == "bypassPermissions" {
-            throw Executors.Failure(description: "That Claude chat runs in Bypass permissions: choose Auto in Claude Desktop to let it take Clodex's tasks.")
+            throw Executors.Failure(description: "That chat runs in Bypass permissions, and Clodex doesn't write there: switch the permission mode at the bottom of that chat, next to the input, to another one (e.g. Auto), then ask again.")
         }
         let token = try self.token(pid: pid, row: row, path: path)
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
@@ -420,11 +420,11 @@ enum ClaudeDesktop {
         let connected = withUnsafePointer(to: &address) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
         }
-        guard connected == 0 else { throw Executors.Failure(description: "That Claude chat's channel did not answer.") }
+        guard connected == 0 else { throw Executors.Failure(description: "That chat's channel did not answer: Claude Desktop may be restarting; ask again in a moment.") }
         var peer: pid_t = 0
         var size = socklen_t(MemoryLayout<pid_t>.size)
         guard getsockopt(fd, 0 /* SOL_LOCAL */, 2 /* LOCAL_PEERPID */, &peer, &size) == 0, peer == pid_t(pid) else {
-            throw Executors.Failure(description: "The chat channel's owner changed: nothing was sent.")
+            throw Executors.Failure(description: "The chat channel's owner changed: nothing was sent; ask again in a moment.")
         }
         let uuid = UUID().uuidString.lowercased()
         let frame: [String: Any] = ["type": "user", "session_id": cli, "uuid": uuid, "msg_id": uuid, "from": from,
@@ -473,7 +473,7 @@ enum ClaudeDesktop {
             return "it is a scheduled task's chat, and Claude Desktop gives those no message channel; type it into that chat yourself"
         }
         if r["permissionMode"] as? String == "bypassPermissions" {
-            return "that chat runs in Bypass permissions; choose Auto in it to let it take Clodex's messages"
+            return "that chat runs in Bypass permissions, and Clodex doesn't write there: switch the permission mode at the bottom of that chat, next to the input, to another one (e.g. Auto)"
         }
         return nil
     }
@@ -491,5 +491,96 @@ enum ClaudeDesktop {
             throw Executors.Failure(description: "The chat channel's key does not match its Claude process.")
         }
         return token
+    }
+}
+
+// MARK: a session by its name
+
+extension Executors {
+    /// The sessions a name the owner said fits (give_task's session; owner 29.11.2026: «write into the session I name,
+    /// Claude or Codex»): Claude Desktop chats and the Codex app's threads of the last 30 days, archived ones aside. Its
+    /// id gives that one session; a name gives the best-fitting, the newest first: the same title (case, punctuation
+    /// and diacritics aside), else a title holding the name as a phrase (or a title cut with «…» the name begins
+    /// with), else a title with every word of the name in some form (an ending may differ). Several: the owner chooses.
+    static func named(_ name: String) -> [AgentSession] {
+        let said = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let all = claude(scan: false) + CodexApp.threads().map {
+            AgentSession(kind: .codex, id: $0.id, cli: $0.id, title: $0.title, cwd: $0.cwd, model: $0.model,
+                         updated: $0.updated, open: true, installedClodex: false)
+        }
+        if let s = all.first(where: { $0.id == said }) { return [s] }
+        let scored = all.map { ($0, fit(said, $0.title)) }.filter { $0.1 > 0 }
+        guard let best = scored.map(\.1).max() else { return [] }
+        return scored.filter { $0.1 == best }.map(\.0).sorted { $0.updated > $1.updated }
+    }
+
+    /// How a title fits a said name: 3 the same, 2 a phrase of it, 1 every word of the name in some form, 0 not.
+    static func fit(_ name: String, _ title: String) -> Int {
+        let n = words(name), t = words(title)
+        guard !n.isEmpty, !t.isEmpty else { return 0 }
+        if n == t { return 3 }
+        if (" " + t.joined(separator: " ") + " ").contains(" " + n.joined(separator: " ") + " ") { return 2 }
+        // a title cut with «…» (a Codex thread's first words): the name goes on past it, its last word may be cut too
+        if title.trimmingCharacters(in: .whitespaces).hasSuffix("…"), n.count >= t.count,
+           Array(n.prefix(t.count - 1)) == Array(t.dropLast()), n[t.count - 1].hasPrefix(t[t.count - 1]) { return 2 }
+        return n.allSatisfy { w in t.contains { same(w, $0) } } ? 1 : 0
+    }
+
+    /// Lowercased words without punctuation and diacritics.
+    static func words(_ text: String) -> [String] {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+            .components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
+    }
+
+    /// One word in another form: the same, or (4 letters and more) sharing all but at most the last two letters.
+    static func same(_ a: String, _ b: String) -> Bool {
+        if a == b { return true }
+        let common = zip(a, b).prefix { $0 == $1 }.count
+        return common >= 4 && common >= max(a.count, b.count) - 2
+    }
+
+    /// The sessions a name fits, one line each, for the owner's choice: title, agent, folder, last active, id.
+    static func listed(_ list: [AgentSession], limit: Int = 8) -> String {
+        func ago(_ d: Date) -> String {
+            let m = Int(Date().timeIntervalSince(d) / 60)
+            return m < 60 ? "\(m) min ago" : m < 2880 ? "\(m / 60) h ago" : "\(m / 1440) days ago"
+        }
+        let lines = list.prefix(limit).map { s in
+            "- «\(s.title)» · \(s.kind == .claude ? "Claude" : "Codex") · \(s.cwd.isEmpty ? "no folder" : ExecutorMap.tilde(s.cwd)) · active \(ago(s.updated)) · id \(s.id)"
+        }
+        return lines.joined(separator: "\n") + (list.count > limit ? "\n- and \(list.count - limit) more" : "")
+    }
+
+    /// Why Clodex does not write into this named session, or nil: a chat that takes no messages from other programs (a
+    /// Bypass one, a scheduled task's);
+    /// a Codex thread made with approvals «never» (Codex cannot ask there for what a task needs), or one Clodex cannot
+    /// write into now (another process holds it: the Codex app shows it read-only).
+    static func refusal(_ s: AgentSession, _ probe: RoutingShadow.Probe) -> String? {
+        guard s.kind == .codex else { return ClaudeDesktop.neverTakes(s.id) }   // Bypass stays refused (security)
+        let approval = CodexApp.file("state_").flatMap {
+            CodexApp.query($0, "SELECT approval_mode FROM threads WHERE id = ?", [s.id]).first?["approval_mode"] as? String
+        }
+        if approval == "never" {
+            return "the thread was made with approvals «never», so Codex could not ask there for what a task needs: write in it yourself, or name another thread"
+        }
+        let reach = RoutingShadow.reach(s.id, probe)
+        guard reach.reachable == "no" else { return nil }
+        switch reach.state {
+        case "loaded-elsewhere": return reach.why + ": close that program or wait until it ends, then ask again"
+        case "no-codex": return "Codex is not installed: install the Codex app (it brings the codex command), then ask again"
+        case "archived": return "it is archived: unarchive it in the Codex app (Archived threads), then ask again"
+        default: return reach.why
+        }
+    }
+}
+
+extension Executors {
+    /// Brings the session up for the owner, nothing sent: the Claude chat in Claude Desktop, the thread in the Codex app.
+    static func show(_ s: AgentSession) {
+        if s.kind == .codex { CodexApp.show(s.id); return }
+        guard s.id.range(of: #"^local_[A-Za-z0-9-]{1,64}$"#, options: .regularExpression) != nil,
+              let url = URL(string: "claude://code/continue?session=" + s.id) else { return }
+        NSWorkspace.shared.open(url)
+        Log.info("executor", "session shown", ["session": s.id])
     }
 }

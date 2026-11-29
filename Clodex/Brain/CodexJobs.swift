@@ -82,7 +82,7 @@ final class CodexJobs {
     /// The job's helper started and watched; an error to tell when it did not start.
     private func launch(_ job: Int, task: String, cwd: String, thread: String?, name: String?, title: String?,
                         done: @escaping (Int, Bool, String) -> Void) -> String? {
-        guard Self.binary != nil else { return "Codex is not installed: no codex command found." }
+        guard Self.binary != nil else { return "Codex is not installed: install the Codex app (it brings the codex command), then ask again." }
         let prefix = Self.dir.appendingPathComponent("job-\(job)")
         for ext in ["last.md", "thread", "status"] { try? FileManager.default.removeItem(at: Self.file(job, ext)) }
         var about: [String: Any] = ["folder": cwd]

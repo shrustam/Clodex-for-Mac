@@ -58,9 +58,11 @@ final class Brain {
             "details": ["type": "string", "description": "Everything the user said about it and what you saw: how it should look or work, steps, error texts."],
             "confirmed": ["type": "boolean", "description": Brain.CONFIRMED]]]],
         ["type": "function", "name": "give_task",
-         "description": "Pass a task of the user's on to an executor (an agent session that leads that work, listed in your instructions): a project's task to its executor, anything else to «general». Only after the user agreed. Not for fixes of Clodex itself (hand_fix_to_agent).",
+         "description": "Pass a task of the user's on to an executor (an agent session that leads that work, listed in your instructions): a project's task to its executor, anything else to «general»; or into a session the user names (session). Only after the user agreed. Not for fixes of Clodex itself (hand_fix_to_agent).",
          "parameters": ["type": "object", "additionalProperties": false, "required": ["executor", "task", "details"], "properties": [
-            "executor": ["type": "string", "description": "The executor's key from the list; «general» for anything else."],
+            "executor": ["type": "string", "description": "The executor's key from the list; «general» for anything else and with session."],
+            "session": ["type": "string", "description": "Only when the user names a session to write into (a Claude chat or a Codex thread): its name as he said it, or its id from a list this tool gave. Several that fit or none: nothing is sent, ask him."],
+            "open_chat": ["type": "boolean", "description": "With session: true only after this tool offered to open that session and the user said yes; it is brought up, nothing is sent."],
             "task": ["type": "string", "description": "What to do, concretely, in a sentence."],
             "details": ["type": "string", "description": "Everything the user said about it."],
             "folder": ["type": "string", "description": "The project folder the task is for, when known: a path or the project's name."],
@@ -190,7 +192,7 @@ final class Brain {
             return "No session for the user's tasks: Settings are open at Executors → «Your tasks»; ask him to choose one there."
         }
         guard let session = Executors.find(e.session) else {
-            return "\(e.title)'s session (\(e.agent)) is not among this Mac's sessions of the last 30 days: the user should choose another in Settings → Executors."
+            return "\(e.title)'s session (\(e.agent)) is not among this Mac's sessions of the last 30 days: if it is archived, unarchive it in Claude Desktop or the Codex app; else choose another in Settings → Executors."
         }
         let text = Executors.userTask(task: task, details: details, session: session)
         let routed = RoutingShadow.Routed(id: session.id, title: session.title, paths: e.paths)
@@ -204,6 +206,52 @@ final class Brain {
         } catch {
             return "Not sent: \(error)"
         }
+    }
+
+    /// A task into the session the owner named (give_task's session; owner 29.11.2026): found by its title among this
+    /// Mac's Claude chats and Codex threads (Executors.named) and sent as an executor's task is. Several that fit or none:
+    /// nothing goes and the model asks the owner (never a new session in its place).
+    @MainActor static func giveTask(toSession name: String, task: String, details: String, probe: RoutingShadow.Probe, open: Bool = false) -> String {
+        let found = Executors.named(name)
+        if let held = namedHeld(name, found, open: open, why: { Executors.refusal($0, probe) },
+                                  show: { Executors.show($0); Conversation.shared.note("↗ \($0.title)") }) { return held }
+        let s = found[0]
+        let text = Executors.userTask(task: task, details: details, session: s)
+        let routed = RoutingShadow.Routed(id: s.id, title: s.title, paths: s.cwd.isEmpty ? [] : [s.cwd])
+        // a closed chat: it waits and goes once the chat is open (owner: «closed sessions can be written to»)
+        if s.kind == .claude && !s.open { RoutingShadow.routed = routed; return Outbox.keep(text, to: s) }
+        do {
+            let queued = try Executors.send(text, to: s, strongOnly: false)
+            RoutingShadow.routed = routed
+            Conversation.shared.note("→ \(s.title) · task" + (queued ? " · queued" : ""))
+            return queued ? Self.queuedText(s.title, s) : "Sent to \(s.title)."
+        } catch {
+            return "Not sent: \(error)"
+        }
+    }
+
+    /// What a named session's task gets instead of going, or nil when it goes to found[0]: none or several fit (the
+    /// owner chooses), the owner asked only to open it (exactly that session is shown), or it refuses — each with what
+    /// the owner can do (owner 29.11.2026: «Clodex must hint me itself»). `why` and `show` are given so a check can
+    /// run it on made-up sessions.
+    static func namedHeld(_ name: String, _ found: [AgentSession], open: Bool, why: (AgentSession) -> String?,
+                          show: (AgentSession) -> Void) -> String? {
+        guard let s = found.first else {
+            return "Not sent yet: no session named «\(name)» among this Mac's Claude chats and Codex threads of the last 30 days (archived ones aside). Say so and ask the owner for its name as shown there (an archived one: unarchive it first); no new session is started in its place."
+        }
+        guard found.count == 1 else {
+            return "Not sent yet: \(found.count) sessions fit «\(name)»:\n" + Executors.listed(found)
+                + "\nAsk the owner which one (title, Claude or Codex, folder), then call give_task again with its id as session."
+        }
+        let agent = s.kind == .claude ? "Claude" : "Codex"
+        if open {
+            show(s)
+            return "Not sent yet: «\(s.title)» (\(agent)) is opened for the owner. Say so in a few words."
+        }
+        if let why = why(s) {
+            return "Not sent: «\(s.title)» (\(agent)) — \(why). Say so in a sentence and offer to open it for him (give_task again with session \(s.id) and open_chat true)."
+        }
+        return nil
     }
 
     /// The turn read text from outside (an MCP server's tool, the clipboard, a message of another program or session,
@@ -514,11 +562,19 @@ final class Brain {
     /// A task queued in a chat: busy, or held by its own question form, which only the owner's click there clears
     /// (29.11.2026: «the executor is busy» was said of a chat waiting for the owner's answer in its form).
     static func queuedText(_ title: String, _ s: AgentSession) -> String {
+        // a Codex turn standing on a tool call for a minute: the owner's approval in the Codex app (owner 29.11.2026:
+        // «Clodex must hint me itself»)
+        if s.kind == .codex, let rollout = Executors.rollouts([s.cli])[s.cli], CodexApp.awaitsApproval(rollout),
+           let changed = (try? rollout.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate,
+           Date().timeIntervalSince(changed) >= 60 {
+            CodexApp.show(s.cli)
+            return "\(title) waits for an approval in the Codex app (opened now): the owner presses Allow or Deny there, then the task goes. Say so in a sentence."
+        }
         guard s.kind == .claude, ClaudeDesktop.heldByForm(s.id) else {
             return "\(title) is busy: the task waits in its queue and it takes it after its current work. Say so."
         }
         Outbox.open(s.id)
-        return "\(title) waits for the owner's answer in its own question form in Claude Desktop (opened now): the task goes after that. Say so in a sentence."
+        return "\(title) waits for the owner's answer in its own question form in Claude Desktop (opened now): the task goes once he answers that form there. Say so in a sentence."
     }
 
     /// A failure said in a sentence (29.11.2026: a timeout was read out with its whole error domain and user info);
@@ -662,9 +718,13 @@ final class Brain {
             let key = args["executor"] as? String ?? ExecutorMap.GENERAL
             let task = args["task"] as? String ?? "", details = args["details"] as? String ?? ""
             let folder = args["folder"] as? String ?? "", choice = args["new_executor"] as? String ?? ""
+            let named = (args["session"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines), openChat = args["open_chat"] as? Bool == true
             let probe = RoutingShadow.Probe.now()
             let (result, routed) = await MainActor.run { () -> (String, RoutingShadow.Routed?) in
                 RoutingShadow.routed = nil
+                if !named.isEmpty {
+                    return (Self.giveTask(toSession: named, task: task, details: details, probe: probe, open: openChat), RoutingShadow.routed)
+                }
                 return (Self.giveTask(key: key, task: task, details: details, folder: folder, choice: choice), RoutingShadow.routed)
             }
             // an offer of an executor waits for the owner's choice: nothing was routed yet
@@ -702,7 +762,8 @@ final class Brain {
             return (await MainActor.run { Notices.shared.tool(args) }, nil)
         case "read_session":
             readOutside = true   // an agent's text: tasks in this turn wait for the owner's yes
-            let (title, text) = await MainActor.run { SessionReader.tool(args) }
+            let byOwner = turnByOwner
+            let (title, text) = await MainActor.run { SessionReader.tool(args, byName: byOwner) }
             if !title.isEmpty { await MainActor.run { Conversation.shared.note("📖 " + title) } }
             // read at the owner's request: what that session sent is in front of the model now and is told from it, not
             // offered again as a notice (29.11.2026: twice «Claude sent the answer I just told — tell it again?»)

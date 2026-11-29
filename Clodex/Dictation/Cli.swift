@@ -16,6 +16,9 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --session-start-hook claude|codex   the agents' SessionStart hook (ExecutorMap)
 ///   Clodex.app/Contents/MacOS/Clodex --edit-hook claude                  Claude's PostToolUse hook of file edits (AreaClaims)
 ///   Clodex.app/Contents/MacOS/Clodex --send-to <session id> "task"       a task into that Claude chat or Codex thread
+///   Clodex.app/Contents/MacOS/Clodex --session-find "<name>"            the sessions give_task's session fits and what a task
+///                                                                        would do there (nothing is sent)
+///   Clodex.app/Contents/MacOS/Clodex --session-find-test                 the by-name lookup's rules on made-up sessions
 ///   Clodex.app/Contents/MacOS/Clodex --routing-shadow [hours]            the shadow routing's rows and agreement (24 h)
 ///   Clodex.app/Contents/MacOS/Clodex --routing-try <folder> "task" [tool] [--no-holders]   that row (ask_codex, give_task,
 ///                                                                        hand_fix_to_agent; as if nobody held the area), not kept;
@@ -166,6 +169,47 @@ enum Cli {
             // an agent session hands a task to an executor (ExecutorMap): Codex has no SendMessage
             guard let s = Executors.find(args[i + 1]) else { say("no agent session \(args[i + 1]) on this Mac"); exit(2) }
             do { let queued = try Executors.send(args[i + 2], to: s); say((queued ? "queued for " : "sent to ") + s.title) } catch { say("not sent: \(error)"); exit(1) }
+            exit(0)
+        }
+        if args.contains("--session-find-test") {
+            var failed: [String] = []
+            func check(_ ok: Bool, _ what: String) { if !ok { failed.append(what) }; say((ok ? "ok    " : "FAIL  ") + what) }
+            check(Executors.fit("What we did?", "what we did") == 3, "the same title, case and punctuation aside")
+            check(Executors.fit("Reports", "Weekly reports check") == 2, "a phrase of the title")
+            check(Executors.fit("Continue the approved publication of the prepared site", "Continue the approved publication of the prepared…") == 2, "a title cut with an ellipsis")
+            check(Executors.fit("weekly report", "Weekly reports check") == 1, "every word in another form")
+            check(Executors.fit("Cl", "Clodex") == 0 && Executors.fit("report", "Sorter") == 0, "no fit")
+            let chat = AgentSession(kind: .claude, id: "local_test-1", cli: "c1", title: "What we did", cwd: "/tmp", model: "opus",
+                                    updated: Date(), open: true, installedClodex: false)
+            let thread = AgentSession(kind: .codex, id: "00000000-0000-0000-0000-000000000001", cli: "00000000-0000-0000-0000-000000000001",
+                                      title: "What we did today", cwd: "/tmp", model: "", updated: Date(), open: true, installedClodex: false)
+            var shown: [String] = []
+            let bypass = { (_: AgentSession) in ClaudeDesktop.neverTakes(record: ["permissionMode": "bypassPermissions"]) }
+            let none = Brain.namedHeld("Nothing", [], open: false, why: { _ in nil }, show: { shown.append($0.id) }) ?? ""
+            check(none.hasPrefix("Not sent yet: no session named") && shown.isEmpty, "none fits: nothing sent, no new session")
+            let two = Brain.namedHeld("what we did", [chat, thread], open: false, why: { _ in nil }, show: { shown.append($0.id) }) ?? ""
+            check(two.contains("2 sessions fit") && two.contains(chat.id) && two.contains(thread.id) && shown.isEmpty, "several fit: listed with ids, the owner asked")
+            let refused = Brain.namedHeld("What we did", [chat], open: false, why: bypass, show: { shown.append($0.id) }) ?? ""
+            check(refused.contains("Bypass permissions") && refused.contains("bottom of that chat") && refused.contains("open_chat true") && shown.isEmpty,
+                  "a Bypass chat: refused, what to switch, the chat offered to open")
+            let opened = Brain.namedHeld("What we did", [chat], open: true, why: bypass, show: { shown.append($0.id) }) ?? ""
+            check(opened.contains("is opened") && shown == [chat.id], "open_chat: exactly the named chat shown, nothing sent")
+            check(Brain.namedHeld("What we did", [chat], open: false, why: { _ in nil }, show: { shown.append($0.id) }) == nil, "one that takes it: it goes")
+            say(failed.isEmpty ? "session-find: all checks passed" : "session-find: \(failed.count) failed")
+            exit(failed.isEmpty ? 0 : 1)
+        }
+        if let i = args.firstIndex(of: "--session-find"), i + 1 < args.count {
+            let found = Executors.named(args[i + 1])
+            say(found.isEmpty ? "no session fits: nothing would be sent" : Executors.listed(found, limit: 40))
+            if found.count > 1 { say("would not send: \(found.count) fit, the owner chooses") }
+            if found.count == 1, let s = found.first {
+                let probe = RoutingShadow.Probe.now(), reach = RoutingShadow.reach(s.id, probe)
+                if let why = Executors.refusal(s, probe) { say("would not send: \(why)") } else {
+                    let action = ["idle": "send now", "busy": "queue (busy)", "approval": "queue (waits for an approval)",
+                                  "form": "queue behind its question form, the chat opened", "closed": "keep it and open the closed chat"][reach.state] ?? "try to send"
+                    say("would \(action) · reach \(reach.line)")
+                }
+            }
             exit(0)
         }
         if args.contains("--echo-test") {
