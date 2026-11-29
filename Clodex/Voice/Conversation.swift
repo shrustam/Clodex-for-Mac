@@ -380,7 +380,7 @@ final class Conversation: ObservableObject {
     }
 
     /// A notice in the bubble for a while (or until replaced).
-    private func show(_ text: String, seconds: Double = 8) {
+    func show(_ text: String, seconds: Double = 8) {
         notice = text
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in if self?.notice == text { self?.notice = nil } }
     }

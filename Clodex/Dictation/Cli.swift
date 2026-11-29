@@ -17,6 +17,7 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --session-start-hook claude|codex   the agents' SessionStart hook (ExecutorMap)
 ///   Clodex.app/Contents/MacOS/Clodex --edit-hook claude                  Claude's PostToolUse hook of file edits (AreaClaims)
 ///   Clodex.app/Contents/MacOS/Clodex --send-to <session id> "task"       a task into that Claude chat or Codex thread
+///   Clodex.app/Contents/MacOS/Clodex --watch                            new dialog lines, corrector pairs and notable log lines, while the menu's watching lasts
 ///   Clodex.app/Contents/MacOS/Clodex --session-find "<name>"            the sessions give_task's session fits and what a task
 ///                                                                        would do there (nothing is sent)
 ///   Clodex.app/Contents/MacOS/Clodex --session-find-test                 the by-name lookup's rules on made-up sessions
@@ -186,6 +187,7 @@ enum Cli {
             exit(failed.isEmpty ? 0 : 1)
         }
         if args.contains("--sync-hooks") { HookInstaller.sync(force: true); exit(0) }
+        if args.contains("--watch") { exit(Watch.run()) }   // the floating menu's «Watch Clodex», in the executor's Monitor
         if let i = args.firstIndex(of: "--send-to"), i + 2 < args.count {
             // an agent session hands a task to an executor (ExecutorMap): Codex has no SendMessage
             guard let s = Executors.find(args[i + 1]) else { say("no agent session \(args[i + 1]) on this Mac"); exit(2) }
