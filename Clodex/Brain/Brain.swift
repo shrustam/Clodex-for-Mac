@@ -351,14 +351,17 @@ final class Brain {
                 // over him (owner 29.11.2026: an update on the latest task was said over his new request)
                 let talk = Conversation.shared
                 let interrupted = talk.ownerSpeaking || talk.heardAt > began
-                if clicked && !self.turnByOwner && interrupted {
+                // owner 29.11.2026: news ready just after the owner ended the conversation with a click is not said («stay quiet»)
+                let ended = talk.endedByClick > began
+                let why = ended ? "the owner ended the conversation" : "the owner began speaking"
+                if clicked && !self.turnByOwner && (interrupted || ended) {
                     Notices.shared.keepUnsaid(text)
-                    self.input.append(["role": "developer", "content": "Your answer above was not said: the owner began speaking. It waits as a notice."])
+                    self.input.append(["role": "developer", "content": "Your answer above was not said: \(why). It waits as a notice."])
                     return
                 }
-                if asks && interrupted {
+                if asks && (interrupted || ended) {
                     Notices.shared.dropQuestion()
-                    self.input.append(["role": "developer", "content": "Your question above was not said: the owner began speaking."])
+                    self.input.append(["role": "developer", "content": "Your question above was not said: \(why)."])
                     return
                 }
                 // owner 29.11.2026: an ask turn answered with no question («I'm listening.») came unasked from nowhere:
