@@ -137,7 +137,8 @@ enum ExecutorMap {
 /// Clodex puts its SessionStart hook into ~/.claude/settings.json and ~/.codex/hooks.json (and Claude's PostToolUse hook
 /// of file edits, AreaClaims) only when the user has turned
 /// it on in the Executors tab and the list is not empty; it takes it out when switched off, when the list is empty or
-/// when the app goes to the Trash (only its own entry: the other hooks stay). Only an installed app (in Applications) does it, so a
+/// when the app goes to the Trash (only its own entry: the other hooks stay); a hook run after the app is gone takes
+/// them out itself (command). Only an installed app (in Applications) does it, so a
 /// build run from elsewhere never points the agents at itself. Other hooks are left as they are.
 enum HookInstaller {
     static let FLAG = "--session-start-hook"
@@ -165,9 +166,27 @@ enum HookInstaller {
         update(Executors.codexHome.appendingPathComponent("hooks.json"), agent: "codex", on: false)
     }
 
-    static func command(_ agent: String, flag: String = FLAG) -> String {
-        "\"\(Bundle.main.executablePath ?? "/Applications/Clodex.app/Contents/MacOS/Clodex")\" \(flag) \(agent)"
+    /// The hook's shell command: Clodex runs it while the app is there; once the app is gone (deleted, moved, any way,
+    /// running or not) the command takes Clodex's groups out of its own file instead (owner 29.11.2026: removing Clodex
+    /// must take its hooks away by itself), with macOS's JavaScript for Automation, so no session is left calling a
+    /// missing app. An update that replaces the app puts them back at its launch (sync).
+    static func command(_ agent: String, flag: String = FLAG, file: URL) -> String {
+        let app = Bundle.main.executablePath ?? "/Applications/Clodex.app/Contents/MacOS/Clodex"
+        return "C=\(quoted(app)); if [ -x \"$C\" ]; then \"$C\" \(flag) \(agent); "
+            + "else /usr/bin/osascript -l JavaScript -e \(quoted(REMOVE_SCRIPT)) \(quoted(file.path)) >/dev/null 2>&1; fi"
     }
+
+    /// For the shell: in single quotes, a single quote inside as '\''.
+    static func quoted(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+
+    /// Takes out of the JSON file given every group with a Clodex hook (a command naming Clodex and one of its flags).
+    static let REMOVE_SCRIPT = """
+        function run(a){var f=a[0];var s=$.NSString.stringWithContentsOfFileEncodingError(f,4,null);if(!s||!s.js)return;\
+        var j=JSON.parse(s.js),h=j.hooks||{};var ours=function(g){return (g.hooks||[]).some(function(x){var c=x.command||"";\
+        return c.indexOf("Clodex")>=0&&(c.indexOf("\(FLAG)")>=0||c.indexOf("\(AreaClaims.FLAG)")>=0)})};\
+        Object.keys(h).forEach(function(e){h[e]=(h[e]||[]).filter(function(g){return !ours(g)});if(!h[e].length)delete h[e]});\
+        if(Object.keys(h).length)j.hooks=h;else delete j.hooks;$(JSON.stringify(j,null,2)).writeToFileAtomicallyEncodingError(f,true,4,null)}
+        """
 
     /// Puts Clodex's group (the one whose command has the flag) into an event's list, or takes it out; true on a change.
     static func set(_ hooks: inout [String: Any], event: String, flag: String, group: [String: Any], on: Bool) -> Bool {
@@ -205,11 +224,11 @@ enum HookInstaller {
             root = json
         }
         var hooks = root["hooks"] as? [String: Any] ?? [:]
-        var start: [String: Any] = ["hooks": [["type": "command", "command": command(agent), "timeout": 5]]]
+        var start: [String: Any] = ["hooks": [["type": "command", "command": command(agent, file: file), "timeout": 5]]]
         if agent == "codex" { start["matcher"] = "" }
         var changed = set(&hooks, event: "SessionStart", flag: FLAG, group: start, on: on)
         let edits: [String: Any] = ["matcher": AreaClaims.MATCHER,
-                                    "hooks": [["type": "command", "command": command(agent, flag: AreaClaims.FLAG), "timeout": 5]]]
+                                    "hooks": [["type": "command", "command": command(agent, flag: AreaClaims.FLAG, file: file), "timeout": 5]]]
         if set(&hooks, event: "PostToolUse", flag: AreaClaims.FLAG, group: edits, on: on && agent == "claude") { changed = true }
         guard changed else { return }
         if hooks.isEmpty { root.removeValue(forKey: "hooks") } else { root["hooks"] = hooks }
