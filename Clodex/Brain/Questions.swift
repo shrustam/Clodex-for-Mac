@@ -161,6 +161,7 @@ enum Questions {
                   q["state"] as? String == "open" else { return "No open question \(id)." }
             let session = q["session"] as? String ?? "", title = q["title"] as? String ?? ""
             let message = "The user's answer to your question, passed on by Clodex (their voice secretary).\n\nYour question: \(q["text"] as? String ?? "")\nThe user's words: «\(words)»" + (decision.isEmpty ? "" : "\nIn short: \(decision)")
+                + Corrector.heard(in: words)
             Database.shared.run("UPDATE questions SET state = 'sending', answer = ?, answered_at = ?, message = ? WHERE id = ?", [answer, now(), message, id])
             Outbox.reached(session)   // a new answer: its chat may be opened once for it
             if session == TEST {
