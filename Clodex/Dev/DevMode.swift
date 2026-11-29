@@ -78,8 +78,8 @@ final class DevMode: ObservableObject {
         }
     }
 
-    /// Clones the source into ~/Developer/Clodex-for-Mac on the branch «mine» from origin/main (updates come from
-    /// main too; it gets only what CI built both ways, its required checks app and clt); nothing is built.
+    /// Clones the source into ~/Developer/Clodex-for-Mac on its branch main (owner 30.11.2026: one branch; updates
+    /// merge GitHub's main into it); nothing is built.
     func download() {
         let dir = (Updater.EDITABLE as NSString).expandingTildeInPath
         run("Downloading the source…", name: "source", script: """
@@ -88,13 +88,11 @@ final class DevMode: ObservableObject {
             mkdir -p ${dir:h}
             git clone --quiet https://github.com/\(Updater.REPO).git $dir || { say "clone failed"; exit 23; }
             cd $dir
-            git switch -q -c mine origin/main || exit 25
             git config core.hooksPath .githooks
             say "cloned into $dir at $(git rev-parse --short HEAD)"
             """, args: [dir], why: [
                 23: "the source did not download (no network, or GitHub did not answer)",
-                24: "\(Updater.EDITABLE) already exists and is not Clodex's source: move it away, or choose your own clone",
-                25: "the branch «mine» was not made"]) { [weak self] ok in
+                24: "\(Updater.EDITABLE) already exists and is not Clodex's source: move it away, or choose your own clone"]) { [weak self] ok in
             if ok { UserDefaults.standard.set(dir, forKey: Self.SOURCE) }
             self?.refresh()
         }
@@ -123,12 +121,12 @@ final class DevMode: ObservableObject {
         NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: clone)])
     }
 
-    /// Builds the clone on the branch «mine» with ./run.sh, which replaces this app and starts the build; asked first.
+    /// Builds the clone on its branch main with ./run.sh, which replaces this app and starts the build; asked first.
     func buildAndRestart() {
         guard let clone else { return }
         let alert = NSAlert()
         alert.messageText = "Run Clodex from its source?"
-        alert.informativeText = "Clodex builds itself in \(ExecutorMap.tilde(clone)) on the branch «mine» and restarts as "
+        alert.informativeText = "Clodex builds itself in \(ExecutorMap.tilde(clone)) on the branch main and restarts as "
             + "that build. From then on you and your developer session can change Clodex, and updates come as source, "
             + "merged into your changes.\n\nThe build takes a few minutes; macOS may ask for the microphone and "
             + "Accessibility again."
@@ -138,12 +136,12 @@ final class DevMode: ObservableObject {
             guard answer == 0, let self else { return }
             self.run("Building (a few minutes; Clodex restarts by itself)…", name: "build", script: """
                 cd $1
-                git switch -q mine 2>/dev/null || git switch -q -c mine || exit 25
+                git switch -q main 2>/dev/null || git switch -q -c main origin/main || exit 25
                 git config core.hooksPath .githooks
                 say "building $1 at $(git rev-parse --short HEAD)"
                 ./run.sh || { say "the build failed"; exit 26; }
                 """, args: [clone], why: [
-                    25: "the branch «mine» could not be switched to: commit or put aside the changes in the clone",
+                    25: "the branch main could not be switched to: commit or put aside the changes in the clone",
                     26: "the build failed"]) { ok in
                 if !ok { Brain.shared.problem("build", "building Clodex from the source in \(clone) failed; the log is ~/Library/Logs/Clodex/update.log") }
             }

@@ -192,7 +192,7 @@ name your Apple developer team instead.
 Clodex lives in a git checkout (an app built elsewhere becomes one on Settings → Developer: Download clones this
 repository into `~/Developer/Clodex-for-Mac`, «Run Clodex from its source» rebuilds Clodex there with `./run.sh` and the
 Command Line Tools). You and your AI agents may change that code; it runs with Clodex's permissions,
-so change it only with agents you trust. Your commits stay on the branch `mine`; an update merges `main` into
+so change it only with agents you trust. Your commits stay on your local branch `main`; an update merges GitHub's `main` into
 them, and a conflict leaves the running version untouched.
 
 ## Reporting
