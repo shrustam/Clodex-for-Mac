@@ -112,6 +112,7 @@ enum Questions {
         case "next":
             guard let q = open().first else { return "No open questions." }
             Log.info("questions", "next", ["id": q.id, "left": open().count])
+            Notices.shared.showReceived(q.at)
             var text = "id \(q.id). \(q.title) (\(q.agent), \(q.project)) asked at \(Times.local(q.at, "yyyy-MM-dd HH:mm")):\n\(q.text)"
             if q.options != "[]", !q.options.isEmpty { text += "\nOptions: \(q.options)" }
             let context = Database.shared.query("SELECT context FROM questions WHERE id = ?", [q.id]).first?["context"] as? String ?? ""

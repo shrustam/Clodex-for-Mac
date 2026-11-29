@@ -908,9 +908,11 @@ struct BubbleView: View {
                     let line = speaker.subtitle.isEmpty ? talk.reply : speaker.subtitle
                     Text(line).font(.system(size: 14)).lineLimit(lines).truncationMode(.head)
                         .frame(width: width(line), alignment: .leading)
-                    // owner 29.11.2026: a notice told shows when it came, in the hint's dress (shown, not said)
+                    // owner 29.11.2026: a notice or a question told shows when it came, in the hint's dress (shown, not
+                    // said), in the bottom corner on the button's side: the bubble's other edge moves as the words go by
                     if let received = talk.received {
                         Text(received).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+                            .frame(minWidth: width(line), alignment: stack.right ? .trailing : .leading)
                     }
                 }
             }
