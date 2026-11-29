@@ -760,9 +760,15 @@ final class ButtonView: NSView {
         NSGraphicsContext.restoreGraphicsState()
     }
 
+    /// Where the button was grabbed, from the window's origin: each step puts the window there under the pointer
+    /// (owner 29.11.2026: added steps lost where macOS held the window at a screen edge, and fast moves left the
+    /// button behind the pointer).
+    private var grab = NSPoint.zero
+
     override func mouseDown(with event: NSEvent) {
         onHover?(false)
         downAt = NSEvent.mouseLocation
+        if let window { grab = NSPoint(x: NSEvent.mouseLocation.x - window.frame.minX, y: NSEvent.mouseLocation.y - window.frame.minY) }
         moved = false
     }
 
@@ -776,7 +782,7 @@ final class ButtonView: NSView {
         // the drag begins before the first step: the dialog hides first, not after the button moved under it (owner
         // 29.11.2026: a jerk at the start of a drag while the dialog was still there)
         if first { onDrag?() }
-        window.setFrameOrigin(NSPoint(x: window.frame.minX + dx, y: window.frame.minY + dy))
+        window.setFrameOrigin(NSPoint(x: now.x - grab.x, y: now.y - grab.y))
         downAt = now
         onDrag?()
     }
