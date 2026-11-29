@@ -23,7 +23,9 @@ changed=$(git status --porcelain --untracked-files=no)
 if [[ -n $changed ]]; then say "the checkout has uncommitted changes: not updating"; print -r -- "$changed" | head -10; exit 3; fi
 # «step …:» lines: Clodex follows them in this log for its progress bar (Updater.stage)
 say "step fetch: downloading Clodex's main"
-git fetch --quiet "$UPSTREAM" +main:refs/remotes/clodex/main || { say "fetch failed"; exit 4; }
+# a stalled transfer ends by itself (git's own limit; Clodex kills no process)
+git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=30 fetch --quiet "$UPSTREAM" +main:refs/remotes/clodex/main \
+  || { say "fetch failed"; exit 4; }
 NEW=$(git rev-parse refs/remotes/clodex/main)
 if [[ $BRANCH != main ]]; then
   # owner 30.11.2026: an agent left the checkout on its pull request's branch, and Update refused. Nothing is
@@ -59,6 +61,12 @@ else
     exit 11
   }
 fi
+DEST=/Applications; [[ -w $DEST ]] || DEST=~/Applications
+# the app itself: its binary started with no arguments. Clodex --watch, --codex-turn and the other helpers run the same
+# binary (its name alone counted them, 30.11.2026: a new app that did not start passed while a helper ran); the ones
+# running before the install are not the new app
+app_pids() { pgrep -fx "$DEST/Clodex.app/Contents/MacOS/Clodex" | sort }
+BEFORE=$(app_pids)
 say "step build: ./run.sh"
 if ! ./run.sh; then
   say "build failed: back to $OLD"
@@ -66,12 +74,11 @@ if ! ./run.sh; then
   exit 9
 fi
 sleep 30
-if pgrep -xq Clodex; then
+if [[ -n $(comm -13 <(print -r -- "$BEFORE") <(app_pids)) ]]; then
   say "updated to main $NEW"
   exit 0
 fi
 say "the new app did not start: back to the previous one"
-DEST=/Applications; [[ -w $DEST ]] || DEST=~/Applications
 PREVIOUS="${TMPDIR:-/tmp}/Clodex-previous.app"
 if [[ -d $PREVIOUS ]]; then
   mv "$DEST/Clodex.app" "${TMPDIR:-/tmp}/Clodex-broken-$(date +%s).app" 2>/dev/null

@@ -9,7 +9,7 @@ import AppKit
 /// itself) or by «Stop Watching». A Claude session runs `Clodex --watch` with its Monitor tool: the command exits at
 /// the end, so the Monitor ends and is not started again; a Monitor lives 30 minutes at most, the session starts it
 /// again, and the command goes on from the last line it gave (its ids kept in the defaults).
-/// Cost (29.11.2026): a night of this on Mac was 407 events and about 81% of Claude's spending there, every event a
+/// Cost (29.11.2026): a night of this on the owner's Mac was 407 events and about 81% of Claude's spending there, every event a
 /// turn with the whole session's context; so the repeated «notices: waits» line is given only when its count changes.
 /// A Codex session (owner 29.11.2026: «watching in Codex too»): Codex has no Monitor, so Clodex watches itself and sends
 /// the session the same lines — each at once while it is idle, and while it works (its own turn, an event's or the

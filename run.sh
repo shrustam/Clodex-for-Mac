@@ -11,8 +11,14 @@ cd "${0:A:h}"
 [[ -f Vendor/onnxruntime/lib/libonnxruntime.1.dylib ]] || python3 -B Shared/Speech/onnxruntime.py --mac Vendor/onnxruntime
 # Clodex's main from GitHub by its URL (a fork as origin does not matter): the build's version is the commit of it the
 # checkout stands on (tools/build-clt.sh). Offline the last one fetched is used.
-GIT_TERMINAL_PROMPT=0 git fetch --quiet https://github.com/shrustam/Clodex-for-Mac.git +main:refs/remotes/clodex/main 2>/dev/null \
-  || echo "GitHub did not answer: the version is counted from the last fetched main"
+# At most 60 s: a network that holds the connection must not hold the build (30.11.2026); a fetch still going then is
+# left to end by itself (no process is killed), the build counts from the last fetched main.
+GIT_TERMINAL_PROMPT=0 git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=30 fetch --quiet \
+  https://github.com/shrustam/Clodex-for-Mac.git +main:refs/remotes/clodex/main >/dev/null 2>&1 &
+fetch=$!
+for i in {1..120}; do kill -0 $fetch 2>/dev/null || break; sleep 0.5; done
+if kill -0 $fetch 2>/dev/null; then echo "GitHub is slow to answer: the version is counted from the last fetched main"
+elif ! wait $fetch; then echo "GitHub did not answer: the version is counted from the last fetched main"; fi
 tools/build-clt.sh
 APP=build/clt/Clodex.app
 DEST=/Applications

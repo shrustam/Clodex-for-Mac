@@ -169,14 +169,19 @@ final class ClaudeSignIn: ObservableObject {
         failure = nil
         let until = Date().addingTimeInterval(600)
         watch?.invalidate()
-        watch = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] timer in
-            guard let self else { timer.invalidate(); return }
-            self.refresh {
-                guard self.running else { timer.invalidate(); return }
-                if self.loggedIn { timer.invalidate(); self.finish(nil, finished) }
-                else if Date() > until { timer.invalidate(); self.finish("Claude sign-in in Terminal did not finish.", finished) }
+        // the next look only after the last `claude auth status` answered (a Node CLI each: not one every 3 s over 10 min)
+        func look() {
+            watch = Timer.scheduledTimer(withTimeInterval: 5, repeats: false) { [weak self] _ in
+                guard let self, self.running else { return }
+                self.refresh {
+                    guard self.running else { return }
+                    if self.loggedIn { self.finish(nil, finished) }
+                    else if Date() > until { self.finish("Claude sign-in in Terminal did not finish.", finished) }
+                    else { look() }
+                }
             }
         }
+        look()
     }
 
     func cancel() {
