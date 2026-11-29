@@ -22,6 +22,9 @@ enum CodexTurn {
     /// A thread busy with another turn: waited for this long, then the task fails.
     static let QUEUE_LIMIT: TimeInterval = 2 * 3600
     static let TURN_LIMIT: TimeInterval = 24 * 3600
+    /// A turn whose journal has not grown this long, standing on a command call, likely waits for an approval (or runs
+    /// a long command: the notice says «likely»).
+    static let APPROVAL_S: TimeInterval = 120
 
     struct Failure: Error, CustomStringConvertible { let description: String }
 
@@ -62,7 +65,9 @@ enum CodexTurn {
             try? thread.write(toFile: prefix + ".thread", atomically: true, encoding: .utf8)
             // the Codex app runs the turn (CodexApp): the thread stays the app's and open to the owner
             do {
-                let end = try viaApp(thread: thread, task: task) { last = $0 }
+                // the job's number from its files' prefix (…/job-8): the approval notice names it
+                let job = Int((prefix as NSString).lastPathComponent.replacingOccurrences(of: "job-", with: ""))
+                let end = try viaApp(thread: thread, task: task, job: job) { last = $0 }
                 return finish(end.status, end.error)
             } catch {
                 say("the Codex app's queue refused it (\(error)): the turn runs here")
@@ -88,12 +93,15 @@ enum CodexTurn {
 
     /// The task queued in the thread and the Codex app woken to take it; its turn watched in the app's history to the
     /// end (the agent's messages go to the job's log as they come). Throws only when the queue refuses the task.
-    static func viaApp(thread: String, task: String, message: (String) -> Void) throws -> (status: String, error: String) {
+    static func viaApp(thread: String, task: String, job: Int? = nil, message: (String) -> Void) throws -> (status: String, error: String) {
         let since = Int64(Date().timeIntervalSince1970 * 1000)
         try CodexApp.queue(thread: thread, message: task)
         CodexApp.wake(thread)
         say("queued in thread \(thread); the Codex app takes it")
         var turnId = "", seen = 0, woken = Date()
+        // a turn standing still on a command call: Codex waits for the owner's approval in the app, which Clodex
+        // would not know (29.11.2026: a publication stood 12 minutes at «preparing permission request»)
+        var size: UInt64 = 0, grew = Date(), told = false
         let taken = Date().addingTimeInterval(QUEUE_LIMIT)
         var ends = Date.distantFuture
         while true {
@@ -119,6 +127,17 @@ enum CodexTurn {
                 return (t.status, error)
             }
             if Date() > ends { return ("failed", "the turn ran over \(Int(TURN_LIMIT / 3600)) h") }
+            if let file = Executors.rollouts([thread])[thread] {
+                let now = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? UInt64) ?? 0
+                if now != size { size = now; grew = Date(); told = false }
+                else if !told, Date().timeIntervalSince(grew) > APPROVAL_S, CodexApp.awaitsApproval(file) {
+                    told = true
+                    say("waits for the owner's approval in the Codex app")
+                    Inbox.send(from: job.map { "Codex job \($0)" } ?? "Codex",
+                               text: "Codex has stood still for 2 minutes on a command: it likely waits for the owner's approval in the Codex app (the owner opens the thread there and allows it), unless that command just runs long.",
+                               session: thread)
+                }
+            }
         }
     }
 

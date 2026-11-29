@@ -77,6 +77,20 @@ enum CodexApp {
             """, [thread, turn]).compactMap { $0["text"] as? String }
     }
 
+    /// The journal's last model step is a tool call with no output after it: the turn waits on that call — when it
+    /// stands still, for the owner's approval in the app.
+    static func awaitsApproval(_ rollout: URL) -> Bool {
+        guard let handle = try? FileHandle(forReadingFrom: rollout) else { return false }
+        defer { try? handle.close() }
+        let end = (try? handle.seekToEnd()) ?? 0
+        try? handle.seek(toOffset: end > 64_000 ? end - 64_000 : 0)
+        let tail = String(decoding: (try? handle.readToEnd()) ?? Data(), as: UTF8.self)
+        let last = tail.split(separator: "\n").reversed().compactMap { JSON.object(Data($0.utf8)) }
+            .first { $0["type"] as? String == "response_item" }
+        guard let type = (last?["payload"] as? [String: Any])?["type"] as? String else { return false }
+        return type.hasSuffix("_call")
+    }
+
     struct Thread { let id: String; let title: String; let cwd: String }
 
     /// The thread a task for this folder goes on in (owner 29.11.2026: a suitable session, not a new one), the way a
