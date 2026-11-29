@@ -105,96 +105,16 @@ enum MainWindow {
     static func make() -> NSWindow {
         let host = NSHostingController(rootView: MainView().environmentObject(Settings.shared)
             .environmentObject(ClaudeSignIn.shared).frame(minWidth: 740, minHeight: 620))
-        // a panel, not a plain window (owner 28.11.2026: shown over a full-screen app): macOS lets a regular app's
-        // panel onto another app's full-screen Space, as the floating button's; it does not activate the app, so the
-        // user's full-screen app stays where it is
-        let window = ActivatingPanel(contentRect: NSRect(x: 0, y: 0, width: 760, height: 652),
-                             styleMask: [.titled, .closable, .miniaturizable, .resizable, .nonactivatingPanel], backing: .buffered, defer: false)
+        // a regular window on a desktop (owner 29.11.2026: shown over full-screen apps, its pop-up lists did not open)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 652),
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.contentViewController = host
         window.title = "Clodex"
         window.identifier = NSUserInterfaceItemIdentifier("main")
-        window.hidesOnDeactivate = false
-        window.isFloatingPanel = false
-        window.becomesKeyOnlyIfNeeded = false
         window.isReleasedWhenClosed = false
         window.setFrameAutosaveName("ClodexSettings")
         return window
     }
-}
-
-/// A panel that makes Clodex the active app once the user works in it (owner 29.11.2026: in a panel that left Clodex
-/// inactive the settings' pop-up lists did not open). Shown, it still does not activate Clodex by itself, so the
-/// user's full-screen app stays where it is; a click, a key or the panel made key does.
-///
-/// owner 29.11.2026, again: the lists still did not open. Activating on the click is asynchronous: the pop-up button
-/// started its menu while Clodex was still inactive, and the activation that came a moment later closed it. Now the
-/// first press in an inactive Clodex waits for the activation (at most 0.4 s) and only then reaches the control, with
-/// what followed it (the release, keys); the drags in between are dropped. The log tells how it went.
-final class ActivatingPanel: NSPanel {
-    private static let PRESSES: Set<NSEvent.EventType> = [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown]
-    private static let FOLLOWING: Set<NSEvent.EventType> = [.leftMouseUp, .rightMouseUp, .otherMouseUp, .keyDown, .keyUp, .flagsChanged]
-    private var held: [NSEvent] = []
-
-    override func sendEvent(_ event: NSEvent) {
-        if !held.isEmpty {
-            if Self.FOLLOWING.contains(event.type) { held.append(event) }
-            return
-        }
-        guard !NSApp.isActive, Self.PRESSES.contains(event.type) else { return super.sendEvent(event) }
-        held = [event]
-        Self.accessoryOverFullScreen()
-        let started = Date()
-        var observer: NSObjectProtocol?
-        let release: (String) -> Void = { [weak self] how in
-            if let observer { NotificationCenter.default.removeObserver(observer) }
-            observer = nil
-            guard let self, !self.held.isEmpty else { return }
-            let events = self.held
-            self.held = []
-            Log.info("window", "press in inactive Clodex", ["how": how, "ms": Int(Date().timeIntervalSince(started) * 1000),
-                                                             "accessory": Self.accessory])
-            events.dropFirst().forEach { NSApp.postEvent($0, atStart: false) }   // queued first: the control's tracking reads them
-            self.pass(events[0])
-        }
-        observer = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
-            DispatchQueue.main.async { release("activated") }   // after AppKit has made this panel key
-        }
-        Self.activate()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { release(NSApp.isActive ? "activated late" : "not activated") }
-    }
-
-    private func pass(_ event: NSEvent) { super.sendEvent(event) }
-
-    override func becomeKey() {
-        super.becomeKey()
-        if !NSApp.isActive { Self.activate() }
-    }
-
-    /// macOS 14's cooperative activate() may be declined while another app is in front; the older call is not
-    private static func activate() { NSApp.activate(ignoringOtherApps: true) }
-
-    /// owner 29.11.2026: «the lists open over the desktop, not over a full-screen app». An app with a Dock icon (a
-    /// regular one) gets no menus on another app's full-screen Space; an accessory app does. So over a full-screen
-    /// Space Clodex is an accessory app while the user works in its panel (the Dock is hidden there anyway), and a
-    /// regular one again once it is no longer active.
-    private(set) static var accessory = false
-    private static func accessoryOverFullScreen() {
-        guard NSApp.activationPolicy() == .regular, Spaces.fullScreen else { return }
-        NSApp.setActivationPolicy(.accessory)
-        accessory = true
-        guard back == nil else { return }
-        back = NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { _ in
-            guard accessory else { return }
-            accessory = false
-            NSApp.setActivationPolicy(.regular)
-        }
-    }
-    private static var back: NSObjectProtocol?
-}
-
-/// The Space on the screen, from WindowServer (its private calls, as yabai): a full-screen app's Space or not.
-enum Spaces {
-    static var fullScreen: Bool { CGSSpaceGetType(CGSMainConnectionID(), CGSGetActiveSpace(CGSMainConnectionID())) == 4 }
 }
 
 final class Delegate: NSObject, NSApplicationDelegate {
@@ -274,28 +194,18 @@ final class Delegate: NSObject, NSApplicationDelegate {
         window.setFrameAutosaveName("ClodexSettings")
     }
 
-    /// The settings window to the front, made first when there is none yet (MainWindow).
-    /// quiet (the window back after a restart): shown where it was, without taking the user's screen or focus
-    /// (owner 28.11.2026: a restart must not throw him out of a full-screen app). Otherwise (a click, Clodex showing a
-    /// setting to fix): over whatever is in front, a full-screen app's Space included — a regular app's window does
-    /// not go there by .moveToActiveSpace, so it joins all Spaces for a moment and then stays where it was shown.
+    /// The settings window to the front, made first when there is none yet (MainWindow): a regular window on a
+    /// desktop, macOS shows its Space. quiet (the window back after a restart): shown where it was, without taking
+    /// the user's screen or focus (owner 28.11.2026: a restart must not throw him out of a full-screen app).
     static func showMain(quiet: Bool = false) {
         let window = NSApp.windows.first(where: { $0.identifier?.rawValue == "main" }) ?? MainWindow.make()
         keepFrame(window)
         window.deminiaturize(nil)
         if quiet {
-            window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
             window.orderFront(nil)
         } else {
-            window.orderOut(nil)
-            window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-            window.level = .floating            // over the full-screen app for a moment, then a normal window
+            NSApp.activate(ignoringOtherApps: true)   // macOS 14's activate() may be declined while another app is in front
             window.makeKeyAndOrderFront(nil)
-            window.orderFrontRegardless()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-                window.level = .normal
-                window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]   // now it stays on this Space
-            }
         }
         AppLog.write("show window\(quiet ? " quietly" : ""): " + NSApp.windows.map { "\($0.identifier?.rawValue ?? "-") visible=\($0.isVisible)" }
             .joined(separator: ", "))
@@ -609,6 +519,3 @@ struct UpdatesRow: View {
     }
 }
 
-@_silgen_name("CGSMainConnectionID") private func CGSMainConnectionID() -> Int32
-@_silgen_name("CGSGetActiveSpace") private func CGSGetActiveSpace(_ cid: Int32) -> UInt64
-@_silgen_name("CGSSpaceGetType") private func CGSSpaceGetType(_ cid: Int32, _ space: UInt64) -> Int32
