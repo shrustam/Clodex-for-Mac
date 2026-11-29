@@ -47,7 +47,7 @@ final class Brain {
          "description": "Give Codex a development task in a project folder (it edits files there): it goes on in the folder's Codex thread, a new thread only when there is none.",
          "parameters": ["type": "object", "additionalProperties": false, "required": ["task", "folder"], "properties": [
             "task": ["type": "string", "description": "The complete task for Codex."],
-            "folder": ["type": "string", "description": "The project folder, e.g. ~/Developer/Clodex-for-Mac."],
+            "folder": ["type": "string", "description": "The folder holding everything the task changes (for several folders, the one that contains them all); Codex writes only there. E.g. ~/Developer/Clodex-for-Mac."],
             "new": ["type": "boolean", "description": "True only when the owner asks for a new Codex thread."],
             "confirmed": ["type": "boolean", "description": Brain.CONFIRMED]]]],
         ["type": "function", "name": "hand_fix_to_agent",
