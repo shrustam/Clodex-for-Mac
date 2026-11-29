@@ -908,6 +908,10 @@ struct BubbleView: View {
                     let line = speaker.subtitle.isEmpty ? talk.reply : speaker.subtitle
                     Text(line).font(.system(size: 14)).lineLimit(lines).truncationMode(.head)
                         .frame(width: width(line), alignment: .leading)
+                    // owner 29.11.2026: a notice told shows when it came, in the hint's dress (shown, not said)
+                    if let received = talk.received {
+                        Text(received).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+                    }
                 }
             }
             if listening {

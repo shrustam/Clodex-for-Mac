@@ -35,6 +35,7 @@ import SwiftUI
 ///       questions' estimate, the executor that would be offered for each folder, the routes of undelivered answers
 ///       (read only: nothing is saved, sent or started)
 ///   Clodex.app/Contents/MacOS/Clodex --corrector-test    the corrector's guard against letters of another script
+///   Clodex.app/Contents/MacOS/Clodex --received-test     the bubble's «Received …» line of a notice told (today, yesterday, older)
 ///   Clodex.app/Contents/MacOS/Clodex --voice-gender      the speaking voice's gender and the line the dialog gets about it
 ///   Clodex.app/Contents/MacOS/Clodex --usage [days]       Clodex's own model use (the dialog's tool usage)
 ///   Clodex.app/Contents/MacOS/Clodex --keyboard-test     the double/triple Shift's gesture rules and layout mirror
@@ -112,6 +113,13 @@ enum Cli {
             let failed = Corrector.selfTest()
             failed.forEach { say("FAIL \($0)") }
             say(failed.isEmpty ? "corrector: all checks passed" : "corrector: \(failed.count) failed")
+            exit(failed.isEmpty ? 0 : 1)
+        }
+        if args.contains("--received-test") {
+            // the time a notice told came, as the bubble shows it, on fixed clocks around midnight
+            let failed = Notices.selfTest()
+            failed.forEach { say("FAIL \($0)") }
+            say(failed.isEmpty ? "received: all checks passed" : "received: \(failed.count) failed")
             exit(failed.isEmpty ? 0 : 1)
         }
         if args.contains("--voice-gender") {
