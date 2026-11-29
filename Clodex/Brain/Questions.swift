@@ -13,7 +13,7 @@ enum Questions {
 
     static let TOOL: [String: Any] = [
         "type": "function", "name": "open_questions",
-        "description": "Questions the owner's agent sessions asked and wait for. estimate — what a gather would read and how long it takes (no model). gather — look for new ones in the sessions active in the last days (on the owner's request). summary — how many, in how many sessions. list — every open one in a line (id, who, when, the question's start): to check whether something is among them. review — check every open one in its session (done, answered there, superseded, moot) and close those settled, with evidence: say how many were checked and closed, and which stay open and why. next — the most important one: who asked, when, the question, its options and context. answer — send the owner's answer to the session that asked: their words, and the decision in a line. later — put it off for an hour. drop — settled, no longer needed. message — ask the session that asked something about it; its reply comes as a notice. route — pass an answered question its chat cannot take to the executor of the project it concerns: that chat's folder's by default, another with executor (only after the owner's yes to that).",
+        "description": "Questions the owner's agent sessions asked and wait for. estimate — what a gather would read and how long it takes (no model). gather — look for new ones in the sessions active in the last days (on the owner's request). summary — how many, in how many sessions. list — every open one in a line (id, who, when, the question's start): to check whether something is among them. review — check every open one in its session (done, answered there, superseded, moot) and close those settled, with evidence: say how many were checked and closed, and which stay open and why. next — the most important one: who asked, when, the question, its options and context. answer — send the owner's answer to the session that asked: their words, and the decision in a line. later — put it off for an hour. drop — settled, no longer needed. message — ask the session that asked something about it; its reply comes as a notice. route — pass an answered question its session cannot take to the executor of the project it concerns: that session's folder's by default, another with executor (only after the owner's yes to that).",
         "parameters": ["type": "object", "additionalProperties": false, "required": ["action"], "properties": [
             "action": ["type": "string", "enum": ["estimate", "gather", "summary", "list", "review", "next", "answer", "later", "drop", "message", "route"]],
             "days": ["type": "integer", "description": "For estimate and gather: sessions active in this many last days, 1–30; 3 when the owner names none."],
@@ -21,7 +21,7 @@ enum Questions {
             "words": ["type": "string", "description": "For answer: exactly what the owner said in answer, their words, nothing added."],
             "decision": ["type": "string", "description": "For answer: the decision in one short line, for the agent."],
             "text": ["type": "string", "description": "For message: what the owner asks that session, e.g. whether the question is still open or for more context."],
-            "executor": ["type": "string", "description": "For route: the key of the executor (Settings → Executors) whose project the question concerns, when it is not that chat's folder's."],
+            "executor": ["type": "string", "description": "For route: the key of the executor (Settings → Executors) whose project the question concerns, when it is not that session's folder's."],
             "confirmed": ["type": "boolean", "description": Brain.CONFIRMED]]]]
 
     struct Question {
@@ -71,7 +71,7 @@ enum Questions {
             if let why = Outbox.cannotOpen(s.id) { return why }
             guard open else { return Outbox.CLOSED }
             Outbox.open(s.id)
-            return "its chat was closed: Clodex opens it and sends the answer in a few seconds"
+            return "its session was closed: Clodex opens it and sends the answer in a few seconds"
         }
         do { _ = try Executors.send(message, to: s, strongOnly: false) } catch { return "\(error)" }
         Database.shared.run("UPDATE questions SET state = 'answered' WHERE id = ?", [id])
@@ -176,19 +176,19 @@ enum Questions {
                 Log.info("questions", "answer waits", ["id": id, "why": failure])
                 // a scheduled task's chat never takes it: its folder's executor may (owner 29.11.2026), on the owner's yes
                 if let target = routeTarget(id) {
-                    return "Not sent: «\(title)» is a scheduled task's chat, and it takes no messages. Ask the owner whether to pass the question, its context and their words to the executor of the project it concerns — «\(target.executor.title)» leads that chat's folder; a question about another executor's project goes to that one (route, id \(id), executor) — no: it stays here, and they type it into that chat themselves. \(open().count) open questions left."
+                    return "Not sent: «\(title)» is a scheduled task's session, and it takes no messages. Ask the owner whether to pass the question, its context and their words to the executor of the project it concerns — «\(target.executor.title)» leads that session's folder; a question about another executor's project goes to that one (route, id \(id), executor) — no: it stays here, and they type it into that session themselves. \(open().count) open questions left."
                 }
                 return "Not sent yet to «\(title)» (\(failure)); Clodex sends it by itself as soon as it can. Say so in a few words. \(open().count) open questions left."
             }
             if ClaudeDesktop.heldByForm(session) {
                 Outbox.open(session)   // the owner's own click is needed there: the chat is put in front, once
-                return "Sent to «\(title)», but its chat waits for the owner's click in its own question form in Claude Desktop (opened now): the answer is taken only after that. Say so in a sentence. \(open().count) open questions left."
+                return "Sent to «\(title)», but its session waits for the owner's click in its own question form in Claude Desktop (opened now): the answer is taken only after that. Say so in a sentence. \(open().count) open questions left."
             }
             return "Sent to «\(title)». \(open().count) open questions left."
         case "route":
             guard let id, let target = routeTarget(id, to: args["executor"] as? String),
                   let q = Database.shared.query("SELECT title, text, context, answer, answered_at FROM questions WHERE id = ?", [id]).first else {
-                return "Question \(id.map(String.init) ?? "") is not one to route: only an answered question a scheduled task's chat could not take, to an executor with a session (its folder's, or the one named)."
+                return "Question \(id.map(String.init) ?? "") is not one to route: only an answered question a scheduled task's session could not take, to an executor with a session (its folder's, or the one named)."
             }
             // the owner's yes comes in a request after the answer was given (the offer was made in between)
             guard (q["answered_at"] as? Int64 ?? .max) < DeleteGate.requestAt else {
@@ -196,7 +196,7 @@ enum Questions {
             }
             let (executor, s) = target
             let folder = ExecutorMap.tilde(Executors.find(Database.shared.query("SELECT session FROM questions WHERE id = ?", [id]).first?["session"] as? String ?? "")?.cwd ?? "")
-            var message = "A question of the scheduled task «\(q["title"] as? String ?? "")» (it works in \(folder); its chat takes no messages) about your work, with your user's answer, passed on by Clodex (their voice secretary).\n\nThe question: \(q["text"] as? String ?? "")"
+            var message = "A question of the scheduled task «\(q["title"] as? String ?? "")» (it works in \(folder); its session takes no messages) about your work, with your user's answer, passed on by Clodex (their voice secretary).\n\nThe question: \(q["text"] as? String ?? "")"
             if let context = q["context"] as? String, !context.isEmpty { message += "\nContext: \(context)" }
             message += "\nThe user's answer: «\(q["answer"] as? String ?? "")»\n\nDo what the answer needs, as your user would want.\n" + Executors.clodexLines(s.id)
             Database.shared.run("UPDATE questions SET state = 'routed', message = ? WHERE id = ?", [message, id])

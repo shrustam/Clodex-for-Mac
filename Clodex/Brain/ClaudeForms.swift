@@ -29,10 +29,10 @@ final class ClaudeForms {
             // one notice per wait: a wait that goes on is not told again
             guard told[host].map({ $0 < since }) ?? true else { continue }
             told[host] = Date()
-            let title = Executors.find(host)?.title ?? "A Claude chat"
+            let title = Executors.find(host)?.title ?? "A Claude session"
             Log.info("forms", "chat waits for the owner: told", ["session": host, "s": Int(Date().timeIntervalSince(since))])
             Notices.shared.add("«\(title)» waits for the owner's answer in its question form in Claude Desktop.",
-                               cause: "A Claude chat held by its question form (session id \(host))", session: host, priority: 1)
+                               cause: "A Claude session held by its question form (session id \(host))", session: host, priority: 1)
         }
     }
 }

@@ -108,7 +108,7 @@ enum CodexApp {
             SELECT id, COALESCE(NULLIF(name, ''), title) AS title, cwd, COALESCE(model, '') AS model, updated_at
             FROM threads WHERE id = ? AND archived = 0
             """, [id]).first else { return nil }
-        return Thread(id: id, title: r["title"] as? String ?? "Codex thread", cwd: r["cwd"] as? String ?? "",
+        return Thread(id: id, title: r["title"] as? String ?? "Codex session", cwd: r["cwd"] as? String ?? "",
                       model: r["model"] as? String ?? "",
                       updated: Date(timeIntervalSince1970: Double(r["updated_at"] as? Int64 ?? 0)))
     }
@@ -124,7 +124,7 @@ enum CodexApp {
             ORDER BY updated_at DESC
             """, [String(since)]).compactMap { r in
             guard let id = r["id"] as? String else { return nil }
-            return Thread(id: id, title: r["title"] as? String ?? "Codex thread", cwd: r["cwd"] as? String ?? "",
+            return Thread(id: id, title: r["title"] as? String ?? "Codex session", cwd: r["cwd"] as? String ?? "",
                           model: r["model"] as? String ?? "",
                           updated: Date(timeIntervalSince1970: Double(r["updated_at"] as? Int64 ?? 0)))
         }
@@ -148,7 +148,20 @@ enum CodexApp {
             ORDER BY updated_at DESC LIMIT 1
             """, [path, String(since)]).first
         guard let id = row?["id"] as? String else { return nil }
-        return Thread(id: id, title: row?["title"] as? String ?? "Codex thread", cwd: row?["cwd"] as? String ?? path)
+        return Thread(id: id, title: row?["title"] as? String ?? "Codex session", cwd: row?["cwd"] as? String ?? path)
+    }
+
+    /// The model a new thread gets (config.toml's top-level «model»; thread/start names none), «» when not set.
+    static func defaultModel() -> String {
+        let text = (try? String(contentsOf: Executors.codexHome.appendingPathComponent("config.toml"), encoding: .utf8)) ?? ""
+        for line in text.split(separator: "\n") {
+            let l = line.trimmingCharacters(in: .whitespaces)
+            if l.hasPrefix("[") { break }
+            if l.hasPrefix("model"), let eq = l.firstIndex(of: "="), l[..<eq].trimmingCharacters(in: .whitespaces) == "model" {
+                return l[l.index(after: eq)...].trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
+            }
+        }
+        return ""
     }
 
     /// The newest of the Codex app's databases with this prefix (their names carry a schema version: state_5.sqlite).

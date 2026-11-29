@@ -21,9 +21,9 @@ enum CodexCompact {
 
     static let TOOL: [String: Any] = [
         "type": "function", "name": "compact_session",
-        "description": "Compact a Codex thread the owner names (only when he asks): Codex sums up its context, so its next turns are cheaper; its history stays in the Codex app, and it cannot be undone. It runs in the background, about two minutes; the result comes as a notice. Claude chats cannot be compacted from outside.",
+        "description": "Compact a Codex session the owner names (only when he asks): Codex sums up its context, so its next turns are cheaper; its history stays in the Codex app, and it cannot be undone. It runs in the background, about two minutes; the result comes as a notice. Claude sessions cannot be compacted from outside.",
         "parameters": ["type": "object", "additionalProperties": false, "required": ["session"], "properties": [
-            "session": ["type": "string", "description": "The thread's name as the owner said it, or its id from a list this tool gave."],
+            "session": ["type": "string", "description": "The session's name as the owner said it, or its id from a list this tool gave."],
             "open_chat": ["type": "boolean", "description": "True only after this tool offered to open that session and the owner said yes: it is brought up, nothing is compacted."],
             "confirmed": ["type": "boolean", "description": Brain.CONFIRMED]]]]
 
@@ -80,10 +80,10 @@ enum CodexCompact {
     /// The tool's answer for the model; a compaction that starts runs in the background and done(text) tells its end.
     @MainActor static func tool(_ args: [String: Any], done: @escaping (String) -> Void) -> String {
         let name = (args["session"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else { return "No session named: ask the owner which Codex thread to compact." }
+        guard !name.isEmpty else { return "No session named: ask the owner which Codex session to compact." }
         let found = Executors.named(name)
         guard let s = found.first else {
-            return "Nothing compacted: no Claude chat or Codex thread named «\(name)» among this Mac's sessions of the last 30 days (archived ones aside). Ask the owner for its name as the Codex app shows it."
+            return "Nothing compacted: no Claude or Codex session named «\(name)» among this Mac's sessions of the last 30 days (archived ones aside). Ask the owner for its name as the Codex app shows it."
         }
         guard found.count == 1 else {
             return "Nothing compacted yet: \(found.count) sessions fit «\(name)»:\n" + Executors.listed(found)
@@ -97,9 +97,9 @@ enum CodexCompact {
         let offer = "Say so in a sentence and offer to open it for him (compact_session again with session \(s.id) and open_chat true)."
         switch plan(s) {
         case .claude:
-            return "Not compacted: «\(s.title)» is a Claude chat, and Clodex cannot compact Claude chats from outside (Claude Desktop takes /compact only typed in the chat; it also compacts by itself when the context is nearly full). Tell the owner to type /compact in that chat. " + offer
+            return "Not compacted: «\(s.title)» is a Claude session, and Clodex cannot compact Claude sessions from outside (Claude Desktop takes /compact only typed in the session; it also compacts by itself when the context is nearly full). Tell the owner to type /compact in that session. " + offer
         case .held(let why):
-            return "Not compacted: \(why), and Clodex does not touch a thread open elsewhere. Tell the owner to type /compact in that thread in the Codex app. " + offer
+            return "Not compacted: \(why), and Clodex does not touch a session open elsewhere. Tell the owner to type /compact in that session in the Codex app. " + offer
         case .busy:
             return "Not compacted: a turn of «\(s.title)» is running. Say so; it can be compacted after that turn ends."
         case .running:
@@ -117,10 +117,10 @@ enum CodexCompact {
             let text: String
             do {
                 let r = try run(thread: thread, cwd: cwd) { _ in }
-                text = "The Codex thread «\(title)» was compacted: \(tokens(r.before)) → \(tokens(r.after)) tokens of context. Its history stays in the Codex app; its next turns carry the summary."
+                text = "The Codex session «\(title)» was compacted: \(tokens(r.before)) → \(tokens(r.after)) tokens of context. Its history stays in the Codex app; its next turns carry the summary."
                 Log.info("compact", "done", ["thread": thread, "before": r.before ?? -1, "after": r.after ?? -1])
             } catch {
-                text = "The Codex thread «\(title)» was not compacted: \(error)"
+                text = "The Codex session «\(title)» was not compacted: \(error)"
                 Log.warn("compact", "failed", ["thread": thread, "error": "\(error)"])
             }
             DispatchQueue.main.async {
@@ -128,7 +128,7 @@ enum CodexCompact {
                 done(text)
             }
         }
-        return "Compacting the Codex thread «\(s.title)» started; it takes about two minutes, and the result comes as a notice. Say so in a few words."
+        return "Compacting the Codex session «\(s.title)» started; it takes about two minutes, and the result comes as a notice. Say so in a few words."
     }
 
     static func tokens(_ n: Int?) -> String { n.map { String($0) } ?? "?" }

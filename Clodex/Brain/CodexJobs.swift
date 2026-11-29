@@ -51,14 +51,17 @@ final class CodexJobs {
 
     /// A new job: a new visible thread in a project folder, named after the task, with the task as its first turn.
     @discardableResult
-    func start(task: String, folder: String, name: String? = nil, done: ((Int, Bool, String) -> Void)? = nil) -> Int {
+    /// quiet: as follow's (a watching thread's first turn).
+    func start(task: String, folder: String, name: String? = nil, quiet: Bool = false, done: ((Int, Bool, String) -> Void)? = nil) -> Int {
         let job = Self.take()
+        if quiet { Self.quiet.insert(job) }
         let done = done ?? { [weak self] in self?.report?($0, $1, $2) }
         guard let path = Self.project(folder) else {
             done(job, false, "Not started: \(folder) is not a project folder inside the home folder (not the home itself, not Library).")
             return job
         }
         if let error = launch(job, task: task, cwd: path, thread: nil, name: name ?? Self.name(task), title: nil, done: done) {
+            Self.quiet.remove(job)
             done(job, false, error)
         }
         return job
@@ -200,8 +203,8 @@ final class CodexJobs {
     static func about(_ job: Int) -> String {
         let meta = (try? Data(contentsOf: file(job, "json"))).flatMap(JSON.object) ?? [:]
         let id = thread(job) ?? meta["thread"] as? String ?? ""
-        if let title = meta["title"] as? String { return " (a task to «\(title)», Codex thread \(id))" }
-        if let name = meta["name"] as? String { return " (Codex thread «\(name)»" + (id.isEmpty ? ")" : ", \(id))") }
+        if let title = meta["title"] as? String { return " (a task to «\(title)», Codex session \(id))" }
+        if let name = meta["name"] as? String { return " (Codex session «\(name)»" + (id.isEmpty ? ")" : ", \(id))") }
         return ""
     }
 
@@ -242,10 +245,10 @@ final class CodexJobs {
             Self.kept[String(job)] = nil
             let (ok, text) = Self.outcome(job)
             let quiet = Self.quiet.remove(job) != nil
-            // Watch reads this log too: its successful turns must not start another watching turn.
-            if !quiet || !ok {
-                Log.info("codex", w.child ? "job ended" : "job ended (adopted)", ["job": job, "ok": ok, "last_chars": text.count])
-            }
+            // Watch reads this log too: a watching turn's good end is logged in words its NOTABLE does not take, so it
+            // starts no other watching turn; a failed one is a job's end like any
+            Log.info("codex", quiet && ok ? "watch turn ended" : w.child ? "job ended" : "job ended (adopted)",
+                     ["job": job, "ok": ok, "last_chars": text.count])
             if quiet { continue }   // not told; failures remain visible in the log
             w.done(job, ok, text)
         }

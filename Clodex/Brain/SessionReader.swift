@@ -50,7 +50,7 @@ enum SessionReader {
                 if named.count > 1 {
                     return ("", "Not read: \(named.count) sessions fit «\(asked)»:\n" + Executors.listed(named) + "\nAsk the owner which one, then call read_session again with its id.", "")
                 }
-                return ("", "Not readable: «\(asked)» is neither an executor, nor a session a question or notice came from, nor a title of this Mac's Claude chats and Codex threads of the last 30 days.", "")
+                return ("", "Not readable: «\(asked)» is neither an executor, nor a session a question or notice came from, nor a title of this Mac's Claude and Codex sessions of the last 30 days.", "")
             }
             session = s
         }
@@ -95,9 +95,9 @@ enum SessionReader {
     private static func state(_ s: AgentSession) -> String {
         // Codex: a task Clodex handed over runs as «codex exec resume <thread>» until it ends
         guard s.kind == .claude else { return Self.codexRunning(s.id) ? "working now" : "idle now" }
-        guard let row = ClaudeDesktop.live().first(where: { $0["sessionId"] as? String == s.cli }) else { return "its chat is not open now" }
+        guard let row = ClaudeDesktop.live().first(where: { $0["sessionId"] as? String == s.cli }) else { return "its session is not open now" }
         if let waiting = row["waitingFor"] as? String, !waiting.isEmpty {
-            return "waiting for the owner's own answer in its chat (\(waiting)), a question form in Claude Desktop: messages, Clodex's answers too, wait behind it"
+            return "waiting for the owner's own answer in its session (\(waiting)), a question form in Claude Desktop: messages, Clodex's answers too, wait behind it"
         }
         return row["status"] as? String == "idle" ? "idle now" : "working now"
     }

@@ -14,7 +14,7 @@ enum Outbox {
     static let OPENS = 1, OPENS_S = 7 * 86400.0
     static let ATTEMPTS = "chat_open_attempts"
     /// Why a kept message waits when its chat is closed and nothing else stops it.
-    static let CLOSED = "its chat is not open in Claude Desktop: open it there and it goes by itself"
+    static let CLOSED = "its session is not open in Claude Desktop: open it there and it goes by itself"
 
     /// The opens of a chat in the last OPENS_S.
     static func attempts(_ id: String) -> [Double] {
@@ -33,7 +33,7 @@ enum Outbox {
         // bring its window up (28.11.2026)
         if let why = ClaudeDesktop.neverTakes(id) { return why }
         if ClaudeDesktop.live().isEmpty { return "Claude Desktop is not running or not signed in: start it and sign in, and the task goes by itself" }
-        if attempts(id).count >= OPENS { return "Clodex opened that chat and it did not take the message; open it in Claude Desktop yourself" }
+        if attempts(id).count >= OPENS { return "Clodex opened that session and it did not take the message; open it in Claude Desktop yourself" }
         return nil
     }
 
@@ -68,18 +68,18 @@ enum Outbox {
         Log.info("outbox", "kept", ["session": s.id, "chars": message.count])
         reached(s.id)   // a new task: the chat may be opened once for it
         if let why = cannotOpen(s.id) {
-            Conversation.shared.note("→ \(s.title) · waits for its chat", session: s.id)
-            return "«\(s.title)»'s chat is closed and Clodex does not open it now: \(why). The task waits and goes once the chat is open. Say so in a few words."
+            Conversation.shared.note("→ \(s.title) · waits for its session", session: s.id)
+            return "«\(s.title)»'s session is closed and Clodex does not open it now: \(why). The task waits and goes once the session is open. Say so in a few words."
         }
-        Conversation.shared.note("→ \(s.title) · opening its chat", session: s.id)
+        Conversation.shared.note("→ \(s.title) · opening its session", session: s.id)
         open(s.id)
-        return "«\(s.title)»'s chat was closed: Clodex opens it in Claude Desktop and sends the task in a few seconds. Say so in a few words."
+        return "«\(s.title)»'s session was closed: Clodex opens it in Claude Desktop and sends the task in a few seconds. Say so in a few words."
     }
 
     /// A delivery that cannot go for a reason the owner has to act on (owner 28.11.2026: «a notice with the reason»):
     /// told once per item and reason, never passed off as sent. A chat being opened is not such a reason.
     static func failed(_ key: String, title: String, what: String, why: String) {
-        guard !why.hasPrefix("its chat was closed") else { return }
+        guard !why.hasPrefix("its session was closed") else { return }
         var told = Set(UserDefaults.standard.stringArray(forKey: "delivery_failures_told") ?? [])
         let mark = key + "|" + String(why.prefix(80))
         guard told.insert(mark).inserted else { return }
