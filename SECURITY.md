@@ -98,6 +98,11 @@ Dragging Clodex to the Trash signs it out and removes its login item and its hoo
   nothing is sent and you are asked; no new session is started instead. Bypass permissions chats, Codex threads with
   approvals «never» and threads another program holds are refused, and Clodex says what you can do there. «Open it»
   only brings that session up in Claude Desktop or the Codex app.
+- **Compacting a Codex thread you name** (only in a turn your own request began): Clodex runs `codex app-server` on
+  this Mac, resumes that thread with its own settings and asks Codex to compact it (`thread/compact/start`): Codex
+  sums up the thread's context with your Codex account, as the Codex app's own /compact does; the history stays in the
+  Codex app, nothing else is sent, no tool runs; it cannot be undone. A thread the Codex app or another program holds open (its writer lock
+  in `~/.codex/thread-writer-locks`, checked with `lsof`) is not touched; a Claude chat is never compacted from outside.
 - **Reading an agent session** (to explain a question or a notice, or to say what an agent is doing): only the
   executors' sessions, those a question or a notice came from, and one you name (in a turn your own request began); only your messages and the agent's answers — no
   commands, their output or files — with anything like a key, a token or a password cut out, at most 6 KB at a time.
