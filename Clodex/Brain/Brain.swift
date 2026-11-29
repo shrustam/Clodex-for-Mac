@@ -346,11 +346,10 @@ final class Brain {
             await MainActor.run {
                 guard g == self.generation else { return }
                 guard !text.isEmpty else { if spoken { Conversation.shared.noAnswer() }; return }
-                // the owner began speaking while a notice's turn ran (a sound, a phrase, a draft): nothing of it is said
+                // the owner began speaking while a notice's turn ran (a sound, a phrase): nothing of it is said
                 // over him (owner 29.11.2026: an update on the latest task was said over his new request)
                 let talk = Conversation.shared
                 let interrupted = talk.ownerSpeaking || talk.heardAt > began
-                    || !talk.pending.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 if clicked && !self.turnByOwner && interrupted {
                     Notices.shared.keepUnsaid(text)
                     self.input.append(["role": "developer", "content": "Your answer above was not said: the owner began speaking. It waits as a notice."])
