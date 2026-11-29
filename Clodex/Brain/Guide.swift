@@ -47,7 +47,7 @@ enum Guide {
         leads: Clodex offers to make the session most active there its executor, or to start a new Codex session there.
         - Permissions: every macOS permission Clodex uses, its state and what it is for — the microphone (talking and \
         dictating), Speech Recognition (macOS's own recognizer), Accessibility (🎤, pasting, the Shift and Fn gestures), \
-        Personal Voice (speaking in the owner's own voice), Start at login; each asked only when first needed.
+        Personal Voice (speaking in the owner's own voice); each asked only when first needed.
 
         Clodex can open its settings on any tab and make a section blink to show where a setting is.
 

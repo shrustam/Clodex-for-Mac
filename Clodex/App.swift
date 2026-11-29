@@ -125,16 +125,51 @@ enum MainWindow {
 /// A panel that makes Clodex the active app once the user works in it (owner 29.11.2026: in a panel that left Clodex
 /// inactive the settings' pop-up lists did not open). Shown, it still does not activate Clodex by itself, so the
 /// user's full-screen app stays where it is; a click, a key or the panel made key does.
+///
+/// owner 29.11.2026, again: the lists still did not open. Activating on the click is asynchronous: the pop-up button
+/// started its menu while Clodex was still inactive, and the activation that came a moment later closed it. Now the
+/// first press in an inactive Clodex waits for the activation (at most 0.4 s) and only then reaches the control, with
+/// what followed it (the release, keys); the drags in between are dropped. The log tells how it went.
 final class ActivatingPanel: NSPanel {
+    private static let PRESSES: Set<NSEvent.EventType> = [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown]
+    private static let FOLLOWING: Set<NSEvent.EventType> = [.leftMouseUp, .rightMouseUp, .otherMouseUp, .keyDown, .keyUp, .flagsChanged]
+    private var held: [NSEvent] = []
+
     override func sendEvent(_ event: NSEvent) {
-        if !NSApp.isActive, [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown].contains(event.type) { NSApp.activate() }
-        super.sendEvent(event)
+        if !held.isEmpty {
+            if Self.FOLLOWING.contains(event.type) { held.append(event) }
+            return
+        }
+        guard !NSApp.isActive, Self.PRESSES.contains(event.type) else { return super.sendEvent(event) }
+        held = [event]
+        let started = Date()
+        var observer: NSObjectProtocol?
+        let release: (String) -> Void = { [weak self] how in
+            if let observer { NotificationCenter.default.removeObserver(observer) }
+            observer = nil
+            guard let self, !self.held.isEmpty else { return }
+            let events = self.held
+            self.held = []
+            Log.info("window", "press in inactive Clodex", ["how": how, "ms": Int(Date().timeIntervalSince(started) * 1000)])
+            events.dropFirst().forEach { NSApp.postEvent($0, atStart: false) }   // queued first: the control's tracking reads them
+            self.pass(events[0])
+        }
+        observer = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            DispatchQueue.main.async { release("activated") }   // after AppKit has made this panel key
+        }
+        Self.activate()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { release(NSApp.isActive ? "activated late" : "not activated") }
     }
+
+    private func pass(_ event: NSEvent) { super.sendEvent(event) }
 
     override func becomeKey() {
         super.becomeKey()
-        if !NSApp.isActive { NSApp.activate() }
+        if !NSApp.isActive { Self.activate() }
     }
+
+    /// macOS 14's cooperative activate() may be declined while another app is in front; the older call is not
+    private static func activate() { NSApp.activate(ignoringOtherApps: true) }
 }
 
 final class Delegate: NSObject, NSApplicationDelegate {
