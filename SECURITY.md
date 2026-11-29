@@ -75,7 +75,10 @@ Dragging Clodex to the Trash signs it out and removes its login item and its hoo
   would have chosen and keeps that on this Mac (`routing_shadow`) beside where the task went; it changes no routing.
   When several sessions fit, their titles, folders, models and your last three requests in each (one line each, at
   most 200 characters, keys and tokens cut out) and the task's first 600 characters go to your AI subscription's quick
-  model, once per task.
+  model, once per task. Each row also notes whether the chosen session (and the one the task went to) could take a
+  message then, from reads only: Claude Desktop's open-chat rows and their channel's key file (read, not used), the
+  Codex app's thread state, turns and queue, and the process list (`ps`, to see whether another process holds a Codex
+  thread; only its pid and command name are kept). Nothing is sent, opened or woken for it.
 - **Reading an agent session** (to explain a question or a notice, or to say what an agent is doing): only the
   executors' sessions and those a question or a notice came from; only your messages and the agent's answers — no
   commands, their output or files — with anything like a key, a token or a password cut out, at most 6 KB at a time.

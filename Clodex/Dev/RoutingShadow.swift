@@ -516,7 +516,8 @@ extension RoutingShadow {
         }
         var other: String?
         for q in p.procs where isCodex(q.command) && !q.command.contains(" queue ") && !underApp(q.pid) {
-            if q.command.contains(id) { return ("pid \(q.pid): " + String(q.command.prefix(80)), nil) }
+            // only the pid and the subcommand are kept (a command may carry a prompt)
+            if q.command.contains(id) { return ("pid \(q.pid): codex \(q.command.split(separator: " ").dropFirst().first ?? "")", nil) }
             guard q.command.contains(" app-server") else { continue }
             if let parent = byPid[q.ppid], parent.command.contains(CodexTurn.FLAG) {
                 if parent.command.contains(id) { return ("pid \(q.pid): the app-server of Clodex's job helper for it", nil) }
