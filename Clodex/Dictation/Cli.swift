@@ -36,6 +36,7 @@ import SwiftUI
 ///       (read only: nothing is saved, sent or started)
 ///   Clodex.app/Contents/MacOS/Clodex --corrector-test    the corrector's guard against letters of another script
 ///   Clodex.app/Contents/MacOS/Clodex --voice-gender      the speaking voice's gender and the line the dialog gets about it
+///   Clodex.app/Contents/MacOS/Clodex --usage [days]       Clodex's own model use (the dialog's tool usage)
 ///   Clodex.app/Contents/MacOS/Clodex --keyboard-test     the double/triple Shift's gesture rules and layout mirror
 ///   Clodex.app/Contents/MacOS/Clodex --codex-check [folder] [--thread id]   a tiny Codex task through the Codex app's queue («reply with the single
 ///       word: ok») in a scratch folder (/tmp/clodex-codex-check): a new thread the Codex app lists, or the next turn
@@ -121,6 +122,7 @@ enum Cli {
             say("line:" + (Brain.genderLine(s.gender).isEmpty ? " (none)" : Brain.genderLine(s.gender)))
             exit(0)
         }
+        if args.contains("--usage") { say(Usage.tool(["days": Int(value("--usage") ?? "1") ?? 1])); exit(0) }
         if args.contains("--keyboard-test") {
             // the double and triple Shift without keys pressed: the gesture rules and the layout mirror
             let failed = ShiftGesture.selfTest() + Layouts.selfTest()
