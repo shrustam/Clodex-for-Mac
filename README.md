@@ -111,8 +111,8 @@ run locally (ad hoc), not notarized: downloaded with `gh` or `curl` it opens dir
 6. **Executors:** Settings → Executors lists agent sessions (a Claude Desktop chat or a Codex thread) with the folders
    each leads. At the first task for a folder no executor leads, Clodex offers to make the session most active there
    its executor, or to start a new Codex session there for it (Claude Desktop cannot start a chat for another app);
-   only with your yes. Only when you switch on «Tell Claude and Codex sessions about them» there (and the list is not empty),
-   Clodex adds a SessionStart hook to `~/.claude/settings.json` and
+   only with your yes. While «Tell Claude and Codex sessions about them» is on there (on by default) and the list is not
+   empty, Clodex adds a SessionStart hook to `~/.claude/settings.json` and
    `~/.codex/hooks.json` (`Clodex --session-start-hook claude|codex`, other hooks are left as they are): every new,
    resumed, cleared or compacted session gets the list, the rule «a folder belongs to the executor with the longest
    matching path; a task in another executor's folder goes to that executor» and, for an executor, its own area.
