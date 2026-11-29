@@ -123,7 +123,8 @@ final class Notices {
               Date().timeIntervalSince(loggedAt) > 30 else { return }
         logged = why
         loggedAt = Date()
-        Log.info("notices", "waits", ["why": why, "count": waiting().count, "reading": reading])
+        Log.info("notices", "waits", ["why": why, "count": waiting().count, "reading": reading,
+                                      "floor_db": Int(Conversation.shared.roomFloor)])
     }
 
     func waiting() -> [Notice] {

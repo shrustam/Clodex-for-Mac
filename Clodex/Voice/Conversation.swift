@@ -614,6 +614,8 @@ final class Conversation: ObservableObject {
             let db = 10 * log10(max(sum / Float(buffer.frameLength), 1e-12))
             // about two seconds of buffers (a tap's buffer is ~0.1 s)
             levels.withLock { $0.append(db); if $0.count > 20 { $0.removeFirst($0.count - 20) } }
+            // the room's floor: down at once, up slowly (about 1 dB a second at 10 buffers a second)
+            floor.withLock { $0 = $0 <= -119 || db < $0 ? db : $0 + min(0.1, (db - $0) * 0.02) }
         }
         if system != nil {
             // macOS's recognizer takes the microphone's own buffers; nothing while Clodex speaks or its cue plays
@@ -760,8 +762,13 @@ final class Conversation: ObservableObject {
     static let SPEECH_DB: Float = -40
     var soundNow: Bool {
         guard active, !Speaker.shared.speaking else { return false }
-        return (levels.withLock { $0.suffix(6).max() } ?? -120) > Self.SPEECH_DB
+        return (levels.withLock { $0.suffix(6).max() } ?? -120) > max(Self.SPEECH_DB, roomFloor + Self.OVER_FLOOR_DB)
     }
+    /// A sound counts as speech this far above the room's own noise, and at least SPEECH_DB (29.11.2026: a room's
+    /// steady sound over -40 dB held the notices a minute and more as «the owner speaks» with nobody speaking).
+    static let OVER_FLOOR_DB: Float = 10
+    private let floor = OSAllocatedUnfairLock(initialState: Float(-120))
+    var roomFloor: Float { floor.withLock { $0 } }
 
     /// The owner is saying something: heard in the last seconds, a partial result, or a sound now.
     var ownerSpeaking: Bool { soundNow || !partial.isEmpty || Date().timeIntervalSince(heardAt) < 2 }
