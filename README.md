@@ -120,7 +120,7 @@ run locally (ad hoc), not notarized: downloaded with `gh` or `curl` it opens dir
    runs the hook once its hooks are on and you trust it. A PostToolUse hook in Claude's settings (`Clodex --edit-hook
    claude`) notes which session edits files in which folder (the path and the time only, in Clodex's database), for a
    trial of choosing the session by itself: Clodex works out and keeps the session it would pick for each task beside
-   the one the task went to, and whether each could take a message then (`Clodex --routing-shadow`), without changing where it goes. The list is `~/Library/Application Support/Clodex/executors.json`;
+   the one the task went to, and whether each could take a message then, judged later by where the work went (`Clodex --routing-shadow`, `--routing-judge`), without changing where it goes. The list is `~/Library/Application Support/Clodex/executors.json`;
    switching it off, an empty list or the app in the Trash takes out only Clodex's own entry.
 7. **Codex tasks** need the Codex CLI: the ChatGPT app for Mac brings it, or install `codex` so that it is on the
    PATH (`/opt/homebrew/bin` or `/usr/local/bin`). Clodex runs them through `codex app-server` as threads of the Codex

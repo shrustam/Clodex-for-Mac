@@ -78,7 +78,11 @@ Dragging Clodex to the Trash signs it out and removes its login item and its hoo
   model, once per task. Each row also notes whether the chosen session (and the one the task went to) could take a
   message then, from reads only: Claude Desktop's open-chat rows and their channel's key file (read, not used), the
   Codex app's thread state, turns and queue, and the process list (`ps`, to see whether another process holds a Codex
-  thread; only its pid and command name are kept). Nothing is sent, opened or woken for it.
+  thread; only its pid and command name are kept). Nothing is sent, opened or woken for it. To find where a session
+  works, Clodex reads the folders of its tool calls (edited, read and searched paths, the folders its commands run in)
+  from its transcript's last 2 MB and its subagents', and a Codex thread's command folders and changed files; only
+  folders are kept in memory, nothing of their content. 45 minutes after a task the same is read for the session it
+  went to, to judge the shadow's choice (`verdict`: the folder the work went to and whether it handed the task on).
 - **Reading an agent session** (to explain a question or a notice, or to say what an agent is doing): only the
   executors' sessions and those a question or a notice came from; only your messages and the agent's answers — no
   commands, their output or files — with anything like a key, a token or a password cut out, at most 6 KB at a time.

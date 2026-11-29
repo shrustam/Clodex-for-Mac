@@ -92,8 +92,10 @@ enum AreaClaims {
         Double(Int64(now.timeIntervalSince1970 * 1000) - last) < IDLE_MIN * 60_000 || dirty()
     }
 
-    /// The sessions holding a folder overlapping any of these, the latest edit first.
-    static func holders(of area: [String], now: Date = Date()) -> [Holder] {
+    /// The sessions holding a folder overlapping any of these, the latest edit first. `jobs`: the Codex jobs that may
+    /// hold (those running before the task: the task's own job holds nothing); a job holds only while its turn runs
+    /// (29.11.2026: a helper outlived its turn by an hour and held the folder).
+    static func holders(of area: [String], jobs: Set<Int>? = nil, now: Date = Date()) -> [Holder] {
         let area = area.filter { !tooWide($0) }
         guard !area.isEmpty else { return [] }
         let since = Int64(now.addingTimeInterval(-KEEP_DAYS * 86400).timeIntervalSince1970 * 1000)
@@ -113,7 +115,7 @@ enum AreaClaims {
             guard held(last: last, now: now, dirty: check) else { continue }
             out.append(Holder(session: session, agent: v.agent, last: last, files: files, dirty: dirty ?? uncommitted(files), job: nil))
         }
-        out += codexJobs().filter { j in area.contains { overlaps($0, j.folder) } }.map {
+        out += codexJobs().filter { j in (jobs?.contains(j.job) ?? true) && area.contains { overlaps($0, j.folder) } && turnRuns(j.thread) }.map {
             Holder(session: $0.thread, agent: "codex", last: Int64(now.timeIntervalSince1970 * 1000), files: [], dirty: false, job: $0.job)
         }
         return out.sorted { $0.last > $1.last }
@@ -129,6 +131,19 @@ enum AreaClaims {
             let thread = CodexJobs.thread(job) ?? meta["thread"] as? String ?? "codex-job-\(job)"
             return (job, URL(fileURLWithPath: folder).standardizedFileURL.path, thread)
         }
+    }
+
+    /// The thread's last turn runs (or none is written yet: the job just began).
+    static func turnRuns(_ thread: String) -> Bool {
+        guard !thread.hasPrefix("codex-job-"), let db = CodexApp.file("thread_history_") else { return true }
+        guard let last = CodexApp.query(db, "SELECT status FROM thread_turns WHERE thread_id = ? ORDER BY rollout_ordinal DESC LIMIT 1", [thread]).first
+        else { return true }
+        return last["status"] as? String == "inProgress"
+    }
+
+    /// The paths a session edited, as the hook kept them (KEEP_DAYS).
+    static func paths(of session: String) -> [String] {
+        Database.shared.query("SELECT path FROM area_claims WHERE session = ? ORDER BY at DESC LIMIT 500", [session]).compactMap { $0["path"] as? String }
     }
 
     // MARK: committed or not
