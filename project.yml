@@ -25,6 +25,7 @@ targets:
       # the speech code shared with iPhone apps (ONNX Runtime, transducers, Silero VAD, model downloads)
       - path: Shared/Speech/ML
       - path: Shared/Speech/Speech
+      - path: Shared/Speech/UI           # the speech lists' rows, shared with the iPhone app (owner 30.11.2026)
       - path: Shared/AI                  # model requests (ModelApi, AiProfile), shared with the iPhone app
       - path: Shared/Menu                # the menu bubbles' layout (MenuLayout), shared with the iPhone app
       - path: Shared/Speech/Resources/models/silero_vad.onnx

@@ -108,9 +108,15 @@ struct DictationView: View {
                     // owner 28.11.2026: More models only with Custom, where they are used
                     DisclosureGroup(isExpanded: Binding(get: { more ?? models.isEmpty }, set: { more = $0 })) { moreModels() }
                         label: {
-                            // the whole row opens it, not only the small arrow (owner 27.11.2026)
-                            Text("More models").font(.callout).frame(maxWidth: .infinity, alignment: .leading)
-                                .contentShape(Rectangle()).onTapGesture { withAnimation { more = !(more ?? models.isEmpty) } }
+                            // the whole row opens it, not only the small arrow (owner 27.11.2026); under it what is
+                            // offered or downloading, as the iPhone app's (owner 30.11.2026)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text("More models").font(.callout)
+                                Text(SpeechOffers.summary(offeredModels().map(ModelDownloads.key), one: "model", many: "models", place: ""))
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle()).onTapGesture { withAnimation { more = !(more ?? models.isEmpty) } }
                         }
                 } else {
                     let languages = Layouts.languages()
@@ -214,70 +220,40 @@ struct DictationView: View {
 
     private struct Identified: Identifiable { let model: SpeechModel; var id: String { model.id } }
 
+    /// A model on this Mac (the shared row, as the iPhone app's): chosen by a click, Delete.
     private func engineRow(_ model: SpeechModel, selected: Bool) -> some View {
-        let title = model.name + " · " + model.language
-        let details = [SpeechStore.mb(SpeechStore.size(model)), model.license]
-            .filter { !$0.isEmpty }.joined(separator: " · ")
-        return HStack(alignment: .firstTextBaseline) {
-            Image(systemName: selected ? "largecircle.fill.circle" : "circle").foregroundStyle(selected ? Color.accentColor : .secondary)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title)
-                Text(details).font(.caption).foregroundStyle(.secondary)
-            }
-            Spacer()
-            Button("Delete") { askDelete = model }.buttonStyle(.link)
+        SpeechChoiceRow(title: model.name + " · " + model.language,
+                        details: [[SpeechStore.mb(SpeechStore.size(model)), model.license].filter { !$0.isEmpty }.joined(separator: " · ")],
+                        selected: selected, choose: { SpeechStore.choose(model.id) }) {
+            SpeechLink("Delete", destructive: true) { askDelete = model }
         }
-        .contentShape(Rectangle())
-        .onTapGesture { if !selected { SpeechStore.choose(model.id) } }
+    }
+
+    /// The catalog's models not on this Mac, the one of the Mac's language first.
+    private func offeredModels() -> [SpeechModel] {
+        let installed = Set(SpeechStore.downloaded().map(\.id))
+        let catalog = SpeechStore.catalog.filter { $0.id == Self.DEFAULT } + SpeechStore.catalog.filter { $0.id != Self.DEFAULT }
+        return catalog.filter { !installed.contains($0.id) }
     }
 
     @ViewBuilder private func moreModels() -> some View {
-        let installed = Set(SpeechStore.downloaded().map(\.id))
-        let catalog = SpeechStore.catalog.filter { $0.id == Self.DEFAULT } + SpeechStore.catalog.filter { $0.id != Self.DEFAULT }
-        let offered = catalog.filter { !installed.contains($0.id) }
-        ForEach(offered, id: \.id) { model in catalogRow(model) }
+        let offered = offeredModels()
+        ForEach(offered, id: \.id) { model in
+            SpeechOfferRow(title: model.name + " · " + model.language,
+                           details: ["\(SpeechStore.mb(model.downloadBytes)) · \(model.license)" + (model.id == Self.DEFAULT ? " · matches your Mac's language" : "")],
+                           key: ModelDownloads.key(model)) {
+                guard let json = Cli.catalogJson(model.id) else { return }
+                ModelDownloads.shared.install(model, json: json) { got in if let got { SpeechStore.choose(got.id); Dictation.shared.enabled = true } }
+            }
+        }
         if !offered.isEmpty {
             Text("Open models from GitHub (sherpa-onnx) and Hugging Face. Each file is checked by its SHA-256.")
                 .font(.caption).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
-        HStack {
-            TextField("Add by link", text: $link, prompt: Text("https://… model.json"))
-            Button(ModelDownloads.shared.busy(ModelDownloads.LINK) ? "Cancel" : "Download") {
-                if ModelDownloads.shared.busy(ModelDownloads.LINK) { ModelDownloads.shared.cancel(ModelDownloads.LINK); return }
-                ModelDownloads.shared.add(link: link.trimmingCharacters(in: .whitespaces)) { got in
-                    if let got { SpeechStore.choose(got.id); Dictation.shared.enabled = true; link = "" }
-                }
-            }
-        }
-        progress(ModelDownloads.LINK)
-    }
-
-    private func catalogRow(_ model: SpeechModel) -> some View {
-        let key = ModelDownloads.key(model)
-        let busy = ModelDownloads.shared.busy(key)
-        return VStack(alignment: .leading, spacing: 2) {
-            HStack {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(model.name + " · " + model.language)
-                    Text("\(SpeechStore.mb(model.downloadBytes)) · \(model.license)" + (model.id == Self.DEFAULT ? " · matches your Mac's language" : ""))
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button(busy ? "Cancel" : "Download") {
-                    if busy { ModelDownloads.shared.cancel(key); return }
-                    guard let json = Cli.catalogJson(model.id) else { return }
-                    ModelDownloads.shared.install(model, json: json) { got in if let got { SpeechStore.choose(got.id); Dictation.shared.enabled = true } }
-                }
-            }
-            progress(key)
-        }
-    }
-
-    @ViewBuilder private func progress(_ key: String) -> some View {
-        if let p = ModelDownloads.shared.progress[key], !(p.finished && !p.failed && p.text.hasSuffix("ready")) || ModelDownloads.shared.busy(key) {
-            VStack(alignment: .leading, spacing: 2) {
-                if ModelDownloads.shared.busy(key) && p.total > 0 { ProgressView(value: Double(p.done), total: Double(max(p.total, 1))) }
-                Text(p.text).font(.caption).foregroundStyle(p.failed ? .red : .secondary)
+        SpeechLinkField(hint: "https://… model.json", text: $link, key: ModelDownloads.LINK) { address in
+            ModelDownloads.shared.add(link: address) { got in
+                if let got { SpeechStore.choose(got.id); Dictation.shared.enabled = true; link = "" }
             }
         }
     }
@@ -290,10 +266,8 @@ struct DictationView: View {
 struct VoiceSection: View {
     @ObservedObject private var settings = Settings.shared
     @ObservedObject private var speaker = Speaker.shared
-    private var downloads: ModelDownloads { .shared }
     @State private var tick = 0   // a download's progress, a voice deleted, Personal Voice allowed: drawn again
     @State private var link = ""
-    @State private var linkNote = ""
     @State private var more: Bool?
     @State private var askDelete: VoicePack?
     /// The Custom tab shown though no voice can speak yet (to download one); nil — as the setting is.
@@ -336,16 +310,22 @@ struct VoiceSection: View {
                         .font(.caption).foregroundStyle(.secondary)
                 } else {
                     if speakable.isEmpty {
-                        Text("No voice on this Mac yet: download one in More models. Until then macOS's voice speaks.")
+                        Text("No voice on this Mac yet: download one in More voices. Until then macOS's voice speaks.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     ForEach(installed, id: \.id) { voice in installedRow(voice) }
                     if !speaker.status.isEmpty { Text(speaker.status).font(.caption).foregroundStyle(.secondary) }
+                    // owner 30.11.2026: as the iPhone app's More voices — each voice heard before it is downloaded
                     DisclosureGroup(isExpanded: Binding(get: { more ?? speakable.isEmpty }, set: { more = $0 })) {
-                        moreModels(offered)
+                        moreVoices(offered, installed: installed)
                     } label: {
-                        Text("More models").font(.callout).frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(Rectangle()).onTapGesture { withAnimation { more = !(more ?? speakable.isEmpty) } }
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("More voices").font(.callout)
+                            Text(SpeechOffers.summary(offered.map(ModelDownloads.key), one: "voice", many: "voices", place: ""))
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle()).onTapGesture { withAnimation { more = !(more ?? speakable.isEmpty) } }
                     }
                 }
             } else {
@@ -354,10 +334,13 @@ struct VoiceSection: View {
         }
         .onChange(of: settings.voice) { _, _ in speaker.voiceChanged() }
         .onAppear {
+            SamplePlayer.before = { Speaker.shared.stop() }   // a voice's recording does not talk over Clodex
             if settings.customSynthesis && !customAvailable { settings.customSynthesis = false }
             personal = AVSpeechSynthesizer.personalVoiceAuthorizationStatus
         }
         .onReceive(NotificationCenter.default.publisher(for: ModelDownloads.changed)) { _ in tick += 1 }
+        .onReceive(NotificationCenter.default.publisher(for: SpeechStore.changed)) { _ in tick += 1 }   // a sample starts or ends
+        .onDisappear { SamplePlayer.stop() }
         .alert(item: Binding(get: { askDelete.map { IdentifiedVoice(voice: $0) } }, set: { askDelete = $0?.voice })) { item in
             Alert(title: Text("Delete \(item.voice.name)?"), message: Text("Its files are removed from this Mac."),
                   primaryButton: .destructive(Text("Delete")) {
@@ -462,81 +445,58 @@ struct VoiceSection: View {
     /// «Russian (Russia)» in English, as the whole interface is.
     static func languageName(_ id: String) -> String { Locale(identifier: "en").localizedString(forIdentifier: id) ?? id }
 
-    @ViewBuilder private func moreModels(_ offered: [VoicePack]) -> some View {
-        ForEach(offered, id: \.id) { voice in offeredRow(voice) }
-        HStack {
-            TextField("Add by link", text: $link, prompt: Text("https://… model.json"))
-            Button("Download") {
-                linkNote = "Downloading…"
-                ModelDownloads.shared.voice(link: link.trimmingCharacters(in: .whitespaces)) { got in
-                    if let got {
-                        settings.voice = got.id
-                        PiperVoice.downloadLanguageFiles(got.language)
-                        if G2pPacks.supported(got.language) { settings.customSynthesis = true }
-                        linkNote = "Added: \(got.name)."
-                        link = ""
-                    } else { linkNote = ModelDownloads.shared.progress[ModelDownloads.VOICE_LINK]?.text ?? "Not added." }
-                }
-            }
-            .disabled(!link.hasPrefix("https://"))
+    @ViewBuilder private func moreVoices(_ offered: [VoicePack], installed: [VoicePack]) -> some View {
+        ForEach(offered, id: \.id) { voice in offeredRow(voice, update: VoiceStore.update(voice, installed: installed) != nil) }
+        if !offered.isEmpty {
+            Text("Piper voices from Hugging Face (rhasspy/piper-voices) that may be used for anything. Listen plays a voice's recording before you download it.")
+                .font(.caption).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
-        if !linkNote.isEmpty { Text(linkNote).font(.caption).foregroundStyle(.secondary) }
-        Text("Clodex's own voices (Piper), on this Mac. A voice of your own: its model.json link.")
-            .font(.caption).foregroundStyle(.secondary)
+        SpeechLinkField(hint: "https://… model.json", text: $link, key: ModelDownloads.VOICE_LINK) { address in
+            ModelDownloads.shared.voice(link: address) { got in
+                if let got { voiceCame(got); link = "" }
+            }
+        }
+        Text("A voice of your own: paste its model.json link.").font(.caption).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// A voice came (the catalog's or by a link): it speaks from now on, its language files follow.
+    private func voiceCame(_ voice: VoicePack) {
+        PiperVoice.downloadLanguageFiles(voice.language)
+        settings.voice = voice.id
+        if Speaker.synthesisPossible && G2pPacks.supported(voice.language) { settings.customSynthesis = true }
+        speaker.voiceChanged()
     }
 
     private struct IdentifiedVoice: Identifiable { let voice: VoicePack; var id: String { voice.id } }
 
     private func language(_ v: VoicePack) -> String { Locale(identifier: "en").localizedString(forLanguageCode: v.language) ?? v.language }
 
-    /// A voice on this Mac: chosen by a click, Listen, Delete.
+    /// A voice on this Mac (the shared row, as the iPhone app's): chosen by a click, Listen (the chosen one says the
+    /// greeting), Delete.
     private func installedRow(_ voice: VoicePack) -> some View {
         let selected = voice.id == settings.voice
-        return HStack(alignment: .firstTextBaseline) {
-            Image(systemName: selected ? "largecircle.fill.circle" : "circle").foregroundStyle(selected ? Color.accentColor : .secondary)
-            VStack(alignment: .leading, spacing: 1) {
-                Text("\(voice.name) · \(language(voice))")
-                Text("\(SpeechStore.mb(voice.bytes)) · \(voice.license.isEmpty ? "its author's license" : voice.license)")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            Spacer()
+        return SpeechChoiceRow(title: "\(voice.name) · \(language(voice))",
+                               details: ["\(SpeechStore.mb(voice.bytes)) · \(voice.license.isEmpty ? "its author's license" : voice.license)"],
+                               selected: selected, choose: { settings.voice = voice.id }) {
             if selected {
-                Button(speaker.speaking ? "Stop" : "Listen") {
+                SpeechLink(speaker.speaking ? "Stop" : "Listen") {
+                    SamplePlayer.stop()
                     if speaker.speaking { speaker.stop() } else { speaker.speak(Self.sample(voice.id)) {} }
-                }.buttonStyle(.link)
+                }
             }
-            Button("Delete") { askDelete = voice }.buttonStyle(.link)
+            SpeechLink("Delete", destructive: true) { askDelete = voice }
         }
-        .contentShape(Rectangle())
-        .onTapGesture { if !selected { settings.voice = voice.id } }
     }
 
-    /// A catalog voice to download, its progress under it.
-    private func offeredRow(_ voice: VoicePack) -> some View {
-        let key = ModelDownloads.key(voice)
-        let busy = downloads.busy(key)
-        return VStack(alignment: .leading, spacing: 2) {
-            HStack {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("\(voice.name) · \(language(voice))")
-                    Text("\(SpeechStore.mb(voice.bytes)) · \(voice.license)").font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button(busy ? "Cancel" : "Download") {
-                    if busy { ModelDownloads.shared.cancel(key); return }
-                    ModelDownloads.shared.install(voice) { got in
-                        guard let got else { return }
-                        PiperVoice.downloadLanguageFiles(got.language)
-                        settings.voice = got.id
-                        if Speaker.synthesisPossible && G2pPacks.supported(got.language) { settings.customSynthesis = true }
-                    }
-                }
-                .disabled(!Speaker.synthesisPossible)
-            }
-            if let p = downloads.progress[key], busy || p.failed {
-                if busy && p.total > 0 { ProgressView(value: Double(p.done), total: Double(max(p.total, 1))) }
-                Text(p.text).font(.caption).foregroundStyle(p.failed ? .red : .secondary)
-            }
+    /// A catalog voice to download: Listen plays its recording first (owner 30.11.2026), Download / Update / Cancel.
+    private func offeredRow(_ voice: VoicePack, update: Bool) -> some View {
+        SpeechOfferRow(title: "\(voice.name) · \(language(voice))",
+                       details: [[voice.quality, SpeechStore.mb(voice.bytes), voice.license].filter { !$0.isEmpty }.joined(separator: " · ")],
+                       sample: voice.sample, key: ModelDownloads.key(voice), label: update ? "Update" : "Download",
+                       enabled: Speaker.synthesisPossible) {
+            ModelDownloads.shared.install(voice) { got in if let got { voiceCame(got) } }
         }
     }
 

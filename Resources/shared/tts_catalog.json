@@ -3,122 +3,6 @@
  "voices": [
   {
    "format": 1,
-   "id": "piper-en-kristin",
-   "name": "Kristin",
-   "language": "en",
-   "region": "US",
-   "quality": "medium",
-   "license": "Public domain",
-   "attribution": "Piper voice kristin by Bryce Beattie, trained from scratch on LibriVox recordings (public domain).",
-   "type": "vits",
-   "files": [
-    {
-     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/kristin/medium/en_US-kristin-medium.onnx",
-     "sha256": "5849957f929cbf720c258f8458692d6103fff2f0e3d3b19c8259474bb06a18d4",
-     "size": 63531379
-    },
-    {
-     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/kristin/medium/en_US-kristin-medium.onnx.json",
-     "sha256": "5681426d4aead22195de70531eeeeddb46493cfaffc5764b2ea3db73428b651c",
-     "size": 4968
-    }
-   ],
-   "sample": {
-    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/kristin/medium/samples/speaker_0.mp3",
-    "sha256": "1dae7f1de1230ee75c89225af7a4dad4adb37097ae57c0e3ea8a812cab77f1e8",
-    "size": 98782
-   },
-   "gender": "female"
-  },
-  {
-   "format": 1,
-   "id": "piper-en-john",
-   "name": "John",
-   "language": "en",
-   "region": "US",
-   "quality": "medium",
-   "license": "Public domain",
-   "attribution": "Piper voice john by Bryce Beattie on LibriVox recordings (public domain), finetuned from kristin.",
-   "type": "vits",
-   "files": [
-    {
-     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/john/medium/en_US-john-medium.onnx",
-     "sha256": "789c6c875726e627ddee93d51d8727859abe9c091c3d141591f4b83c2072e988",
-     "size": 63531379
-    },
-    {
-     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/john/medium/en_US-john-medium.onnx.json",
-     "sha256": "af60f177b6b550f3d7a302720c0fb89e7f94a82b5dca464775ef63b1c69ba09a",
-     "size": 4965
-    }
-   ],
-   "sample": {
-    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/john/medium/samples/speaker_0.mp3",
-    "sha256": "5e81ac34067678c46888a052cf4b2a5aa973f20aa0b012b9f3aa242a11969ecf",
-    "size": 97118
-   },
-   "gender": "male"
-  },
-  {
-   "format": 1,
-   "id": "piper-en-norman",
-   "name": "Norman",
-   "language": "en",
-   "region": "US",
-   "quality": "medium",
-   "license": "Public domain",
-   "attribution": "Piper voice norman by Bryce Beattie, trained from scratch on LibriVox recordings (public domain).",
-   "type": "vits",
-   "files": [
-    {
-     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/norman/medium/en_US-norman-medium.onnx",
-     "sha256": "b9739443232a80a59c7d18810dd856899bf16a7964725f5ab81ea49b1351cb71",
-     "size": 63531379
-    },
-    {
-     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/norman/medium/en_US-norman-medium.onnx.json",
-     "sha256": "6c2db7f558a4a8deb9fe822583c1c5105f6c4e834dd0f9de8ad17a888ee9fe1d",
-     "size": 4968
-    }
-   ],
-   "sample": {
-    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/norman/medium/samples/speaker_0.mp3",
-    "sha256": "6875560f2e23e73733ecf7a992fbde6056e0a9589d0edac483e4ddd9f20b7ec9",
-    "size": 91296
-   },
-   "gender": "male"
-  },
-  {
-   "format": 1,
-   "id": "piper-en-ljspeech",
-   "name": "LJSpeech",
-   "language": "en",
-   "region": "US",
-   "quality": "medium",
-   "license": "Public domain",
-   "attribution": "Piper voice ljspeech by Bryce Beattie, trained from scratch on the LJ Speech dataset (public domain).",
-   "type": "vits",
-   "files": [
-    {
-     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/ljspeech/medium/en_US-ljspeech-medium.onnx",
-     "sha256": "6f52a751e2349abe7a76735eb09dc1875298c77ea2342ffd2fef79ff81b87f22",
-     "size": 63531379
-    },
-    {
-     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/ljspeech/medium/en_US-ljspeech-medium.onnx.json",
-     "sha256": "141d612cc0a95ed7efc1ca936b845c2364967f2e9217c5dbfcf69fc4d6c65860",
-     "size": 4972
-    }
-   ],
-   "sample": {
-    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/ljspeech/medium/samples/speaker_0.mp3",
-    "sha256": "082d5adf95158748ace6f08cd013bafad6a01e3a457e9e5c06f92e3732824db5",
-    "size": 103447
-   },
-   "gender": "female"
-  },
-  {
-   "format": 1,
    "id": "piper-en-hifi-tts-92",
    "name": "Hi-Fi TTS 92",
    "language": "en",
@@ -402,6 +286,122 @@
     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_GB/vctk/medium/samples/speaker_0.mp3",
     "sha256": "3456f78f344dc2096086208b96584cf33cfb4e90ae28fc01ed49fdc302d2e83c",
     "size": 66062
+   },
+   "gender": "female"
+  },
+  {
+   "format": 1,
+   "id": "piper-en-kristin",
+   "name": "Kristin",
+   "language": "en",
+   "region": "US",
+   "quality": "medium",
+   "license": "Public domain",
+   "attribution": "Piper voice kristin by Bryce Beattie, trained from scratch on LibriVox recordings (public domain).",
+   "type": "vits",
+   "files": [
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/kristin/medium/en_US-kristin-medium.onnx",
+     "sha256": "5849957f929cbf720c258f8458692d6103fff2f0e3d3b19c8259474bb06a18d4",
+     "size": 63531379
+    },
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/kristin/medium/en_US-kristin-medium.onnx.json",
+     "sha256": "5681426d4aead22195de70531eeeeddb46493cfaffc5764b2ea3db73428b651c",
+     "size": 4968
+    }
+   ],
+   "sample": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/kristin/medium/samples/speaker_0.mp3",
+    "sha256": "1dae7f1de1230ee75c89225af7a4dad4adb37097ae57c0e3ea8a812cab77f1e8",
+    "size": 98782
+   },
+   "gender": "female"
+  },
+  {
+   "format": 1,
+   "id": "piper-en-john",
+   "name": "John",
+   "language": "en",
+   "region": "US",
+   "quality": "medium",
+   "license": "Public domain",
+   "attribution": "Piper voice john by Bryce Beattie on LibriVox recordings (public domain), finetuned from kristin.",
+   "type": "vits",
+   "files": [
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/john/medium/en_US-john-medium.onnx",
+     "sha256": "789c6c875726e627ddee93d51d8727859abe9c091c3d141591f4b83c2072e988",
+     "size": 63531379
+    },
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/john/medium/en_US-john-medium.onnx.json",
+     "sha256": "af60f177b6b550f3d7a302720c0fb89e7f94a82b5dca464775ef63b1c69ba09a",
+     "size": 4965
+    }
+   ],
+   "sample": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/john/medium/samples/speaker_0.mp3",
+    "sha256": "5e81ac34067678c46888a052cf4b2a5aa973f20aa0b012b9f3aa242a11969ecf",
+    "size": 97118
+   },
+   "gender": "male"
+  },
+  {
+   "format": 1,
+   "id": "piper-en-norman",
+   "name": "Norman",
+   "language": "en",
+   "region": "US",
+   "quality": "medium",
+   "license": "Public domain",
+   "attribution": "Piper voice norman by Bryce Beattie, trained from scratch on LibriVox recordings (public domain).",
+   "type": "vits",
+   "files": [
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/norman/medium/en_US-norman-medium.onnx",
+     "sha256": "b9739443232a80a59c7d18810dd856899bf16a7964725f5ab81ea49b1351cb71",
+     "size": 63531379
+    },
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/norman/medium/en_US-norman-medium.onnx.json",
+     "sha256": "6c2db7f558a4a8deb9fe822583c1c5105f6c4e834dd0f9de8ad17a888ee9fe1d",
+     "size": 4968
+    }
+   ],
+   "sample": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/norman/medium/samples/speaker_0.mp3",
+    "sha256": "6875560f2e23e73733ecf7a992fbde6056e0a9589d0edac483e4ddd9f20b7ec9",
+    "size": 91296
+   },
+   "gender": "male"
+  },
+  {
+   "format": 1,
+   "id": "piper-en-ljspeech",
+   "name": "LJSpeech",
+   "language": "en",
+   "region": "US",
+   "quality": "medium",
+   "license": "Public domain",
+   "attribution": "Piper voice ljspeech by Bryce Beattie, trained from scratch on the LJ Speech dataset (public domain).",
+   "type": "vits",
+   "files": [
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/ljspeech/medium/en_US-ljspeech-medium.onnx",
+     "sha256": "6f52a751e2349abe7a76735eb09dc1875298c77ea2342ffd2fef79ff81b87f22",
+     "size": 63531379
+    },
+    {
+     "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/ljspeech/medium/en_US-ljspeech-medium.onnx.json",
+     "sha256": "141d612cc0a95ed7efc1ca936b845c2364967f2e9217c5dbfcf69fc4d6c65860",
+     "size": 4972
+    }
+   ],
+   "sample": {
+    "url": "https://huggingface.co/rhasspy/piper-voices/resolve/e5349433ed883a32f893a434dc43a6c66b95ef7c/en/en_US/ljspeech/medium/samples/speaker_0.mp3",
+    "sha256": "082d5adf95158748ace6f08cd013bafad6a01e3a457e9e5c06f92e3732824db5",
+    "size": 103447
    },
    "gender": "female"
   },
