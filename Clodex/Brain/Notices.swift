@@ -114,14 +114,16 @@ final class Notices {
 
     /// Why a waiting notice is not said now, logged when it changes (29.11.2026: one waited unsaid and the log did not
     /// tell why).
-    private var blocker = "", loggedAt = Date.distantPast
+    private var blocker = "", logged = "", loggedAt = Date.distantPast
     private func held(_ why: String) {
-        guard why != blocker else { return }
         blocker = why
-        // at most one line in 30 s: during a talk the reason changes every few seconds
-        guard !why.isEmpty, Date().timeIntervalSince(loggedAt) > 30 else { return }
+        // at most one line in 30 s (during a talk the reason changes every few seconds), and a reason that lasts is
+        // logged too, not only a change
+        guard !why.isEmpty, why != logged || Date().timeIntervalSince(loggedAt) > 30,
+              Date().timeIntervalSince(loggedAt) > 30 else { return }
+        logged = why
         loggedAt = Date()
-        Log.info("notices", "waits", ["why": why, "count": waiting().count])
+        Log.info("notices", "waits", ["why": why, "count": waiting().count, "reading": reading])
     }
 
     func waiting() -> [Notice] {
