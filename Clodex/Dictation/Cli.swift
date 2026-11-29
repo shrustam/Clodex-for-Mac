@@ -7,7 +7,8 @@ import SwiftUI
 /// Hidden runs of the app's binary for checks without the microphone and the window (the app itself is not touched):
 ///   Clodex.app/Contents/MacOS/Clodex --download gigaam-v3-ru     a catalog model through the app's ModelDownloads
 ///   Clodex.app/Contents/MacOS/Clodex --transcribe file.wav [--model id] [--whole]
-///   Clodex.app/Contents/MacOS/Clodex --snapshot dictation.png     the Dictation tab drawn off screen
+///   Clodex.app/Contents/MacOS/Clodex --snapshot out.png [--tab dictation|developer|executors|sessions|watch]
+///                                                                 that tab (the session list, the watch window) drawn off screen
 ///   Clodex.app/Contents/MacOS/Clodex --stack-bench [stack.png]    the bubble and the dialog shown and hidden off screen: ms
 ///   Clodex.app/Contents/MacOS/Clodex --transcript-search "<words>" [--from T --to T]   the kept history searched
 ///   Clodex.app/Contents/MacOS/Clodex --crash-test exception|trap   a crash's records (last-crash.txt, its .signal file)
@@ -16,13 +17,13 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --say-to-file "text" out.wav [--show-phonemes]   the chosen voice into a file
 ///   Clodex.app/Contents/MacOS/Clodex --session-start-hook claude|codex   the agents' SessionStart hook (ExecutorMap)
 ///   Clodex.app/Contents/MacOS/Clodex --edit-hook claude                  Claude's PostToolUse hook of file edits (AreaClaims)
-///   Clodex.app/Contents/MacOS/Clodex --send-to <session id> "task"       a task into that Claude chat or Codex thread
-///   Clodex.app/Contents/MacOS/Clodex --watch                            new dialog lines, corrector pairs and notable log lines, while the menu's watching lasts
+///   Clodex.app/Contents/MacOS/Clodex --send-to <session id> "task"       a task into that Claude or Codex session
+///   Clodex.app/Contents/MacOS/Clodex --watch                            new dialog lines, corrector pairs and notable log lines, while Settings → Developer's watching lasts
 ///   Clodex.app/Contents/MacOS/Clodex --session-find "<name>"            the sessions give_task's session fits and what a task
 ///                                                                        would do there (nothing is sent)
 ///   Clodex.app/Contents/MacOS/Clodex --session-find-test                 the by-name lookup's rules on made-up sessions
 ///   Clodex.app/Contents/MacOS/Clodex --compact-session-check "<name>"   what compact_session would do with that session
-///   Clodex.app/Contents/MacOS/Clodex --compact-session "<name>"         that Codex thread compacted now (irreversible)
+///   Clodex.app/Contents/MacOS/Clodex --compact-session "<name>"         that Codex session compacted now (irreversible)
 ///   Clodex.app/Contents/MacOS/Clodex --routing-shadow [hours]            the shadow routing's rows and agreement (24 h)
 ///   Clodex.app/Contents/MacOS/Clodex --routing-try <folder> "task" [tool] [--no-holders]   that row (ask_codex, give_task,
 ///                                                                        hand_fix_to_agent; as if nobody held the area), not kept;
@@ -187,7 +188,7 @@ enum Cli {
             exit(failed.isEmpty ? 0 : 1)
         }
         if args.contains("--sync-hooks") { HookInstaller.sync(force: true); exit(0) }
-        if args.contains("--watch") { exit(Watch.run()) }   // the floating menu's «Watch Clodex», in the executor's Monitor
+        if args.contains("--watch") { exit(Watch.run()) }   // Settings → Developer → «Watch Clodex», in a Claude session's Monitor
         if let i = args.firstIndex(of: "--send-to"), i + 2 < args.count {
             // an agent session hands a task to an executor (ExecutorMap): Codex has no SendMessage
             guard let s = Executors.find(args[i + 1]) else { say("no agent session \(args[i + 1]) on this Mac"); exit(2) }
@@ -213,7 +214,7 @@ enum Cli {
             let two = Brain.namedHeld("what we did", [chat, thread], open: false, why: { _ in nil }, show: { shown.append($0.id) }) ?? ""
             check(two.contains("2 sessions fit") && two.contains(chat.id) && two.contains(thread.id) && shown.isEmpty, "several fit: listed with ids, the owner asked")
             let refused = Brain.namedHeld("What we did", [chat], open: false, why: bypass, show: { shown.append($0.id) }) ?? ""
-            check(refused.contains("Bypass permissions") && refused.contains("bottom of that chat") && refused.contains("open_chat true") && shown.isEmpty,
+            check(refused.contains("Bypass permissions") && refused.contains("bottom of that session") && refused.contains("open_chat true") && shown.isEmpty,
                   "a Bypass chat: refused, what to switch, the chat offered to open")
             let opened = Brain.namedHeld("What we did", [chat], open: true, why: bypass, show: { shown.append($0.id) }) ?? ""
             check(opened.contains("is opened") && shown == [chat.id], "open_chat: exactly the named chat shown, nothing sent")
@@ -341,7 +342,7 @@ enum Cli {
             exit(code)
         }
         if let id = value("--download") { exit(download(id)) }
-        if let path = value("--snapshot") { exit(snapshot(path)) }
+        if let path = value("--snapshot") { exit(snapshot(path, tab: value("--tab") ?? "dictation")) }
         if args.contains("--stack-bench") { exit(stackBench(value)) }
         if let path = value("--converse") { exit(converse(path)) }
         if let link = value("--add-voice") {
@@ -653,10 +654,19 @@ enum Cli {
     }
 
     /// The Dictation tab in an off-screen window, as a PNG (a look without the owner's screen).
-    private static func snapshot(_ path: String) -> Int32 {
+    private static func snapshot(_ path: String, tab: String) -> Int32 {
         _ = NSApplication.shared
-        let view = NSHostingView(rootView: DictationView().frame(width: 600, height: 900))
-        let window = NSWindow(contentRect: NSRect(x: -10000, y: -10000, width: 600, height: 900), styleMask: [.borderless],
+        let sessions = ["sessions", "watch"].contains(tab) ? Executors.list() : []
+        let (root, size): (AnyView, NSSize) = switch tab {
+        case "developer": (AnyView(DeveloperView().environmentObject(Settings.shared)), NSSize(width: 640, height: 1000))
+        case "executors": (AnyView(ExecutorsView().environmentObject(Settings.shared)), NSSize(width: 640, height: 900))
+        case "sessions": (AnyView(SessionList(sessions: sessions, selection: Settings.shared.executorId, clodex: true, strongOnly: true, none: "None") { _ in }),
+                          NSSize(width: 440, height: 420))
+        case "watch": (AnyView(WatchChooser(sessions: sessions) {}), NSSize(width: 480, height: 420))
+        default: (AnyView(DictationView()), NSSize(width: 600, height: 900))
+        }
+        let view = NSHostingView(rootView: root.frame(width: size.width, height: size.height))
+        let window = NSWindow(contentRect: NSRect(x: -10000, y: -10000, width: size.width, height: size.height), styleMask: [.borderless],
                               backing: .buffered, defer: false)
         window.contentView = view
         window.orderFrontRegardless()

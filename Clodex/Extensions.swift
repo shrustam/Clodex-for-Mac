@@ -66,7 +66,7 @@ final class Settings: ObservableObject {
     static let speechRates: ClosedRange<Double> = 0.5...2.0
     /// The Piper voice's id (Speaker); the system language's by default.
     @Published var voice: String { didSet { defaults.set(voice, forKey: "voice") } }
-    /// Clodex offers to hand a fix to the user's AI agent when something goes wrong (Executors → Clodex fixes).
+    /// Clodex offers to hand a fix to the user's AI agent when something goes wrong (Developer → Clodex Developer Session, in Developer Mode).
     /// Open questions are gathered from the sessions active in these last days (owner 28.11.2026: 3 by default).
     @Published var executorEnabled: Bool { didSet { defaults.set(executorEnabled, forKey: "executor_enabled") } }
     /// The chosen agent session (AgentSession.id).

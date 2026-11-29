@@ -2,8 +2,8 @@ import AppKit
 import CryptoKit
 import Foundation
 
-/// An AI agent session on this Mac that can take Clodex's fixes (owner 27.11.2026): a Claude Desktop chat or a Codex
-/// thread. Clodex suggests the one that installed it (its transcript names the repository), then ones working in a
+/// An AI agent session on this Mac that can take Clodex's fixes (owner 27.11.2026): a Claude Desktop session or a
+/// Codex session (thread). Clodex suggests the one that installed it (its transcript names the repository), then ones working in a
 /// Clodex folder or named after it, then the newest. Only a strong model may change Clodex's code: Opus or stronger
 /// (owner: «not to spoil the code on weak models» — Claude's Opus, Fable, Mythos; Codex's Sol and Astra).
 struct AgentSession: Identifiable, Hashable {
@@ -19,12 +19,14 @@ struct AgentSession: Identifiable, Hashable {
     let installedClodex: Bool
     var score = 0
     var reason = ""
+    /// Why Clodex can never write into it, in a few words (a scheduled task's session, Bypass permissions, approvals
+    /// «never»); empty: it takes messages.
+    var blocked = ""
 
     var strong: Bool { Executors.strong(model) }
-    var label: String {
-        let agent = kind == .claude ? "Claude" : "Codex"
-        return "\(title) · \(agent), \(Executors.short(model))" + (strong ? "" : " — fixes need Opus or stronger")
-    }
+    var agent: String { kind == .claude ? "Claude" : "Codex" }
+    /// «Codex, GPT 6.2 Sol»
+    var about: String { "\(agent), " + (model.isEmpty ? "model unknown" : Executors.short(model)) }
 }
 
 enum Executors {
@@ -78,24 +80,42 @@ enum Executors {
         }
     }
 
-    /// The user chose «Clodex fixes» or «Your tasks» (a session or None): suggestOnce leaves them alone from now on.
+    /// The user chose the developer session or «Your tasks» (a session or None): suggestOnce leaves them alone from now on.
     static func chosenByUser() { UserDefaults.standard.set(true, forKey: SUGGESTED) }
     static let SUGGESTED = "executor_suggested"
 
-    /// The sessions of the last 30 days, the suggested first.
+    /// The sessions of the last 30 days, the suggested for Clodex first; kept 60 s (the Developer tab and the watch
+    /// window read it, and it reads every transcript's end).
     static func list() -> [AgentSession] {
-        var all = claude() + codex()
-        for i in all.indices {
-            var s = all[i], score = 0, reason = ""
-            if s.installedClodex { score += 100; reason = "it installed or worked on Clodex" }
-            if s.cwd.contains(REPO) { score += 50; if reason.isEmpty { reason = "it works in the Clodex folder" } }
-            if s.title.localizedCaseInsensitiveContains("clodex") { score += 30; if reason.isEmpty { reason = "named after Clodex" } }
-            if !s.strong { score -= 40 }   // after a strong one of the same rank, but the installing session stays first
+        if let (at, list) = fullLock.withLock({ full }), Date().timeIntervalSince(at) < 60 { return list }
+        let list = rank(claude() + codex(), clodex: true)
+        fullLock.withLock { full = (Date(), list) }
+        return list
+    }
+    private static let fullLock = NSLock()
+    nonisolated(unsafe) private static var full: (Date, [AgentSession])?
+
+    /// The order of every session list (owner 29.11.2026: the pickers use Clodex's own choice of the best session).
+    /// clodex: the one that installed Clodex, then ones working in its folder, then named after it, a strong model before
+    /// a weak one of the same rank (the installing session stays first); folders: the sessions working there first (a
+    /// project's executor); prefer: that one first (the chosen); then the newest.
+    static func rank(_ sessions: [AgentSession], clodex: Bool = false, folders: [String] = [], prefer: String = "") -> [AgentSession] {
+        let roots = folders.map(ExecutorMap.expand)
+        return sessions.map { s in
+            var s = s, score = 0, reason = ""
+            if clodex {
+                if s.installedClodex { score += 100; reason = "it installed or worked on Clodex" }
+                if s.cwd.contains(REPO) { score += 50; if reason.isEmpty { reason = "works in the Clodex folder" } }
+                if s.title.localizedCaseInsensitiveContains("clodex") { score += 30; if reason.isEmpty { reason = "named after Clodex" } }
+                if !s.strong { score -= 40 }
+            }
+            if roots.contains(where: { s.cwd == $0 || s.cwd.hasPrefix($0 + "/") }) { score += 200; if reason.isEmpty { reason = "works in this folder" } }
+            if !prefer.isEmpty && s.id == prefer { score += 1000 }
             s.score = score
             s.reason = reason
-            all[i] = s
+            return s
         }
-        return all.sorted { ($0.score, $0.updated) > ($1.score, $1.updated) }
+        .sorted { ($0.score, $0.updated) > ($1.score, $1.updated) }
     }
 
     /// One session by its id, without reading the transcripts (fast: the executors' hand-over).
@@ -115,13 +135,13 @@ enum Executors {
         let current = session.kind == .codex ? CodexApp.thread(session.cli)?.model ?? "" : session.model
         guard strong(current) else {
             let model = current.isEmpty ? "an unknown model" : short(current)
-            throw Failure(description: "\(session.title) runs \(model). Clodex fixes and watching need Sol or Astra in Codex, or Opus, Fable or Mythos in Claude. Change the chat's model, then choose it again.")
+            throw Failure(description: "«\(session.title)» runs \(model). The developer session and watching need Sol or Astra in Codex, or Opus, Fable or Mythos in Claude. Change the session's model, then choose it again.")
         }
     }
 
     static func chooseFixes(_ id: String) throws {
         if !id.isEmpty {
-            guard let s = find(id) else { throw Failure(description: "This chat could not be found. Refresh the session list and choose it again.") }
+            guard let s = find(id) else { throw Failure(description: "This session could not be found. Open the tab again and choose it again.") }
             try requireStrong(s)
         }
         Settings.shared.executorId = id
@@ -135,7 +155,7 @@ enum Executors {
         guard id.range(of: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", options: .regularExpression) != nil,
               let file = rollouts([id])[id] else { return nil }
         let (cwd, model) = head(file)
-        let title = ExecutorMap.load().first { $0.session == id }?.title ?? "Codex thread"
+        let title = ExecutorMap.load().first { $0.session == id }?.title ?? "Codex session"
         let updated = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
         return AgentSession(kind: .codex, id: id, cli: id, title: title, cwd: cwd, model: model, updated: updated, open: true, installedClodex: false)
     }
@@ -203,10 +223,11 @@ enum Executors {
     private static func claudeRecord(_ file: URL, open: Set<String>, scan: Bool) -> AgentSession? {
         guard let data = try? Data(contentsOf: file), let m = JSON.object(data),
               m["isArchived"] as? Bool != true, let id = m["sessionId"] as? String, let cli = m["cliSessionId"] as? String else { return nil }
-        return AgentSession(kind: .claude, id: id, cli: cli, title: m["title"] as? String ?? "Claude chat",
+        return AgentSession(kind: .claude, id: id, cli: cli, title: m["title"] as? String ?? "Claude session",
                             cwd: m["cwd"] as? String ?? "", model: m["model"] as? String ?? "",
                             updated: Date(timeIntervalSince1970: (m["lastActivityAt"] as? Double ?? 0) / 1000),
-                            open: open.contains(id), installedClodex: scan && transcriptMentions(cli))
+                            open: open.contains(id), installedClodex: scan && transcriptMentions(cli),
+                            blocked: ClaudeDesktop.blockedShort(record: m))
     }
 
     /// The session's conversation file: Claude Code's transcript of the chat, or the Codex thread's rollout.
@@ -257,14 +278,18 @@ enum Executors {
         for line in text.split(separator: "\n") {
             guard let row = JSON.object(Data(line.utf8)), let id = row["id"] as? String else { continue }
             let date = (row["updated_at"] as? String).flatMap { iso.date(from: $0) } ?? .distantPast
-            if date > since { latest[id] = (row["thread_name"] as? String ?? "Codex thread", date) }
+            if date > since { latest[id] = (row["thread_name"] as? String ?? "Codex session", date) }
         }
         let files = rollouts(Set(latest.keys))
+        let never = Set(CodexApp.file("state_").map {
+            CodexApp.query($0, "SELECT id FROM threads WHERE approval_mode = 'never'", []).compactMap { $0["id"] as? String }
+        } ?? [])
         return latest.compactMap { id, value in
             guard let file = files[id] else { return nil }
             let (cwd, model) = head(file)
             return AgentSession(kind: .codex, id: id, cli: id, title: value.0, cwd: cwd, model: model, updated: value.1,
-                                open: true, installedClodex: scan && tail(file).contains(REPO))
+                                open: true, installedClodex: scan && tail(file).contains(REPO),
+                                blocked: never.contains(id) ? "made with approvals «never»" : "")
         }
     }
 
@@ -378,7 +403,7 @@ enum Executors {
             - A question or a decision for the user: send it to Clodex, which reads it to them and sends their answer back \
             into this session: \(app) --ask \(id) --priority <2 the work waits on it, 1 normal, 0 minor> "<the question, \
             with what they need to decide it>" ["<option>" …]. One question per call. Then end your turn without a \
-            question form: a form holds this chat, and the answer waits behind it. A form only when a step needs the \
+            question form: a form holds this session, and the answer waits behind it. A form only when a step needs the \
             user's own click here (a permission a message cannot give); say so in the question to Clodex.
             - When done, tell Clodex in a sentence or two: \(app) --message --session \(id) "<your session's name>" "<what you did>".
             """
@@ -393,10 +418,11 @@ enum Executors {
         let log = AppLog.url.path.replacingOccurrences(of: home, with: "~")
         guard let source = Updater.source?.replacingOccurrences(of: home, with: "~") else {
             return """
-                This Clodex was installed as a ready-made app: there is no source here to build. Tell the user to press \
-                Settings → General → Updates → «Make Clodex editable» (it needs Xcode). Then, in ~/Developer/Clodex-for-Mac: \
-                commit the change to the branch «mine», run ./run.sh (it builds, installs and restarts Clodex), check \
-                \(log) for a fresh «launched» line. Report back: \(app) --message "<your session's name>" "<what you did>"
+                This Clodex was installed as a ready-made app: there is no source here to build. Tell the user to go \
+                through Settings → Developer (the Command Line Tools, Clodex's source, «Run Clodex from its source»; no \
+                Xcode needed). Then, in the source folder: commit the change to the branch «mine», run ./run.sh (it \
+                builds, installs and restarts Clodex), check \(log) for a fresh «launched» line. Report back: \
+                \(app) --message "<your session's name>" "<what you did>"
                 """
         }
         return """
@@ -439,19 +465,19 @@ enum ClaudeDesktop {
     static func send(cli: String, message: String, from: String) throws -> Bool {
         let rows = live().filter { $0["sessionId"] as? String == cli }
         guard rows.count == 1, let row = rows.first, let pid = row["pid"] as? Int else {
-            throw Executors.Failure(description: "That chat is not open in Claude Desktop: open it there (its title in the sidebar), then ask again.")
+            throw Executors.Failure(description: "That session is not open in Claude Desktop: open it there (its title in the sidebar), then ask again.")
         }
         let queued = row["status"] as? String != "idle" || !(row["waitingFor"] as? String ?? "").isEmpty
         // some open chats have no message channel at all (28.11.2026: a daily check's chat, a scheduled task's chat):
         // opening them again does not help
         guard row["messagingSocketPath"] as? String != nil else {
-            throw Executors.Failure(description: "That chat takes no messages from other programs: Claude Desktop gives it no message channel (a scheduled task's chat is like that). Type it into the chat yourself.")
+            throw Executors.Failure(description: "That session takes no messages from other programs: Claude Desktop gives it no message channel (a scheduled task's session is like that). Type it into the session yourself.")
         }
         guard row["peerProtocol"] as? Int == 1, let path = row["messagingSocketPath"] as? String, path.hasPrefix("/") else {
-            throw Executors.Failure(description: "This Claude Desktop's chat channel is not supported: update Claude Desktop and Clodex, then ask again.")
+            throw Executors.Failure(description: "This Claude Desktop's message channel is not supported: update Claude Desktop and Clodex, then ask again.")
         }
         if let host = row["hostSessionId"] as? String, mode(host) == "bypassPermissions" {
-            throw Executors.Failure(description: "That chat runs in Bypass permissions, and Clodex doesn't write there: switch the permission mode at the bottom of that chat, next to the input, to another one (e.g. Auto), then ask again.")
+            throw Executors.Failure(description: "That session runs in Bypass permissions, and Clodex doesn't write there: switch the permission mode at the bottom of that session, next to the input, to another one (e.g. Auto), then ask again.")
         }
         let token = try self.token(pid: pid, row: row, path: path)
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
@@ -468,11 +494,11 @@ enum ClaudeDesktop {
         let connected = withUnsafePointer(to: &address) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
         }
-        guard connected == 0 else { throw Executors.Failure(description: "That chat's channel did not answer: Claude Desktop may be restarting; ask again in a moment.") }
+        guard connected == 0 else { throw Executors.Failure(description: "That session's channel did not answer: Claude Desktop may be restarting; ask again in a moment.") }
         var peer: pid_t = 0
         var size = socklen_t(MemoryLayout<pid_t>.size)
         guard getsockopt(fd, 0 /* SOL_LOCAL */, 2 /* LOCAL_PEERPID */, &peer, &size) == 0, peer == pid_t(pid) else {
-            throw Executors.Failure(description: "The chat channel's owner changed: nothing was sent; ask again in a moment.")
+            throw Executors.Failure(description: "The session channel's owner changed: nothing was sent; ask again in a moment.")
         }
         let uuid = UUID().uuidString.lowercased()
         let frame: [String: Any] = ["type": "user", "session_id": cli, "uuid": uuid, "msg_id": uuid, "from": from,
@@ -516,12 +542,18 @@ enum ClaudeDesktop {
     /// Claude Desktop to the daily checks' chats): a scheduled task's chat gets no message channel, a Bypass chat refuses.
     static func neverTakes(_ host: String) -> String? { record(host).flatMap(neverTakes(record:)) }
 
+    /// neverTakes in a few words, for the session pickers; empty when it takes messages.
+    static func blockedShort(record r: [String: Any]) -> String {
+        if let task = r["scheduledTaskId"] as? String, !task.isEmpty { return "a scheduled task's session" }
+        return r["permissionMode"] as? String == "bypassPermissions" ? "Bypass permissions mode" : ""
+    }
+
     static func neverTakes(record r: [String: Any]) -> String? {
         if let task = r["scheduledTaskId"] as? String, !task.isEmpty {
-            return "it is a scheduled task's chat, and Claude Desktop gives those no message channel; type it into that chat yourself"
+            return "it is a scheduled task's session, and Claude Desktop gives those no message channel; type it into that session yourself"
         }
         if r["permissionMode"] as? String == "bypassPermissions" {
-            return "that chat runs in Bypass permissions, and Clodex doesn't write there: switch the permission mode at the bottom of that chat, next to the input, to another one (e.g. Auto)"
+            return "that session runs in Bypass permissions, and Clodex doesn't write there: switch the permission mode at the bottom of that session, next to the input, to another one (e.g. Auto)"
         }
         return nil
     }
@@ -536,7 +568,7 @@ enum ClaudeDesktop {
               let data = try? Data(contentsOf: file), let key = JSON.object(data), let token = key["peerToken"] as? String,
               token.range(of: "^[0-9a-f]{32}$", options: .regularExpression) != nil,
               let started = row["procStart"] as? String, key["procStart"] as? String == started else {
-            throw Executors.Failure(description: "The chat channel's key does not match its Claude process.")
+            throw Executors.Failure(description: "The session channel's key does not match its Claude process.")
         }
         return token
     }
@@ -609,7 +641,7 @@ extension Executors {
             CodexApp.query($0, "SELECT approval_mode FROM threads WHERE id = ?", [s.id]).first?["approval_mode"] as? String
         }
         if approval == "never" {
-            return "the thread was made with approvals «never», so Codex could not ask there for what a task needs: write in it yourself, or name another thread"
+            return "the session was made with approvals «never», so Codex could not ask there for what a task needs: write in it yourself, or name another session"
         }
         let reach = RoutingShadow.reach(s.id, probe)
         guard reach.reachable == "no" else { return nil }

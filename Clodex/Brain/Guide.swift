@@ -42,9 +42,14 @@ enum Guide {
         keyboard layout and switches to it (needs Accessibility access, asked on this tab); the left Shift twice has the \
         corrector fix the selection or the line before the cursor — handy right after dictating — with a spinning \
         Clodex icon by the cursor; a Fn tap (off by default) switches the layout.
-        - Executors: «Your tasks» (the session that takes the owner's tasks), «Clodex fixes» (the one that fixes Clodex), \
-        the project executors, and «Tell Claude and Codex sessions about them». The first task for a folder no executor \
-        leads: Clodex offers to make the session most active there its executor, or to start a new Codex session there.
+        - Executors: «Your tasks» (the session that takes the owner's tasks), the project executors, and «Tell Claude \
+        and Codex sessions about them». The first task for a folder no executor leads: Clodex offers to make the session \
+        most active there its executor, or to start a new Codex session there.
+        - Developer: Developer Mode — Clodex changes its own code with the owner in the loop: fixes its faults, changes \
+        how it behaves, builds the owner's ideas, and with their yes sends each change as a pull request. It turns on \
+        after three steps: the Command Line Tools, Clodex's source (Download clones it), «Run Clodex from its source». \
+        Then «Clodex Developer Session» (the strong-model session that changes Clodex), «Watch Clodex» for an hour (a \
+        window asks in which session) and the owner's pull requests as badges.
         - Permissions: every macOS permission Clodex uses, its state and what it is for — the microphone (talking and \
         dictating), Speech Recognition (macOS's own recognizer), Accessibility (🎤, pasting, the Shift and Fn gestures), \
         Personal Voice (speaking in the owner's own voice); each asked only when first needed.
