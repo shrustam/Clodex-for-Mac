@@ -2,7 +2,7 @@ import Foundation
 
 /// Watching Clodex from its executor's Claude chat (owner 29.11.2026: the monitor an executor ran by hand on the other
 /// Mac — the conversation, the corrector's pairs and the log's notable lines as events in its chat — made a standard
-/// feature, in the floating button's menu). The menu's eye sends the Clodex for Mac executor (or, with none, «Everything else») a task to run
+/// feature, in the floating button's menu). The menu's eye sends the «Clodex fixes» session (Settings → Executors) a task to run
 /// `Clodex --watch` with its Monitor tool; each new line comes to that chat at once (owner: each event at once, not in
 /// batches). It ends by itself after an hour (owner: an hour, then by itself) or by the menu's «Stop watching»: the
 /// command exits, so the chat's Monitor ends and is not started again. A Monitor lives 30 minutes at most: the chat
@@ -24,29 +24,25 @@ enum Watch {
     static var on: Bool { until != nil }
     static var minutesLeft: Int { Int(((until?.timeIntervalSinceNow ?? 0) / 60).rounded(.up)) }
 
-    /// The Clodex for Mac executor's session on this Mac, or why there is none. With no executor of its own the
-    /// «Everything else» executor watches, as it takes any task no other executor leads (owner 29.11.2026: on the Mac
-    /// without a Clodex for Mac executor the eye failed; «use the Clodex fixes session», that Mac's general executor).
-    static func session() -> Result<AgentSession, Executors.Failure> {
-        let list = ExecutorMap.load().filter { !$0.session.isEmpty }
-        let folders = ["~/Projects/Clodex-for-Mac", "~/Projects/Clodex/Mac"]
-        guard let e = folders.lazy.compactMap({ ExecutorMap.owner(of: $0, in: list) }).first(where: { $0.key != ExecutorMap.GENERAL })
-                ?? list.first(where: { $0.key == ExecutorMap.GENERAL }) else {
-            return .failure(.init(description: "No executor to watch Clodex: choose a session for «Your tasks» or for Clodex for Mac on the Executors tab, then watch again."))
+    /// The session chosen at Settings → Executors → «Clodex fixes», and nowhere else (owner 29.11.2026: «watching only in
+    /// the session set in Clodex fixes; not set — open the settings and highlight it»). A Codex thread cannot watch:
+    /// Codex has no monitor.
+    @MainActor static func session() -> Result<AgentSession, Executors.Failure> {
+        guard Settings.shared.executorEnabled, let s = Executors.chosen else {
+            Highlight.shared.show("fixes")
+            return .failure(.init(description: "No session is chosen for Clodex's fixes: Settings are open at Executors → «Clodex fixes»; choose one, then watch again."))
         }
-        guard e.agent == "claude" else {
-            return .failure(.init(description: "«\(e.title)» is a Codex thread, and Codex has no monitor: choose a Claude session for it on the Executors tab."))
-        }
-        guard let s = Executors.find(e.session) else {
-            return .failure(.init(description: "The executor «\(e.title)» has no session on this Mac: watching runs where Clodex runs."))
+        guard s.kind == .claude else {
+            Highlight.shared.show("fixes")
+            return .failure(.init(description: "«\(s.title)» is a Codex thread, and Codex has no monitor: choose a Claude chat at Executors → «Clodex fixes»."))
         }
         return .success(s)
     }
 
     /// The menu's eye: starts the watching, or stops it.
-    static func toggle() { on ? stop("menu") : start() }
+    @MainActor static func toggle() { on ? stop("menu") : start() }
 
-    static func start() {
+    @MainActor static func start() {
         let s: AgentSession
         switch session() {
         case .success(let found): s = found
@@ -62,6 +58,7 @@ enum Watch {
             Conversation.shared.show("\(s.title) watches Clodex for an hour" + (queued ? " once its turn ends." : "."))
         } catch {
             d.removeObject(forKey: UNTIL)
+            if !s.open { Highlight.shared.show("fixes") }
             Log.warn("watch", "not started", ["why": "\(error)"])
             Conversation.shared.show("Watching did not start: \(error)", seconds: 10)
         }
