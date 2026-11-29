@@ -1,169 +1,208 @@
-import AppKit
+import CryptoKit
 import Foundation
 import Security
 
-/// The app's secrets (the ChatGPT session, the Claude token, MCP keys): in the login Keychain (service "Clodex") or,
-/// when the user chose so, in a file only their account can read (owner 28.11.2026). Only the app reads them; an
-/// extension's child process gets a token from the app, not from the store.
+/// The app's secrets (the ChatGPT session, the Claude token, MCP keys): one encrypted file, never the Keychain (owner
+/// 29.11.2026: the Keychain asked for the Mac's password after every update; «keys in these files encrypted, not lying
+/// on disk in plain view»). Only the app reads them; an extension's child process gets a token from the app.
 ///
-/// The Keychain gives an item only to the app that saved it, known by its signature: a build signed differently (every
-/// ad hoc build) makes macOS ask for the user's password once per item. So prepare() says so before the first read of a
-/// launch, and every value is read once a launch: a cancelled prompt is not asked again on every request, the item
-/// counts as missing until Ask Again (the value itself stays in the Keychain).
+/// Secrets/secrets.sealed (0600 in a 0700 folder) is AES-GCM with a key that never lies on disk: Secrets/key.json keeps
+/// a Secure Enclave key's blob (only this Mac's Secure Enclave can use it) and the public half of a one-time key; their
+/// ECDH and HKDF-SHA256 give the AES key. A copy of the folder (a backup, another Mac, Migration Assistant) cannot be
+/// read: there the user signs in again. A Mac without a Secure Enclave keeps a random key in key.json instead. Any
+/// process running as the user on this Mac can still have them decrypted, as the plain file could be read before.
+/// What cannot be decrypted is never overwritten silently: it is set aside (".unreadable") at the next save.
 enum Keys {
-    static let service = "Clodex"
-    static let FILE_KEY = "secrets_in_file"
     private static let lock = NSLock()
-    private static var cache: [String: String] = [:]
-    private static var read: Set<String> = []
-    /// Items macOS's prompt was cancelled for in this launch.
-    private(set) static var denied: Set<String> = []
+    /// nil until the file is read, once a process.
+    private static var cache: [String: String]?
+    private static var key: SymmetricKey?
+    /// Why the saved secrets could not be read in this launch, nil when they were (Settings → AI → Sign-ins).
+    private(set) static var unreadable: String?
+    private static let INFO = Data("Clodex secrets v1".utf8)
+    /// The former settings: true — the secrets were in the plain file; false or absent — in the Keychain.
+    static let LEGACY_KEY = "secrets_in_file", MOVED_KEY = "secrets_sealed"
 
-    /// The secrets in a file (Application Support/Clodex/Secrets/secrets.json, 0600 in a 0700 folder) instead of the Keychain.
-    static var inFile: Bool { UserDefaults.standard.bool(forKey: FILE_KEY) }
-
-    static func get(_ name: String) -> String? {
-        if let hit: String? = lock.withLock({ read.contains(name) ? .some(cache[name]) : nil }) { return hit }
-        let value: String?
-        if inFile { value = fileRead()[name] } else {
-            let (status, v) = keychainGet(name)
-            value = v
-            if status == errSecUserCanceled || status == errSecAuthFailed || status == errSecInteractionNotAllowed {
-                lock.withLock { _ = denied.insert(name) }
-                AppLog.write("keys: macOS's prompt for \(name) was not allowed (\(status))")
-            }
-        }
-        lock.withLock { read.insert(name); cache[name] = value }
-        return value
-    }
+    static func get(_ name: String) -> String? { lock.withLock { load()[name] } }
 
     static func set(_ name: String, _ value: String) {
-        if inFile {
-            var all = fileRead()
+        lock.withLock {
+            var all = load()
             all[name] = value.isEmpty ? nil : value
-            fileWrite(all)
-        } else {
-            keychainSet(name, value)
+            save(all)
         }
-        lock.withLock { read.insert(name); cache[name] = value.isEmpty ? nil : value; _ = denied.remove(name) }
     }
 
-    /// Ask Again: the denied items are read anew (macOS asks again).
-    static func retry() {
-        let names = lock.withLock { () -> Set<String> in let d = denied; denied = []; read.subtract(d); return d }
-        names.forEach { _ = get($0) }
+    /// "Secure Enclave", "a key file" (a Mac without a Secure Enclave) or "" (nothing saved yet).
+    static var scheme: String {
+        guard let k = keyFile() else { return "" }
+        return k["scheme"] as? String == "enclave" ? "Secure Enclave" : "a key file"
     }
 
-    // MARK: before the first read
+    // MARK: the files
 
-    /// Called first on launch: if macOS will ask for the password to read the Keychain items (a new signature), the
-    /// user is told why first, and may keep the secrets in a file instead; then every item is read once, so the
-    /// prompts come right after the note and not in the middle of a request.
-    @MainActor static func prepare() {
-        guard !inFile else { return }
-        let names = keychainNames()
-        let asks = names.filter { keychainGet($0, prompt: false).status == errSecInteractionNotAllowed }
-        guard !asks.isEmpty else { return }
-        AppLog.write("keys: macOS will ask for \(asks.count) of \(names.count) items")
-        NSApp.activate(ignoringOtherApps: true)
-        let alert = NSAlert()
-        alert.messageText = "macOS will ask for your Mac's password"
-        alert.informativeText = """
-            Clodex keeps what lets it answer you without signing in again in your Mac's Keychain: your Claude and \
-            ChatGPT sign-ins and the keys of the MCP servers you added. Nothing else: no passwords, no files.
-
-            This version of Clodex is new to macOS, so macOS asks whether it may read them: enter your Mac's login \
-            password and choose Always Allow (once for each of \(asks.count == 1 ? "the item" : "the \(asks.count) items")).
-
-            If you cancel, nothing is lost: the sign-ins stay saved, but Clodex cannot use them until you allow it \
-            (Settings → AI → Ask Again).
-
-            Keep them in a file instead, and macOS will not ask again. Any app running under your account could read that file.
-            """
-        alert.addButton(withTitle: "Continue")
-        alert.addButton(withTitle: "Keep in a File")
-        if alert.runModal() == .alertSecondButtonReturn { move(toFile: true) } else { names.forEach { _ = get($0) } }
-    }
-
-    /// Moves every secret between the Keychain and the file (Settings → AI → Keep sign-ins in a file).
-    static func move(toFile: Bool) {
-        guard toFile != inFile else { return }
-        if toFile {
-            var all: [String: String] = [:]
-            for name in keychainNames() { if let v = get(name) { all[name] = v } }
-            fileWrite(all)
-            guard fileRead() == all else { AppLog.write("keys: the file did not keep the sign-ins; they stay in the Keychain"); return }
-            UserDefaults.standard.set(true, forKey: FILE_KEY)
-            for name in all.keys { keychainSet(name, "") }
-        } else {
-            let all = fileRead()
-            for (name, v) in all { keychainSet(name, v) }
-            guard all.allSatisfy({ keychainGet($0.key).value == $0.value }) else {
-                AppLog.write("keys: the Keychain did not keep the sign-ins; they stay in the file"); return
-            }
-            UserDefaults.standard.set(false, forKey: FILE_KEY)
-            try? FileManager.default.removeItem(at: file)
-        }
-        lock.withLock { denied = [] }
-        AppLog.write("keys: kept in \(toFile ? "a file" : "the Keychain")")
-    }
-
-    // MARK: the Keychain
-
-    private static func keychainGet(_ name: String, prompt: Bool = true) -> (status: OSStatus, value: String?) {
-        let query: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: name,
-                                      kSecReturnData: true, kSecMatchLimit: kSecMatchLimitOne]
-        var out: CFTypeRef?
-        // without the prompt: errSecInteractionNotAllowed where macOS would ask (the file-based login Keychain's
-        // access list); this switch is the process's, so prepare() alone uses it, before anything else reads
-        if !prompt { SecKeychainSetUserInteractionAllowed(false) }
-        let status = SecItemCopyMatching(query as CFDictionary, &out)
-        if !prompt { SecKeychainSetUserInteractionAllowed(true) }
-        guard status == errSecSuccess, let data = out as? Data else { return (status, nil) }
-        let value = String(decoding: data, as: UTF8.self)
-        return (status, value.isEmpty ? nil : value)
-    }
-
-    private static func keychainSet(_ name: String, _ value: String) {
-        let base: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: name]
-        SecItemDelete(base as CFDictionary)
-        guard !value.isEmpty else { return }
-        var add = base
-        add[kSecValueData] = Data(value.utf8)
-        add[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlock
-        SecItemAdd(add as CFDictionary, nil)
-    }
-
-    /// The names of Clodex's items (their attributes only: no prompt).
-    private static func keychainNames() -> [String] {
-        let query: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: service,
-                                      kSecReturnAttributes: true, kSecMatchLimit: kSecMatchLimitAll]
-        var out: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &out) == errSecSuccess, let rows = out as? [[String: Any]] else { return [] }
-        return rows.compactMap { $0[kSecAttrAccount as String] as? String }.filter { !$0.hasSuffix(".held") }
-    }
-
-    // MARK: the file
-
-    static var file: URL {
+    static var dir: URL {
         let dir = Paths.root.appendingPathComponent("Secrets", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
-        return dir.appendingPathComponent("secrets.json")
+        return dir
+    }
+    private static var sealedFile: URL { dir.appendingPathComponent("secrets.sealed") }
+    private static var keyURL: URL { dir.appendingPathComponent("key.json") }
+
+    private static func load() -> [String: String] {
+        if let cache { return cache }
+        var all: [String: String] = [:]
+        if let box = try? Data(contentsOf: sealedFile) {
+            do {
+                guard let k = try existingKey() else { throw CryptoKitError.incorrectKeySize }
+                let plain = try AES.GCM.open(AES.GCM.SealedBox(combined: box), using: k)
+                all = (JSON.object(plain) as? [String: String]) ?? [:]
+            } catch {
+                unreadable = "the saved sign-ins cannot be decrypted on this Mac (\(error)): sign in again"
+                AppLog.write("keys: \(unreadable!)")
+            }
+        }
+        cache = all
+        moveLegacy()
+        return cache ?? all
     }
 
-    private static func fileRead() -> [String: String] {
-        guard let data = try? Data(contentsOf: file) else { return [:] }
-        return (JSON.object(data) as? [String: String]) ?? [:]
-    }
-
-    private static func fileWrite(_ all: [String: String]) {
-        let url = file
-        if all.isEmpty { try? FileManager.default.removeItem(at: url); return }
+    private static func save(_ all: [String: String]) {
+        cache = all
         do {
-            try JSON.data(all).write(to: url, options: [.atomic])
-            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
-        } catch { AppLog.write("keys: the file was not written: \(error)") }
+            if unreadable != nil { aside(sealedFile); unreadable = nil }
+            if all.isEmpty { try? FileManager.default.removeItem(at: sealedFile); return }
+            let k = try usableKey()
+            guard let sealed = try AES.GCM.seal(JSON.data(all), using: k).combined else { throw CryptoKitError.incorrectParameterSize }
+            try write(sealed, to: sealedFile)
+        } catch { AppLog.write("keys: the sign-ins were not saved: \(error)") }
+    }
+
+    private static func write(_ data: Data, to url: URL) throws {
+        try data.write(to: url, options: [.atomic])
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    }
+
+    /// A file that cannot be used is kept beside, not deleted (a passing Secure Enclave error must not lose the sign-ins).
+    private static func aside(_ url: URL) {
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        let to = url.appendingPathExtension("unreadable")
+        try? FileManager.default.removeItem(at: to)
+        try? FileManager.default.moveItem(at: url, to: to)
+        AppLog.write("keys: \(url.lastPathComponent) set aside")
+    }
+
+    // MARK: the key
+
+    private static func keyFile() -> [String: Any]? { (try? Data(contentsOf: keyURL)).flatMap(JSON.object) }
+
+    /// The key of key.json; nil when there is none yet.
+    private static func existingKey() throws -> SymmetricKey? {
+        if let key { return key }
+        guard let k = keyFile() else { return nil }
+        func data(_ name: String) throws -> Data {
+            guard let s = k[name] as? String, let d = Data(base64Encoded: s) else { throw CryptoKitError.incorrectParameterSize }
+            return d
+        }
+        if k["scheme"] as? String == "enclave" {
+            // CryptoKit stops the app (its own try!) on a blob of the wrong shape (tested 29.11.2026), so a damaged one
+            // is caught by its digest first; another Mac's blob has the right shape and throws (also tested)
+            let blob = try data("enclave")
+            guard try data("digest") == Data(SHA256.hash(data: blob)) else { throw CryptoKitError.invalidParameter }
+            let enclave = try SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: blob)
+            let peer = try P256.KeyAgreement.PublicKey(rawRepresentation: try data("peer"))
+            key = try enclave.sharedSecretFromKeyAgreement(with: peer)
+                .hkdfDerivedSymmetricKey(using: SHA256.self, salt: Data(), sharedInfo: INFO, outputByteCount: 32)
+        } else {
+            key = SymmetricKey(data: try data("key"))
+        }
+        return key
+    }
+
+    /// The key to seal with: key.json's, else a new one (an unusable key.json is set aside first).
+    private static func usableKey() throws -> SymmetricKey {
+        if let k = try? existingKey() { return k }
+        aside(keyURL)
+        aside(sealedFile)
+        var k: [String: String] = [:]
+        if SecureEnclave.isAvailable {
+            do {
+                let enclave = try SecureEnclave.P256.KeyAgreement.PrivateKey()
+                let once = P256.KeyAgreement.PrivateKey()
+                key = try once.sharedSecretFromKeyAgreement(with: enclave.publicKey)
+                    .hkdfDerivedSymmetricKey(using: SHA256.self, salt: Data(), sharedInfo: INFO, outputByteCount: 32)
+                k = ["scheme": "enclave", "enclave": enclave.dataRepresentation.base64EncodedString(),
+                     "digest": Data(SHA256.hash(data: enclave.dataRepresentation)).base64EncodedString(),
+                     "peer": once.publicKey.rawRepresentation.base64EncodedString()]
+            } catch { AppLog.write("keys: the Secure Enclave gave no key (\(error)); a key file is used") }
+        }
+        if k.isEmpty {
+            let random = SymmetricKey(size: .bits256)
+            key = random
+            k = ["scheme": "file", "key": random.withUnsafeBytes { Data($0) }.base64EncodedString()]
+        }
+        try write(JSON.data(k), to: keyURL)
+        AppLog.write("keys: a new key (\(k["scheme"]!))")
+        return key!
+    }
+
+    // MARK: once: from the former places
+
+    /// The plain file (secrets.json) and, for who kept them there, the Keychain: moved into the sealed file once and
+    /// removed. The Keychain is read without macOS's prompt: an item it would ask for is left, its sign-in made anew.
+    private static func moveLegacy() {
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: MOVED_KEY) else { return }
+        var all = cache ?? [:]
+        let plain = dir.appendingPathComponent("secrets.json")
+        if let data = try? Data(contentsOf: plain), let old = JSON.object(data) as? [String: String] {
+            all.merge(old) { now, _ in now }
+        }
+        var fromKeychain = 0
+        if !defaults.bool(forKey: LEGACY_KEY) {
+            SecKeychainSetUserInteractionAllowed(false)
+            for (name, value) in Legacy.keychain() where all[name] == nil { all[name] = value; fromKeychain += 1 }
+            SecKeychainSetUserInteractionAllowed(true)
+        }
+        if all != (cache ?? [:]) { save(all) }
+        guard all.isEmpty || FileManager.default.fileExists(atPath: sealedFile.path) else { return }   // not saved: next launch
+        try? FileManager.default.removeItem(at: plain)
+        if !defaults.bool(forKey: LEGACY_KEY) {
+            SecKeychainSetUserInteractionAllowed(false)
+            Legacy.removeKeychain()
+            SecKeychainSetUserInteractionAllowed(true)
+        }
+        defaults.set(true, forKey: MOVED_KEY)
+        defaults.removeObject(forKey: LEGACY_KEY)
+        AppLog.write("keys: sealed \(all.count) sign-ins (\(fromKeychain) from the Keychain)")
+    }
+
+    /// The former Keychain items (service "Clodex"): read and removed once, never written.
+    private enum Legacy {
+        static let base: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: "Clodex"]
+
+        static func keychain() -> [String: String] {
+            var query = base
+            query[kSecReturnAttributes] = true
+            query[kSecMatchLimit] = kSecMatchLimitAll
+            var out: CFTypeRef?
+            guard SecItemCopyMatching(query as CFDictionary, &out) == errSecSuccess, let rows = out as? [[String: Any]] else { return [:] }
+            var found: [String: String] = [:]
+            for name in rows.compactMap({ $0[kSecAttrAccount as String] as? String }) {
+                var one = base
+                one[kSecAttrAccount] = name
+                one[kSecReturnData] = true
+                one[kSecMatchLimit] = kSecMatchLimitOne
+                var data: CFTypeRef?
+                if SecItemCopyMatching(one as CFDictionary, &data) == errSecSuccess, let d = data as? Data, !d.isEmpty {
+                    found[name] = String(decoding: d, as: UTF8.self)
+                } else { AppLog.write("keys: \(name) stays in the Keychain: macOS would ask for it") }
+            }
+            return found
+        }
+
+        static func removeKeychain() { SecItemDelete(base as CFDictionary) }
     }
 }
 

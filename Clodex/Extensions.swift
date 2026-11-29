@@ -108,7 +108,7 @@ final class Settings: ObservableObject {
         speechRate = min(max(defaults.object(forKey: "speech_rate") as? Double ?? 1, Settings.speechRates.lowerBound), Settings.speechRates.upperBound)
         executorEnabled = defaults.object(forKey: "executor_enabled") as? Bool ?? true
         executorId = defaults.string(forKey: "executor_id") ?? ""
-        executorsHook = defaults.bool(forKey: "executors_hook")
+        executorsHook = defaults.object(forKey: "executors_hook") as? Bool ?? true   // on by default (owner 29.11.2026)
         doubleShift = defaults.bool(forKey: "double_shift")
         tripleShift = defaults.bool(forKey: "triple_shift")
         fnSwitch = defaults.bool(forKey: "fn_switch")

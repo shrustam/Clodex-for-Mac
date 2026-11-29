@@ -3,7 +3,8 @@ import Foundation
 /// Tasks for a Claude chat that cannot take a message now (owner 28.11.2026: «the board's executor chat is not open»):
 /// kept in the database (table outbox) and sent once the chat is open, instead of being lost. Clodex opens the chat
 /// itself with Claude Desktop's link claude://code/continue?session=<id> (owner 28.11.2026: «yes, I allow opening»;
-/// Claude Desktop's window switches to that chat), then sends a few seconds later; tried again every 2 minutes. A
+/// Claude Desktop's window switches to that chat) only in the owner's own turn — the task or answer he just gave —
+/// then sends a few seconds later; tried again every 2 minutes, never opening a chat from there. A
 /// Codex thread always takes one (its task runs as «codex exec resume»).
 enum Outbox {
     private static var opened: [String: Date] = [:]
@@ -12,6 +13,8 @@ enum Outbox {
     /// owner 29.11.2026: twice in 6 hours still kept switching his Claude Desktop to the daily checks' chats).
     static let OPENS = 1, OPENS_S = 7 * 86400.0
     static let ATTEMPTS = "chat_open_attempts"
+    /// Why a kept message waits when its chat is closed and nothing else stops it.
+    static let CLOSED = "its chat is not open in Claude Desktop: open it there and it goes by itself"
 
     /// The opens of a chat in the last OPENS_S.
     static func attempts(_ id: String) -> [Double] {
@@ -90,8 +93,10 @@ enum Outbox {
         for row in Database.shared.query("SELECT id, session, title, message FROM outbox WHERE sent_at IS NULL ORDER BY id") {
             guard let id = row["id"] as? Int64, let session = row["session"] as? String, let message = row["message"] as? String,
                   let s = Executors.find(session) else { continue }
+            // a closed chat waits: the background never opens one (owner 29.11.2026: «do not open sessions without my
+            // explicit command»), only the owner's own turn does (keep)
             guard s.open || s.kind == .codex else {
-                if let why = cannotOpen(s.id) { failed("outbox \(id)", title: s.title, what: "A task", why: why) } else { open(s.id) }
+                failed("outbox \(id)", title: s.title, what: "A task", why: cannotOpen(s.id) ?? Self.CLOSED)
                 continue
             }
             do { _ = try Executors.send(message, to: s, strongOnly: false) } catch {

@@ -21,9 +21,9 @@ final class Updater: ObservableObject {
     private var timer: Timer?
     private var etag: String?
 
-    // off by default (owner 28.11.2026, the security audit): an update installs only when the user turns this on or
-    // presses Check now; the check itself still says when a new version is out
-    private init() { auto = UserDefaults.standard.bool(forKey: "auto_update") }
+    // on by default (owner 29.11.2026, checking a new user's defaults; it was off after the security audit of
+    // 28.11.2026): the user turns it off in General → Updates
+    private init() { auto = UserDefaults.standard.object(forKey: "auto_update") as? Bool ?? true }
 
     static var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0" }
     static var source: String? {
@@ -178,7 +178,6 @@ final class Updater: ObservableObject {
             NSWorkspace.shared.open(URL(string: "macappstore://apps.apple.com/app/xcode/id497799835")!)
             return
         }
-        NSApp.activate()
         let alert = NSAlert()
         alert.messageText = "Make Clodex editable?"
         alert.informativeText = "Clodex downloads its source code to \(Self.EDITABLE), builds itself there with Xcode and "
@@ -187,7 +186,10 @@ final class Updater: ObservableObject {
             + "macOS may ask for the microphone and Accessibility again."
         alert.addButton(withTitle: "Make Editable")
         alert.addButton(withTitle: "Cancel")
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        Ask.show(alert) { [weak self] answer in if answer == 0 { self?.convertToEditable() } }
+    }
+
+    private func convertToEditable() {
         converting = true
         status = "Downloading the source and building (a few minutes; Clodex restarts by itself)…"
         let log = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Clodex/update.log")

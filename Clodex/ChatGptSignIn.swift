@@ -6,13 +6,13 @@ import Security
 import AppKit
 
 /// For Clodex on the Mac: the same flow and
-/// Keychain names, only the window that presents the browser differs; keep the two alike (owner's uniformity rule).
+/// secret names, only the window that presents the browser differs; keep the two alike (owner's uniformity rule).
 /// OpenAI's local application flow (the system browser): the sign-in page opens in
 /// ASWebAuthenticationSession, not shared-nothing SFSafariViewController — it shares Safari's cookies, so a user signed
 /// in to ChatGPT in Safari only confirms (owner 25.11.2026); the app stays in front, so its loopback socket answers, the
 /// browser returns the code only to 127.0.0.1; PKCE, the state and
 /// the nonce checked, the identity token's RS256 signature verified with the issuer's keys. The session (access and
-/// refresh tokens, client id, e-mail) is kept in the Keychain ("chatgpt_session"); token() refreshes it when old.
+/// refresh tokens, client id, e-mail) is kept in the encrypted secrets file (Keys, "chatgpt_session"); token() refreshes it when old.
 final class ChatGptSignIn: NSObject, ASWebAuthenticationPresentationContextProviding {
     static let shared = ChatGptSignIn()
     static let ISSUER = "https://auth.openai.com"

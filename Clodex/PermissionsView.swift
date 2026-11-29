@@ -1,18 +1,17 @@
 import ApplicationServices
 import AVFoundation
-import ServiceManagement
 import Speech
 import SwiftUI
 
 /// The Permissions tab (owner 29.11.2026: «all the permissions Clodex uses on one tab, each with what it is for»):
 /// every macOS permission Clodex asks for, its state, a button to ask or to open its place in System Settings, and
-/// under it what Clodex uses it for. Each is asked only when first needed; none is asked at installation.
+/// under it what Clodex uses it for. Each is asked only when first needed; none is asked at installation. Start at login
+/// is not here (owner 29.11.2026): it needs no permission, its switch is in General.
 struct PermissionsView: View {
     @State private var microphone = AVCaptureDevice.authorizationStatus(for: .audio)
     @State private var recognition = SFSpeechRecognizer.authorizationStatus()
     @State private var accessibility = AXIsProcessTrusted()
     @State private var personal = AVSpeechSynthesizer.personalVoiceAuthorizationStatus
-    @State private var login = SMAppService.mainApp.status
     private let trust = DistributedNotificationCenter.default().publisher(for: .init("com.apple.accessibility.api"))
     private let active = NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
 
@@ -48,11 +47,6 @@ struct PermissionsView: View {
                     } : nil)
                 note("Lets Clodex speak in the voice that sounds like you, which you make in System Settings → Accessibility → Personal Voice (reading phrases aloud for about 15 minutes). Choose it in Speech → Voice. It stays on this Mac. Not needed for Clodex's other voices.")
             }
-            LitSection("Start at login") {
-                row("Login item", ok: login == .enabled, state: Self.state(login),
-                    settings: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension", ask: nil)
-                note("Starts Clodex when you log in, so its button is always there. Turned on and off in General → Start at login; macOS lists it in Login Items.")
-            }
         }
         .formStyle(.grouped)
         .textSelection(.enabled)
@@ -67,7 +61,6 @@ struct PermissionsView: View {
             recognition = SFSpeechRecognizer.authorizationStatus()
             accessibility = AXIsProcessTrusted()
             personal = AVSpeechSynthesizer.personalVoiceAuthorizationStatus
-            login = SMAppService.mainApp.status
             Dictation.shared.apply()
         }
     }
@@ -111,14 +104,6 @@ struct PermissionsView: View {
         case .notDetermined: return "not asked yet"
         case .unsupported: return "not supported on this Mac"
         default: return "not allowed"
-        }
-    }
-
-    private static func state(_ s: SMAppService.Status) -> String {
-        switch s {
-        case .enabled: return "on"
-        case .requiresApproval: return "waits for your approval in Login Items"
-        default: return "off"
         }
     }
 }

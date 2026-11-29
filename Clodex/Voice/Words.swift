@@ -12,6 +12,10 @@ enum Words {
     /// A text that may hold a question or a decision for the user (QuestionScan).
     static let QUESTION_MARKERS = ["?", "decide", "decision", "your call", "which one", "confirm", "решени", "решите", "выбер", "подтверд"]
 
+    /// Abbreviations the system voice says as letters (Speaker.speakable): it read the Russian one for AI as the Roman
+    /// numeral two.
+    static let SAID_AS_LETTERS: [(String, String)] = [("ИИ", "и-и")]
+
     /// One letter for another the recognizer and the user mix up: «ё» as «е».
     static func fold(_ text: String) -> String {
         text.replacingOccurrences(of: "ё", with: "е").replacingOccurrences(of: "Ё", with: "Е")

@@ -105,17 +105,12 @@ enum MainWindow {
     static func make() -> NSWindow {
         let host = NSHostingController(rootView: MainView().environmentObject(Settings.shared)
             .environmentObject(ClaudeSignIn.shared).frame(minWidth: 740, minHeight: 620))
-        // a panel, not a plain window (owner 28.11.2026: shown over a full-screen app): macOS lets a regular app's
-        // panel onto another app's full-screen Space, as the floating button's; it does not activate the app, so the
-        // user's full-screen app stays where it is
-        let window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 760, height: 652),
-                             styleMask: [.titled, .closable, .miniaturizable, .resizable, .nonactivatingPanel], backing: .buffered, defer: false)
+        // a regular window on a desktop (owner 29.11.2026: shown over full-screen apps, its pop-up lists did not open)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 652),
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.contentViewController = host
         window.title = "Clodex"
         window.identifier = NSUserInterfaceItemIdentifier("main")
-        window.hidesOnDeactivate = false
-        window.isFloatingPanel = false
-        window.becomesKeyOnlyIfNeeded = false
         window.isReleasedWhenClosed = false
         window.setFrameAutosaveName("ClodexSettings")
         return window
@@ -139,13 +134,20 @@ final class Delegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         Crashes.keepPreviousSignal()
         Crashes.install()   // a crash writes its cause; the next launch tells the owner (owner 28.11.2026)
-        Keys.prepare()   // before anything reads a sign-in: a password prompt is explained first (owner 28.11.2026)
+        _ = Keys.get("claude_token")   // the sign-ins are read (and moved from the former places) before anything else
         Extensions.all.forEach { $0.start() }
         Busy.shared.start()
         PointerColors.giveBack()   // the user's pointer colors, if a crash left Clodex's on
         Crashes.reportPrevious()
         Executors.suggestOnce()   // «Clodex fixes»: the session that installed Clodex, on a new install
         StatusIcon.shared.apply()
+        // owner 29.11.2026: after a click in Clodex's window the layout switched back to Russian and Clodex kept hearing
+        // English — AppKit holds distributed notifications (the layout's change among them) while the app is inactive,
+        // and Clodex is inactive nearly always; they are delivered at once instead
+        DistributedNotificationCenter.default().suspended = false
+        NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { _ in
+            DispatchQueue.main.async { DistributedNotificationCenter.default().suspended = false }
+        }
         DistributedNotificationCenter.default().addObserver(forName: Self.SHOW, object: nil, queue: .main) { note in
             if note.userInfo?["welcome"] != nil { Welcome.show(); return }
             if let section = note.userInfo?["section"] as? String, let tab = note.userInfo?["tab"] as? String {
@@ -192,28 +194,18 @@ final class Delegate: NSObject, NSApplicationDelegate {
         window.setFrameAutosaveName("ClodexSettings")
     }
 
-    /// The settings window to the front, made first when there is none yet (MainWindow).
-    /// quiet (the window back after a restart): shown where it was, without taking the user's screen or focus
-    /// (owner 28.11.2026: a restart must not throw him out of a full-screen app). Otherwise (a click, Clodex showing a
-    /// setting to fix): over whatever is in front, a full-screen app's Space included — a regular app's window does
-    /// not go there by .moveToActiveSpace, so it joins all Spaces for a moment and then stays where it was shown.
+    /// The settings window to the front, made first when there is none yet (MainWindow): a regular window on a
+    /// desktop, macOS shows its Space. quiet (the window back after a restart): shown where it was, without taking
+    /// the user's screen or focus (owner 28.11.2026: a restart must not throw him out of a full-screen app).
     static func showMain(quiet: Bool = false) {
         let window = NSApp.windows.first(where: { $0.identifier?.rawValue == "main" }) ?? MainWindow.make()
         keepFrame(window)
         window.deminiaturize(nil)
         if quiet {
-            window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
             window.orderFront(nil)
         } else {
-            window.orderOut(nil)
-            window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-            window.level = .floating            // over the full-screen app for a moment, then a normal window
+            NSApp.activate(ignoringOtherApps: true)   // macOS 14's activate() may be declined while another app is in front
             window.makeKeyAndOrderFront(nil)
-            window.orderFrontRegardless()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-                window.level = .normal
-                window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]   // now it stays on this Space
-            }
         }
         AppLog.write("show window\(quiet ? " quietly" : ""): " + NSApp.windows.map { "\($0.identifier?.rawValue ?? "-") visible=\($0.isVisible)" }
             .joined(separator: ", "))
@@ -425,39 +417,26 @@ struct AIView: View {
     }
 }
 
-/// Settings → AI → Sign-ins (owner 28.11.2026): the Keychain or a file, and Ask Again after a cancelled prompt.
+/// Settings → AI → Sign-ins: where they are kept (an encrypted file, owner 29.11.2026), and why they were lost if so.
 struct SignInsSection: View {
-    @State private var inFile = Keys.inFile
-    @State private var denied = !Keys.denied.isEmpty
+    @State private var scheme = Keys.scheme
+    @State private var unreadable = Keys.unreadable
 
     var body: some View {
         LitSection("Sign-ins") {
-            Toggle("Keep sign-ins in a file", isOn: Binding(get: { inFile }, set: { on in
-                Keys.move(toFile: on)
-                inFile = Keys.inFile
-                denied = !Keys.denied.isEmpty
-                Extensions.settingsChanged()
-                Brain.shared.providerChanged()
-            }))
-            Text("Your Claude and ChatGPT sign-ins and the keys of the MCP servers you added. "
-                 + (inFile ? "Kept in ~/Library/Application Support/Clodex/Secrets, readable by your account only: macOS never asks for the password, but any app running as you could read it."
-                    : "Kept in your Mac's Keychain: after an update macOS may ask once for your Mac's password so the new version can read them."))
+            Text("Your Claude and ChatGPT sign-ins and the keys of the MCP servers you added are kept encrypted in "
+                 + "~/Library/Application Support/Clodex/Secrets, "
+                 + (scheme == "a key file"
+                    ? "with a key beside them (this Mac has no Secure Enclave). "
+                    : "with a key held by this Mac's Secure Enclave: a copy of the folder cannot be read on another Mac or from a backup. ")
+                 + "Apps running as you on this Mac could still have them decrypted. macOS never asks for your password.")
                 .font(.caption).foregroundStyle(.secondary)
-            if denied {
-                HStack {
-                    Text("macOS's password prompt was cancelled: the sign-ins are saved, but Clodex cannot use them yet.")
-                        .font(.caption).foregroundStyle(.red)
-                    Spacer()
-                    Button("Ask Again") {
-                        Keys.retry()
-                        denied = !Keys.denied.isEmpty
-                        Extensions.settingsChanged()
-                        Brain.shared.providerChanged()
-                    }
-                }
+            if let unreadable {
+                Text("The saved sign-ins could not be read on this Mac: sign in again.").font(.caption).foregroundStyle(.red)
+                    .help(unreadable)
             }
         }
-        .onAppear { inFile = Keys.inFile; denied = !Keys.denied.isEmpty }
+        .onAppear { scheme = Keys.scheme; unreadable = Keys.unreadable }
     }
 }
 
@@ -539,3 +518,4 @@ struct UpdatesRow: View {
         }
     }
 }
+

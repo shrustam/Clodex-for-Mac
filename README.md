@@ -111,8 +111,8 @@ run locally (ad hoc), not notarized: downloaded with `gh` or `curl` it opens dir
 6. **Executors:** Settings → Executors lists agent sessions (a Claude Desktop chat or a Codex thread) with the folders
    each leads. At the first task for a folder no executor leads, Clodex offers to make the session most active there
    its executor, or to start a new Codex session there for it (Claude Desktop cannot start a chat for another app);
-   only with your yes. Only when you switch on «Tell Claude and Codex sessions about them» there (and the list is not empty),
-   Clodex adds a SessionStart hook to `~/.claude/settings.json` and
+   only with your yes. While «Tell Claude and Codex sessions about them» is on there (on by default) and the list is not
+   empty, Clodex adds a SessionStart hook to `~/.claude/settings.json` and
    `~/.codex/hooks.json` (`Clodex --session-start-hook claude|codex`, other hooks are left as they are): every new,
    resumed, cleared or compacted session gets the list, the rule «a folder belongs to the executor with the longest
    matching path; a task in another executor's folder goes to that executor» and, for an executor, its own area.
@@ -130,8 +130,8 @@ run locally (ad hoc), not notarized: downloaded with `gh` or `curl` it opens dir
 
 ### Updates
 
-Clodex checks GitHub releases every 6 hours and says when a newer one is out; it installs it only when you press
-Check now, or by itself if you turn on «Install updates automatically» (off by default). From the source it rebuilds
+Clodex checks GitHub releases every 6 hours and installs a newer one by itself while «Install updates automatically» is
+on (on by default); with it off, it says when a newer one is out and installs it when you press Check now. From the source it rebuilds
 itself from the folder it was installed from (`tools/update.sh`: the release tag into the checkout, `./run.sh`; a
 failed build leaves the old app running and the checkout as it was). Settings → General → Updates; the log is `~/Library/Logs/Clodex/update.log`. Keep the install folder and do not
 edit tracked files there (your `Local.xcconfig` and `Private/` are not tracked and stay). By hand:
@@ -145,7 +145,7 @@ Maintainers publish a release with `tools/release.sh X.Y.Z "what changed"`.
 ### Remove
 
 Drag Clodex from Applications to the Trash: it removes itself from the login items, signs out of Claude and ChatGPT
-(the tokens leave the Keychain), takes its hooks out of Claude's and Codex's settings and quits. Settings and downloaded models stay in
+(the tokens leave its encrypted secrets file), takes its hooks out of Claude's and Codex's settings and quits. Settings and downloaded models stay in
 `~/Library/Application Support/Clodex`; delete that folder too to remove everything.
 
 ### If something goes wrong
