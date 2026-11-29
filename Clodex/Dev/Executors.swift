@@ -397,7 +397,7 @@ enum Executors {
 
     /// How an agent changes this user's Clodex so that it runs (owner 28.11.2026: users improve their own Clodex; an
     /// agent made a change and neither built nor installed it): in the folder this Clodex was built from, committed
-    /// to the branch «mine» (updates merge Clodex's main into it), built and installed by ./run.sh, checked in the log.
+    /// to its branch main (updates merge Clodex's main into it), built and installed by ./run.sh, checked in the log.
     static func howToChange() -> String {
         let home = NSHomeDirectory()
         let app = Bundle.main.bundleURL.path.replacingOccurrences(of: home, with: "~") + "/Contents/MacOS/Clodex"
@@ -406,23 +406,23 @@ enum Executors {
             return """
                 This Clodex was not built from a source on this Mac: there is nothing here to build. Tell the user to go \
                 through Settings → Developer (the Command Line Tools, Clodex's source, «Run Clodex from its source»; no \
-                Xcode needed). Then, in the source folder: commit the change to the branch «mine», run ./run.sh (it \
+                Xcode needed). Then, in the source folder: commit the change to the branch main, run ./run.sh (it \
                 builds, installs and restarts Clodex), check \(log) for a fresh «launched» line. Report back: \
                 \(app) --message "<your session's name>" "<what you did>"
                 """
         }
         return """
             Make the change where this Clodex is built from: \(source) (git; README «For AI agents» there).
-            1. Work on the branch «mine» (git switch mine, or git switch -c mine): Clodex's updates merge its main \
-            into it, so commit every change there; never leave changes uncommitted (an update then stops).
+            1. Work on the branch main: Clodex's updates merge GitHub's main into it, so commit every change there; \
+            never leave changes uncommitted (an update then stops).
             2. Build, install and restart it: ./run.sh in \(source). It waits for a quiet moment, replaces the app and \
             starts it. A failed build changes nothing: fix it and run again.
             3. Check it runs: \(log) gets a fresh «launched» line after your build, and no «E crash:». Then check what \
             you changed as far as you can without the user (the check runs listed at the top of Clodex/Dictation/Cli.swift).
             4. Tell Clodex in a sentence what you did (below).
             5. Offer the user a pull request to https://github.com/shrustam/Clodex-for-Mac only with their yes: a \
-            branch from origin/main with just this change, no personal data; then back to «mine» (updates come to main or \
-            mine only).
+            branch from origin/main with just this change, no personal data; push it and switch back to main at once \
+            (an update switches a folder left on another branch back to main).
             """
     }
 

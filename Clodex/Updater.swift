@@ -22,7 +22,10 @@ final class Updater: ObservableObject {
         let changes: [String]
     }
 
+    /// What the last check or update said (grey); `problem`: what went wrong and what to do (shown with a warning
+    /// sign: owner 30.11.2026, a refused update read like one still running). One of them at a time.
     @Published private(set) var status = ""
+    @Published private(set) var problem = ""
     @Published private(set) var busy = false
     /// The running update's progress, 0…1 (nil: none running), and its step in words: read from update.log.
     @Published private(set) var progress: Double?
@@ -70,30 +73,34 @@ final class Updater: ObservableObject {
 
     func check() {
         guard !busy else { return }
-        guard let source = Self.source else { status = "Not built from source, so it cannot update itself."; return }
+        guard let source = Self.source else { fail("Not built from source, so it cannot update itself."); return }
         busy = true
         available = nil
-        status = "Checking…"
+        say("Checking…")
         let base = Self.base
         Task.detached(priority: .userInitiated) {
-            let (update, why) = await Self.look(source: source, base: base)
+            let (update, why, problem) = await Self.look(source: source, base: base)
             await MainActor.run {
                 self.busy = false
                 self.available = update
-                self.status = why
+                if let problem { self.fail(problem) } else { self.say(why) }
             }
         }
     }
 
-    /// main fetched; what of it this build lacks. (nil, why) when nothing to update or the check failed.
-    private static func look(source: String, base: String?) async -> (Update?, String) {
+    private func say(_ text: String) { status = text; problem = "" }
+    private func fail(_ text: String) { problem = text; status = "" }
+
+    /// main fetched; what of it this build lacks, and what would stop the update (a problem). (nil, why, problem?)
+    /// when nothing to update or the check failed.
+    private static func look(source: String, base: String?) async -> (Update?, String, String?) {
         let fetch = git(["fetch", "--quiet", UPSTREAM, "+main:" + MAIN], in: source, timeout: 90)
         guard fetch.status == 0 else {
             Log.warn("update", "fetch failed", ["status": fetch.status, "out": String(fetch.out.suffix(300))])
-            return (nil, "GitHub did not answer: try again later.")
+            return (nil, "", "GitHub did not answer, so Clodex could not check for updates: try again later.")
         }
         let (range, why) = newer(source: source, base: base)
-        guard let range else { return (nil, why) }
+        guard let range else { return (nil, why, nil) }
         let changes: [String]
         do {
             changes = try await changelog(range.log)
@@ -102,7 +109,26 @@ final class Updater: ObservableObject {
             changes = range.log.split(separator: "\n").filter { $0.hasPrefix("* ") }.prefix(5).map { String($0.dropFirst(2).prefix(200)) }
         }
         Log.info("update", "main is newer", ["from": range.from, "to": range.to, "commits": range.count])
-        return (Update(commit: range.to, count: range.count, changes: changes), "")
+        return (Update(commit: range.to, count: range.count, changes: changes), branchNote(source: source) ?? "", blocker(source: source))
+    }
+
+    /// What in the checkout would stop tools/update.sh, in the user's words with what to do; nil: nothing. The same
+    /// rule as update.sh: no uncommitted changes (another branch is no problem: update.sh goes back to main).
+    static func blocker(source: String) -> String? {
+        let changed = git(["status", "--porcelain", "--untracked-files=no"], in: source).out
+            .split(separator: "\n").map { String($0.dropFirst(3)) }.filter { !$0.isEmpty }
+        guard !changed.isEmpty else { return nil }
+        let named = changed.prefix(3).joined(separator: ", ") + (changed.count > 3 ? " and \(changed.count - 3) more" : "")
+        return "Clodex cannot update: its source folder \(ExecutorMap.tilde(source)) has changes not committed (\(named)). "
+            + "Ask the AI agent that made them to commit them (or commit them yourself), then click Update."
+    }
+
+    /// The checkout on another branch than main (a pull request's, left by an agent): what Update will do about it.
+    static func branchNote(source: String) -> String? {
+        let branch = git(["symbolic-ref", "-q", "--short", "HEAD"], in: source).out.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard branch != "main" else { return nil }
+        return "Clodex's source folder is " + (branch.isEmpty ? "not on a branch" : "on the branch «\(branch)»")
+            + ": Update switches it back to main (that branch keeps its commits)."
     }
 
     /// What of the fetched main (refs/remotes/clodex/main) this build lacks: its commits after `base` on main's first
@@ -132,6 +158,8 @@ final class Updater: ObservableObject {
                 lines.append("main is newer: \(range.count) on its first parent, \(range.from.prefix(7))..\(range.to.prefix(7))")
                 lines += range.log.split(separator: "\n").filter { $0.hasPrefix("* ") }.prefix(10).map { "  " + $0 }
             } else { lines.append(why) }
+            lines.append("blocker: " + (blocker(source: dir) ?? "none"))
+            lines.append("branch: " + (branchNote(source: dir) ?? "main"))
         }
         let parsed = points("1. New voice\n- Fixed the button\n\n• Faster start\n2) Four\n* Five\nSix")
         let ok = parsed == ["New voice", "Fixed the button", "Faster start", "Four", "Five"]
@@ -187,10 +215,10 @@ final class Updater: ObservableObject {
     func update() {
         guard !busy, let update = available, let source = Self.source else { return }
         let script = source + "/tools/update.sh"
-        guard FileManager.default.isExecutableFile(atPath: script) else { status = "This checkout has no tools/update.sh: update by hand (git pull, ./run.sh)."; return }
+        guard FileManager.default.isExecutableFile(atPath: script) else { fail("This checkout has no tools/update.sh: update by hand (git pull, ./run.sh)."); return }
         UserDefaults.standard.set(["commit": update.commit, "changes": update.changes], forKey: Self.PENDING)
         busy = true
-        status = ""
+        say("")
         follow(from: Self.log)
         Log.info("update", "installing", ["to": update.commit, "source": source])
         let p = Process()
@@ -205,7 +233,7 @@ final class Updater: ObservableObject {
             busy = false
             unfollow()
             UserDefaults.standard.removeObject(forKey: Self.PENDING)
-            status = "Update did not start: \(error)"
+            fail("The update did not start: \(error)")
         }
     }
 
@@ -213,25 +241,34 @@ final class Updater: ObservableObject {
         busy = false
         unfollow()
         UserDefaults.standard.removeObject(forKey: Self.PENDING)
-        let see = " See ~/Library/Logs/Clodex/update.log"
+        let see = " What happened is in ~/Library/Logs/Clodex/update.log."
         switch code {
         case 0: return
-        case 7: available = nil; status = "Clodex is up to date."
-        case 3: status = "Your Clodex checkout has uncommitted changes: commit them, then update."
-        case 4: status = "GitHub did not answer: try again later."
-        case 12: status = "Your Clodex checkout is on another branch (a pull request's?): switch it to main or mine to update."
-        case 13: status = "A file in your Clodex checkout that git does not track is in the way." + see
+        case 7: available = nil; say("Clodex is up to date.")
+        case 12: fail("Nothing was updated: Clodex could not switch its source folder back to the branch main." + see)
+        case 3:
+            // the checkout changed since the check (or was never checked): its own words, found again
+            fail("Clodex cannot update: its source folder is not ready." + see)
+            Task.detached {
+                guard let why = Self.blocker(source: source) else { return }
+                await MainActor.run { self.fail(why) }
+            }
+        case 4: fail("GitHub did not answer, so nothing was updated: try again later.")
+        case 13: fail("Nothing was updated: a file in Clodex's source folder that git does not track stands where the update brings one." + see)
         case 11:
             // the user's own changes and main touch the same lines: their agent merges them by hand
-            status = "Clodex's main conflicts with your own changes: this version stays."
+            fail("Nothing was updated: Clodex's main and your own changes to Clodex touch the same lines. Clodex offers to hand the merge to your AI agent.")
             Brain.shared.problem("update", "Clodex's main conflicts with the user's own changes to Clodex in \(source); this version stays. "
                 + "Offer to hand the merge to their AI agent: in that folder, on its branch, git fetch \(Self.UPSTREAM) main, "
                 + "git merge FETCH_HEAD, resolve and commit, then ./run.sh; the new Clodex sees its new version by itself")
         case 9:
-            status = "The new version did not build: this one stays." + see
+            fail("The new version did not build, so this one stays." + see)
             Brain.shared.problem("update", "the update from main did not build in \(source), this version stays; the log is ~/Library/Logs/Clodex/update.log")
+        case 10:
+            fail("The new version did not start, so this one is back." + see)
+            Brain.shared.problem("update", "the update from main built, but the new app did not start within 30 s; the previous one is back; the log is ~/Library/Logs/Clodex/update.log")
         default:
-            status = "The update failed (\(code)): this version stays." + see
+            fail("The update failed (code \(code)), so this version stays." + see)
             Brain.shared.problem("update", "the update from main failed (exit \(code)); the log is ~/Library/Logs/Clodex/update.log")
         }
         Log.warn("update", "ended", ["status": code])
@@ -333,10 +370,16 @@ final class Updater: ObservableObject {
         step = Stage.build.words + (left > 0 ? " about \(left / 60):\(String(format: "%02d", left % 60)) left" : " almost done")
     }
 
-    /// `--snapshot … --tab updates`: the row as it looks while the new version builds.
-    func preview() {
-        busy = true
+    /// `--snapshot … --tab updates`: the row as it looks while the new version builds; `update-problem`: when the
+    /// checkout stops the update.
+    func preview(problem: Bool = false) {
         available = Update(commit: "", count: 2, changes: ["Sign in to Claude with Claude Code's own login", "A progress bar while Clodex updates"])
+        if problem {
+            fail("Clodex cannot update: its source folder ~/Developer/Clodex-for-Mac has changes not committed (Clodex/App.swift, "
+                + "tools/update.sh). Ask the AI agent that made them to commit them (or commit them yourself), then click Update.")
+            return
+        }
+        busy = true
         stage = .build
         progress = 0.46
         step = Stage.build.words + " about 2:10 left"

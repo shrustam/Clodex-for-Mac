@@ -7,7 +7,7 @@ import SwiftUI
 /// Hidden runs of the app's binary for checks without the microphone and the window (the app itself is not touched):
 ///   Clodex.app/Contents/MacOS/Clodex --download gigaam-v3-ru     a catalog model through the app's ModelDownloads
 ///   Clodex.app/Contents/MacOS/Clodex --transcribe file.wav [--model id] [--whole]
-///   Clodex.app/Contents/MacOS/Clodex --snapshot out.png [--tab dictation|ai|updates|developer|executors|sessions|watch]
+///   Clodex.app/Contents/MacOS/Clodex --snapshot out.png [--tab dictation|ai|updates|update-problem|developer|executors|sessions|watch]
 ///                                                                 that tab (the session list, the watch window) drawn off screen
 ///   Clodex.app/Contents/MacOS/Clodex --stack-bench [stack.png]    the bubble and the dialog shown and hidden off screen: ms
 ///   Clodex.app/Contents/MacOS/Clodex --transcript-search "<words>" [--from T --to T]   the kept history searched
@@ -662,7 +662,8 @@ enum Cli {
         case "developer": (AnyView(DeveloperView().environmentObject(Settings.shared)), NSSize(width: 640, height: 1000))
         case "executors": (AnyView(ExecutorsView().environmentObject(Settings.shared)), NSSize(width: 640, height: 900))
         case "ai": (AnyView(AIView().environmentObject(Settings.shared).environmentObject(ClaudeSignIn.shared)), NSSize(width: 640, height: 900))
-        case "updates": (AnyView(Form { Section("Updates") { UpdatesRow() } }.formStyle(.grouped).onAppear { Updater.shared.preview() }),
+        case "updates", "update-problem":
+            (AnyView(Form { Section("Updates") { UpdatesRow() } }.formStyle(.grouped).onAppear { Updater.shared.preview(problem: tab == "update-problem") }),
                          NSSize(width: 640, height: 320))
         case "sessions": (AnyView(SessionList(sessions: sessions, selection: Settings.shared.executorId, clodex: true, strongOnly: true, none: "None") { _ in }),
                           NSSize(width: 440, height: 420))

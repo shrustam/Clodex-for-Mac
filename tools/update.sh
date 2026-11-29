@@ -1,8 +1,9 @@
 #!/bin/zsh
 # Clodex's update from GitHub's main (owner 30.11.2026: no releases; Settings → General → Updates → Update runs it):
 # tools/update.sh SOURCE
-# Clodex's main, fetched by its URL into refs/remotes/clodex/main, comes into the checkout SOURCE on the branch main or
-# mine only (another branch — a pull request's — is left alone: exit 12): fast-forwarded, or — when the user's own
+# Clodex's main, fetched by its URL into refs/remotes/clodex/main, comes into the checkout SOURCE on its branch main
+# (owner 30.11.2026: one branch; users and their agents work in main; a checkout left on another branch — a pull
+# request's — goes back to main, that branch's commits stay in it): fast-forwarded, or — when the user's own
 # committed changes are there (owner 28.11.2026: users improve their own Clodex) — merged into them. A merge that
 # conflicts is aborted and the old app keeps working (exit 11: the user's AI agent merges it by hand and runs ./run.sh;
 # the new app sees its new version by itself). Uncommitted changes stop the update (exit 3); an untracked file in the
@@ -18,13 +19,24 @@ say() { print -r -- "$(date -u +%Y-%m-%dT%H:%M:%SZ) $*"; }
 cd "$SOURCE" || { say "no source folder $SOURCE"; exit 2; }
 BRANCH=$(git symbolic-ref -q --short HEAD)
 say "update from main in $SOURCE (${BRANCH:-detached})"
-[[ $BRANCH == main || $BRANCH == mine ]] || { say "on the branch ${BRANCH:-(detached HEAD)}: updates come to main or mine only"; exit 12; }
-if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then say "the checkout has changes: not updating"; exit 3; fi
-OLD=$(git rev-parse HEAD)
+changed=$(git status --porcelain --untracked-files=no)
+if [[ -n $changed ]]; then say "the checkout has uncommitted changes: not updating"; print -r -- "$changed" | head -10; exit 3; fi
 # «step …:» lines: Clodex follows them in this log for its progress bar (Updater.stage)
 say "step fetch: downloading Clodex's main"
 git fetch --quiet "$UPSTREAM" +main:refs/remotes/clodex/main || { say "fetch failed"; exit 4; }
 NEW=$(git rev-parse refs/remotes/clodex/main)
+if [[ $BRANCH != main ]]; then
+  # owner 30.11.2026: an agent left the checkout on its pull request's branch, and Update refused. Nothing is
+  # uncommitted (above), so going back to main loses nothing: the branch keeps its commits.
+  if [[ -z $BRANCH ]] && ! git merge-base --is-ancestor HEAD main 2>/dev/null; then
+    BRANCH=detached-$(date +%Y%m%d-%H%M%S)   # not on a branch: its commits get one, not only the reflog
+    git branch "$BRANCH" HEAD
+  fi
+  say "on the branch ${BRANCH:-(detached HEAD)}: back to main (its commits stay in it)"
+  git switch -q main 2>/dev/null || git switch -q -c main "$NEW" || { say "could not switch to main"; exit 12; }
+  BRANCH=main
+fi
+OLD=$(git rev-parse HEAD)
 if git merge-base --is-ancestor "$NEW" "$OLD"; then say "main ($NEW) is in the checkout already"; exit 7; fi
 
 # git's own words when an untracked file stands where main brings one: nothing was changed
