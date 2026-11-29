@@ -30,6 +30,7 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --first-dialog-test [folder …]   the first dialog's steps on a test key, the
 ///       questions' estimate, the executor that would be offered for each folder, the routes of undelivered answers
 ///       (read only: nothing is saved, sent or started)
+///   Clodex.app/Contents/MacOS/Clodex --corrector-test    the corrector's guard against letters of another script
 ///   Clodex.app/Contents/MacOS/Clodex --keyboard-test     the double/triple Shift's gesture rules and layout mirror
 ///   Clodex.app/Contents/MacOS/Clodex --codex-check [folder] [--thread id]   a tiny Codex task («reply with the single
 ///       word: ok») in a scratch folder (/tmp/clodex-codex-check): a new thread the Codex app lists, or the next turn
@@ -72,6 +73,13 @@ enum Cli {
             let failed = StopWords.selfTest()
             failed.forEach { say("FAIL \($0)") }
             say(failed.isEmpty ? "stop words: all checks passed" : "stop words: \(failed.count) failed")
+            exit(failed.isEmpty ? 0 : 1)
+        }
+        if args.contains("--corrector-test") {
+            // the corrector's guard, without a model: a correction bringing in another script is refused
+            let failed = Corrector.selfTest()
+            failed.forEach { say("FAIL \($0)") }
+            say(failed.isEmpty ? "corrector: all checks passed" : "corrector: \(failed.count) failed")
             exit(failed.isEmpty ? 0 : 1)
         }
         if args.contains("--keyboard-test") {

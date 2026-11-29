@@ -778,12 +778,46 @@ enum Corrector {
         let started = Date()
         do {
             let fixed = try await run(text)
+            if let foreign = foreignScript(text, fixed) {
+                record(source, text, fixed, started: started, error: "foreign script \(foreign): the text kept")
+                throw ModelApi.ServiceError(description: "The correction brought in letters of another script", body: "", code: 0)
+            }
             record(source, text, fixed, started: started, error: "")
             return fixed
         } catch {
             record(source, text, "", started: started, error: "\(error)")
             throw error
         }
+    }
+
+    /// A script the correction brought in that the text does not have, Latin aside (names are written in it): a model's
+    /// glitch, the text is kept (29.11.2026: a name in a Cyrillic phrase came back half in Arabic letters).
+    static func foreignScript(_ text: String, _ fixed: String) -> String? {
+        func scripts(_ s: String) -> Set<String> {
+            Set(s.unicodeScalars.filter(\.properties.isAlphabetic).map { c -> String in
+                switch c.value {
+                case 0...0x24F, 0x1E00...0x1EFF: return "Latin"
+                case 0x370...0x3FF, 0x1F00...0x1FFF: return "Greek"
+                case 0x400...0x52F, 0x1C80...0x1C8F, 0x2DE0...0x2DFF, 0xA640...0xA69F: return "Cyrillic"
+                case 0x530...0x58F: return "Armenian"
+                case 0x10A0...0x10FF, 0x1C90...0x1CBF: return "Georgian"
+                case 0x590...0x5FF, 0xFB1D...0xFB4F: return "Hebrew"
+                case 0x600...0x6FF, 0x750...0x77F, 0x8A0...0x8FF, 0xFB50...0xFDFF, 0xFE70...0xFEFF: return "Arabic"
+                default: return String(format: "U+%04X", c.value & ~0xFF)
+                }
+            })
+        }
+        return scripts(fixed).subtracting(scripts(text)).subtracting(["Latin"]).sorted().first
+    }
+
+    static func selfTest() -> [String] {
+        let cyrillic = "\u{0434}\u{0430}"   // two Cyrillic letters
+        return [(cyrillic, cyrillic + " A\u{0648}\u{0631}", "Arabic"), (cyrillic, cyrillic + ", Claude", nil),
+                ("ich sage", "Ich sage.", nil), ("\u{05E9}\u{05DC} Clodex", "\u{05E9}\u{05DC}, Clodex", nil),
+                ("hello", "hello \u{4F60}\u{597D}", "U+4F00")]
+            .compactMap { (a: String, b: String, want: String?) in
+                foreignScript(a, b) == want ? nil : "foreignScript(\(a) → \(b)) = \(foreignScript(a, b) ?? "nil"), not \(want ?? "nil")"
+            }
     }
 
     private static func record(_ source: String, _ original: String, _ corrected: String, started: Date, error: String) {
