@@ -33,7 +33,9 @@ final class Notices {
     /// silent; I'll stop you when I've had enough» — started by the menu's notices counter): ended by no, later, a
     /// click on the speaking button or the dialog's end; while it holds, the next is told after a pause, unasked.
     private(set) var reading = false
-    func startReading() { reading = true; Log.info("notices", "reading started") }
+    /// The wait a question's end set (AGAIN_S) does not hold the reading the owner asked for (29.11.2026: after the
+    /// first notice the rest waited ten minutes, until the owner asked why).
+    func startReading() { reading = true; nextAt = Date(); Log.info("notices", "reading started") }
     func stopReading(_ why: String) {
         guard reading else { return }
         reading = false
