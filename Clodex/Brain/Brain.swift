@@ -936,6 +936,13 @@ enum Corrector {
         return DEFAULT
     }
 
+    /// The prompt and the owner's stop words: the one that sent the text is cut off before the corrector, but one said
+    /// earlier and misheard stays (29.11.2026: «over» heard as another short word was turned into a new question).
+    static var instructions: String {
+        prompt.trimmingCharacters(in: .whitespacesAndNewlines) + "\nThe owner ends a request with a stop word ("
+            + StopWords.words.joined(separator: ", ") + "): a last one-word sentence that sounds like one of them, misheard, is that word — leave it out."
+    }
+
     /// The least reasoning first (owner 28.11.2026: the corrector as fast as the model allows); the one a model accepts is
     /// kept for it, a refused one (400 about the effort) gives way to the next.
     static let EFFORTS = ["none", "minimal", "low"]
@@ -994,7 +1001,7 @@ enum Corrector {
     }
 
     private static func run(_ text: String) async throws -> String {
-        if Models.usesClaude { return try await ClaudeCli.text(system: prompt, user: text, source: "corrector", warm: true, timeout: 30) }
+        if Models.usesClaude { return try await ClaudeCli.text(system: instructions, user: text, source: "corrector", warm: true, timeout: 30) }
         let base = try await Models.profile(for: .corrector)
         let kept = "corrector_effort." + base.model
         let first = EFFORTS.firstIndex(of: UserDefaults.standard.string(forKey: kept) ?? "") ?? 0
@@ -1003,7 +1010,7 @@ enum Corrector {
             let profile = AiProfile(provider: base.provider, model: base.model, effort: effort, base: base.base, key: base.key)
             do {
                 // a list of messages, not a lone string: the subscription's backend answers 400 «Input must be a list» (27.11.2026)
-                let response = try await ModelApi.responses(["instructions": prompt, "input": [["role": "user", "content": text]]],
+                let response = try await ModelApi.responses(["instructions": instructions, "input": [["role": "user", "content": text]]],
                                                             profile: profile, source: "corrector", timeout: 30)
                 if UserDefaults.standard.string(forKey: kept) != effort {
                     UserDefaults.standard.set(effort, forKey: kept)
