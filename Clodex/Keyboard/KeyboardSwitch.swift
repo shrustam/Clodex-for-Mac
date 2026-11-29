@@ -349,26 +349,42 @@ final class KeyboardSwitch: ObservableObject {
         guard fnOn, let at = fnDownAt, !fnDirty, !others, t - at <= Self.FN_MAX, let pair else { return }
         // the pair as it is now, not as the late notice left it (two quick taps chose the same layout twice)
         DispatchQueue.main.async {
-            let to = (Layouts.pair() ?? pair).1
+            guard let (from, to) = Layouts.pair() ?? Optional(pair) else { return }
             self.fnTaps += 1
             let tap = self.fnTaps
+            // owner 29.11.2026: «Fn/h quickly in turn gives рhрhрhhhрhрррр». macOS kept switching on Fn too, though its
+            // own Fn use says Do Nothing (it reads that at login), so each tap was two switches and the re-select
+            // came 0.15 s later, after the next letter. Once macOS is seen switching by itself, Clodex leaves the
+            // tap to it and only checks that the layout did change; if not, it switches and takes the tap back.
+            if self.systemSwitches {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                    guard tap == self.fnTaps, Layouts.current?.id == from.id else { return }
+                    self.systemSwitches = false
+                    Layouts.select(to)
+                    self.readPair()
+                    Log.info("keyboard", "fn: macOS did not switch, Clodex does again", ["to": to.id])
+                }
+                return
+            }
             Layouts.select(to)
             self.readPair()
             Log.info("keyboard", "fn switched", ["to": to.id])
-            // macOS's «Automatically switch to a document's input source» lets the app in front put its own layout
-            // back right after (owner 28.11.2026: taps chose the same layout again and again, Fn «did not work»): looked
-            // at twice and selected again, unless the user tapped again meanwhile
+            // looked at twice: the layout back where it was means macOS switched too (or the app in front took its
+            // own layout back): selected again, unless the user tapped again meanwhile
             for delay in [0.15, 0.45] {
                 DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
                     guard tap == self.fnTaps, let now = Layouts.current, now.id != to.id else { return }
                     Layouts.select(to)
                     self.readPair()
-                    Log.info("keyboard", "fn: the app put its layout back, selected again",
-                             ["to": to.id, "after_s": delay, "per_document": Layouts.perDocument])
+                    if now.id == from.id && !Layouts.perDocument { self.systemSwitches = true }
+                    Log.info("keyboard", "fn: the layout went back, selected again",
+                             ["to": to.id, "after_s": delay, "per_document": Layouts.perDocument, "macos_switches": self.systemSwitches])
                 }
             }
         }
     }
+    /// The main thread's: macOS switches the layout on Fn itself as well (its Fn setting waits for the next login).
+    private var systemSwitches = false
     /// The main thread's count of Fn switches: a later tap cancels an earlier one's check.
     private var fnTaps = 0
 
