@@ -478,7 +478,7 @@ enum ClaudeDesktop {
         return nil
     }
 
-    private static func token(pid: Int, row: [String: Any], path: String) throws -> String {
+    static func token(pid: Int, row: [String: Any], path: String) throws -> String {
         let digest = SHA256.hash(data: Data(path.utf8)).map { String(format: "%02x", $0) }.joined()
         let file = Executors.claudeHome.appendingPathComponent("sessions/\(pid).\(digest).key")
         guard let attributes = try? FileManager.default.attributesOfItem(atPath: file.path),

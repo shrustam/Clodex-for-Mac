@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 /// Shadow routing (owner 29.11.2026, a trial that changes no routing): after every give_task, hand_fix_to_agent and
@@ -8,6 +9,9 @@ import Foundation
 /// A candidate: a Claude Desktop chat (not archived, not a scheduled task's or a Bypass chat, the owner wrote in it, open
 /// now or used in the last DAYS) or a Codex app thread (the owner's, not archived, used in the last DAYS) whose folder
 /// is the task's folder, inside it or around it.
+/// Each row also keeps whether the chosen session (and the one the task went to) could take a message right then
+/// (owner 29.11.2026: «check at once whether the chosen session is closed, whether a message can be written into it
+/// directly»): read-only checks taken just before the real routing, nothing sent, opened or woken (Reach below).
 enum RoutingShadow {
     static let DAYS = 3.0
     static let MAX = 5
@@ -15,9 +19,12 @@ enum RoutingShadow {
         CREATE TABLE IF NOT EXISTS routing_shadow (
             id INTEGER PRIMARY KEY, at INTEGER NOT NULL, tool TEXT NOT NULL, task TEXT NOT NULL, area TEXT NOT NULL DEFAULT '',
             actual TEXT NOT NULL DEFAULT '', chosen TEXT NOT NULL DEFAULT '', reason TEXT NOT NULL DEFAULT '',
-            candidates TEXT NOT NULL DEFAULT '[]', conflict TEXT NOT NULL DEFAULT '');
+            candidates TEXT NOT NULL DEFAULT '[]', conflict TEXT NOT NULL DEFAULT '', reachable TEXT NOT NULL DEFAULT '',
+            reach_state TEXT NOT NULL DEFAULT '', reach_why TEXT NOT NULL DEFAULT '', actual_reach TEXT NOT NULL DEFAULT '');
         CREATE INDEX IF NOT EXISTS routing_shadow_at ON routing_shadow(at);
         """
+    /// Columns added after the table was made: the chosen session's reach and the actual one's (Database adds them).
+    static let COLUMNS = ["reachable", "reach_state", "reach_why", "actual_reach"]
     static let PROMPT = "Choose the agent session that should take this task: the one whose work it continues. Answer in one line: the session's number, then a short reason."
 
     /// Where the real routing sent the task: set by giveTask and handFix on the main thread, read right after.
@@ -39,38 +46,51 @@ enum RoutingShadow {
 
     // MARK: recording
 
-    /// The shadow choice for a routed task, in the background; failures go only to the log.
-    static func record(tool: String, task: String, folder: String, routed: Routed?, result: String) {
+    /// The shadow choice for a routed task, in the background; failures go only to the log. `probe`: the sessions'
+    /// states taken before the real routing (its own task would show the session it went to as busy).
+    static func record(tool: String, task: String, folder: String, routed: Routed?, result: String, probe: Probe? = nil) {
         Task.detached(priority: .utility) {
             let started = Date()
-            let row = await shadow(tool: tool, task: task, folder: folder, routed: routed, result: result)
-            Database.shared.run("INSERT INTO routing_shadow (at, tool, task, area, actual, chosen, reason, candidates, conflict) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            let row = await shadow(tool: tool, task: task, folder: folder, routed: routed, result: result, probe: probe)
+            Database.shared.run("INSERT INTO routing_shadow (at, tool, task, area, actual, chosen, reason, candidates, conflict, reachable, reach_state, reach_why, actual_reach) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                                 [Int64(started.timeIntervalSince1970 * 1000), tool, row.task, row.area, row.actual, row.chosen, row.reason,
-                                 row.candidates, row.conflict])
+                                 row.candidates, row.conflict, row.reach?.reachable ?? "", row.reach?.state ?? "", row.reach?.why ?? "",
+                                 row.actualReach?.line ?? ""])
             Log.info("routing", "shadow", ["tool": tool, "agree": row.agree, "conflict": !row.conflict.isEmpty,
-                                           "ms": Int(Date().timeIntervalSince(started) * 1000)])
+                                           "reach": row.reach?.short ?? "", "ms": Int(Date().timeIntervalSince(started) * 1000)])
         }
     }
 
-    struct Row { let task, area, actual, chosen, reason, candidates, conflict: String; let agree: Bool }
+    struct Row {
+        let task, area, actual, chosen, reason, candidates, conflict: String
+        let agree: Bool
+        var reach: Reach? = nil         // the chosen session's
+        var actualReach: Reach? = nil   // the session the task went to
+    }
 
-    /// The row of a routed task: its area, the holders and candidates, the choice and the conflict.
-    static func shadow(tool: String, task: String, folder: String, routed: Routed?, result: String) async -> Row {
+    /// The row of a routed task: its area, the holders and candidates, the choice, the conflict and the reach.
+    /// `holders` false (a replay of older tasks, --routing-try --no-holders): the choice as if nobody held the area.
+    static func shadow(tool: String, task: String, folder: String, routed: Routed?, result: String, probe: Probe? = nil,
+                       holders useHolders: Bool = true) async -> Row {
+        let probe = probe ?? Probe.now()
         let area = Self.area(tool: tool, folder: folder, routed: routed)
-        let holders = AreaClaims.holders(of: area)
+        let holders = useHolders ? AreaClaims.holders(of: area) : []
         let list = candidates(area: area, holders: holders)
         var pick = rank(list, holders: holders)
         if pick.ask { pick = await choose(task: task, area: area, list) }
         let names = Dictionary(list.map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a })
+        let reaches = Dictionary(list.map { ($0.id, reach($0.id, probe)) }, uniquingKeysWith: { a, _ in a })
         let shown = list.map { c -> [String: Any] in
-            ["id": c.id, "title": c.title, "agent": c.kind.rawValue, "model": c.model, "cwd": ExecutorMap.tilde(c.cwd), "live": c.live]
+            ["id": c.id, "title": c.title, "agent": c.kind.rawValue, "model": c.model, "cwd": ExecutorMap.tilde(c.cwd), "live": c.live,
+             "reach": reaches[c.id]?.short ?? ""]
         }
         return Row(task: String(task.prefix(300)), area: area.map(ExecutorMap.tilde).joined(separator: ", "),
                    actual: routed.map { "\($0.id) «\($0.title)»" } ?? "not sent: " + String(result.prefix(80)),
                    chosen: pick.chosen.map { "\($0.id) «\($0.title)»" } ?? "", reason: pick.reason,
                    candidates: String(decoding: JSON.data(shown), as: UTF8.self),
                    conflict: routed.map { r in conflict(actual: r.id, holders: holders) { names[$0] ?? $0 } } ?? "",
-                   agree: routed != nil && pick.chosen?.id == routed?.id)
+                   agree: routed != nil && pick.chosen?.id == routed?.id,
+                   reach: pick.chosen.map { reaches[$0.id] ?? reach($0.id, probe) }, actualReach: routed.map { reach($0.id, probe) })
     }
 
     /// The task's folders: ask_codex's folder; give_task's folder, else its executor's; a fix: Clodex's source.
@@ -296,6 +316,7 @@ enum RoutingShadow {
         let f = DateFormatter()
         f.dateFormat = "MM-dd HH:mm"
         var out: [String] = [], compared = 0, agree = 0, conflicts = 0
+        var reach: [String: Int] = [:]
         func id(_ s: String) -> String { s.split(separator: " ").first.map(String.init) ?? "" }
         for r in rows {
             let at = Date(timeIntervalSince1970: Double(r["at"] as? Int64 ?? 0) / 1000)
@@ -305,12 +326,204 @@ enum RoutingShadow {
                 if id(chosen) == id(actual) { agree += 1 }
             }
             if !conflict.isEmpty { conflicts += 1 }
+            let reachable = r["reachable"] as? String ?? "", state = r["reach_state"] as? String ?? ""
+            let actualReach = r["actual_reach"] as? String ?? ""
+            if !chosen.isEmpty { reach[reachable.isEmpty ? "not checked" : reachable, default: 0] += 1 }
             out.append("\(f.string(from: at))  \(r["tool"] ?? "")  \(r["area"] as? String ?? "")  \(actual) → \(chosen.isEmpty ? "none" : chosen)"
-                       + "  (\(r["reason"] as? String ?? ""))" + (conflict.isEmpty ? "" : "  CONFLICT: " + conflict))
+                       + "  (\(r["reason"] as? String ?? ""))" + (conflict.isEmpty ? "" : "  CONFLICT: " + conflict)
+                       + (reachable.isEmpty ? "" : "\n    chosen reach: \(reachable) · \(state): \(r["reach_why"] as? String ?? "")")
+                       + (actualReach.isEmpty ? "" : "\n    actual reach: " + actualReach))
         }
         let rate = compared == 0 ? "-" : "\(agree * 100 / compared)%"
-        out.append("\(rows.count) rows in \(Int(hours)) h; compared \(compared), agree \(agree) (\(rate)); conflicts \(conflicts)")
+        let reached = reach.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", ")
+        out.append("\(rows.count) rows in \(Int(hours)) h; compared \(compared), agree \(agree) (\(rate)); conflicts \(conflicts)"
+                   + (reached.isEmpty ? "" : "; chosen reachable: " + reached))
         return out
+    }
+}
+
+// MARK: reach
+
+extension RoutingShadow {
+    /// Whether a session can take a message right now: reachable yes (written now: it starts at once, or waits in the
+    /// session's own queue, state says which), no (Clodex cannot write into it now), unknown (not checkable read-only).
+    struct Reach: Equatable {
+        let reachable: String
+        let state: String
+        let why: String
+        var short: String { "\(reachable) · \(state)" }
+        var line: String { "\(short): \(why)" }
+    }
+
+    /// A Codex thread's last turn as the probe saw it: running, how long its journal has not changed, and whether its
+    /// last model step is a tool call with no output yet (CodexApp.awaitsApproval).
+    struct Turn: Equatable { let running: Bool; let quiet: Double; let onCall: Bool }
+
+    /// The states the reach is read from, taken once (before the real routing when Brain passes it): Claude Desktop's
+    /// open chats, the processes, the Codex app, its threads' running turns and queues. All reads: files, ps, SQLite.
+    struct Probe {
+        struct Proc { let pid: Int32; let ppid: Int32; let command: String }
+        var live: [[String: Any]] = []
+        var procs: [Proc] = []
+        var codexApp: Int32?
+        var installed = false
+        var turns: [String: Turn] = [:]
+        var queued: [String: Int] = [:]
+
+        static func now() -> Probe {
+            var p = Probe()
+            p.live = ClaudeDesktop.live()
+            p.procs = (AreaClaims.run("/bin/ps", ["-axww", "-o", "pid=,ppid=,command="], env: [:]) ?? "").split(separator: "\n").compactMap { line in
+                let parts = line.split(separator: " ", maxSplits: 2, omittingEmptySubsequences: true)
+                guard parts.count == 3, let pid = Int32(parts[0]), let ppid = Int32(parts[1]) else { return nil }
+                return Proc(pid: pid, ppid: ppid, command: String(parts[2]))
+            }
+            p.codexApp = NSRunningApplication.runningApplications(withBundleIdentifier: CodexApp.BUNDLE).first?.processIdentifier
+            p.installed = CodexJobs.binary != nil
+            if let history = CodexApp.file("thread_history_"), let state = CodexApp.file("state_") {
+                let since = Int64(Date().addingTimeInterval(-DAYS * 86400).timeIntervalSince1970)
+                // the last turn of each thread with a turn lately (SQLite takes the bare column from the MAX row)
+                let last = CodexApp.query(history, "SELECT thread_id, status, MAX(rollout_ordinal) AS n FROM thread_turns WHERE started_at >= ? GROUP BY thread_id",
+                                          [String(since)])
+                for r in last where r["status"] as? String == "inProgress" {
+                    guard let id = r["thread_id"] as? String,
+                          let path = CodexApp.query(state, "SELECT rollout_path FROM threads WHERE id = ?", [id]).first?["rollout_path"] as? String else { continue }
+                    let url = URL(fileURLWithPath: path)
+                    let changed = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+                    p.turns[id] = Turn(running: true, quiet: Date().timeIntervalSince(changed), onCall: CodexApp.awaitsApproval(url))
+                }
+            }
+            if let queue = CodexApp.file("queue_") {
+                for r in CodexApp.query(queue, "SELECT thread_id, COUNT(*) AS n FROM queued_items GROUP BY thread_id", []) {
+                    if let id = r["thread_id"] as? String { p.queued[id] = Int(r["n"] as? Int64 ?? 0) }
+                }
+            }
+            return p
+        }
+    }
+
+    /// The reach of a session id as the routing writes it: a Desktop chat (local_…), a Codex thread, a new thread.
+    static func reach(_ id: String, _ p: Probe) -> Reach {
+        if id.hasPrefix("local_") {
+            return claudeReach(rows: p.live.filter { $0["hostSessionId"] as? String == id }, record: ClaudeDesktop.record(id),
+                               desktopUp: !p.live.isEmpty, channel: channel)
+        }
+        if id == "codex-new" { return Reach(reachable: "unknown", state: "new", why: "a new Codex thread: there was none to check") }
+        if id.hasPrefix("codex-job-") {
+            guard let job = Int(id.dropFirst(10)), let thread = CodexJobs.thread(job) else {
+                return Reach(reachable: "unknown", state: "new", why: "a new Codex thread made for this task; its id is not written yet")
+            }
+            return Reach(reachable: "unknown", state: "new", why: "a new Codex thread made for this task: \(thread)")
+        }
+        if id.range(of: #"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"#, options: .regularExpression) != nil {
+            let row = CodexApp.file("state_").flatMap {
+                CodexApp.query($0, "SELECT archived, source, COALESCE(thread_source, '') AS thread_source, approval_mode FROM threads WHERE id = ?", [id]).first
+            }
+            let (loader, other) = loaders(of: id, p)
+            return codexReach(thread: row, turn: p.turns[id], installed: p.installed, appUp: p.codexApp != nil, loader: loader, other: other,
+                              queued: p.queued[id] ?? 0)
+        }
+        return Reach(reachable: "unknown", state: id.isEmpty ? "none" : "not-desktop",
+                     why: id.isEmpty ? "no session" : "not a Claude Desktop chat nor a Codex thread (a Claude Code CLI session?): Clodex has no way to write into it")
+    }
+
+    /// A Desktop chat: open (one live row, a message channel whose socket and key match its process) and idle, busy
+    /// or held by its question form; or not open: archived, refusing, Claude Desktop down, closed (the outbox waits).
+    static func claudeReach(rows: [[String: Any]], record: [String: Any]?, desktopUp: Bool, channel: ([String: Any]) -> String?) -> Reach {
+        if let r = record, let why = ClaudeDesktop.neverTakes(record: r) { return Reach(reachable: "no", state: "refuses", why: why) }
+        if rows.count > 1 { return Reach(reachable: "no", state: "ambiguous", why: "\(rows.count) open rows for this chat: Clodex sends into none") }
+        if let row = rows.first {
+            if row["messagingSocketPath"] as? String == nil {
+                return Reach(reachable: "no", state: "no-channel", why: "open, but Claude Desktop gives it no message channel")
+            }
+            if let bad = channel(row) { return Reach(reachable: "no", state: "channel", why: "open, but " + bad) }
+            if !(row["waitingFor"] as? String ?? "").isEmpty {
+                return Reach(reachable: "yes", state: "form", why: "open, held by its question form: the message is written now and waits until the owner answers the form there")
+            }
+            let status = row["status"] as? String ?? ""
+            if status == "idle" { return Reach(reachable: "yes", state: "idle", why: "open and idle: the message starts its turn now") }
+            return Reach(reachable: "yes", state: "busy", why: "open, status \(status.isEmpty ? "unknown" : status): Claude Desktop queues the message for after its turn")
+        }
+        guard let r = record else { return Reach(reachable: "unknown", state: "no-record", why: "no Claude Desktop record of this chat on this Mac") }
+        if r["isArchived"] as? Bool == true { return Reach(reachable: "no", state: "archived", why: "archived in Claude Desktop") }
+        guard desktopUp else { return Reach(reachable: "no", state: "desktop-off", why: "Claude Desktop is not running or not signed in: no chat has an agent running") }
+        return Reach(reachable: "no", state: "closed",
+                     why: "not open: the task would wait in the outbox while Clodex opens the chat once (claude://code/continue) and sends a few seconds later")
+    }
+
+    /// What is wrong with an open chat's channel, or nil: the protocol, the socket there, its key matching its process
+    /// (the key is read and dropped; nothing is connected or sent).
+    static func channel(_ row: [String: Any]) -> String? {
+        guard row["peerProtocol"] as? Int == 1, let path = row["messagingSocketPath"] as? String, path.hasPrefix("/"),
+              let pid = row["pid"] as? Int else { return "its channel's protocol is not supported" }
+        var st = stat()
+        guard lstat(path, &st) == 0, st.st_mode & S_IFMT == S_IFSOCK else { return "its channel's socket is missing" }
+        guard (try? ClaudeDesktop.token(pid: pid, row: row, path: path)) != nil else { return "its channel's key does not match its Claude process" }
+        return nil
+    }
+
+    /// A Codex thread: the Codex app's own (codex queue and the wake link take it), not archived, not loaded by another
+    /// process (the app then shows «This chat is open in another app»), its turn idle, running, or standing on a call.
+    static func codexReach(thread r: [String: Any]?, turn: Turn?, installed: Bool, appUp: Bool, loader: String?, other: String?, queued: Int) -> Reach {
+        guard installed else { return Reach(reachable: "no", state: "no-codex", why: "no codex command on this Mac") }
+        guard let r else { return Reach(reachable: "unknown", state: "no-record", why: "not among the Codex app's threads") }
+        if r["archived"] as? Int64 != 0 { return Reach(reachable: "no", state: "archived", why: "archived in Codex") }
+        let source = r["source"] as? String ?? ""
+        if source != "vscode" {
+            return Reach(reachable: "unknown", state: "not-app", why: "a \(source.isEmpty ? "?" : source) thread, not the Codex app's: codex queue and the wake link were checked only on the app's threads")
+        }
+        if let loader {
+            return Reach(reachable: "no", state: "loaded-elsewhere", why: "loaded by another process (\(loader)): the Codex app shows it read-only")
+        }
+        var notes: [String] = []
+        if r["approval_mode"] as? String == "never" { notes.append("approvals «never»: ask_codex passes such threads by, Codex cannot ask for what a task needs there") }
+        if queued > 0 { notes.append("\(queued) message\(queued == 1 ? "" : "s") already queued for it") }
+        let tail = notes.isEmpty ? "" : "; " + notes.joined(separator: "; ")
+        if let other { return Reach(reachable: "unknown", state: "other-app-server", why: "another codex app-server runs (\(other)): which threads it holds is not visible" + tail) }
+        guard appUp else {
+            return Reach(reachable: "unknown", state: "app-closed", why: "the Codex app is not running: the wake link should start it and the queue then runs (not checked)" + tail)
+        }
+        if let t = turn, t.running {
+            let minutes = Int(t.quiet / 60)
+            if t.onCall && t.quiet >= 60 {
+                return Reach(reachable: "yes", state: "approval", why: "its turn stands on a tool call for \(minutes) min, likely the owner's approval in the Codex app: a queued message waits behind it" + tail)
+            }
+            if t.quiet > 1800 {
+                return Reach(reachable: "unknown", state: "stale", why: "a turn shows as running, its journal unchanged for \(minutes) min: left open by a crash, or stuck" + tail)
+            }
+            return Reach(reachable: "yes", state: "busy", why: "its turn runs: a queued message starts after it" + tail)
+        }
+        return Reach(reachable: "yes", state: "idle", why: "the Codex app's thread, not loaded elsewhere, the app running, no turn running: a queued message starts at once" + tail)
+    }
+
+    /// Another process holding the thread (a codex command naming it, or the app-server of a Clodex job helper for it:
+    /// the queue refused, the turn runs there), and any other codex app-server outside the Codex app (which threads it
+    /// holds is not visible). Clodex's job watchers and codex queue only read or queue.
+    static func loaders(of id: String, _ p: Probe) -> (String?, String?) {
+        let byPid = Dictionary(p.procs.map { ($0.pid, $0) }, uniquingKeysWith: { a, _ in a })
+        func isCodex(_ c: String) -> Bool {
+            let exe = c.split(separator: " ").first.map(String.init) ?? ""
+            return exe == "codex" || exe.hasSuffix("/codex")
+        }
+        func underApp(_ pid: Int32) -> Bool {
+            var at = pid
+            for _ in 0..<16 {
+                if at == p.codexApp { return true }
+                guard let up = byPid[at]?.ppid, up > 1 else { return false }
+                at = up
+            }
+            return false
+        }
+        var other: String?
+        for q in p.procs where isCodex(q.command) && !q.command.contains(" queue ") && !underApp(q.pid) {
+            if q.command.contains(id) { return ("pid \(q.pid): " + String(q.command.prefix(80)), nil) }
+            guard q.command.contains(" app-server") else { continue }
+            if let parent = byPid[q.ppid], parent.command.contains(CodexTurn.FLAG) {
+                if parent.command.contains(id) { return ("pid \(q.pid): the app-server of Clodex's job helper for it", nil) }
+            }
+            other = "pid \(q.pid)"
+        }
+        return (nil, other)
     }
 }
 
@@ -382,6 +595,55 @@ extension RoutingShadow {
             #"{"type":"user","message":{"role":"user","content":[{"type":"text","text":"fix the menu"}]}}"#,
         ]
         check(ownerRequests(lines.joined(separator: "\n")) == ["build the site", "fix the menu"], "the owner's requests in a transcript")
+
+        // the reach, from fake rows: nothing is read from the agents' files
+        let open: [String: Any] = ["pid": 1, "status": "idle", "messagingSocketPath": "/tmp/x.sock", "peerProtocol": 1, "hostSessionId": "local_a"]
+        func live(_ k: String, _ v: Any) -> [String: Any] { var r = open; r[k] = v; return r }
+        let fine: ([String: Any]) -> String? = { _ in nil }
+        func cr(_ rows: [[String: Any]], _ record: [String: Any]? = chat, up: Bool = true) -> Reach {
+            claudeReach(rows: rows, record: record, desktopUp: up, channel: fine)
+        }
+        check(cr([open]).short == "yes · idle", "an open idle chat")
+        check(cr([live("status", "busy")]).short == "yes · busy", "an open busy chat")
+        check(cr([live("waitingFor", "approve")]).short == "yes · form", "a chat held by its question form")
+        check(cr([live("messagingSocketPath", NSNull())]).reachable == "no", "an open chat without a channel")
+        check(claudeReach(rows: [open], record: chat, desktopUp: true, channel: { _ in "its key differs" }).short == "no · channel", "a channel whose key differs")
+        check(cr([open, open]).reachable == "no", "two open rows for one chat")
+        check(cr([open], with("permissionMode", "bypassPermissions")).short == "no · refuses", "an open Bypass chat")
+        check(cr([]).short == "no · closed", "a closed chat")
+        check(cr([], with("isArchived", true)).short == "no · archived", "an archived closed chat")
+        check(cr([], up: false).short == "no · desktop-off", "Claude Desktop down")
+        check(cr([], nil).reachable == "unknown", "a chat with no record")
+        let app: [String: Any] = ["archived": Int64(0), "source": "vscode", "thread_source": "user", "approval_mode": "on-request"]
+        func th(_ k: String, _ v: Any) -> [String: Any] { var r = app; r[k] = v; return r }
+        func xr(_ r: [String: Any]?, turn: Turn? = nil, up: Bool = true, loader: String? = nil, other: String? = nil, queued: Int = 0) -> Reach {
+            codexReach(thread: r, turn: turn, installed: true, appUp: up, loader: loader, other: other, queued: queued)
+        }
+        check(xr(app).short == "yes · idle", "an idle app thread")
+        check(xr(app, turn: Turn(running: true, quiet: 5, onCall: false)).short == "yes · busy", "a running turn")
+        check(xr(app, turn: Turn(running: true, quiet: 300, onCall: true)).short == "yes · approval", "a turn standing on a call")
+        check(xr(app, turn: Turn(running: true, quiet: 5, onCall: true)).short == "yes · busy", "a call just made is no approval")
+        check(xr(app, turn: Turn(running: true, quiet: 3600, onCall: false)).short == "unknown · stale", "a turn left open")
+        check(xr(th("archived", Int64(1))).reachable == "no" && xr(th("source", "exec")).short == "unknown · not-app", "an archived thread, an exec thread")
+        check(xr(app, loader: "pid 7").short == "no · loaded-elsewhere", "a thread another process loaded")
+        check(xr(app, other: "pid 7").reachable == "unknown" && xr(app, up: false).short == "unknown · app-closed", "another app-server, the app closed")
+        check(xr(nil).reachable == "unknown", "a thread not in Codex's state")
+        check(xr(th("approval_mode", "never"), queued: 2).why.contains("«never»") && xr(app, queued: 2).why.contains("2 messages"), "the notes")
+        let id = "01a00000-0000-7000-8000-000000000001"
+        var probe = Probe()
+        probe.codexApp = 10
+        probe.procs = [.init(pid: 10, ppid: 1, command: "/Applications/Codex.app/Contents/MacOS/Codex"),
+                       .init(pid: 11, ppid: 10, command: "/x/codex app-server"),
+                       .init(pid: 12, ppid: 1, command: "/x/codex queue --thread \(id) --message hi")]
+        check(loaders(of: id, probe) == (nil, nil), "the app's app-server and codex queue hold nothing")
+        probe.procs.append(.init(pid: 13, ppid: 1, command: "/x/codex resume \(id)"))
+        check(loaders(of: id, probe).0?.contains("pid 13") == true, "codex resume holds the thread")
+        probe.procs = [.init(pid: 20, ppid: 1, command: "/A/Clodex --codex-turn /j/job-1 --cwd /p --thread \(id)"),
+                       .init(pid: 21, ppid: 20, command: "/x/codex app-server")]
+        check(loaders(of: id, probe).0?.contains("job helper") == true, "a job helper's app-server holds its thread")
+        check(loaders(of: "01a00000-0000-7000-8000-000000000002", probe) == (nil, "pid 21"), "an app-server holding an unknown thread")
+        check(reach("codex-job-999999", Probe()).state == "new" && reach("", Probe()).state == "none" && reach("cli-1", Probe()).reachable == "unknown",
+              "a new thread, no session, a CLI session")
 
         // the hook's row and the commit check, in a scratch folder
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("clodex-routing-test-\(getpid())").resolvingSymlinksInPath().path

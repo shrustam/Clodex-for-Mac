@@ -17,7 +17,8 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --edit-hook claude                  Claude's PostToolUse hook of file edits (AreaClaims)
 ///   Clodex.app/Contents/MacOS/Clodex --send-to <session id> "task"       a task into that Claude chat or Codex thread
 ///   Clodex.app/Contents/MacOS/Clodex --routing-shadow [hours]            the shadow routing's rows and agreement (24 h)
-///   Clodex.app/Contents/MacOS/Clodex --routing-try <folder> "task"       that row for a task to the folder, not kept
+///   Clodex.app/Contents/MacOS/Clodex --routing-try <folder> "task" [tool] [--no-holders]   that row (ask_codex, give_task,
+///                                                                        hand_fix_to_agent; as if nobody held the area), not kept
 ///   Clodex.app/Contents/MacOS/Clodex --routing-test                      the shadow routing's rules without a model
 ///   Clodex.app/Contents/MacOS/Clodex --correct "text"                    the corrector's answer (or its error)
 ///   Clodex.app/Contents/MacOS/Clodex --fix-task "problem"                the task a fix is handed over with
@@ -90,12 +91,17 @@ enum Cli {
             exit(0)
         }
         if let i = args.firstIndex(of: "--routing-try"), i + 2 < args.count {
-            // the shadow row for a task to that folder, shown, not kept (no real routing; the quick model may be asked)
+            // the shadow row for a task to that folder, shown, not kept (no real routing; the quick model may be asked);
+            // the reach is read only, nothing is sent or opened
+            let tools = ["ask_codex", "give_task", "hand_fix_to_agent"]
+            let tool = i + 3 < args.count && tools.contains(args[i + 3]) ? args[i + 3] : "ask_codex"
             var finished = false
             Task {
                 let started = Date()
-                let r = await RoutingShadow.shadow(tool: "ask_codex", task: args[i + 2], folder: args[i + 1], routed: nil, result: "")
-                say("area: \(r.area)\ncandidates: \(r.candidates)\nwould choose: \(r.chosen.isEmpty ? "none" : r.chosen) (\(r.reason))")
+                let r = await RoutingShadow.shadow(tool: tool, task: args[i + 2], folder: args[i + 1], routed: nil, result: "",
+                                                   holders: !args.contains("--no-holders"))
+                say("tool: \(tool)\narea: \(r.area)\ncandidates: \(r.candidates)\nwould choose: \(r.chosen.isEmpty ? "none" : r.chosen) (\(r.reason))")
+                say("reach: " + (r.reach?.line ?? "none chosen"))
                 say("\(Int(Date().timeIntervalSince(started) * 1000)) ms")
                 finished = true
             }
