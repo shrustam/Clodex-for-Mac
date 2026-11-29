@@ -1,9 +1,9 @@
 import CryptoKit
 import Foundation
 
-/// Claude through the owner's subscription (owner 28.11.2026: «I use Claude, not ChatGPT»). Anthropic lets a Claude
-/// plan answer another app only through its own Claude Code CLI, so Clodex talks to `claude -p` of the CLI the Claude
-/// app installed, with the token of `claude setup-token` (ClaudeSignIn) as CLAUDE_CODE_OAUTH_TOKEN. The CLI runs with
+/// Claude through the owner's subscription (owner 28.11.2026: «I use Claude, not ChatGPT») or their Anthropic API key.
+/// Clodex talks to `claude -p` of the CLI the Claude app installed, signed in by the CLI's own `claude auth login` in
+/// Clodex's config folder, or with the user's API key (ClaudeSignIn: Anthropic's rules, owner 30.11.2026). The CLI runs with
 /// no built-in tools, no settings, no MCP servers of its own and no saved session: Clodex keeps the conversation
 /// (Brain's input) and runs the tools itself. A turn's answer is JSON by a schema — what to say and the tool calls —
 /// so the brain's loop stays the same as with ChatGPT.
@@ -32,9 +32,9 @@ enum ClaudeCli {
         return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
-    /// What a process was started with: a change (the instructions, the tools, the token) needs a new one.
-    static func key(system: String, schema: [String: Any]?, token: String) -> String {
-        sha([system, schema.map { sha($0) } ?? "", token])
+    /// What a process was started with: a change (the instructions, the tools, the sign-in) needs a new one.
+    static func key(system: String, schema: [String: Any]?, credential: String) -> String {
+        sha([system, schema.map { sha($0) } ?? "", credential])
     }
 
     /// A result event as the answer: its text, and its JSON when a schema was given (nil when the model wrote plain
@@ -49,7 +49,7 @@ enum ClaudeCli {
         let text = result["result"] as? String ?? ""
         if result["is_error"] as? Bool == true {
             // «Not logged in», an expired token, a spent limit: the CLI's own words
-            let auth = ["Not logged in", "authenticate", "401", "403", "OAuth"].contains { text.contains($0) }
+            let auth = ["Not logged in", "authenticate", "401", "403", "OAuth", "API key", "x-api-key"].contains { text.contains($0) }
             throw Failure(description: "Claude: " + (text.isEmpty ? "\(result["subtype"] ?? "error")" : String(text.prefix(300))), signIn: auth)
         }
         guard schema else { return (text.trimmingCharacters(in: .whitespacesAndNewlines), nil) }
@@ -204,9 +204,10 @@ final class ClaudeProcess: @unchecked Sendable {
 
     init(system: String, schema: [String: Any]?, model: String = ClaudeCli.MODEL, effort: String = "low") throws {
         _ = Self.pipeSignal
-        guard let token = Keys.get("claude_token") else { throw ClaudeCli.Failure(description: "Sign in to Claude in Settings → AI.", signIn: true) }
+        let signIn = ClaudeSignIn.shared
+        guard signIn.signedIn else { throw ClaudeCli.Failure(description: "Sign in to Claude in Settings → AI.", signIn: true) }
         guard let binary = ClaudeCli.binary else { throw ClaudeCli.Failure(description: "Claude Code CLI not found: open the Claude app once.") }
-        key = ClaudeCli.key(system: system, schema: schema, token: token)
+        key = ClaudeCli.key(system: system, schema: schema, credential: signIn.credential)
         var args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
                     "--tools", "", "--setting-sources", "", "--strict-mcp-config", "--no-session-persistence",
                     "--model", model, "--effort", effort, "--system-prompt", system]
@@ -214,16 +215,9 @@ final class ClaudeProcess: @unchecked Sendable {
         process.executableURL = URL(fileURLWithPath: binary)
         process.arguments = args
         process.currentDirectoryURL = Paths.folder("claude")          // an empty folder: no project's CLAUDE.md
-        // the token only, not Clodex's own environment's Claude variables (a build started from a Claude session has them)
-        var env = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("CLAUDE") && !$0.key.hasPrefix("ANTHROPIC") }
-        env["CLAUDE_CODE_OAUTH_TOKEN"] = token
-        // a home of its own (owner 28.11.2026, «does it send a lot of its own instructions?»): without the user's
-        // ~/.claude.json the CLI adds no account context (the user's e-mail) to each request, and reads none of the
-        // user's Claude Code state; measured: our prompt, a one-line agent intro and a short environment note, no tools
-        env["HOME"] = Paths.folder("claude/home").path
-        env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1"   // no telemetry, error reports or update checks from it
-        env["DISABLE_AUTOUPDATER"] = "1"
-        process.environment = env
+        // Clodex's config folder (its sign-in, no account context or state of the user's own Claude Code), the API key
+        // only when the subscription is not signed in; no Claude variables of Clodex's own environment, no telemetry
+        process.environment = signIn.environment(withKey: true)
         // its stderr into a file, read only when it fails (a pipe nobody reads could fill and stop it)
         errors = Paths.folder("claude").appendingPathComponent("stderr-\(UUID().uuidString.prefix(8)).log")
         FileManager.default.createFile(atPath: errors.path, contents: nil)
@@ -323,7 +317,7 @@ final class ClaudeProcess: @unchecked Sendable {
 
 /// The conversation's process (owner 28.11.2026: the CLI stays running). It is sent only the brain's items it has
 /// not seen; when the brain's context changed otherwise (a cancelled turn, the summary, a new conversation, a
-/// restart), or the instructions, the tools or the token did, a new process gets the whole context again.
+/// restart), or the instructions, the tools or the sign-in did, a new process gets the whole context again.
 actor ClaudeDialog {
     static let shared = ClaudeDialog()
     private var process: ClaudeProcess?
@@ -337,7 +331,7 @@ actor ClaudeDialog {
     }
 
     private func running(system: String, schema: [String: Any]) throws -> ClaudeProcess {
-        if let p = process, p.alive, let token = Keys.get("claude_token"), p.key == ClaudeCli.key(system: system, schema: schema, token: token) {
+        if let p = process, p.alive, p.key == ClaudeCli.key(system: system, schema: schema, credential: ClaudeSignIn.shared.credential) {
             return p
         }
         stop()
@@ -385,7 +379,7 @@ actor ClaudeSpare {
 
     func text(system: String, user: String, source: String, keepWarm: Bool, timeout: TimeInterval) async throws -> String {
         let p: ClaudeProcess
-        if let s = spare, s.alive, let token = Keys.get("claude_token"), s.key == ClaudeCli.key(system: system, schema: nil, token: token) {
+        if let s = spare, s.alive, s.key == ClaudeCli.key(system: system, schema: nil, credential: ClaudeSignIn.shared.credential) {
             p = s
             spare = nil
         } else {

@@ -44,7 +44,7 @@ enum Extensions {
 /// by hand — economy, standard or premium; the template is a ceiling, Clodex picks the model per job under it).
 final class Settings: ObservableObject {
     static let shared = Settings()
-    static let providers = [("claude_subscription", "Claude subscription"), ("chatgpt_subscription", "ChatGPT subscription")]
+    static let providers = [("claude_subscription", "Claude"), ("chatgpt_subscription", "ChatGPT")]   // a subscription or an API key
     static let templates = [("economy", "economy"), ("standard", "standard"), ("premium", "premium")]
     private let defaults = UserDefaults.standard
 

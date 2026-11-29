@@ -7,7 +7,7 @@ import SwiftUI
 /// Hidden runs of the app's binary for checks without the microphone and the window (the app itself is not touched):
 ///   Clodex.app/Contents/MacOS/Clodex --download gigaam-v3-ru     a catalog model through the app's ModelDownloads
 ///   Clodex.app/Contents/MacOS/Clodex --transcribe file.wav [--model id] [--whole]
-///   Clodex.app/Contents/MacOS/Clodex --snapshot out.png [--tab dictation|developer|executors|sessions|watch]
+///   Clodex.app/Contents/MacOS/Clodex --snapshot out.png [--tab dictation|ai|developer|executors|sessions|watch]
 ///                                                                 that tab (the session list, the watch window) drawn off screen
 ///   Clodex.app/Contents/MacOS/Clodex --stack-bench [stack.png]    the bubble and the dialog shown and hidden off screen: ms
 ///   Clodex.app/Contents/MacOS/Clodex --transcript-search "<words>" [--from T --to T]   the kept history searched
@@ -383,7 +383,7 @@ enum Cli {
             // a first-run check without losing the sign-ins: they move to «<name>.held» in Clodex's secrets file
             // and back; the tokens never leave it (restart Clodex after either)
             let hold = args.contains("--hold-sign-ins")
-            for name in ["chatgpt_session", "claude_token"] {
+            for name in ["chatgpt_session", ChatGptSignIn.KEY, ClaudeSignIn.KEY] {
                 let (from, to) = hold ? (name, name + ".held") : (name + ".held", name)
                 guard let value = Keys.get(from), !value.isEmpty else { continue }
                 Keys.set(to, value)
@@ -391,6 +391,7 @@ enum Cli {
                 Keys.set(from, "")
                 say("\(name): \(hold ? "held" : "restored")")
             }
+            say("Claude Code's own sign-in is the CLI's, not held: sign out of it in Settings → AI if the check needs that.")
             exit(0)
         }
         if let i = args.firstIndex(of: "--read-session"), i + 1 < args.count {   // <executor key or session id> [words]
@@ -660,6 +661,7 @@ enum Cli {
         let (root, size): (AnyView, NSSize) = switch tab {
         case "developer": (AnyView(DeveloperView().environmentObject(Settings.shared)), NSSize(width: 640, height: 1000))
         case "executors": (AnyView(ExecutorsView().environmentObject(Settings.shared)), NSSize(width: 640, height: 900))
+        case "ai": (AnyView(AIView().environmentObject(Settings.shared).environmentObject(ClaudeSignIn.shared)), NSSize(width: 640, height: 900))
         case "sessions": (AnyView(SessionList(sessions: sessions, selection: Settings.shared.executorId, clodex: true, strongOnly: true, none: "None") { _ in }),
                           NSSize(width: 440, height: 420))
         case "watch": (AnyView(WatchChooser(sessions: sessions) {}), NSSize(width: 480, height: 420))

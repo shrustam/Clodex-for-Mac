@@ -10,7 +10,7 @@ What works today:
 - live subtitles of what you say, recognized on the Mac by macOS or by a local speech model (GigaAM, Parakeet and
   others); a stop word at the end of a phrase (your system language's — «cambio», «kommen»… — and «over» in every language; or press Send) sends it to Clodex;
 - talking over Clodex: macOS's echo cancellation lets you interrupt him; his own voice is never taken for yours;
-- Clodex's replies through your Claude or ChatGPT subscription, said by whole sentences; the conversation's context survives a
+- Clodex's replies through your Claude or ChatGPT subscription (or your own API key), said by whole sentences; the conversation's context survives a
   restart and is compacted into a summary when it grows long;
 - the bubble: an editable draft (⌘V pastes a picture, which goes with the request), Correct — a small model fixes
   recognition mistakes, by hand or before every request;
@@ -68,11 +68,16 @@ permissions across updates: every build is signed with the same certificate, Clo
 
 ### First run (the user does these: they need sign-ins and permissions)
 
-1. **Sign in to your AI subscription:** Clodex window → AI → Provider → Sign in… on its row (a browser window).
-   Clodex's replies and the corrector use it; the ✓ shows which subscription answers: the one you signed in to last,
-   and with both signed in «Use» picks the other. Claude answers through the Claude Code CLI that the Claude app installs (`claude -p` with the
-   token of `claude setup-token`, Claude Sonnet for the conversation and Haiku for quick jobs, no tools of its own), the way Anthropic allows a plan to be used by
-   another app; the CLI stays running between requests (about 200 MB each for the conversation and the corrector).
+1. **Sign in to Claude or ChatGPT:** Clodex window → AI → Provider. ChatGPT: **Continue with ChatGPT** (OpenAI's own
+   sign-in for open-source apps, in the browser; your plan's usage). Claude: **Sign in to Claude Code…** runs Claude
+   Code's own `claude auth login` in a config folder of Clodex's (apart from your own Claude Code sign-in); Claude Code
+   keeps the sign-in and Clodex only asks it whether you are signed in — if the browser cannot hand the sign-in back,
+   **Sign in in Terminal** finishes it there. Either can use your own API key instead (**Use an API key…**: OpenAI's
+   or Anthropic's, billed by them), used only while you are not signed in.
+   Clodex's replies and the corrector use it; the ✓ shows which one answers: the one you set up last, and with both
+   «Use» picks the other. Claude answers through the Claude Code CLI that the Claude app installs (`claude -p`, Claude
+   Sonnet for the conversation and Haiku for quick jobs, no tools of its own); the CLI stays running between requests
+   (about 200 MB each for the conversation and the corrector).
    Without a sign-in Clodex opens this tab by itself at the first request.
 2. **The first conversation:** click the round button. Clodex greets you in your system's language and says what it
    can do; then it asks for the microphone (nothing is asked before that) and listens with macOS's own speech recognizer; where

@@ -134,7 +134,8 @@ final class Delegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         Crashes.keepPreviousSignal()
         Crashes.install()   // a crash writes its cause; the next launch tells the owner (owner 28.11.2026)
-        _ = Keys.get("claude_token")   // the sign-ins are read (and moved from the former places) before anything else
+        _ = Keys.get("chatgpt_session")   // the sign-ins are read (and moved from the former places) before anything else
+        _ = ClaudeSignIn.shared           // the former setup-token removed, the CLI's own sign-in asked for
         Extensions.all.forEach { $0.start() }
         Busy.shared.start()
         PointerColors.giveBack()   // the user's pointer colors, if a crash left Clodex's on
@@ -238,8 +239,7 @@ struct MenuView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Clodex").font(.headline)
             // who answers in truth (owner 28.11.2026)
-            Text(Models.answering == "claude_subscription" ? "Answers through the Claude subscription"
-                 : Models.answering == "chatgpt_subscription" ? "Answers through the ChatGPT subscription" : "Sign in to Claude or ChatGPT in Settings → AI")
+            Text(Models.answering != nil ? "Answers through \(Models.answeringLabel)" : "Sign in to Claude or ChatGPT in Settings → AI")
                 .font(.callout)
             ForEach(Array(Extensions.all.enumerated()), id: \.offset) { _, e in
                 if let status = e.menuStatus { Divider(); status }
@@ -295,41 +295,43 @@ struct MainView: View {
     }
 }
 
-/// Settings → AI (owner 28.11.2026): the subscriptions with their accounts, the Assistant Prompt, the MCP servers.
+/// Settings → AI (owner 28.11.2026): the providers with their sign-ins, the Assistant Prompt, the MCP servers.
+/// Each provider has two ways (owner 30.11.2026, by Anthropic's and OpenAI's rules): its own sign-in — OpenAI's
+/// «Continue with ChatGPT», Claude Code's own `claude auth login` — or the user's API key, used only while not signed in.
 struct AIView: View {
     @EnvironmentObject var settings: Settings
     @EnvironmentObject var claude: ClaudeSignIn
     @State private var chatgptAccount = ChatGptSignIn.shared.account
+    @State private var chatgptKey = ChatGptSignIn.shared.apiKey != nil
     @State private var chatgptError: String?
-    @State private var code = ""
-    @State private var pastedToken = ""
-    @State private var tokenError: String?
+    @State private var keyFor: String?          // the provider whose API key field is open
+    @State private var typedKey = ""
+    @State private var keyError: String?
 
     var body: some View {
         Form {
-            // owner 28.11.2026: a row per subscription, ✓ on the one that answers; Strength is gone while Clodex
-            // answers with the light model only
+            // owner 28.11.2026: a row per provider, ✓ on the one that answers
             LitSection("Provider") {
                 HStack(alignment: .firstTextBaseline) {
                     mark(answering == "chatgpt_subscription")
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("ChatGPT subscription")
-                        Text(chatgptAccount.map { "\($0) · " + (answering == "chatgpt_subscription" ? "answers now" : "signed in") } ?? "Sign in so Clodex can answer")
-                            .font(.caption).foregroundStyle(.secondary)
+                        Text("ChatGPT")
+                        Text(chatgptStatus).font(.caption).foregroundStyle(.secondary)
                         if let e = chatgptError { Text(e).font(.caption).foregroundStyle(.red).lineLimit(2) }
                     }
                     Spacer()
-                    if chatgptAccount != nil && answering != "chatgpt_subscription" {
+                    if chatgptIn && answering != "chatgpt_subscription" {
                         Button("Use") { settings.provider = "chatgpt_subscription"; apply() }
                     }
                     if chatgptAccount != nil {
                         Button("Sign out") { ChatGptSignIn.shared.signOut(); chatgptAccount = nil; apply() }
                     } else {
-                        Button("Sign in…") {
+                        // OpenAI's UI guidelines: the button says «Continue with ChatGPT»
+                        Button("Continue with ChatGPT") {
                             ChatGptSignIn.shared.start(from: NSApp.keyWindow) { reason in
                                 chatgptError = reason
                                 chatgptAccount = ChatGptSignIn.shared.account
-                                // owner 28.11.2026: the subscription just signed in to answers
+                                // owner 28.11.2026: the provider just signed in to answers
                                 if chatgptAccount != nil { settings.provider = "chatgpt_subscription" }
                                 apply()
                             }
@@ -337,40 +339,31 @@ struct AIView: View {
                     }
                 }
                 .highlighted("provider")
+                keyRow("chatgpt_subscription", has: chatgptKey, name: "OpenAI API key", prompt: "sk-…",
+                       site: "platform.openai.com") { key in
+                    if let key { return ChatGptSignIn.shared.save(key: key) }
+                    ChatGptSignIn.shared.removeKey()
+                    return nil
+                }
                 HStack(alignment: .firstTextBaseline) {
                     mark(answering == "claude_subscription")
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Claude subscription")
-                        Text(claude.signedIn ? (answering == "claude_subscription" ? "Signed in · answers now (Claude Sonnet through Claude Code)" : "Signed in")
-                             : "Sign in so Clodex can answer")
-                            .font(.caption).foregroundStyle(.secondary)
+                        Text("Claude")
+                        Text(claudeStatus).font(.caption).foregroundStyle(.secondary)
                         if let f = claude.failure { Text(f).font(.caption).foregroundStyle(.red).lineLimit(3) }
-                        // owner 28.11.2026: the token belongs to Claude's row, not a row of its own
-                        if !claude.signedIn && !claude.running {
-                            Text("Or paste the token that `claude setup-token` printed in Terminal:").font(.caption).foregroundStyle(.secondary)
-                                .padding(.top, 4)
-                            // owner 28.11.2026: no Save button — a pasted token is kept at once, a typed one on Return
-                            SecureField("", text: $pastedToken, prompt: Text("sk-ant-oat01-…"))
-                                .labelsHidden().textFieldStyle(.roundedBorder)
-                                .onSubmit { saveToken() }
-                                .onChange(of: pastedToken) { old, now in
-                                    tokenError = nil
-                                    let t = now.trimmingCharacters(in: .whitespacesAndNewlines)
-                                    if t.count - old.count > 20 && t.hasPrefix("sk-ant-") { saveToken() }   // a paste
-                                }
-                            if let e = tokenError { Text(e).foregroundStyle(.red).font(.caption) }
-                        }
                     }
                     Spacer()
                     if claude.signedIn && !claude.running && answering != "claude_subscription" {
                         Button("Use") { settings.provider = "claude_subscription"; apply() }
                     }
-                    if claude.signedIn && !claude.running {
-                        Button("Sign out") { claude.signOut(); apply() }
+                    if claude.loggedIn && !claude.running {
+                        Button("Sign out") { claude.signOut { apply() } }
                     } else if !claude.running {
-                        Button("Sign in…") {
+                        // not «Continue with Claude»: Anthropic offers no sign-in for other apps; the user signs in
+                        // to Claude Code itself (owner 30.11.2026)
+                        Button("Sign in to Claude Code…") {
                             claude.start { _ in
-                                if claude.signedIn { settings.provider = "claude_subscription" }   // owner 28.11.2026
+                                if claude.loggedIn { settings.provider = "claude_subscription" }   // owner 28.11.2026
                                 apply()
                             }
                         }
@@ -378,12 +371,22 @@ struct AIView: View {
                 }
                 .highlighted("provider")
                 if claude.running {
-                    Text("Finish signing in in the browser. If Claude shows a code, paste it here.").font(.callout)
+                    Text(claude.needsTerminal
+                         ? "Claude Code can't get the browser's answer by itself here: finish signing in in Terminal."
+                         : "Finish signing in to Claude Code in the browser.").font(.callout)
                     HStack {
-                        TextField("Code", text: $code)
-                        Button("Send") { claude.send(code: code); code = "" }
+                        Button("Sign in in Terminal") { claude.signInInTerminal { _ in
+                            if claude.loggedIn { settings.provider = "claude_subscription" }
+                            apply()
+                        } }
                         Button("Cancel") { claude.cancel() }
                     }
+                }
+                keyRow("claude_subscription", has: claude.apiKey != nil, name: "Anthropic API key", prompt: "sk-ant-api…",
+                       site: "console.anthropic.com") { key in
+                    if let key { return claude.save(key: key) }
+                    claude.removeKey()
+                    return nil
                 }
             }
             SignInsSection()
@@ -391,7 +394,72 @@ struct AIView: View {
             McpSections()
         }
         .formStyle(.grouped)
-        .onAppear { chatgptAccount = ChatGptSignIn.shared.account }   // a sign-in changed while the window was away
+        .onAppear {   // a sign-in changed while the window was away
+            chatgptAccount = ChatGptSignIn.shared.account
+            chatgptKey = ChatGptSignIn.shared.apiKey != nil
+            claude.refresh()
+        }
+    }
+
+    private var chatgptIn: Bool { chatgptAccount != nil || chatgptKey }
+
+    private var chatgptStatus: String {
+        let now = answering == "chatgpt_subscription" ? " · answers now" : ""
+        if let account = chatgptAccount { return "\(account) · subscription" + now }
+        if chatgptKey { return "Your OpenAI API key" + now }
+        return "Sign in so Clodex can answer"
+    }
+
+    private var claudeStatus: String {
+        let now = answering == "claude_subscription" ? " · answers now (Claude Sonnet through Claude Code)" : ""
+        if claude.loggedIn { return (claude.email.isEmpty ? "Signed in to Claude Code" : claude.email) + " · subscription" + now }
+        if claude.apiKey != nil { return "Your Anthropic API key" + now }
+        return "Sign in so Clodex can answer"
+    }
+
+    /// The API key line under a provider: «Use an API key…» opens a field; a kept key shows «Remove key».
+    /// `change(key)` keeps it (nil: removes) and says why not.
+    @ViewBuilder
+    private func keyRow(_ provider: String, has: Bool, name: String, prompt: String, site: String,
+                        change: @escaping (String?) -> String?) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(has ? "\(name) kept: used only while you're not signed in." : "Or use your own \(name) from \(site) (billed by it).")
+                    .font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                if has {
+                    Button("Remove key") { _ = change(nil); refreshKeys(); apply() }.controlSize(.small)
+                } else if keyFor != provider {
+                    Button("Use an API key…") { keyFor = provider; typedKey = ""; keyError = nil }.controlSize(.small)
+                }
+            }
+            if keyFor == provider && !has {
+                HStack {
+                    SecureField("", text: $typedKey, prompt: Text(prompt)).labelsHidden().textFieldStyle(.roundedBorder)
+                        .onSubmit { saveKey(provider, change) }
+                    Button("Save") { saveKey(provider, change) }
+                    Button("Cancel") { keyFor = nil; typedKey = "" }
+                }
+                if let e = keyError { Text(e).foregroundStyle(.red).font(.caption) }
+            }
+        }
+        .padding(.leading, 26)
+    }
+
+    private func saveKey(_ provider: String, _ change: (String?) -> String?) {
+        guard !typedKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        keyError = change(typedKey)
+        typedKey = ""
+        guard keyError == nil else { return }
+        keyFor = nil
+        refreshKeys()
+        settings.provider = provider   // owner 28.11.2026: the provider just set up answers
+        apply()
+    }
+
+    private func refreshKeys() {
+        chatgptKey = ChatGptSignIn.shared.apiKey != nil
+        claude.objectWillChange.send()
     }
 
     private func apply() {
@@ -399,24 +467,16 @@ struct AIView: View {
         Brain.shared.providerChanged()
     }
 
-    /// The subscription that answers: the chosen one when signed in, else the other (Models.answering); read here so
-    /// the rows follow a sign-in, a sign-out and «Use».
+    /// The provider that answers: the chosen one when signed in or with a key, else the other (Models.answering); read
+    /// here so the rows follow a sign-in, a sign-out, a key and «Use».
     private var answering: String? {
-        let claudeIn = claude.signedIn, chatgptIn = chatgptAccount != nil
+        let claudeIn = claude.signedIn
         if settings.provider == "chatgpt_subscription" { return chatgptIn ? "chatgpt_subscription" : claudeIn ? "claude_subscription" : nil }
         return claudeIn ? "claude_subscription" : chatgptIn ? "chatgpt_subscription" : nil
     }
 
     private func mark(_ on: Bool) -> some View {
         Image(systemName: on ? "checkmark.circle.fill" : "circle").foregroundStyle(on ? Color.green : Color.secondary)
-    }
-
-    private func saveToken() {
-        guard !pastedToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        tokenError = claude.save(token: pastedToken)
-        pastedToken = ""
-        if tokenError == nil && claude.signedIn { settings.provider = "claude_subscription" }   // owner 28.11.2026
-        apply()
     }
 }
 
@@ -427,7 +487,7 @@ struct SignInsSection: View {
 
     var body: some View {
         LitSection("Sign-ins") {
-            Text("Your Claude and ChatGPT sign-ins and the keys of the MCP servers you added are kept encrypted in "
+            Text("Claude Code keeps its own sign-in (Clodex never sees it). Your ChatGPT sign-in, your API keys and the keys of the MCP servers you added are kept encrypted in "
                  + "~/Library/Application Support/Clodex/Secrets, "
                  + (scheme == "a key file"
                     ? "with a key beside them (this Mac has no Secure Enclave). "

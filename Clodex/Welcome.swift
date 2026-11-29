@@ -62,8 +62,8 @@ struct WelcomeView: View {
                         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
-            step(1, done: Models.answering != nil, title: "Sign in to your AI subscription",
-                 text: Models.answering != nil ? "Signed in: Clodex can answer." : "Clodex answers through your Claude or ChatGPT subscription.",
+            step(1, done: Models.answering != nil, title: "Sign in to Claude or ChatGPT",
+                 text: Models.answering != nil ? "Signed in: Clodex can answer." : "Clodex answers through your Claude or ChatGPT subscription, or your own API key.",
                  button: Models.answering != nil ? nil : "Open Settings → AI") {
                 UserDefaults.standard.set("AI", forKey: "settings_tab")
                 Delegate.showMain()

@@ -27,11 +27,14 @@ both dictations would start).
 
 Clodex talks only to:
 
-- your AI subscription: OpenAI (`auth.openai.com`, `api.openai.com`) after you sign in to ChatGPT — your requests,
-  the conversation's context and pictures you paste go there; or Anthropic through its own Claude Code CLI (`claude`
-  from Claude Desktop) after you sign in to Claude — Clodex runs `claude -p` with your token, without its built-in
-  tools, settings, MCP servers or saved sessions, in an empty folder with a home folder of its own (so none of your
-  Claude Code state or account details go with it), with its non-essential traffic off; it starts at the first request
+- your AI provider: OpenAI (`auth.openai.com`, `api.openai.com`) after you sign in to ChatGPT or set your OpenAI API
+  key — your requests, the conversation's context and pictures you paste go there; or Anthropic through its own Claude
+  Code CLI (`claude` from Claude Desktop) — Clodex runs `claude -p` without its built-in tools, settings, MCP servers
+  or saved sessions, in an empty folder, with a Claude Code config folder of its own
+  (`~/Library/Application Support/Clodex/claude/config`, so none of your own Claude Code state goes with it), with its
+  non-essential traffic off. The Claude sign-in is Claude Code's own (`claude auth login`, kept by Claude Code in your
+  Keychain under that folder): Clodex never sees or stores it, it only runs `claude auth status`; with your Anthropic
+  API key instead, Clodex gives the key to that CLI process only; it starts at the first request
   and ends with Clodex; the
   conversation, its context and pasted pictures go to Anthropic;
 - GitHub (`api.github.com`, `github.com`) — «Check for Updates» (`git fetch` of this repository's `main`); on the Developer tab once its steps are done, the public list
@@ -51,7 +54,7 @@ No analytics, no telemetry, no server of the authors.
 - `~/Library/Application Support/Clodex`: the conversation history and its search index (`database.db`,
   `history.json`, `brain.json`), each model call's token counts (no text), the notices waiting to be told, your agent sessions' open questions and your answers to them, the corrector's text before and after each correction, tasks and answers waiting for a chat that is not open, your prompts, settings files, downloaded
   models and voices. Clodex can delete a period of the history on request, after your yes.
-- `~/Library/Application Support/Clodex/Secrets`: sign-in tokens and MCP keys, encrypted (AES-GCM) with a key held by
+- `~/Library/Application Support/Clodex/Secrets`: the ChatGPT sign-in, your API keys and MCP keys, encrypted (AES-GCM) with a key held by
   the Mac's Secure Enclave, so a copy of the folder cannot be read elsewhere; any app running as you on this Mac could
   still have them decrypted. Clodex does not use the Keychain: older versions' items are moved here once, without a
   password prompt, and removed.
