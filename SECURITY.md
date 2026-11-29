@@ -150,8 +150,9 @@ and may be answered, but it cannot by itself start a task, change a setting or d
 
 ## Updates
 
-Clodex checks GitHub releases every 6 hours and only says that a new version is out; it installs one when you press
-Check now, or by itself only if you turn on «Install updates automatically» (off by default). A ready-made app is
+Clodex checks GitHub releases every 6 hours and installs a new version by itself while «Install updates automatically»
+is on (on by default; turn it off in Settings → General → Updates, and then it only says that a new version is out and
+installs it when you press Check now). A ready-made app is
 checked by the SHA-256 in its release's notes and by `codesign`; a source install rebuilds the release's tag. Either
 way an update is as trustworthy as the repository's GitHub account. Ready-made releases are signed ad hoc for now, so
 macOS may ask again for the microphone and Accessibility after an update.

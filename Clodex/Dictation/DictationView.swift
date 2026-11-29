@@ -39,7 +39,7 @@ struct DictationView: View {
                 Toggle("Replace macOS dictation", isOn: Binding(
                     get: { active },
                     set: { on in
-                        if on && !KeyboardSwitch.allowed("Replacing macOS dictation") { return }
+                        if on && !KeyboardSwitch.allowed("Replacing macOS dictation", turnOn: { dictation.replaceSystem = true }) { return }
                         dictation.replaceSystem = on
                     }))
                 let taken = DictationShortcut.taken

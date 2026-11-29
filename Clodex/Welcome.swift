@@ -1,4 +1,5 @@
 import AppKit
+import ServiceManagement
 import SwiftUI
 
 /// The welcome window (owner 28.11.2026: after the first launch a new user saw only a round button and could not
@@ -11,6 +12,12 @@ enum Welcome {
     static func showOnce() {
         guard !UserDefaults.standard.bool(forKey: SHOWN) else { return }
         UserDefaults.standard.set(true, forKey: SHOWN)
+        // Start at login is off for a new user (owner 29.11.2026): a login item left by a Clodex removed with its
+        // settings goes too
+        if SMAppService.mainApp.status == .enabled {
+            try? SMAppService.mainApp.unregister()
+            Log.info("welcome", "start at login turned off: left by an earlier install")
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { show() }
     }
 
@@ -19,7 +26,7 @@ enum Welcome {
             let host = NSHostingController(rootView: WelcomeView(close: { Welcome.window?.close() })
                 .environmentObject(Settings.shared).environmentObject(ClaudeSignIn.shared))
             // a panel, as the settings window (owner 28.11.2026): seen over another app's full-screen Space too
-            let w = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 560, height: 460),
+            let w = ActivatingPanel(contentRect: NSRect(x: 0, y: 0, width: 560, height: 460),
                             styleMask: [.titled, .closable, .nonactivatingPanel], backing: .buffered, defer: false)
             w.contentViewController = host
             w.title = "Welcome to Clodex"
