@@ -53,8 +53,18 @@ Dragging Clodex to the Trash signs it out and removes its login item and its hoo
 
 - **Agent sessions.** Clodex can pass a task to a Claude Desktop chat or a Codex thread you chose (Settings →
   Executors), and start a Codex job in a project folder inside your home folder (not the home itself, not Library;
-  Codex's `workspace-write` sandbox, network as your Codex settings say; Codex never asks for an approval in these
-  turns, and Clodex declines any request for one). Both go through `codex app-server`, so they show in the Codex app.
+  the folder's Codex thread, or a new one made with the Codex app's own defaults, approvals «on request»). The task is put
+  in the thread's queue (`codex queue`) and the Codex app is woken (`codex://threads/wake/…`): the app runs the turn
+  itself, with its own settings, so it shows there and any approval Codex asks for is yours to give in the app. Clodex
+  follows the turn by reading the app's thread history and state in `~/.codex` (read-only; an ordinary connection only
+  when the app has closed its WAL files, and still only reads). Only when the queue refuses does the turn run in
+  Clodex's own `codex app-server` (Codex's `workspace-write` sandbox, network as your Codex settings say, no approvals
+  asked).
+- **Bringing a waiting session up.** A Codex turn that likely waits for your approval, or a Claude Desktop chat held by
+  its own question form or a permission for a minute, is brought up in front in its app once (not while you dictate or
+  Clodex speaks, at most once in 10 minutes per chat), and Clodex says which; nothing is clicked or answered there.
+- **An answer a scheduled task's chat cannot take** goes, after your yes, with its question to the executor of the
+  project it concerns (its folder's by default, another one you name).
   These run **only in a turn that your own request began, with nothing from
   outside read in it**; a task suggested by a web page, the clipboard, an MCP tool's answer or a message of another
   program is held until you say yes in your next request. This is checked in code, not left to the model.
