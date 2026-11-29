@@ -264,6 +264,12 @@ final class Brain {
     /// What the running turn began with: set by run() before turn().
     private var turnOutside = false
 
+    /// The owner's message with its local time in front (owner 29.11.2026: «you should know when each message came»;
+    /// Clodex had to search its history to say when the owner went to sleep).
+    static func stamped(_ text: String) -> String {
+        "[" + Times.local(Int64(Date().timeIntervalSince1970 * 1000), "dd.MM HH:mm") + "] " + text
+    }
+
     /// The instructions with the user's Assistant Prompt after them (owner 28.11.2026).
     static func instructions() -> String {
         let mine = AssistantPrompt.text
@@ -273,6 +279,7 @@ final class Brain {
             Settings change only on the owner's clear request in the last phrase; «speak faster» or «slower» is one \
             (speech_rate, a step of 0.2). A lasting wish about how you act or speak: say the line you would add to your \
             Assistant Prompt and rewrite it whole only after the owner's yes. A remark or a guess is not a request.
+            Each owner message begins with its local time, [dd.MM HH:mm]: the time now is the last one's; do not repeat it unless asked.
             """ + genderLine(Speaker.shared.gender) + executorsLine() + (mine.isEmpty ? "" : "\n\nYour Assistant Prompt (the user's standing instructions):\n" + mine)
     }
 
@@ -323,14 +330,14 @@ final class Brain {
         Conversation.shared.onRequest = { [weak self] text, pictures in
             // a yes to the notices' question: the telling made ready with it is said at once (owner 28.11.2026)
             if pictures.isEmpty, let self, !self.busy, let telling = Notices.shared.quickYes(text) {
-                self.input += [["role": "user", "content": text], ["role": "assistant", "content": telling]]
+                self.input += [["role": "user", "content": Self.stamped(text)], ["role": "assistant", "content": telling]]
                 self.keep()
                 Conversation.shared.answer(telling, session: Notices.shared.toldSession)
                 return
             }
-            if pictures.isEmpty { self?.ask(["role": "user", "content": text]); return }
+            if pictures.isEmpty { self?.ask(["role": "user", "content": Self.stamped(text)]); return }
             // pictures pasted into the draft go as images of the same message
-            var content: [[String: Any]] = text.isEmpty ? [] : [["type": "input_text", "text": text]]
+            var content: [[String: Any]] = [["type": "input_text", "text": Self.stamped(text)]]
             content += pictures.map { ["type": "input_image", "image_url": "data:image/png;base64," + $0.base64EncodedString()] }
             self?.ask(["role": "user", "content": content])
         }
