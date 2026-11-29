@@ -10,7 +10,7 @@ import Foundation
 /// folder it was built from (ClodexSource, recorded by the build): the tag fast-forwarded into the clean checkout,
 /// ./run.sh builds before it touches the installed app, a failed build puts the checkout back, a new app that does
 /// not start is replaced by the previous one. A tag that failed is not tried again. A ready-made app (installed from
-/// a release's zip, without Xcode) takes the release's zip instead (installReady).
+/// a release's zip) takes the release's zip instead (installReady); Settings → Developer makes it a build from the source.
 final class Updater: ObservableObject {
     static let shared = Updater()
     static let CHECK_S = 6 * 3600.0
@@ -72,9 +72,7 @@ final class Updater: ObservableObject {
         guard FileManager.default.isExecutableFile(atPath: script) else { status = "Clodex \(tag) is available"; return }
         status = "Updating to \(tag)…"
         Log.info("update", "installing", ["tag": tag, "source": source])
-        let log = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Clodex/update.log")
-        try? FileManager.default.createDirectory(at: log.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if !FileManager.default.fileExists(atPath: log.path) { FileManager.default.createFile(atPath: log.path, contents: nil) }
+        let log = Self.log
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/zsh")
         // a login shell: Homebrew's PATH (xcodegen) as in Terminal; the script outlives the app it replaces
@@ -99,7 +97,7 @@ final class Updater: ObservableObject {
         do { try p.run() } catch { status = "Update did not start: \(error)" }
     }
 
-    // MARK: a ready-made app (installed from a release's zip, without Xcode)
+    // MARK: a ready-made app (installed from a release's zip)
 
     /// The release's zip (Clodex-X.Y.Z-macOS-arm64.zip), checked by the SHA-256 its notes give, unpacked and checked
     /// by codesign; a small script then swaps the app in /Applications once this one has quit, starts the new one and
@@ -163,80 +161,13 @@ final class Updater: ObservableObject {
         } catch { status = "Update did not start: \(error)" }
     }
 
-    // MARK: a ready-made app made editable (owner 28.11.2026: users improve their own Clodex)
-
+    /// Where Settings → Developer clones the source by default (DevMode).
     static let EDITABLE = "~/Developer/Clodex-for-Mac"
-    @Published private(set) var converting = false
-
-    /// The source cloned into EDITABLE at this version's tag on the branch «mine», built by ./run.sh, which replaces
-    /// this app and starts the build (ClodexSource then points there: updates come as source, merged into the user's
-    /// changes). Needs Xcode and XcodeGen (installed with Homebrew when missing); asked first.
-    func makeEditable() {
-        let xcode = FileManager.default.fileExists(atPath: "/Applications/Xcode.app")
-        guard xcode else {
-            status = "Clodex builds with Xcode: install it from the App Store, open it once, then press again."
-            NSWorkspace.shared.open(URL(string: "macappstore://apps.apple.com/app/xcode/id497799835")!)
-            return
-        }
-        let alert = NSAlert()
-        alert.messageText = "Make Clodex editable?"
-        alert.informativeText = "Clodex downloads its source code to \(Self.EDITABLE), builds itself there with Xcode and "
-            + "restarts as that build. Then you and your AI agents can change Clodex, and updates come as source, merged "
-            + "into your changes.\n\nXcodeGen is installed with Homebrew if it is missing. The build takes a few minutes; "
-            + "macOS may ask for the microphone and Accessibility again."
-        alert.addButton(withTitle: "Make Editable")
-        alert.addButton(withTitle: "Cancel")
-        Ask.show(alert) { [weak self] answer in if answer == 0 { self?.convertToEditable() } }
-    }
-
-    private func convertToEditable() {
-        converting = true
-        status = "Downloading the source and building (a few minutes; Clodex restarts by itself)…"
+    static var log: URL {
         let log = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Clodex/update.log")
         try? FileManager.default.createDirectory(at: log.deletingLastPathComponent(), withIntermediateDirectories: true)
         if !FileManager.default.fileExists(atPath: log.path) { FileManager.default.createFile(atPath: log.path, contents: nil) }
-        let script = """
-            set -u
-            say() { print -r -- "$(date -u +%Y-%m-%dT%H:%M:%SZ) editable: $*"; }
-            dir=$1; tag=$2
-            export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
-            if ! command -v xcodegen >/dev/null; then
-              command -v brew >/dev/null || { say "no XcodeGen and no Homebrew (brew.sh)"; exit 21; }
-              say "installing XcodeGen"; brew install xcodegen || { say "brew install xcodegen failed"; exit 22; }
-            fi
-            if [[ -d $dir/.git ]]; then
-              say "using $dir"; git -C $dir fetch --tags origin || exit 23
-            elif [[ -e $dir ]]; then
-              say "$dir exists and is not a git checkout"; exit 24
-            else
-              mkdir -p ${dir:h}; git clone https://github.com/\(Self.REPO).git $dir || { say "clone failed"; exit 23; }
-            fi
-            cd $dir
-            git rev-parse -q --verify "refs/tags/$tag" >/dev/null && start=$tag || start=origin/main
-            git switch mine 2>/dev/null || git switch -c mine $start || exit 25
-            git config core.hooksPath .githooks
-            say "building $dir at $(git rev-parse --short HEAD)"
-            ./run.sh || { say "the build failed"; exit 26; }
-            """
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/bin/zsh")
-        p.arguments = ["-l", "-c", "{\n" + script + "\n} >> \"$3\" 2>&1", "editable", (Self.EDITABLE as NSString).expandingTildeInPath, "v" + Self.version, log.path]
-        p.terminationHandler = { proc in
-            DispatchQueue.main.async {
-                // reached only when run.sh did not replace this app
-                Updater.shared.converting = false
-                guard proc.terminationStatus != 0 else { return }
-                let why = [21: "Homebrew is needed for XcodeGen (brew.sh)", 22: "XcodeGen did not install",
-                           23: "the source did not download", 24: "\(Self.EDITABLE) exists and is not Clodex's source",
-                           25: "the branch «mine» was not made", 26: "the build failed"][Int(proc.terminationStatus)] ?? "it failed"
-                Updater.shared.status = "Not made editable: \(why). See ~/Library/Logs/Clodex/update.log"
-                Log.warn("update", "make editable failed", ["status": proc.terminationStatus])
-                if proc.terminationStatus == 26 { Brain.shared.problem("update", "building Clodex from the source in \(Self.EDITABLE) failed; the log is ~/Library/Logs/Clodex/update.log") }
-            }
-        }
-        do { try p.run(); Log.info("update", "making editable", ["dir": Self.EDITABLE]) } catch {
-            converting = false; status = "Did not start: \(error)"
-        }
+        return log
     }
 
     @discardableResult

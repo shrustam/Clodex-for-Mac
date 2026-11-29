@@ -45,11 +45,11 @@ final class Brain {
 
     static let TOOLS: [[String: Any]] = [
         ["type": "function", "name": "ask_codex",
-         "description": "Give Codex a development task in a project folder (it edits files there): it goes on in the folder's Codex thread, a new thread only when there is none.",
+         "description": "Give Codex a development task in a project folder (it edits files there): it goes on in the folder's Codex session, a new session only when there is none.",
          "parameters": ["type": "object", "additionalProperties": false, "required": ["task", "folder"], "properties": [
             "task": ["type": "string", "description": "The complete task for Codex."],
             "folder": ["type": "string", "description": "The folder holding everything the task changes (for several folders, the one that contains them all); Codex writes only there. E.g. ~/Developer/Clodex-for-Mac."],
-            "new": ["type": "boolean", "description": "True only when the owner asks for a new Codex thread."],
+            "new": ["type": "boolean", "description": "True only when the owner asks for a new Codex session."],
             "confirmed": ["type": "boolean", "description": Brain.CONFIRMED]]]],
         ["type": "function", "name": "hand_fix_to_agent",
          "description": "Hand a fix or a change of Clodex itself to the user's AI agent session (it changes the code and, asking the user, sends a pull request). Only after the user said yes. The conversation's last lines go with it.",
@@ -61,7 +61,7 @@ final class Brain {
          "description": "Pass a task of the user's on to an executor (an agent session that leads that work, listed in your instructions): a project's task to its executor, anything else to «general»; or into a session the user names (session). Only after the user agreed. Not for fixes of Clodex itself (hand_fix_to_agent).",
          "parameters": ["type": "object", "additionalProperties": false, "required": ["executor", "task", "details"], "properties": [
             "executor": ["type": "string", "description": "The executor's key from the list; «general» for anything else and with session."],
-            "session": ["type": "string", "description": "Only when the user names a session to write into (a Claude chat or a Codex thread): its name as he said it, or its id from a list this tool gave. Several that fit or none: nothing is sent, ask him."],
+            "session": ["type": "string", "description": "Only when the user names a session to write into (a Claude or Codex session): its name as he said it, or its id from a list this tool gave. Several that fit or none: nothing is sent, ask him."],
             "open_chat": ["type": "boolean", "description": "With session: true only after this tool offered to open that session and the user said yes; it is brought up, nothing is sent."],
             "task": ["type": "string", "description": "What to do, concretely, in a sentence."],
             "details": ["type": "string", "description": "Everything the user said about it."],
@@ -184,7 +184,7 @@ final class Brain {
             case .ask(let text): return text
             case .executor(let e): return giveTask(key: e.key, task: task, details: details)
             case .codex(let path):
-                RoutingShadow.routed = .init(id: "codex-new", title: "a new Codex thread", paths: [path])
+                RoutingShadow.routed = .init(id: "codex-new", title: "a new Codex session", paths: [path])
                 return ExecutorProposal.startCodex(task: Executors.userTask(task: task, details: details), folder: path, name: CodexJobs.name(task))
             }
         }
@@ -238,7 +238,7 @@ final class Brain {
     static func namedHeld(_ name: String, _ found: [AgentSession], open: Bool, why: (AgentSession) -> String?,
                           show: (AgentSession) -> Void) -> String? {
         guard let s = found.first else {
-            return "Not sent yet: no session named «\(name)» among this Mac's Claude chats and Codex threads of the last 30 days (archived ones aside). Say so and ask the owner for its name as shown there (an archived one: unarchive it first); no new session is started in its place."
+            return "Not sent yet: no session named «\(name)» among this Mac's Claude and Codex sessions of the last 30 days (archived ones aside). Say so and ask the owner for its name as shown there (an archived one: unarchive it first); no new session is started in its place."
         }
         guard found.count == 1 else {
             return "Not sent yet: \(found.count) sessions fit «\(name)»:\n" + Executors.listed(found)
@@ -666,17 +666,21 @@ final class Brain {
         return ""
     }
 
-    /// Sends the fix to the chosen agent session; without a usable one the settings open at that section, blinking.
+    /// Sends the fix to the developer session, in Developer Mode only (owner 29.11.2026); without it, or without a usable
+    /// session, the settings open at that section, blinking.
     @MainActor static func handFix(problem: String, details: String) -> String {
-        let settings = Settings.shared
-        guard settings.executorEnabled, let session = Executors.chosen else {
-            Highlight.shared.show("fixes")
-            return "No agent session is chosen for Clodex's fixes: Settings are open at Executors → «Clodex fixes». Ask the owner to choose one there."
+        guard DevMode.shared.enabled else {
+            Highlight.shared.show("Developer Mode", tab: "Developer")
+            return "Not sent: Clodex changes its own code only in Developer Mode, and it is off. Settings are open at Developer: the owner finishes its steps there and turns it on."
+        }
+        guard Settings.shared.executorEnabled, let session = Executors.chosen else {
+            Highlight.shared.show("fixes", tab: "Developer")
+            return "No developer session is chosen: Settings are open at Developer → «Clodex Developer Session». Ask the owner to choose one there."
         }
         // owner 28.11.2026: the chosen session stays, but only a strong model changes Clodex's code — the owner raises it
         guard session.strong else {
             Log.info("brain", "fix held: weak model", ["session": session.id, "model": session.model])
-            return "Not sent: «\(session.title)» runs \(Executors.short(session.model)), and changing Clodex's code needs Opus or a stronger model. Ask the owner to switch that session's model to Opus or stronger (Claude: the chat's model menu; Codex: /model), then hand the fix again."
+            return "Not sent: «\(session.title)» runs \(Executors.short(session.model)), and changing Clodex's code needs Opus or a stronger model. Ask the owner to switch that session's model to Opus or stronger (Claude: the session's model menu; Codex: /model), then hand the fix again."
         }
         do {
             let queued = try Executors.send(Executors.fixTask(problem: problem, details: details, session: session), to: session)
@@ -684,7 +688,7 @@ final class Brain {
             Conversation.shared.note("→ \(session.title) · fix" + (queued ? " · queued" : ""), session: session.id)
             return queued ? Self.queuedText(session.title, session) : "Sent to \(session.title)."
         } catch {
-            if !session.open && session.kind == .claude { Highlight.shared.show("fixes") }
+            if !session.open && session.kind == .claude { Highlight.shared.show("fixes", tab: "Developer") }
             return "Not sent: \(error)"
         }
     }
@@ -694,7 +698,7 @@ final class Brain {
     private var reported = Set<String>()
     func problem(_ kind: String, _ text: String) {
         DispatchQueue.main.async {
-            guard Settings.shared.executorEnabled, !self.reported.contains(kind) else { return }
+            guard DevMode.shared.enabled, Settings.shared.executorEnabled, !self.reported.contains(kind) else { return }
             self.reported.insert(kind)
             self.ask(["role": "developer", "content": "Something of Clodex failed (\(kind)): \(text). Tell the owner in a sentence and offer to hand the fix to their AI agent."])
         }
@@ -718,14 +722,14 @@ final class Brain {
             if args["new"] as? Bool != true, CodexJobs.project(folder) != nil, let t = CodexApp.thread(for: folder),
                let job = try? codex.follow(task: task, thread: t.id, folder: t.cwd, title: t.title, done: ended) {
                 await MainActor.run { Conversation.shared.note("→ Codex · \(t.title) · job \(job)", session: t.id) }
-                let result = "Sent to the Codex thread «\(t.title)» in \(folder) (job \(job)); it goes on there."
+                let result = "Sent to the Codex session «\(t.title)» in \(folder) (job \(job)); it goes on there."
                 RoutingShadow.record(tool: name, task: task, folder: folder, routed: .init(id: t.id, title: t.title), result: result, probe: probe)
                 return (result, nil)
             }
             let job = codex.start(task: task, folder: folder, done: ended)
             await MainActor.run { Conversation.shared.note("→ Codex · \((folder as NSString).lastPathComponent) · job \(job)") }
-            let result = "Started Codex job \(job) in a new thread in \(folder)."
-            RoutingShadow.record(tool: name, task: task, folder: folder, routed: .init(id: "codex-job-\(job)", title: "a new Codex thread"), result: result, probe: probe)
+            let result = "Started Codex job \(job) in a new session in \(folder)."
+            RoutingShadow.record(tool: name, task: task, folder: folder, routed: .init(id: "codex-job-\(job)", title: "a new Codex session"), result: result, probe: probe)
             return (result, nil)
         case "hand_fix_to_agent":
             let problem = args["problem"] as? String ?? "", details = args["details"] as? String ?? ""

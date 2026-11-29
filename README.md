@@ -35,8 +35,9 @@ These steps are written so that an AI agent (Claude Code, Codex) can follow them
 check it. Requirements: **macOS 15 or later on Apple silicon** (M1 or newer).
 
 There are two ways. **Without Xcode** — the ready app from the latest release: quick, it updates from the releases'
-ready apps, but macOS may ask again for the microphone and Accessibility after each update. **From the source** — needs Xcode
-(several GB from the App Store), but updates from the source and keeps the permissions when signed with your Apple team.
+ready apps, but macOS may ask again for the microphone and Accessibility after each update. **From the source** — needs the
+Command Line Tools (`xcode-select --install`, about 1 GB) or Xcode, but updates from the source and keeps the permissions
+when signed with your Apple team. A ready app becomes a source install on Settings → Developer.
 
 ### Without Xcode: the ready app
 
@@ -54,12 +55,13 @@ Check: the Clodex icon appears in the menu bar and the round button in the botto
 run locally (ad hoc), not notarized: downloaded with `gh` or `curl` it opens directly; a browser's download needs the
 `xattr` line. Then do the «First run» steps below.
 
-### From the source (with Xcode)
+### From the source
 
-1. **Xcode.** `xcodebuild -version` must print Xcode 16 or later. If it fails: install Xcode from the App Store
-   (the user does it: it needs their Apple ID), then run `sudo xcode-select -s /Applications/Xcode.app` and
-   `sudo xcodebuild -license accept` (the user types the password) and `xcodebuild -runFirstLaunch`.
-2. **XcodeGen.** `xcodegen --version` must work. If not: `brew install xcodegen` (Homebrew: https://brew.sh).
+1. **The compiler.** `xcode-select -p` must print a folder; if not: `xcode-select --install` (Apple's installer, the
+   user clicks through it). That is enough: `./run.sh` then builds with `tools/build-clt.sh`. With Xcode 16 or later
+   (`xcodebuild -version`) and XcodeGen it builds with `xcodebuild` instead.
+2. **XcodeGen** — only for the Xcode build: `brew install xcodegen` (Homebrew: https://brew.sh). Without it `./run.sh`
+   uses `tools/build-clt.sh`.
 3. **Python 3.** `python3 --version` (the one macOS offers with the Xcode command line tools is enough; only the
    standard library is used).
 4. **Get the code** into a new folder, for example:
@@ -102,13 +104,17 @@ run locally (ad hoc), not notarized: downloaded with `gh` or `curl` it opens dir
    Once, at this first answer through your subscription, Clodex says in a line what it can do and offers to gather
    the questions your Claude and Codex sessions wait on, with an estimate first (how many sessions, how many need the
    model, how long — read on this Mac, no model); it gathers only after your «yes», in the background.
-5. **Your agents:** Settings → Executors has «Your tasks» — the Claude or Codex session Clodex gives your tasks to — and «Clodex fixes», which suggests an AI agent session for fixes
-   of Clodex itself — first the one that installed it. When something of Clodex does not work, Clodex offers to hand
-   the fix to that session; it fixes the code and, asking you, sends a pull request. Any session can be chosen, but Clodex hands it a fix only while it runs Opus or a
-   stronger model (Claude: Opus, Fable, Mythos; Codex: Sol, Astra); otherwise it asks you to switch that session's model. A Claude Desktop chat takes the
-   task while it is open (Clodex writes into it, as you would; not in Bypass permissions); a Codex thread gets it
-   as its next turn (after the turn it is busy with), and Clodex tells you when that turn ends.
-6. **Executors:** Settings → Executors lists agent sessions (a Claude Desktop chat or a Codex thread) with the folders
+5. **Your agents:** Settings → Executors has «Your tasks» — the Claude or Codex session Clodex gives your tasks to. A
+   Claude Desktop session takes a task while it is open (Clodex writes into it, as you would; not in Bypass
+   permissions); a Codex session gets it as its next turn (after the turn it is busy with), and Clodex tells you when
+   that turn ends.
+6. **For developers:** Settings → Developer → Developer Mode lets Clodex change its own code with you in the loop: it
+   fixes what goes wrong, changes how it behaves and builds your ideas, sending each change as a pull request with your
+   yes. It turns on after three steps there: the Command Line Tools, Clodex's source (Download clones it), «Run Clodex
+   from its source». Then «Clodex Developer Session» suggests the session for it — first the one that installed Clodex
+   — which must run Opus or a stronger model (Claude: Opus, Fable, Mythos; Codex: Sol, Astra); «Watch Clodex» sends a
+   session you choose each line of your conversation for an hour; your merged pull requests show as badges.
+7. **Executors:** Settings → Executors lists agent sessions (Claude Desktop or Codex) with the folders
    each leads. At the first task for a folder no executor leads, Clodex offers to make the session most active there
    its executor, or to start a new Codex session there for it (Claude Desktop cannot start a chat for another app);
    only with your yes. While «Tell Claude and Codex sessions about them» is on there (on by default) and the list is not
@@ -122,7 +128,7 @@ run locally (ad hoc), not notarized: downloaded with `gh` or `curl` it opens dir
    trial of choosing the session by itself: Clodex works out and keeps the session it would pick for each task beside
    the one the task went to, and whether each could take a message then, judged later by where the work went (`Clodex --routing-shadow`, `--routing-judge`), without changing where it goes. The list is `~/Library/Application Support/Clodex/executors.json`;
    switching it off, an empty list or the app in the Trash takes out only Clodex's own entry.
-7. **Codex tasks** need the Codex CLI: the ChatGPT app for Mac brings it, or install `codex` so that it is on the
+8. **Codex tasks** need the Codex CLI: the ChatGPT app for Mac brings it, or install `codex` so that it is on the
    PATH (`/opt/homebrew/bin` or `/usr/local/bin`). Clodex runs them through `codex app-server` as threads of the Codex
    app's own kind, so the new threads and the turns it adds show in the Codex app's list (threads an earlier Clodex
    started with `codex exec` stay out of it). Each turn runs in a small helper (Clodex's own binary, detached), so it
@@ -151,7 +157,7 @@ still leaves no hooks behind: each takes itself out of Claude's or Codex's setti
 
 ### If something goes wrong
 
-- `./run.sh` stops at `xcodegen: command not found` → step 2. At a signing error → check that `Local.xcconfig` is
+- At a signing error → check that `Local.xcconfig` is
   the copy of `Local.xcconfig.example` (no team) or has your team.
 - The app's log: `~/Library/Logs/Clodex/app.log`. Codex jobs' logs: `~/Library/Application Support/Clodex/codex/`.
 - Checks without the microphone: `/Applications/Clodex.app/Contents/MacOS/Clodex --converse speech.wav` (a
@@ -166,8 +172,8 @@ What Clodex can reach, keeps and is held back from: [SECURITY.md](SECURITY.md).
 
 **If your user asks you to change their Clodex** (a fix, a feature, a different behavior): change it where their
 Clodex is built from, so that it runs. That folder is the source of `/Applications/Clodex.app` (Settings → General →
-Updates says «Built from source»; a ready-made app has none — ask your user to press «Make Clodex editable…» there,
-which clones this repository into `~/Developer/Clodex-for-Mac` and rebuilds Clodex from it).
+Updates says «Built from source»; a ready-made app has none — ask your user to go through Settings → Developer, which
+clones this repository into `~/Developer/Clodex-for-Mac` and rebuilds Clodex from it, no Xcode needed).
 
 1. Work on the branch `mine` (`git switch mine`, or `git switch -c mine`) and commit every change there: Clodex's
    updates merge new releases into it; uncommitted changes stop an update.
@@ -177,10 +183,10 @@ which clones this repository into `~/Developer/Clodex-for-Mac` and rebuilds Clod
 4. Tell Clodex: `/Applications/Clodex.app/Contents/MacOS/Clodex --message "<your session's name>" "<what you did>"`.
 5. Offer a pull request here only with your user's yes (below).
 
-**If you installed Clodex for your user:** at the end, offer them to make this very session Clodex's fix agent
-(Settings → Executors → «Clodex fixes» suggests it; it needs Opus or a stronger model). Clodex then sends
-fix tasks into this chat when something of it does not work. For such a task: reproduce, fix in your clone, check
-it (build with Xcode, or the pull request's CI app: `gh run download <run id> -n Clodex-macOS-arm64`), ask your
+**If you installed Clodex for your user:** at the end, offer them to make this very session Clodex's developer
+session (Settings → Developer → «Clodex Developer Session» suggests it, in Developer Mode; it needs Opus or a stronger
+model). Clodex then sends fix tasks into this session when something of it does not work. For such a task: reproduce,
+fix in your clone, check it (`./run.sh`, or the pull request's CI app: `gh run download <run id> -n Clodex-macOS-arm64`), ask your
 user before the pull request, and report back with
 `/Applications/Clodex.app/Contents/MacOS/Clodex --message "<your session's name>" "<what you did>"`.
 

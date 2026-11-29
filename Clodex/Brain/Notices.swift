@@ -388,6 +388,8 @@ final class Notices {
         }
         held("")
         if latest {
+            askedIds = Self.first(list).map(\.id)
+            prepared = nil   // the previous question's prepared telling belongs to another notice
             nextAt = Date().addingTimeInterval(Self.READ_GAP_S)
             Brain.shared.tellLatest()
             return

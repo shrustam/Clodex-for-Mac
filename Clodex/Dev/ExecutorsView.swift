@@ -11,27 +11,15 @@ struct ExecutorsView: View {
 
     var body: some View {
         Form {
-            // owner 28.11.2026: two agents every user needs, first and alike — one for his tasks, one for Clodex's fixes
+            // owner 28.11.2026: the agent every user needs, first (the developer session is on the Developer tab, 29.11.2026)
             LitSection("Your agents") {
-                SessionChooser(label: "Your tasks", sessions: sessions,
-                               selection: Binding(get: { list.first { $0.key == ExecutorMap.GENERAL }?.session ?? "" }, set: { setGeneral($0) }),
-                               none: "Choose a session…")
+                SessionPicker(label: "Your tasks", sessions: sessions,
+                              selection: Binding(get: { list.first { $0.key == ExecutorMap.GENERAL }?.session ?? "" }, set: { setGeneral($0) }),
+                              none: nil)
                 Text(list.contains(where: { $0.key == ExecutorMap.GENERAL })
                      ? "Gets what you ask Clodex to do — a question to look into, a script, a letter — unless a project's executor below leads it."
-                     : "Choose the Claude chat or Codex thread that does your tasks: until then Clodex cannot pass them on.")
+                     : "Choose the Claude or Codex session that does your tasks: until then Clodex cannot pass them on.")
                     .font(.caption).foregroundStyle(list.contains(where: { $0.key == ExecutorMap.GENERAL }) ? Color.secondary : Color.orange)
-                SessionChooser(label: "Clodex fixes", sessions: sessions,
-                               selection: Binding(get: { settings.executorId }, set: { settings.executorId = $0; settings.executorEnabled = !$0.isEmpty; Executors.chosenByUser() }),
-                               folders: ["~/Developer/Clodex-for-Mac"])
-                .highlighted("fixes")
-                Text(settings.executorId.isEmpty
-                     ? "None: Clodex does not offer to fix itself. Choose a session — the one that installed Clodex is best."
-                     : "When something of Clodex's own does not work, Clodex offers to hand the fix to it: it fixes Clodex's code and, asking you, sends a pull request — so everyone's Clodex gets better. Needs Opus or a stronger model.")
-                    .font(.caption).foregroundStyle(.secondary)
-                if let weak = sessions.first(where: { $0.id == settings.executorId && !$0.strong }) {
-                    Text("«\(weak.title)» runs \(Executors.short(weak.model)): Clodex hands it fixes only after you switch that session to Opus or a stronger model (Claude: the chat's model menu; Codex: /model).")
-                        .font(.caption).foregroundStyle(.orange)
-                }
             }
             .highlighted("tasks")
             LitSection("Project executors") {
@@ -139,8 +127,8 @@ struct ExecutorEditor: View {
                 }
                 LitSection("Session") {
                     // the sessions working in this executor's folders first (owner 28.11.2026)
-                    SessionChooser(label: "Agent session", sessions: sessions, selection: $executor.session,
-                                   folders: executor.paths, none: "Choose a session…")
+                    SessionPicker(label: "Agent session", sessions: sessions, selection: $executor.session,
+                                  folders: executor.paths, none: nil)
                     .onChange(of: executor.session) { _, id in
                         if let s = sessions.first(where: { $0.id == id }) { executor.agent = s.kind.rawValue }
                     }
@@ -176,82 +164,5 @@ struct ExecutorEditor: View {
             let path = ExecutorMap.tilde(url.path)
             if !executor.paths.contains(path) { executor.paths.append(path) }
         }
-    }
-}
-
-/// A session picker that stays short (owner 28.11.2026: the list of a month's sessions was huge): the 8 most recent —
-/// those working in the given folders first — and «More…», which opens a search over all of them.
-struct SessionChooser: View {
-    let label: String
-    let sessions: [AgentSession]
-    @Binding var selection: String
-    var folders: [String] = []
-    var none = "None"
-    @State private var searching = false
-    static let MORE = "\u{1}more"
-
-    /// The sessions in the folders first, then the rest, each by their last work.
-    private var ordered: [AgentSession] {
-        let roots = folders.map(ExecutorMap.expand)
-        let inside = { (s: AgentSession) in roots.contains { s.cwd == $0 || s.cwd.hasPrefix($0 + "/") } }
-        return sessions.filter(inside) + sessions.filter { !inside($0) }
-    }
-
-    var body: some View {
-        let short = Array(ordered.prefix(8))
-        Picker(label, selection: Binding(get: { selection }, set: { if $0 == Self.MORE { searching = true } else { selection = $0 } })) {
-            Text(none).tag("")
-            if !selection.isEmpty && !short.contains(where: { $0.id == selection }) {
-                Text(sessions.first { $0.id == selection }.map(Self.name) ?? (sessions.isEmpty ? "Loading…" : "A session not found")).tag(selection)
-            }
-            ForEach(short) { s in Text(Self.name(s)).tag(s.id) }
-            if sessions.count > short.count { Divider(); Text("More…").tag(Self.MORE) }
-        }
-        .sheet(isPresented: $searching) {
-            SessionSearch(sessions: ordered, selection: $selection) { searching = false }
-        }
-    }
-
-    static func name(_ s: AgentSession) -> String {
-        "\(s.title) · \(s.kind == .claude ? "Claude" : "Codex"), \(Executors.short(s.model))"
-    }
-}
-
-/// All the sessions with a search: title, folder, agent and model, when it last worked, an open chat marked.
-struct SessionSearch: View {
-    let sessions: [AgentSession]
-    @Binding var selection: String
-    let done: () -> Void
-    @State private var query = ""
-
-    private var found: [AgentSession] {
-        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        return q.isEmpty ? sessions : sessions.filter { $0.title.lowercased().contains(q) || $0.cwd.lowercased().contains(q) || $0.model.lowercased().contains(q) }
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            TextField("Search by name, folder or model", text: $query).textFieldStyle(.roundedBorder)
-            List(found) { s in
-                Button { selection = s.id; done() } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack {
-                            Text(s.title).bold()
-                            if s.kind == .claude && s.open { Text("open").font(.caption).foregroundStyle(.green) }
-                            Spacer()
-                            Text(s.updated, style: .relative).font(.caption).foregroundStyle(.secondary)
-                        }
-                        Text("\(s.kind == .claude ? "Claude" : "Codex"), \(Executors.short(s.model)) · \(ExecutorMap.tilde(s.cwd))")
-                            .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .listRowBackground(s.id == selection ? Color.accentColor.opacity(0.15) : Color.clear)
-            }
-            HStack { Spacer(); Button("Cancel", action: done).keyboardShortcut(.cancelAction) }
-        }
-        .padding(16)
-        .frame(width: 560, height: 480)
     }
 }
