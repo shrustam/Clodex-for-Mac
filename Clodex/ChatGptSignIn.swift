@@ -13,11 +13,17 @@ import AppKit
 /// browser returns the code only to 127.0.0.1; PKCE, the state and
 /// the nonce checked, the identity token's RS256 signature verified with the issuer's keys. The session (access and
 /// refresh tokens, client id, e-mail) is kept in the encrypted secrets file (Keys, "chatgpt_session"); token() refreshes it when old.
+/// It is OpenAI's own «Sign in with ChatGPT» with plan usage for open-source local apps
+/// (developers.openai.com/siwc/token-sharing-open-source, checked 30.11.2026): the button says «Continue with ChatGPT»,
+/// the identity token and e-mail are kept ("chatgpt_hint") so a later sign-in skips choosing the account again
+/// (id_token_hint, login_hint), dropped on a sign-out. The other way: the user's own OpenAI API key ("openai_api_key"),
+/// used only while not signed in (owner 30.11.2026, alike for Claude).
 final class ChatGptSignIn: NSObject, ASWebAuthenticationPresentationContextProviding {
     static let shared = ChatGptSignIn()
     static let ISSUER = "https://auth.openai.com"
     static let RESOURCE = "https://api.openai.com/v1"
     static let DYNAMIC = "dynamic_agent_client"
+    static let KEY = "openai_api_key"
     private var listener: NWListener?
     private var browser: ASWebAuthenticationSession?
     private weak var anchor: NSWindow?
@@ -29,6 +35,24 @@ final class ChatGptSignIn: NSObject, ASWebAuthenticationPresentationContextProvi
         Keys.get("chatgpt_session").flatMap { JSON.object(Data($0.utf8)) }
     }
     var account: String? { session.map { ($0["email"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "ChatGPT account" } }
+    var apiKey: String? { Keys.get(Self.KEY).flatMap { $0.isEmpty ? nil : $0 } }
+    var signedIn: Bool { account != nil || apiKey != nil }
+    var usesKey: Bool { account == nil && apiKey != nil }
+
+    /// The user's own OpenAI API key («sk-…»); nil when kept, else why not.
+    func save(key: String) -> String? {
+        let k = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard k.range(of: #"^sk-[0-9A-Za-z_\-]{20,}$"#, options: .regularExpression) != nil else {
+            return "This does not look like an OpenAI API key (sk-…)."
+        }
+        Keys.set(Self.KEY, k)
+        return nil
+    }
+
+    func removeKey() { Keys.set(Self.KEY, "") }
+
+    /// The last verified identity token and e-mail, for id_token_hint and login_hint.
+    private var hint: [String: Any]? { Keys.get("chatgpt_hint").flatMap { JSON.object(Data($0.utf8)) } }
 
     func token() async throws -> String {
         guard let s = session else { throw Failure("Sign in to ChatGPT in the Clodex window.") }
@@ -93,6 +117,11 @@ final class ChatGptSignIn: NSObject, ASWebAuthenticationPresentationContextProvi
                     ("code_challenge_method", "S256"),
                     ("code_challenge", Self.encode(Data(SHA256.hash(data: Data(verifier.utf8)))))]
                 if client == Self.DYNAMIC { fields.append(("agent_name_hint", "Clodex for Mac")) }
+                else if let hint = self?.hint {
+                    // a returning sign-in to the same account: no account selector (OpenAI's docs)
+                    if let id = hint["id_token"] as? String, !id.isEmpty { fields.append(("id_token_hint", id)) }
+                    if let mail = hint["email"] as? String, !mail.isEmpty { fields.append(("login_hint", mail)) }
+                }
                 let url = URL(string: Self.ISSUER + "/api/accounts/authorize?" + Self.form(fields))!
                 DispatchQueue.main.async {
                     guard let self else { return }
@@ -121,6 +150,7 @@ final class ChatGptSignIn: NSObject, ASWebAuthenticationPresentationContextProvi
 
     func signOut() {
         Keys.set("chatgpt_session", "")
+        Keys.set("chatgpt_hint", "")     // OpenAI's docs: no id_token_hint after a sign-out
     }
 
     private static func callback(_ listener: NWListener) -> String { "http://127.0.0.1:\(listener.port?.rawValue ?? 0)/auth/callback" }
@@ -150,7 +180,11 @@ final class ChatGptSignIn: NSObject, ASWebAuthenticationPresentationContextProvi
         if client == Self.DYNAMIC {
             guard let id = issuedClient, !id.isEmpty else { throw Failure("ChatGPT did not return a client ID.") }
             issued = id
-        } else { issued = client }
+        } else {
+            // a returning sign-in keeps its registration: another client ID in the callback is refused (OpenAI's docs)
+            if let id = issuedClient, !id.isEmpty, id != client { throw Failure("ChatGPT returned another client ID.") }
+            issued = client
+        }
         let tokens = try await tokenRequest(["grant_type": "authorization_code", "client_id": issued, "code": code,
                                              "code_verifier": verifier, "redirect_uri": callback, "resource": Self.RESOURCE])
         guard (tokens["scope"] as? String ?? "").split(separator: " ").contains("chatgpt.tokens.use.direct") else {
@@ -159,6 +193,8 @@ final class ChatGptSignIn: NSObject, ASWebAuthenticationPresentationContextProvi
         guard !(tokens["refresh_token"] as? String ?? "").isEmpty else { throw Failure("ChatGPT gave no refresh token.") }
         let identity = try await verifyIdentity(tokens["id_token"] as? String ?? "", client: issued, nonce: nonce)
         Keys.set("chatgpt_client", issued)
+        Keys.set("chatgpt_hint", String(decoding: JSON.data(["id_token": tokens["id_token"] as? String ?? "",
+                                                             "email": identity["email"] as? String ?? ""]), as: UTF8.self))
         _ = save(tokens, client: issued, email: identity["email"] as? String ?? "", oldRefresh: "", grant: UUID().uuidString)
     }
 

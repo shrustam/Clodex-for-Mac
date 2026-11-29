@@ -3,7 +3,7 @@ import ServiceManagement
 
 /// Removing Clodex (owner 26.11.2026; the window's button removed 27.11.2026): from Finder →
 /// Applications. Dragging the app to the Trash is noticed within 2 s: the login item goes, the tokens leave the secrets file
-/// (signed out of Claude and ChatGPT), the agents' hooks go (ExecutorMap), the extensions stop and the app quits. A bundle that only disappeared (run.sh
+/// (signed out of ChatGPT, the API keys removed, Claude Code's own sign-in in Clodex's folder signed out), the agents' hooks go (ExecutorMap), the extensions stop and the app quits. A bundle that only disappeared (run.sh
 /// replacing it) keeps the login item and the tokens.
 /// What stays: the settings and the downloaded models in ~/Library/Application Support/Clodex.
 enum Uninstall {
@@ -21,7 +21,8 @@ enum Uninstall {
             timer?.invalidate()
             if trashed {
                 try? SMAppService.mainApp.unregister()
-                for name in ["claude_token", "chatgpt_session", "chatgpt_client", "chatgpt_host"] { Keys.set(name, "") }
+                for name in ["chatgpt_session", "chatgpt_client", "chatgpt_host", "chatgpt_hint", ChatGptSignIn.KEY, ClaudeSignIn.KEY] { Keys.set(name, "") }
+                ClaudeSignIn.shared.signOutNow()   // Claude Code's own sign-in in Clodex's folder
                 HookInstaller.remove()
                 DictationShortcut.giveBack()   // macOS's own shortcuts as they were
                 PointerColors.giveBack()
