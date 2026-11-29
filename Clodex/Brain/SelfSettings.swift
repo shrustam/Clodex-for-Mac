@@ -76,12 +76,12 @@ enum SelfSettings {
                  get: { s.tripleShift }, set: { s.tripleShift = try access(bool($0), "Fixing mistakes with Shift") { s.tripleShift = true }; return s.tripleShift }),
             Item(id: "use_custom_recognizer", label: "The recognizer for conversations and the dictation: true — a speech model on this Mac, false — macOS's own", confirm: false,
                  get: { d.enabled }, set: { d.enabled = try bool($0); return d.enabled }),
-            Item(id: "recognition_language", label: "The language macOS's recognizer hears: \"\" — the keyboard layout's (switches with it), or one of " + Layouts.languages().joined(separator: ", "),
+            Item(id: "recognition_language", label: "The language macOS's recognizer hears: \"system\" (default), \"\" to follow the keyboard layout, or one of " + Layouts.languages().joined(separator: ", "),
                  confirm: false, get: { d.recognitionLanguage },
                  set: { v in
                      let code = "\(v)".lowercased()
-                     guard code.isEmpty || Layouts.languages().contains(code) else {
-                         throw Failure(description: "\"\" or one of " + Layouts.languages().joined(separator: ", "))
+                     guard code == Dictation.defaultRecognitionLanguage || code.isEmpty || Layouts.languages().contains(code) else {
+                         throw Failure(description: "\"system\", \"\" or one of " + Layouts.languages().joined(separator: ", "))
                      }
                      d.recognitionLanguage = code; return code
                  }),

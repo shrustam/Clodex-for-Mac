@@ -17,6 +17,10 @@ final class Dictation: ObservableObject {
     static let KEY: Int64 = 176            // 🎤 (F5) of the Apple silicon keyboards
     static let QUIET_STOP_S = 30.0, UNLOAD_S = 600.0, TAIL_S = 0.7
     static let QUIET_STOP_CHOICES = [10, 30, 60, 300, 600, 0]   // 0: never (owner 28.11.2026: Infinite; 10 min in, 20 s and 2 min out)
+    static let defaultRecognitionLanguage = "system"
+    static var savedRecognitionLanguage: String {
+        UserDefaults.standard.string(forKey: "recognition_language") ?? defaultRecognitionLanguage
+    }
 
     @Published var enabled: Bool {
         didSet { UserDefaults.standard.set(enabled, forKey: "dictation_enabled"); Log.info("dictation", enabled ? "on" : "off"); apply() }
@@ -34,8 +38,7 @@ final class Dictation: ObservableObject {
     @Published var colorPointer: Bool {
         didSet { UserDefaults.standard.set(colorPointer, forKey: "dictation_color_pointer"); if recording { colorPointer ? PointerColors.dictating() : PointerColors.giveBack() } }
     }
-    /// The language macOS's recognizer hears (owner 29.11.2026: a choice of the keyboard's languages, or the layout's —
-    /// then it switches with the layout, the default): "" or a language code ("ru", "en").
+    /// "system" follows the primary macOS language, "" follows the keyboard layout, and a language code fixes the language.
     @Published var recognitionLanguage: String {
         didSet {
             UserDefaults.standard.set(recognitionLanguage, forKey: "recognition_language")
@@ -78,7 +81,7 @@ final class Dictation: ObservableObject {
         quietStopS = Self.QUIET_STOP_CHOICES.contains(saved) ? saved
             : Self.QUIET_STOP_CHOICES.first { $0 > saved } ?? 0
         colorPointer = UserDefaults.standard.object(forKey: "dictation_color_pointer") as? Bool ?? true
-        recognitionLanguage = UserDefaults.standard.string(forKey: "recognition_language") ?? ""
+        recognitionLanguage = Self.savedRecognitionLanguage
         // Accessibility given or taken (System Settings posts it): the key's tap again, no polling
         DistributedNotificationCenter.default().addObserver(forName: .init("com.apple.accessibility.api"), object: nil,
                                                             queue: .main) { [weak self] _ in

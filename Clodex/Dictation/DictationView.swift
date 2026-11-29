@@ -113,18 +113,18 @@ struct DictationView: View {
                                 .contentShape(Rectangle()).onTapGesture { withAnimation { more = !(more ?? models.isEmpty) } }
                         }
                 } else {
-                    // owner 29.11.2026: the language macOS's recognizer hears — one of the keyboard's, or the layout's,
-                    // switched on the fly with it
                     let languages = Layouts.languages()
                     let chosenLanguage = dictation.recognitionLanguage
+                    let otherLanguage = chosenLanguage == Dictation.defaultRecognitionLanguage || chosenLanguage.isEmpty
+                        || languages.contains(chosenLanguage) ? [] : [chosenLanguage]
                     Picker("Language", selection: $dictation.recognitionLanguage) {
+                        Text("System language (default)").tag(Dictation.defaultRecognitionLanguage)
                         Text("Keyboard layout's (switches with it)").tag("")
-                        ForEach(languages + (chosenLanguage.isEmpty || languages.contains(chosenLanguage) ? [] : [chosenLanguage]),
-                                id: \.self) { code in
+                        ForEach(languages + otherLanguage, id: \.self) { code in
                             Text(Locale(identifier: "en").localizedString(forLanguageCode: code) ?? code).tag(code)
                         }
                     }
-                    let wanted = chosenLanguage.isEmpty ? Layouts.language : chosenLanguage
+                    let wanted = Conversation.recognizerLanguage(for: chosenLanguage)
                     if let wanted, let heard = Conversation.systemRecognizer?.locale.language.languageCode?.identifier, heard != wanted {
                         Text("macOS has no on-device recognizer for \(Locale(identifier: "en").localizedString(forLanguageCode: wanted) ?? wanted) on this Mac: Clodex hears \(Locale(identifier: "en").localizedString(forLanguageCode: heard) ?? heard) instead. Add the language in Dictation languages.")
                             .font(.caption).foregroundStyle(.secondary)
