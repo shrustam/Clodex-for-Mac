@@ -8,10 +8,11 @@ enum Guide {
         it heard as subtitles, passes tasks to the agents and answers briefly by voice.
 
         The floating button over all windows, always there (it cannot be hidden): click — start or stop talking, or stop \
-        Clodex speaking; right click — the menu (Settings) with the \
+        Clodex speaking; pointing at it — the \
         conversation above it, whose «Keep shown» link keeps it shown (a line about an agent session — a task sent there, \
         a session read, an answer telling its message, notice or question — has a small arrow at its bottom right that \
-        opens that Claude chat or Codex thread); drag — move it. The bubble next to it holds the draft: editable, \
+        opens that Claude chat or Codex thread); right click — the menu (Settings, the counters), the conversation \
+        hidden while it is open; drag — move it. The bubble next to it holds the draft: editable, \
         new speech goes in at the cursor; a stop word at the end of a phrase (by default the system language's first, then «over» \
         for every language; Settings → Speech) or Send sends it; Correct fixes it with the corrector, a second Correct undoes \
         that; Cancel stops a request while Clodex thinks; a picture pasted into it (⌘V) goes with the request; × clears \
@@ -23,7 +24,8 @@ enum Guide {
         - AI: the subscriptions with their sign-in and a ✓ on the one answering (Claude or ChatGPT: the one signed in to last; «Use» picks the other), the \
         Assistant Prompt (the owner's standing instructions; Clodex rewrites it on request), the MCP servers.
         - Speech: Dictation — Replace macOS dictation (🎤 and macOS's dictation shortcut), Stop after silence (10 s … 10 \
-        min or Infinite, 30 s by default), the pointer colored while dictating, a link to macOS's dictation settings; \
+        min or Infinite, 30 s by default), the pointer colored while dictating, a link to macOS's Dictation (the bottom of its Keyboard settings); without \
+        Accessibility it says Paused with a button to allow Clodex again; \
         Speech to text — macOS | Custom (macOS: its own recognizer in the keyboard layout's language; Custom: a speech \
         model on this Mac, one for the conversation and the dictation; More models to download, Add by link inside; a \
         change restarts a dictation or conversation that is on); Text to speech — Speed (0.5–2×, for both voices; \
@@ -45,7 +47,7 @@ enum Guide {
         leads: Clodex offers to make the session most active there its executor, or to start a new Codex session there.
         - Permissions: every macOS permission Clodex uses, its state and what it is for — the microphone (talking and \
         dictating), Speech Recognition (macOS's own recognizer), Accessibility (🎤, pasting, the Shift and Fn gestures), \
-        Personal Voice (speaking in the owner's own voice), Start at login; each asked only when first needed.
+        Personal Voice (speaking in the owner's own voice); each asked only when first needed.
 
         Clodex can open its settings on any tab and make a section blink to show where a setting is.
 

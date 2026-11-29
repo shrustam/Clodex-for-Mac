@@ -1,6 +1,6 @@
 import Foundation
 
-// MCP servers for Clodex's model (owner 27.11.2026): a server list with keys in the Keychain,
+// MCP servers for Clodex's model (owner 27.11.2026): a server list with keys in the encrypted secrets file,
 // tools on and off per server, rare tools through call_tool (fewer input tokens).
 
 /// An MCP tool of a server: its name, description and input schema (JSON Schema) as tools/list gives them.
@@ -11,7 +11,7 @@ struct McpTool: Equatable {
     static func == (a: McpTool, b: McpTool) -> Bool { a.name == b.name && a.description == b.description }
 }
 
-/// An MCP server: its address, the name it gave (serverInfo), the tools turned off; its key is in the Keychain.
+/// An MCP server: its address, the name it gave (serverInfo), the tools turned off; its key is in the encrypted secrets file.
 struct McpServer: Codable, Identifiable, Equatable {
     var id: String
     var url: String
@@ -42,7 +42,7 @@ final class McpClient {
     let server: McpServer
     private var sessionId: String?
     private var nextId = 1
-    /// A key given directly (the --mcp-tools check), else the server's own from the Keychain.
+    /// A key given directly (the --mcp-tools check), else the server's own from the secrets file.
     var key: String?
     private(set) var serverName = ""
 

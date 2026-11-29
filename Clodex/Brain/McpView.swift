@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Settings → AI → MCP servers (owner 27.11.2026): a row per server — its name or host and state; opened: URL,
-/// key (hidden, in the Keychain), Test connection with ✓ Connected or the reason and its details, the tools with a
+/// key (hidden, in the encrypted secrets file), Test connection with ✓ Connected or the reason and its details, the tools with a
 /// switch each, Delete; «Add a server» under the rows.
 struct McpSections: View {
     @State private var servers = McpServer.all()

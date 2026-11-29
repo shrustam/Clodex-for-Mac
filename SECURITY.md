@@ -13,12 +13,15 @@ Nothing is asked at install or launch; each permission is asked when its feature
 | Speech Recognition | the first use of macOS's own recognizer | recognition on the Mac (on-device only) |
 | Accessibility | you turn on a Shift, Fn or dictation key feature | hearing those keys, pasting and retyping text |
 | Personal Voice | you press Allow (Speech → Voice or Permissions) | speaking in the voice you made in System Settings |
-| Login item | you turn on Start at login | starting Clodex when you log in |
 
-Settings → Permissions shows each one's state and what it is for.
+Settings → Permissions shows each one's state and what it is for. Start at login (off by default, Settings → General)
+needs no permission: macOS lists Clodex in Login Items and says so in a notification.
 
 The keyboard features are off after install and stay off without Accessibility. While on, Clodex watches Shift, Fn
-and its dictation key; it never writes typed text to its log, only lengths.
+and its dictation key; it never writes typed text to its log, only lengths. Two of them change a macOS setting while
+on and give it back when turned off or when Clodex goes to the Trash: switching the layout by Fn sets «Press 🌐 key to»
+to Do Nothing (else macOS would switch too), and Clodex's dictation key turns macOS's own dictation shortcut off (else
+both dictations would start).
 
 ## Network
 
@@ -44,7 +47,10 @@ No analytics, no telemetry, no server of the authors.
 - `~/Library/Application Support/Clodex`: the conversation history and its search index (`database.db`,
   `history.json`, `brain.json`), each model call's token counts (no text), the notices waiting to be told, your agent sessions' open questions and your answers to them, the corrector's text before and after each correction, tasks and answers waiting for a chat that is not open, your prompts, settings files, downloaded
   models and voices. Clodex can delete a period of the history on request, after your yes.
-- Keychain (service `Clodex`): sign-in tokens and MCP keys.
+- `~/Library/Application Support/Clodex/Secrets`: sign-in tokens and MCP keys, encrypted (AES-GCM) with a key held by
+  the Mac's Secure Enclave, so a copy of the folder cannot be read elsewhere; any app running as you on this Mac could
+  still have them decrypted. Clodex does not use the Keychain: older versions' items are moved here once, without a
+  password prompt, and removed.
 - `~/Library/Logs/Clodex`: the app's and the updater's logs — events and lengths, not your words.
 
 Dragging Clodex to the Trash signs it out and removes its login item and its hooks from Claude's and Codex's settings.
@@ -130,7 +136,7 @@ Dragging Clodex to the Trash signs it out and removes its login item and its hoo
 - **Claude Desktop's channel.** To hand a task to an open Claude chat Clodex uses Claude Desktop's local channel: it
   reads that chat's socket address and key from `~/.claude/sessions` (your own files) and refuses chats in Bypass
   permissions mode.
-- **The executors' hook** (off by default, Settings → Executors) adds one SessionStart hook to `~/.claude/settings.json`
+- **The executors' hook** (on by default; turn it off in Settings → Executors) adds one SessionStart hook to `~/.claude/settings.json`
   and `~/.codex/hooks.json` that tells new sessions which session leads which folder, and one PostToolUse hook to
   Claude's settings for its file edits (Edit, Write, MultiEdit, NotebookEdit): it keeps only the session's id, the
   edited file's path and the time in Clodex's database (`area_claims`), so Clodex knows which session writes in which
@@ -141,14 +147,17 @@ Dragging Clodex to the Trash signs it out and removes its login item and its hoo
 
 `Clodex --message` (with `--session <id>`, naming the session it comes from), `Clodex --ask <session id>` (an agent's
 question for you) and `Clodex --send-to` let other programs and agent sessions on your Mac talk to Clodex, and
-`Clodex --show-settings` and `--show-welcome` bring its windows forward. Any
+`Clodex --show-settings` and `--show-welcome` bring its windows forward. `Clodex --watch` prints the conversation, the
+corrector's text before and after and notable log lines while watching is on (an hour, from the floating button's menu,
+which asks your «Clodex fixes» agent session to run it, so those lines reach that session and its AI provider). Any
 program running as you can use them, as it could talk to those sessions directly. A message or a question is told
 and may be answered, but it cannot by itself start a task, change a setting or delete anything (see above).
 
 ## Updates
 
-Clodex checks GitHub releases every 6 hours and only says that a new version is out; it installs one when you press
-Check now, or by itself only if you turn on «Install updates automatically» (off by default). A ready-made app is
+Clodex checks GitHub releases every 6 hours and installs a new version by itself while «Install updates automatically»
+is on (on by default; turn it off in Settings → General → Updates, and then it only says that a new version is out and
+installs it when you press Check now). A ready-made app is
 checked by the SHA-256 in its release's notes and by `codesign`; a source install rebuilds the release's tag. Either
 way an update is as trustworthy as the repository's GitHub account. Ready-made releases are signed ad hoc for now, so
 macOS may ask again for the microphone and Accessibility after an update.

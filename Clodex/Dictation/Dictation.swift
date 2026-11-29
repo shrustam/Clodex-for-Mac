@@ -34,6 +34,15 @@ final class Dictation: ObservableObject {
     @Published var colorPointer: Bool {
         didSet { UserDefaults.standard.set(colorPointer, forKey: "dictation_color_pointer"); if recording { colorPointer ? PointerColors.dictating() : PointerColors.giveBack() } }
     }
+    /// The language macOS's recognizer hears (owner 29.11.2026: a choice of the keyboard's languages, or the layout's —
+    /// then it switches with the layout, the default): "" or a language code ("ru", "en").
+    @Published var recognitionLanguage: String {
+        didSet {
+            UserDefaults.standard.set(recognitionLanguage, forKey: "recognition_language")
+            Log.info("dictation", "recognition language", ["language": recognitionLanguage.isEmpty ? "layout" : recognitionLanguage])
+            if recording { apply() } else { Conversation.shared.recheckRecognizer() }
+        }
+    }
     @Published private(set) var recording = false
     /// When the dictation last heard speech (a partial result): Busy holds a restart for a phrase being said.
     private(set) var heardAt = Date.distantPast
@@ -69,17 +78,27 @@ final class Dictation: ObservableObject {
         quietStopS = Self.QUIET_STOP_CHOICES.contains(saved) ? saved
             : Self.QUIET_STOP_CHOICES.first { $0 > saved } ?? 0
         colorPointer = UserDefaults.standard.object(forKey: "dictation_color_pointer") as? Bool ?? true
+        recognitionLanguage = UserDefaults.standard.string(forKey: "recognition_language") ?? ""
         // Accessibility given or taken (System Settings posts it): the key's tap again, no polling
         DistributedNotificationCenter.default().addObserver(forName: .init("com.apple.accessibility.api"), object: nil,
                                                             queue: .main) { [weak self] _ in
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self?.apply() }
         }
         NotificationCenter.default.addObserver(forName: SpeechStore.changed, object: nil, queue: .main) { [weak self] _ in self?.apply() }
+        // a dictation shortcut set in System Settings while Clodex holds macOS's (owner 29.11.2026: Fn twice became Control
+        // twice, Clodex kept catching Fn and both dictations started): checked every second while System Settings is in
+        // front and when another app comes forward, then taken anew
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil,
+                                                          queue: .main) { [weak self] n in
+            let app = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            self?.watchSettings(app?.bundleIdentifier == "com.apple.systempreferences")
+            self?.recheckShortcut()
+        }
         // another layout: macOS's recognizer follows its language, so a dictation or conversation hearing with it restarts
         DistributedNotificationCenter.default().addObserver(
             forName: NSNotification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String), object: nil, queue: .main
         ) { [weak self] _ in
-            _ = Layouts.language   // read anew on the main thread
+            Log.info("keyboard", "layout changed", ["language": Layouts.language ?? "?"])   // read anew on the main thread
             if self?.recording == true { self?.apply() } else { Conversation.shared.recheckRecognizer() }
         }
     }
@@ -128,6 +147,19 @@ final class Dictation: ObservableObject {
         keyCaught = tap.running
         DispatchQueue.main.async { Conversation.shared.recheckRecognizer() }
         problem = on && !tap.running ? "Allow Clodex in Accessibility: until then 🎤 starts macOS dictation." : nil
+    }
+
+    private var settingsWatch: Timer?
+
+    private func watchSettings(_ front: Bool) {
+        settingsWatch?.invalidate()
+        settingsWatch = front ? Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.recheckShortcut() } : nil
+    }
+
+    /// macOS's dictation shortcut on again while Clodex replaces macOS's dictation: taken anew with the new modifier.
+    private func recheckShortcut() {
+        guard tap.running, DictationShortcut.pending else { return }
+        apply()
     }
 
     func toggle() { recording ? stop("key") : start() }

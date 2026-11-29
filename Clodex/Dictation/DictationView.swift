@@ -31,22 +31,28 @@ struct DictationView: View {
             // chosen the same way — macOS | Custom, the models or voices on this Mac, More models with
             // Add by link inside; stop words and the metronome went to General
             LitSection("Dictation") {
-                // owner 28.11.2026: replacing macOS's dictation is a setting of its own; it uses Speech to text below
+                // owner 28.11.2026: replacing macOS's dictation is a setting of its own; it uses Speech to text below.
+                // owner 29.11.2026: with Accessibility taken away (a build signed another way) the switch showed off while
+                // the rest of the section showed it on: now it says it is paused and how to allow Clodex again
+                let active = dictation.replaceSystem && keyboard.trusted
+                let paused = dictation.replaceSystem && !keyboard.trusted
                 Toggle("Replace macOS dictation", isOn: Binding(
-                    get: { dictation.replaceSystem && keyboard.trusted },
+                    get: { active },
                     set: { on in
-                        if on && !KeyboardSwitch.allowed("Replacing macOS dictation") { return }
+                        if on && !KeyboardSwitch.allowed("Replacing macOS dictation", turnOn: { dictation.replaceSystem = true }) { return }
                         dictation.replaceSystem = on
                     }))
                 let taken = DictationShortcut.taken
-                Text(dictation.replaceSystem && !dictation.engineReady
+                Text(paused
+                     ? "Paused: Clodex has no Accessibility access, so your dictation keys start macOS's dictation. macOS takes the access away when Clodex is replaced by a build signed another way: allow it again below."
+                     : active && !dictation.engineReady
                      ? "Not working yet: Speech to text below cannot recognize, so your dictation keys stay macOS's."
-                     : dictation.replaceSystem
+                     : active
                      ? "Your dictation keys start Clodex's dictation with Speech to text below: each phrase is pasted where the cursor is; the same key again stops it, or silence. Clodex takes from macOS:\n" + taken.map { "• " + $0 }.joined(separator: "\n")
                        + (DictationShortcut.fnTaken ? "\nmacOS's shortcut Fn twice is off meanwhile and does not dictate: a Fn tap switches the layout (Keyboard tab)." : "")
                      : "Off: macOS's dictation and its keys (\(taken.isEmpty ? "🎤" : taken.map { String($0.split(separator: " —").first ?? "") }.joined(separator: ", "))) stay as they are.")
                     .font(.caption).foregroundStyle(.secondary)
-                if dictation.replaceSystem {
+                if active {
                     // owner 28.11.2026: how long the dictation waits in silence
                     Picker("Stop after silence", selection: $dictation.quietStopS) {
                         ForEach(Dictation.QUIET_STOP_CHOICES, id: \.self) { s in Text(s == 0 ? "Infinite" : s < 60 ? "\(s) s" : "\(s / 60) min").tag(s) }
@@ -63,14 +69,17 @@ struct DictationView: View {
                     }
                 }
                 HStack {
-                    if dictation.replaceSystem {
+                    if paused {
+                        Button("Allow Clodex in Accessibility…") { keyboard.requestAccess() }
+                    } else if active {
                         if let p = dictation.problem ?? (dictation.engineReady ? nil : state(chosen)) {
                             Text(p).font(.callout).foregroundStyle(.red)
                         } else { Text(state(chosen)).font(.callout) }
                     }
                     Spacer()
-                    // owner 28.11.2026: where macOS's own dictation (its keys, language, microphone) is set
-                    Link("macOS's dictation settings…",
+                    // owner 28.11.2026: where macOS's own dictation (its keys, language, microphone) is set; owner
+                    // 29.11.2026: the link opens the Keyboard page at its top, Dictation is at its bottom — the name says so
+                    Link("macOS's Dictation (bottom of Keyboard settings)…",
                          destination: URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension?Dictation")!)
                         .font(.callout)
                 }
@@ -89,7 +98,7 @@ struct DictationView: View {
                            : "No model on this Mac yet: download one in More models.")
                         : "Conversations and the dictation are recognized on this Mac by the model chosen below.")
                      : Conversation.systemRecognizer != nil
-                        ? "macOS's own on-device recognizer, in the language of your keyboard layout (else your system's), for conversations and the dictation."
+                        ? "macOS's own on-device recognizer, for conversations and the dictation."
                         : "macOS has no on-device recognizer for your language: a conversation downloads a model, and the dictation needs Custom.")
                     .font(.caption).foregroundStyle(.secondary)
                 if let p = talk.problem { Text(p).font(.callout).foregroundStyle(.red) }
@@ -104,10 +113,26 @@ struct DictationView: View {
                                 .contentShape(Rectangle()).onTapGesture { withAnimation { more = !(more ?? models.isEmpty) } }
                         }
                 } else {
+                    // owner 29.11.2026: the language macOS's recognizer hears — one of the keyboard's, or the layout's,
+                    // switched on the fly with it
+                    let languages = Layouts.languages()
+                    let chosenLanguage = dictation.recognitionLanguage
+                    Picker("Language", selection: $dictation.recognitionLanguage) {
+                        Text("Keyboard layout's (switches with it)").tag("")
+                        ForEach(languages + (chosenLanguage.isEmpty || languages.contains(chosenLanguage) ? [] : [chosenLanguage]),
+                                id: \.self) { code in
+                            Text(Locale(identifier: "en").localizedString(forLanguageCode: code) ?? code).tag(code)
+                        }
+                    }
+                    let wanted = chosenLanguage.isEmpty ? Layouts.language : chosenLanguage
+                    if let wanted, let heard = Conversation.systemRecognizer?.locale.language.languageCode?.identifier, heard != wanted {
+                        Text("macOS has no on-device recognizer for \(Locale(identifier: "en").localizedString(forLanguageCode: wanted) ?? wanted) on this Mac: Clodex hears \(Locale(identifier: "en").localizedString(forLanguageCode: heard) ?? heard) instead. Add the language in Dictation languages.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                     // owner 28.11.2026: with macOS chosen, where macOS's own is set (its languages come from the dictation's)
                     HStack {
                         Spacer()
-                        Link("Languages in macOS's dictation settings…",
+                        Link("Dictation languages (bottom of Keyboard settings)…",
                              destination: URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension?Dictation")!)
                             .font(.callout)
                     }

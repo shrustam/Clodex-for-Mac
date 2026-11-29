@@ -53,8 +53,9 @@ enum Questions {
     }
 
     /// An answer kept for its session goes there; nil — sent, else why not yet.
+    /// open: a closed chat is opened — only in the owner's own turn (his answer), never from the 2-minute retry.
     @discardableResult
-    static func deliver(_ id: Int64) -> String? {
+    static func deliver(_ id: Int64, open: Bool = true) -> String? {
         guard let q = Database.shared.query("SELECT session, title, message FROM questions WHERE id = ? AND state = 'sending'", [id]).first,
               let session = q["session"] as? String, let message = q["message"] as? String else { return nil }
         guard let s = Executors.find(session) else { return "the session is not among this Mac's sessions now" }
@@ -64,9 +65,11 @@ enum Questions {
             Database.shared.run("UPDATE questions SET state = 'undelivered' WHERE id = ?", [id])
             return why
         }
-        // a closed chat is opened (owner 28.11.2026) and the answer goes a few seconds later
+        // a closed chat is opened (owner 28.11.2026) and the answer goes a few seconds later; the background waits
+        // for the owner to open it (owner 29.11.2026: «do not open sessions without my explicit command»)
         if s.kind == .claude && !s.open {
             if let why = Outbox.cannotOpen(s.id) { return why }
+            guard open else { return Outbox.CLOSED }
             Outbox.open(s.id)
             return "its chat was closed: Clodex opens it and sends the answer in a few seconds"
         }
@@ -81,7 +84,7 @@ enum Questions {
     static func deliverKept() {
         for row in Database.shared.query("SELECT id, title, session FROM questions WHERE state = 'sending' ORDER BY id") {
             guard let id = row["id"] as? Int64 else { continue }
-            if let why = deliver(id) {
+            if let why = deliver(id, open: false) {
                 Log.info("questions", "answer still waits", ["id": id, "why": why.prefix(160).description])
                 Outbox.failed("answer \(id)", title: row["title"] as? String ?? "", what: "Your answer", why: why)
             }
