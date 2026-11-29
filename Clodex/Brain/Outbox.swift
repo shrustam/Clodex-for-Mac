@@ -65,10 +65,10 @@ enum Outbox {
         Log.info("outbox", "kept", ["session": s.id, "chars": message.count])
         reached(s.id)   // a new task: the chat may be opened once for it
         if let why = cannotOpen(s.id) {
-            Conversation.shared.note("→ \(s.title) · waits for its chat")
+            Conversation.shared.note("→ \(s.title) · waits for its chat", session: s.id)
             return "«\(s.title)»'s chat is closed and Clodex does not open it now: \(why). The task waits and goes once the chat is open. Say so in a few words."
         }
-        Conversation.shared.note("→ \(s.title) · opening its chat")
+        Conversation.shared.note("→ \(s.title) · opening its chat", session: s.id)
         open(s.id)
         return "«\(s.title)»'s chat was closed: Clodex opens it in Claude Desktop and sends the task in a few seconds. Say so in a few words."
     }
@@ -101,7 +101,7 @@ enum Outbox {
             Database.shared.run("UPDATE outbox SET sent_at = ? WHERE id = ?", [Int64(Date().timeIntervalSince1970 * 1000), id])
             reached(s.id)
             Log.info("outbox", "sent", ["session": session])
-            Conversation.shared.note("→ \(row["title"] as? String ?? "") · sent")
+            Conversation.shared.note("→ \(row["title"] as? String ?? "") · sent", session: s.id)
         }
     }
 }

@@ -48,6 +48,8 @@ import SwiftUI
 ///       (read only: nothing is saved, sent or started)
 ///   Clodex.app/Contents/MacOS/Clodex --corrector-test    the corrector's guard against letters of another script
 ///   Clodex.app/Contents/MacOS/Clodex --received-test     the bubble's «Received …» line of a notice told (today, yesterday, older)
+///   Clodex.app/Contents/MacOS/Clodex --session-link-test [stack.png]   the dialog lines' session ids (kept, refused, in the
+///       database and the history file); with a path, the stack drawn with two lines about a session (taken out after)
 ///   Clodex.app/Contents/MacOS/Clodex --voice-gender      the speaking voice's gender and the line the dialog gets about it
 ///   Clodex.app/Contents/MacOS/Clodex --usage [days]       Clodex's own model use (the dialog's tool usage)
 ///   Clodex.app/Contents/MacOS/Clodex --keyboard-test     the double/triple Shift's gesture rules and layout mirror
@@ -147,6 +149,22 @@ enum Cli {
             let failed = Notices.selfTest()
             failed.forEach { say("FAIL \($0)") }
             say(failed.isEmpty ? "received: all checks passed" : "received: \(failed.count) failed")
+            exit(failed.isEmpty ? 0 : 1)
+        }
+        if args.contains("--session-link-test") {
+            let failed = SessionLink.selfTest()
+            failed.forEach { say("FAIL \($0)") }
+            say(failed.isEmpty ? "session link: all checks passed" : "session link: \(failed.count) failed")
+            if let path = value("--session-link-test"), !path.hasPrefix("--") {
+                // two lines about a made-up chat at the dialog's end, drawn as stack-bench draws it, then deleted
+                let mark = " (session-link-test)", id = "local_selftest-0001"
+                Transcript.line("tool", "→ Executor · task" + mark, session: id)
+                Transcript.line("assistant", "The executor finished the task and sent its report; the change is installed." + mark, session: id)
+                DialogFeed.shared.reload()
+                _ = stackBench { $0 == "--stack-bench" ? path : nil }
+                Database.shared.run("DELETE FROM dialog WHERE text LIKE ?", ["%" + mark])
+                say("drawn: \(path)")
+            }
             exit(failed.isEmpty ? 0 : 1)
         }
         if args.contains("--voice-gender") {

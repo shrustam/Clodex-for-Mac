@@ -20,7 +20,8 @@ final class Notices {
         "parameters": ["type": "object", "additionalProperties": false, "required": ["action"], "properties": [
             "action": ["type": "string", "enum": ["tell", "later", "hold", "count"]]]]]
 
-    struct Notice { let id: Int64; let at: Int64; let cause: String; let text: String; var session = "" }
+    /// link — the session the dialog's line of its telling opens (SessionLink): its session, or a Codex job's thread.
+    struct Notice { let id: Int64; let at: Int64; let cause: String; let text: String; var session = ""; var link = "" }
 
     private var locked = false
     /// The earliest time of the next question, kept across restarts (owner 28.11.2026: a «later» was forgotten by a
@@ -74,11 +75,14 @@ final class Notices {
     /// session — the agent session it came from (read_session may read it), from the cause's «(session id …)».
     /// priority (owner 28.11.2026: «as with the questions»): 2 — the owner has to act (a delivery failed), 1 — an
     /// agent's question or result, 0 — a summary; told the most important first, then the newest.
-    func add(_ text: String, cause: String, session: String? = nil, priority: Int = 1) {
+    /// link — the session its telling's line in the dialog opens (owner 29.11.2026), when not its session (a Codex
+    /// job's thread: the turn's source session, Brain).
+    func add(_ text: String, cause: String, session: String? = nil, link: String? = nil, priority: Int = 1) {
         let id = session ?? cause.range(of: #"\(session id ([^)\s]+)\)"#, options: .regularExpression)
             .map { String(cause[$0].dropFirst(12).dropLast()) } ?? ""
-        Database.shared.run("INSERT INTO notices (at, cause, text, session, priority) VALUES (?, ?, ?, ?, ?)",
-                            [Int64(Date().timeIntervalSince1970 * 1000), cause, text, id, Int64(priority)])
+        let opens = link.flatMap { $0.isEmpty ? nil : $0 } ?? id
+        Database.shared.run("INSERT INTO notices (at, cause, text, session, priority, link) VALUES (?, ?, ?, ?, ?, ?)",
+                            [Int64(Date().timeIntervalSince1970 * 1000), cause, text, id, Int64(priority), opens])
         Log.info("notices", "kept", ["chars": text.count, "waiting": waiting().count, "locked": locked])
         // a new notice is asked about at the next quiet moment: «later» put off the ones the owner had heard of
         // (owner 28.11.2026: the answer to a request just given waited ten minutes)
@@ -130,10 +134,10 @@ final class Notices {
     }
 
     func waiting() -> [Notice] {
-        let list = Database.shared.query("SELECT id, at, cause, text, session FROM notices WHERE told_at IS NULL ORDER BY priority DESC, id DESC").compactMap { row -> Notice? in
+        let list = Database.shared.query("SELECT id, at, cause, text, session, link FROM notices WHERE told_at IS NULL ORDER BY priority DESC, id DESC").compactMap { row -> Notice? in
             guard let id = row["id"] as? Int64, let text = row["text"] as? String else { return nil }
             return Notice(id: id, at: row["at"] as? Int64 ?? 0, cause: row["cause"] as? String ?? "", text: text,
-                          session: row["session"] as? String ?? "")
+                          session: row["session"] as? String ?? "", link: row["link"] as? String ?? "")
         }
         // a notice of questions no longer open (answered, dropped, or settled in their session) is not news
         let stale = list.filter { n in
@@ -197,6 +201,7 @@ final class Notices {
         let now = Int64(Date().timeIntervalSince1970 * 1000)
         for id in askedIds { Database.shared.run("UPDATE notices SET told_at = ? WHERE id = ?", [now, id]) }
         toldAts = told.map(\.at)
+        toldLinks = told.map(\.link)
         prepared = nil
         Log.info("notices", "told at once", ["count": askedIds.count])
         return ready.text
@@ -237,6 +242,7 @@ final class Notices {
         let list = asked.isEmpty ? Self.first(all) : asked, now = Int64(Date().timeIntervalSince1970 * 1000)
         for n in list { Database.shared.run("UPDATE notices SET told_at = ? WHERE id = ?", [now, n.id]) }
         toldAts = list.map(\.at)
+        toldLinks = list.map(\.link)
         Log.info("notices", "told", ["count": list.count, "left": all.count - list.count])
         let left = all.count - list.count
         // owner 28.11.2026: the model took the telling it had made ready for already said and answered «the notices are told»
@@ -262,22 +268,28 @@ final class Notices {
     /// What is told: a notice («bell») or an open question («questionmark»), its icon at the bubble's left (owner
     /// 29.11.2026).
     private var toldIcon = "bell.fill"
-    func dropTold() { toldAts = [] }
+    /// The told notices' links (Notice.link), one for each of toldAts.
+    private var toldLinks: [String] = []
+    func dropTold() { toldAts = []; toldLinks = [] }
+    /// The session the answer telling them is about (the dialog's button, owner 29.11.2026): nil — nothing told; empty
+    /// — they came from no session or from several.
+    var toldSession: String? { toldAts.isEmpty ? nil : Set(toldLinks).count == 1 ? toldLinks[0] : "" }
     /// A telling not said because the owner began speaking: kept again as a notice of the same task, so it is told at
     /// the next quiet moment (as the latest task's update when it was one).
-    func keepUnsaid(_ text: String, why: String = "the owner began speaking") {
+    /// link — the session the telling was about (its line's button), empty for none.
+    func keepUnsaid(_ text: String, why: String = "the owner began speaking", link: String = "") {
         dropTold()
-        Database.shared.run("INSERT INTO notices (at, cause, text, session, priority) VALUES (?, ?, ?, ?, ?)",
+        Database.shared.run("INSERT INTO notices (at, cause, text, session, priority, link) VALUES (?, ?, ?, ?, ?, ?)",
                             [Int64(Date().timeIntervalSince1970 * 1000), "Not said: " + why, text,
-                             latest?.session ?? "", Int64(1)])
+                             latest?.session ?? "", Int64(1), link])
         Log.info("notices", "telling kept: not said", ["chars": text.count, "why": why])
     }
 
     /// An open question being put (open_questions next): its time shows the same way.
-    func showReceived(_ at: Int64) { toldAts = [at]; toldIcon = "questionmark.circle.fill" }
+    func showReceived(_ at: Int64, session: String = "") { toldAts = [at]; toldLinks = [session]; toldIcon = "questionmark.circle.fill" }
     /// The bubble's line for the told notices, nil when the answer tells none.
     func takeTold() -> (text: String, icon: String)? {
-        defer { toldAts = []; toldIcon = "bell.fill" }
+        defer { toldAts = []; toldLinks = []; toldIcon = "bell.fill" }
         return Self.received(toldAts).map { ($0, toldIcon) }
     }
 
@@ -404,7 +416,7 @@ final class Notices {
             and the telling you would give on a yes (not spoken now). Then: yes — notices tell; later — notices later; \
             no — notices hold. A question in it is answered with open_questions (its id). If you were going through \
             open questions, go back to the one you were on.
-            """])
+            """], session: Set(one.map(\.link)).count == 1 ? one[0].link : "")
         // the answer is heard: the conversation listens, and ends when quiet again if it was started for this
 
     }

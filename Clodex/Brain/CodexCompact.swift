@@ -91,7 +91,7 @@ enum CodexCompact {
         }
         if args["open_chat"] as? Bool == true {
             Executors.show(s)
-            Conversation.shared.note("↗ \(s.title)")
+            Conversation.shared.note("↗ \(s.title)", session: s.id)
             return "Nothing compacted: «\(s.title)» is opened for the owner. Say so in a few words."
         }
         let offer = "Say so in a sentence and offer to open it for him (compact_session again with session \(s.id) and open_chat true)."
@@ -110,7 +110,7 @@ enum CodexCompact {
             break
         }
         running.insert(s.id)
-        Conversation.shared.note("⇲ \(s.title) · compacting")
+        Conversation.shared.note("⇲ \(s.title) · compacting", session: s.id)
         Log.info("compact", "started", ["thread": s.id])
         let title = s.title, thread = s.id, cwd = s.cwd
         Thread.detachNewThread {

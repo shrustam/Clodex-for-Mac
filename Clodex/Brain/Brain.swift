@@ -202,7 +202,7 @@ final class Brain {
         do {
             let queued = try Executors.send(text, to: session, strongOnly: false)
             RoutingShadow.routed = routed
-            Conversation.shared.note("→ \(e.title) · task" + (queued ? " · queued" : ""))
+            Conversation.shared.note("→ \(e.title) · task" + (queued ? " · queued" : ""), session: session.id)
             return queued ? Self.queuedText(e.title, session) : "Sent to \(e.title)."
         } catch {
             return "Not sent: \(error)"
@@ -215,7 +215,7 @@ final class Brain {
     @MainActor static func giveTask(toSession name: String, task: String, details: String, probe: RoutingShadow.Probe, open: Bool = false) -> String {
         let found = Executors.named(name)
         if let held = namedHeld(name, found, open: open, why: { Executors.refusal($0, probe) },
-                                  show: { Executors.show($0); Conversation.shared.note("↗ \($0.title)") }) { return held }
+                                  show: { Executors.show($0); Conversation.shared.note("↗ \($0.title)", session: $0.id) }) { return held }
         let s = found[0]
         let text = Executors.userTask(task: task, details: details, session: s)
         let routed = RoutingShadow.Routed(id: s.id, title: s.title, paths: s.cwd.isEmpty ? [] : [s.cwd])
@@ -224,7 +224,7 @@ final class Brain {
         do {
             let queued = try Executors.send(text, to: s, strongOnly: false)
             RoutingShadow.routed = routed
-            Conversation.shared.note("→ \(s.title) · task" + (queued ? " · queued" : ""))
+            Conversation.shared.note("→ \(s.title) · task" + (queued ? " · queued" : ""), session: s.id)
             return queued ? Self.queuedText(s.title, s) : "Sent to \(s.title)."
         } catch {
             return "Not sent: \(error)"
@@ -296,7 +296,8 @@ final class Brain {
 
     /// A Codex job's end (ask_codex, a new Codex executor, a task to a Codex thread), told to the model.
     func codexEnded(_ job: Int, _ ok: Bool, _ last: String) {
-        ask(["role": "developer", "content": "Codex job \(job)\(CodexJobs.about(job)) \(ok ? "finished" : "failed"). Its last message:\n\(last)"])
+        ask(["role": "developer", "content": "Codex job \(job)\(CodexJobs.about(job)) \(ok ? "finished" : "failed"). Its last message:\n\(last)"],
+            session: CodexJobs.thread(job) ?? (try? Data(contentsOf: CodexJobs.file(job, "json"))).flatMap(JSON.object)?["thread"] as? String ?? "")
     }
 
     /// Wires the brain to the conversation (the app's launch).
@@ -324,7 +325,7 @@ final class Brain {
             if pictures.isEmpty, let self, !self.busy, let telling = Notices.shared.quickYes(text) {
                 self.input += [["role": "user", "content": text], ["role": "assistant", "content": telling]]
                 self.keep()
-                Conversation.shared.answer(telling)
+                Conversation.shared.answer(telling, session: Notices.shared.toldSession)
                 return
             }
             if pictures.isEmpty { self?.ask(["role": "user", "content": text]); return }
@@ -340,12 +341,16 @@ final class Brain {
         }
         Inbox.shared.start { [weak self] from, text, session in
             let id = session.isEmpty ? "" : " (session id \(session))"
-            self?.ask(["role": "developer", "content": "A message from the session «\(from)»\(id):\n\(text)"])
+            self?.ask(["role": "developer", "content": "A message from the session «\(from)»\(id):\n\(text)"], session: session)
         }
     }
 
-    /// A user or developer message: a turn now, or after the running one.
-    func ask(_ item: [String: Any]) {
+    /// A user or developer message: a turn now, or after the running one. session — the agent session an event comes
+    /// from (a session's message, a Codex job's thread, a notice asked about): the turn's answer is about it, and its
+    /// line in the dialog gets the button that opens it (owner 29.11.2026). Kept under SOURCE, never sent to the model.
+    func ask(_ item: [String: Any], session: String = "") {
+        var item = item
+        if let s = SessionLink.valid(session) { item[Self.SOURCE] = s }
         DispatchQueue.main.async {
             if self.busy { self.waiting.append(item); return }
             self.busy = true
@@ -375,10 +380,17 @@ final class Brain {
         Log.info("brain", "new conversation")
     }
 
-    private func run(_ items: [[String: Any]]) async {
+    /// The item key of an event's session (ask): taken off before the item goes into the model's input.
+    static let SOURCE = "clodex_source_session"
+
+    private func run(_ tagged: [[String: Any]]) async {
         // a telling marked by an earlier turn that was not spoken never shows its time on this one
         let g = await MainActor.run { () -> Int in self.turnStart = self.input.count; Notices.shared.dropTold(); return self.generation }
+        // the turn's source session: the one every item of it came from, none with the owner's own request in it
+        let sources = tagged.map { $0[Self.SOURCE] as? String ?? "" }
+        let items = tagged.map { var item = $0; item.removeValue(forKey: Self.SOURCE); return item }
         turnByOwner = items.contains { $0["role"] as? String == "user" }
+        let source = !turnByOwner && Set(sources).count == 1 ? sources[0] : ""
         turnOutside = items.contains { $0["role"] as? String == "developer" }
         // owner 28.11.2026: what a turn without the owner's request has to say waits as a notice and is asked about
         // first; the owner's turns and the notices' question are spoken
@@ -397,6 +409,8 @@ final class Brain {
             await MainActor.run {
                 guard g == self.generation else { return }
                 guard !text.isEmpty else { if spoken { Conversation.shared.noAnswer() }; return }
+                // the session the answer is about: the told notices' (or the question put), else the turn's source
+                let about = Notices.shared.toldSession ?? source
                 // the owner began speaking while a notice's turn ran (a sound, a phrase): nothing of it is said
                 // over him (owner 29.11.2026: an update on the latest task was said over his new request)
                 let talk = Conversation.shared
@@ -414,7 +428,7 @@ final class Brain {
                     return
                 }
                 if (clicked || self.turnByOwner) && !asks && ended || clicked && !self.turnByOwner && interrupted {
-                    Notices.shared.keepUnsaid(text, why: why)
+                    Notices.shared.keepUnsaid(text, why: why, link: about)
                     self.input.append(["role": "developer", "content": "Your answer above was not said: \(why). It waits as a notice."])
                     return
                 }
@@ -433,10 +447,10 @@ final class Brain {
                 }
                 if asks, let mark = text.range(of: Notices.TELL_MARK) {
                     // the question is said; the telling after the mark waits for the owner's yes
-                    Conversation.shared.answer(String(text[..<mark.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines))
+                    Conversation.shared.answer(String(text[..<mark.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines), session: about)
                     Notices.shared.prepare(String(text[mark.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines))
                 } else if spoken {
-                    Conversation.shared.answer(text)
+                    Conversation.shared.answer(text, session: about)
                     if let first { FirstDialog.shared.said(first.step) }
                 } else {
                     // the model's own priority of the notice (owner 28.11.2026: «the model chooses it»)
@@ -445,7 +459,7 @@ final class Brain {
                         priority = Int(text[r].filter(\.isNumber)) ?? 1
                         body = String(text[r.upperBound...])
                     }
-                    Notices.shared.add(body, cause: String(cause.prefix(120)), priority: priority)
+                    Notices.shared.add(body, cause: String(cause.prefix(120)), link: about, priority: priority)
                 }
             }
             // owner 28.11.2026: Clodex said «as I said» of a notice it had never spoken — the context says it was not
@@ -660,7 +674,7 @@ final class Brain {
         do {
             let queued = try Executors.send(Executors.fixTask(problem: problem, details: details, session: session), to: session)
             RoutingShadow.routed = .init(id: session.id, title: session.title)
-            Conversation.shared.note("→ \(session.title) · fix" + (queued ? " · queued" : ""))
+            Conversation.shared.note("→ \(session.title) · fix" + (queued ? " · queued" : ""), session: session.id)
             return queued ? Self.queuedText(session.title, session) : "Sent to \(session.title)."
         } catch {
             if !session.open && session.kind == .claude { Highlight.shared.show("fixes") }
@@ -696,7 +710,7 @@ final class Brain {
             // the folder's thread goes on (owner 29.11.2026: a suitable session, not a new one each time)
             if args["new"] as? Bool != true, CodexJobs.project(folder) != nil, let t = CodexApp.thread(for: folder),
                let job = try? codex.follow(task: task, thread: t.id, folder: t.cwd, title: t.title, done: ended) {
-                await MainActor.run { Conversation.shared.note("→ Codex · \(t.title) · job \(job)") }
+                await MainActor.run { Conversation.shared.note("→ Codex · \(t.title) · job \(job)", session: t.id) }
                 let result = "Sent to the Codex thread «\(t.title)» in \(folder) (job \(job)); it goes on there."
                 RoutingShadow.record(tool: name, task: task, folder: folder, routed: .init(id: t.id, title: t.title), result: result, probe: probe)
                 return (result, nil)
@@ -769,8 +783,8 @@ final class Brain {
         case "read_session":
             readOutside = true   // an agent's text: tasks in this turn wait for the owner's yes
             let byOwner = turnByOwner
-            let (title, text) = await MainActor.run { SessionReader.tool(args, byName: byOwner) }
-            if !title.isEmpty { await MainActor.run { Conversation.shared.note("📖 " + title) } }
+            let (title, text, read) = await MainActor.run { SessionReader.tool(args, byName: byOwner) }
+            if !title.isEmpty { await MainActor.run { Conversation.shared.note("📖 " + title, session: read) } }
             // read at the owner's request: what that session sent is in front of the model now and is told from it, not
             // offered again as a notice (29.11.2026: twice «Claude sent the answer I just told — tell it again?»)
             if turnByOwner, !title.isEmpty, (args["query"] as? String ?? "").isEmpty {
@@ -806,7 +820,8 @@ final class Brain {
             }
             let result = await MainActor.run { Questions.tool(args) }
             if ["answer", "message", "route"].contains(args["action"] as? String ?? ""), result.hasPrefix("Sent") || result.hasPrefix("A test") {
-                await MainActor.run { Conversation.shared.note("→ answer · question \(args["id"] ?? "")") }
+                let asked = Database.shared.query("SELECT session FROM questions WHERE id = ?", [(args["id"] as? Int64) ?? (args["id"] as? Int).map(Int64.init) ?? (args["id"] as? Double).map { Int64($0) }]).first?["session"] as? String
+                await MainActor.run { Conversation.shared.note("→ answer · question \(args["id"] ?? "")", session: asked) }
             }
             return (result, nil)
         case "show_settings":

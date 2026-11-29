@@ -11,6 +11,9 @@ struct Message: Identifiable, Equatable, Codable {
     var id = UUID()
     let who: Who
     let text: String
+    /// The agent session the message is about (a Claude chat's local_… id or a Codex thread's): the dialog's button
+    /// opens it (owner 29.11.2026). Optional, so the history kept before it still decodes.
+    var session: String? = nil
 }
 
 /// A voice conversation with Clodex (owner 27.11.2026): started and stopped by a right click on the floating button.
@@ -547,17 +550,20 @@ final class Conversation: ObservableObject {
     }
 
     /// The brain's answer: said (subtitles in the bubble) and kept in the history; listening again after it.
-    func answer(_ text: String, tool: String? = nil) {
+    /// session — the agent session the answer is about (Brain: the told notice's or the turn's source): its line in
+    /// the dialog gets the button that opens it.
+    func answer(_ text: String, tool: String? = nil, session: String? = nil) {
+        let session = SessionLink.valid(session)
         // owner 29.11.2026: «when Clodex is not in the dialog it says nothing at all»: shown in the history, not spoken
         guard active else {
             if let tool { add(Message(who: .tool, text: tool)) }
-            add(Message(who: .clodex, text: text))
+            add(Message(who: .clodex, text: text, session: session))
             Log.info("conversation", "not said: the dialog is off", ["chars": text.count])
             return
         }
-        if introducing { afterIntro = { [weak self] in self?.answer(text, tool: tool) }; return }
+        if introducing { afterIntro = { [weak self] in self?.answer(text, tool: tool, session: session) }; return }
         if let tool { add(Message(who: .tool, text: tool)) }
-        add(Message(who: .clodex, text: text))
+        add(Message(who: .clodex, text: text, session: session))
         reply = text
         lastSaid = text
         let told = Notices.shared.takeTold()
@@ -612,7 +618,8 @@ final class Conversation: ObservableObject {
     var onNewConversation: (() -> Void)?
 
     /// A tool's line in the history (a chip): what Clodex did.
-    func note(_ text: String) { add(Message(who: .tool, text: text)) }
+    /// session — the agent session it names (a task sent there, a session read or shown): its button opens it.
+    func note(_ text: String, session: String? = nil) { add(Message(who: .tool, text: text, session: SessionLink.valid(session))) }
 
     /// A check without the microphone (Cli --converse): the file's samples go the microphone's way.
     func simulate(_ samples: [Float], model: SpeechModel) {
@@ -627,7 +634,7 @@ final class Conversation: ObservableObject {
     }
 
     private func add(_ m: Message) {
-        Transcript.line(m.who == .me ? "user" : m.who == .clodex ? "assistant" : "tool", m.text)
+        Transcript.line(m.who == .me ? "user" : m.who == .clodex ? "assistant" : "tool", m.text, session: m.session ?? "")
         DialogFeed.shared.refresh()
         history.append(m)
         if history.count > Self.HISTORY { history.removeFirst(history.count - Self.HISTORY) }

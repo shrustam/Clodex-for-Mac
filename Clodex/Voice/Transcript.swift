@@ -11,9 +11,10 @@ enum Transcript {
                             [Int64(start * 1000), Int64(end * 1000), text, kind])
     }
 
-    static func line(_ kind: String, _ text: String, name: String = "") {
-        Database.shared.run("INSERT INTO dialog (at, kind, name, text, phrase_at) VALUES (?, ?, ?, ?, '[]')",
-                            [Int64(Date().timeIntervalSince1970 * 1000), kind, name, text])
+    /// session — the agent session the line is about (SessionLink), empty for none.
+    static func line(_ kind: String, _ text: String, name: String = "", session: String = "") {
+        Database.shared.run("INSERT INTO dialog (at, kind, name, text, phrase_at, session) VALUES (?, ?, ?, ?, '[]', ?)",
+                            [Int64(Date().timeIntervalSince1970 * 1000), kind, name, text, session])
     }
 }
 
