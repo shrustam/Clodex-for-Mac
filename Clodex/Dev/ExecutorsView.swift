@@ -21,15 +21,15 @@ struct ExecutorsView: View {
                      : "Choose the Claude chat or Codex thread that does your tasks: until then Clodex cannot pass them on.")
                     .font(.caption).foregroundStyle(list.contains(where: { $0.key == ExecutorMap.GENERAL }) ? Color.secondary : Color.orange)
                 SessionChooser(label: "Clodex fixes", sessions: sessions,
-                               selection: Binding(get: { settings.executorId }, set: { settings.executorId = $0; settings.executorEnabled = !$0.isEmpty; Executors.chosenByUser() }),
+                               selection: Binding(get: { settings.executorId }, set: { setFixes($0) }),
                                folders: ["~/Projects/Clodex-for-Mac"])
                 .highlighted("fixes")
                 Text(settings.executorId.isEmpty
                      ? "None: Clodex does not offer to fix itself. Choose a session — the one that installed Clodex is best."
-                     : "When something of Clodex's own does not work, Clodex offers to hand the fix to it: it fixes Clodex's code and, asking you, sends a pull request — so everyone's Clodex gets better. Needs Opus or a stronger model.")
+                     : "When something of Clodex's own does not work, Clodex offers to hand the fix to it: it fixes Clodex's code and, asking you, sends a pull request — so everyone's Clodex gets better. Needs Sol or Astra in Codex, or Opus, Fable or Mythos in Claude.")
                     .font(.caption).foregroundStyle(.secondary)
                 if let weak = sessions.first(where: { $0.id == settings.executorId && !$0.strong }) {
-                    Text("«\(weak.title)» runs \(Executors.short(weak.model)): Clodex hands it fixes only after you switch that session to Opus or a stronger model (Claude: the chat's model menu; Codex: /model).")
+                    Text("«\(weak.title)» runs \(Executors.short(weak.model)): this chat cannot be used for Clodex's fixes or watching. Choose Sol or Astra in Codex, or Opus, Fable or Mythos in Claude, then choose the chat again.")
                         .font(.caption).foregroundStyle(.orange)
                 }
             }
@@ -95,6 +95,16 @@ struct ExecutorsView: View {
         }
         ExecutorMap.save(list)
         list = ExecutorMap.load()
+    }
+
+    private func setFixes(_ id: String) {
+        do { try Executors.chooseFixes(id) } catch {
+            let alert = NSAlert()
+            alert.messageText = "Cannot use this chat for Clodex"
+            alert.informativeText = String(describing: error)
+            alert.addButton(withTitle: "OK")
+            Ask.show(alert) { _ in }
+        }
     }
 
     private func refresh() {

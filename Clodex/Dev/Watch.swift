@@ -37,6 +37,10 @@ enum Watch {
             Highlight.shared.show("fixes")
             return .failure(.init(description: "No session is chosen for Clodex's fixes: Settings are open at Executors → «Clodex fixes»; choose one, then watch again."))
         }
+        do { try Executors.requireStrong(s) } catch {
+            Highlight.shared.show("fixes")
+            return .failure(.init(description: String(describing: error)))
+        }
         return .success(s)
     }
 
@@ -227,6 +231,11 @@ enum Watch {
     @MainActor static func resume() {
         guard on, let thread = UserDefaults.standard.string(forKey: CODEX) else { return }
         guard let s = Executors.chosen, s.kind == .codex, s.cli == thread else { stop("the chosen session changed"); return }
+        do { try Executors.requireStrong(s) } catch {
+            stop("the watching chat's model is too weak or unknown")
+            Conversation.shared.show(String(describing: error), seconds: 10)
+            return
+        }
         pump.start(thread: s.cli, folder: s.cwd, title: s.title, first: nil)
         Log.info("watch", "resumed", ["session": s.id])
     }
@@ -280,7 +289,13 @@ enum Watch {
             // started on the main thread, as the jobs' other starts (their watching and quiet set are kept there)
             let (thread, folder, title) = (self.thread, self.folder, self.title)
             let started: Result<Int, Error> = DispatchQueue.main.sync {
-                Result { try CodexJobs.shared.follow(task: text, thread: thread, folder: folder, title: title, quiet: true) }
+                Result {
+                    guard let s = Executors.chosen, s.kind == .codex, s.cli == thread else {
+                        throw Executors.Failure(description: "The chat chosen for Clodex has changed.")
+                    }
+                    try Executors.requireStrong(s)
+                    return try CodexJobs.shared.follow(task: text, thread: thread, folder: folder, title: title, quiet: true)
+                }
             }
             switch started {
             case .success(let n):

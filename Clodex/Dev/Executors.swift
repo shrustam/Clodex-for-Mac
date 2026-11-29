@@ -31,8 +31,10 @@ enum Executors {
     static let REPO = "Clodex-for-Mac"
 
     static func strong(_ model: String) -> Bool {
-        let m = model.lowercased()
-        return ["opus", "fable", "mythos", "-sol", "astra"].contains { m.contains($0) }
+        let m = model.lowercased().replacingOccurrences(of: "[1m]", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if ["opus", "fable", "mythos", "sol", "astra"].contains(m) { return true }
+        return m.range(of: #"^(claude-(opus|fable|mythos)-[0-9]+([.-][0-9]+)*|gpt-[0-9]+(\.[0-9]+)*-(sol|astra))$"#,
+                       options: .regularExpression) != nil
     }
 
     /// A model's name as people write it: «claude-opus-5-5» → «Opus 5.5», «gpt-6.2-sol» → «GPT 6.2 Sol».
@@ -50,8 +52,8 @@ enum Executors {
     }
 
     /// A new install (owner 28.11.2026: the session that installed Clodex was in the list and not chosen): «Clodex
-    /// fixes» and «Your tasks» take the session that installed Clodex by itself, whatever its model (a fix waits for a
-    /// strong one: handFix), once; until one is found it looks again at the next launch. The user's own choice, None
+    /// fixes» takes a strong installing session; «Your tasks» accepts the installing session with any model,
+    /// once; until one is found it looks again at the next launch. The user's own choice, None
     /// included, is never changed.
     static func suggestOnce() {
         guard !UserDefaults.standard.bool(forKey: SUGGESTED) else { return }
@@ -60,7 +62,7 @@ enum Executors {
             DispatchQueue.main.async {
                 guard !UserDefaults.standard.bool(forKey: SUGGESTED) else { return }
                 UserDefaults.standard.set(true, forKey: SUGGESTED)
-                if Settings.shared.executorId.isEmpty {
+                if Settings.shared.executorId.isEmpty, (try? requireStrong(best)) != nil {
                     Settings.shared.executorId = best.id
                     Settings.shared.executorEnabled = true
                     Log.info("executors", "fixes session chosen by itself", ["session": best.id, "why": best.reason])
@@ -101,7 +103,30 @@ enum Executors {
         // a Claude chat's record is the file named by its id: read that one, not all ~2000 (28.11.2026: the answers'
         // delivery every 2 minutes read them all on the main thread, macOS reported 56% CPU over 3 minutes)
         if id.hasPrefix("local_") { return claudeOne(id) }
+        if let s = CodexApp.thread(id) {
+            return AgentSession(kind: .codex, id: s.id, cli: s.id, title: s.title, cwd: s.cwd, model: s.model,
+                                updated: s.updated, open: true, installedClodex: false)
+        }
         return codex(scan: false).first { $0.id == id } ?? codexThread(id)
+    }
+
+    /// Only the chat chosen for Clodex itself needs a strong model; ordinary executors accept any model.
+    static func requireStrong(_ session: AgentSession) throws {
+        let current = session.kind == .codex ? CodexApp.thread(session.cli)?.model ?? "" : session.model
+        guard strong(current) else {
+            let model = current.isEmpty ? "an unknown model" : short(current)
+            throw Failure(description: "\(session.title) runs \(model). Clodex fixes and watching need Sol or Astra in Codex, or Opus, Fable or Mythos in Claude. Change the chat's model, then choose it again.")
+        }
+    }
+
+    static func chooseFixes(_ id: String) throws {
+        if !id.isEmpty {
+            guard let s = find(id) else { throw Failure(description: "This chat could not be found. Refresh the session list and choose it again.") }
+            try requireStrong(s)
+        }
+        Settings.shared.executorId = id
+        Settings.shared.executorEnabled = !id.isEmpty
+        chosenByUser()
     }
 
     /// A Codex thread the session index does not list (one an earlier Clodex started with `codex exec`; the threads
@@ -280,7 +305,7 @@ enum Executors {
     /// true: the session was busy and the task waits in its queue (a Codex thread's: it starts when that turn ends).
     @discardableResult
     static func send(_ task: String, to s: AgentSession, strongOnly: Bool = true) throws -> Bool {
-        guard s.strong || !strongOnly else { throw Failure(description: "\(s.title) runs \(short(s.model)): fixes need Opus or stronger.") }
+        if strongOnly { try requireStrong(s) }
         if s.kind == .claude { Notices.shared.handed(session: s.id) }   // a Codex task is noted by its job (CodexJobs)
         switch s.kind {
         case .claude:
