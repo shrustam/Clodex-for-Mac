@@ -44,7 +44,10 @@ No analytics, no telemetry, no server of the authors.
 - `~/Library/Application Support/Clodex`: the conversation history and its search index (`database.db`,
   `history.json`, `brain.json`), each model call's token counts (no text), the notices waiting to be told, your agent sessions' open questions and your answers to them, the corrector's text before and after each correction, tasks and answers waiting for a chat that is not open, your prompts, settings files, downloaded
   models and voices. Clodex can delete a period of the history on request, after your yes.
-- Keychain (service `Clodex`): sign-in tokens and MCP keys.
+- `~/Library/Application Support/Clodex/Secrets`: sign-in tokens and MCP keys, encrypted (AES-GCM) with a key held by
+  the Mac's Secure Enclave, so a copy of the folder cannot be read elsewhere; any app running as you on this Mac could
+  still have them decrypted. Clodex does not use the Keychain: older versions' items are moved here once, without a
+  password prompt, and removed.
 - `~/Library/Logs/Clodex`: the app's and the updater's logs — events and lengths, not your words.
 
 Dragging Clodex to the Trash signs it out and removes its login item and its hooks from Claude's and Codex's settings.

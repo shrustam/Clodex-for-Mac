@@ -145,7 +145,7 @@ Maintainers publish a release with `tools/release.sh X.Y.Z "what changed"`.
 ### Remove
 
 Drag Clodex from Applications to the Trash: it removes itself from the login items, signs out of Claude and ChatGPT
-(the tokens leave the Keychain), takes its hooks out of Claude's and Codex's settings and quits. Settings and downloaded models stay in
+(the tokens leave its encrypted secrets file), takes its hooks out of Claude's and Codex's settings and quits. Settings and downloaded models stay in
 `~/Library/Application Support/Clodex`; delete that folder too to remove everything.
 
 ### If something goes wrong

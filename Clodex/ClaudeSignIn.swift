@@ -3,7 +3,7 @@ import Foundation
 
 /// Sign-in to Claude with the owner's subscription: `claude setup-token` of the CLI the Claude app installed, run in a
 /// pseudo-terminal (it wants one). It opens the browser; if it asks for a code, the window passes the pasted code to it.
-/// The long-lived token it prints goes to the Keychain ("claude_token"); a child process gets it as CLAUDE_CODE_OAUTH_TOKEN.
+/// The long-lived token it prints goes to the encrypted secrets file (Keys, "claude_token"); a child process gets it as CLAUDE_CODE_OAUTH_TOKEN.
 final class ClaudeSignIn: ObservableObject {
     static let shared = ClaudeSignIn()
     @Published var running = false
