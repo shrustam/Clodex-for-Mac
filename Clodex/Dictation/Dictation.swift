@@ -2,6 +2,7 @@ import AppKit
 import ApplicationServices
 import AVFoundation
 import Carbon
+import Combine
 import Speech
 import SwiftUI
 
@@ -72,6 +73,7 @@ final class Dictation: ObservableObject {
     private let paste = Paste()
     private var system: SystemSpeech?   // macOS's recognizer while it dictates
     private var recordingEngine = ""    // the recognizer the dictation started with
+    private var speakingWatch: AnyCancellable?
 
     private init() {
         enabled = UserDefaults.standard.bool(forKey: "dictation_enabled")
@@ -231,7 +233,12 @@ final class Dictation: ObservableObject {
         phrases = 0
         startedAt = Date()
         let cue = Cues.shared.listening()
-        let quiet = Date().timeIntervalSince1970 + cue + 0.05
+        // owner 30.11.2026: the dictation never hears Clodex's own speech — muted while he speaks and TAIL_S after, as
+        // the conversation is (the echo cancelling lets his voice through)
+        if speakingWatch == nil {
+            speakingWatch = Speaker.shared.$speaking.dropFirst().removeDuplicates().sink { [weak self] on in self?.clodexSpeaks(on) }
+        }
+        let quiet = Speaker.shared.speaking ? Double.infinity : Date().timeIntervalSince1970 + cue + 0.05
         work.async { self.muteUntil = quiet }
         if usesSystem, let recognizer = Conversation.systemRecognizer {
             let listener = SystemSpeech(recognizer)
@@ -245,6 +252,15 @@ final class Dictation: ObservableObject {
         }
         armQuietStop()
         Log.info("dictation", "start", ["engine": engineName, "in memory": loaded || usesSystem, "input": "\(Int(format.sampleRate)) Hz \(format.channelCount) ch"])
+    }
+
+    /// Clodex starts or ends speaking: the microphone is not heard meanwhile and Conversation.TAIL_S after.
+    private func clodexSpeaks(_ on: Bool) {
+        let tail = Date().timeIntervalSince1970 + Conversation.TAIL_S
+        func next(_ mute: Double) -> Double { on ? .infinity : mute == .infinity ? tail : max(mute, tail) }
+        work.async { self.muteUntil = next(self.muteUntil) }
+        if let system { system.muteUntil = next(system.muteUntil) }
+        if recording { Log.info("dictation", on ? "muted: Clodex speaks" : "heard again after Clodex's speech") }
     }
 
     /// quiet: no cue (owner 28.11.2026: switching to the dialog sounds only the dialog's own)
