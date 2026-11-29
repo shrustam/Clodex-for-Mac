@@ -22,6 +22,15 @@ final class CodexJobs {
         get { UserDefaults.standard.dictionary(forKey: KEPT) as? [String: Int] ?? [:] }
         set { UserDefaults.standard.set(newValue, forKey: KEPT) }
     }
+    /// Jobs whose end is not told (the watching's events, owner 29.11.2026: no «job ended» for each of them), kept
+    /// across restarts so an adopted one stays quiet too.
+    static let QUIET = "codex_quiet_jobs"
+    static var quiet: Set<Int> {
+        get { Set(UserDefaults.standard.array(forKey: QUIET) as? [Int] ?? []) }
+        set { UserDefaults.standard.set(Array(newValue), forKey: QUIET) }
+    }
+    /// The job is still running (its helper not yet seen ended).
+    static func running(_ job: Int) -> Bool { kept[String(job)] != nil }
     /// A job started in another process (a CLI run): the running app watches it to its end.
     static let STARTED = Notification.Name("com.robrogurus.clodex.codex-job")
 
@@ -68,12 +77,15 @@ final class CodexJobs {
 
     /// A task to an existing thread (an executor's, a session that asked a question): a new turn of it, shown in the
     /// Codex app as the thread's next turn; it waits while another turn of that thread runs. Throws when it cannot start.
+    /// quiet: its end is not told and it is not the owner's latest task (the watching's events).
     @discardableResult
-    func follow(task: String, thread: String, folder: String, title: String, done: ((Int, Bool, String) -> Void)? = nil) throws -> Int {
+    func follow(task: String, thread: String, folder: String, title: String, quiet: Bool = false, done: ((Int, Bool, String) -> Void)? = nil) throws -> Int {
         let job = Self.take()
+        if quiet { Self.quiet.insert(job) }
         let done = done ?? { [weak self] in self?.report?($0, $1, $2) }
         let cwd = folder.isEmpty || !FileManager.default.fileExists(atPath: folder) ? NSHomeDirectory() : folder
         if let error = launch(job, task: task, cwd: cwd, thread: thread, name: nil, title: title, done: done) {
+            Self.quiet.remove(job)
             throw Executors.Failure(description: error)
         }
         return job
@@ -96,7 +108,7 @@ final class CodexJobs {
             return "Codex did not start: \(error)"
         }
         Self.kept[String(job)] = Int(pid)
-        Notices.shared.handed(session: thread ?? "", job: job)
+        if !Self.quiet.contains(job) { Notices.shared.handed(session: thread ?? "", job: job) }
         Log.info("codex", thread == nil ? "job started" : "follow-up started",
                  ["job": job, "folder": cwd, "task_chars": task.count, "log": prefix.path + ".log", "thread": thread ?? ""])
         // watched as this run's child first, then told: the running app (when this is a CLI run) watches it too
@@ -230,6 +242,7 @@ final class CodexJobs {
             Self.kept[String(job)] = nil
             let (ok, text) = Self.outcome(job)
             Log.info("codex", w.child ? "job ended" : "job ended (adopted)", ["job": job, "ok": ok, "last_chars": text.count])
+            if Self.quiet.remove(job) != nil { continue }   // not told
             w.done(job, ok, text)
         }
         if watched.isEmpty { watch?.invalidate(); watch = nil }
