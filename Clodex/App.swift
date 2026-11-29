@@ -142,6 +142,7 @@ final class ActivatingPanel: NSPanel {
         }
         guard !NSApp.isActive, Self.PRESSES.contains(event.type) else { return super.sendEvent(event) }
         held = [event]
+        Self.accessoryOverFullScreen()
         let started = Date()
         var observer: NSObjectProtocol?
         let release: (String) -> Void = { [weak self] how in
@@ -150,7 +151,8 @@ final class ActivatingPanel: NSPanel {
             guard let self, !self.held.isEmpty else { return }
             let events = self.held
             self.held = []
-            Log.info("window", "press in inactive Clodex", ["how": how, "ms": Int(Date().timeIntervalSince(started) * 1000)])
+            Log.info("window", "press in inactive Clodex", ["how": how, "ms": Int(Date().timeIntervalSince(started) * 1000),
+                                                             "accessory": Self.accessory])
             events.dropFirst().forEach { NSApp.postEvent($0, atStart: false) }   // queued first: the control's tracking reads them
             self.pass(events[0])
         }
@@ -170,6 +172,29 @@ final class ActivatingPanel: NSPanel {
 
     /// macOS 14's cooperative activate() may be declined while another app is in front; the older call is not
     private static func activate() { NSApp.activate(ignoringOtherApps: true) }
+
+    /// owner 29.11.2026: «the lists open over the desktop, not over a full-screen app». An app with a Dock icon (a
+    /// regular one) gets no menus on another app's full-screen Space; an accessory app does. So over a full-screen
+    /// Space Clodex is an accessory app while the user works in its panel (the Dock is hidden there anyway), and a
+    /// regular one again once it is no longer active.
+    private(set) static var accessory = false
+    private static func accessoryOverFullScreen() {
+        guard NSApp.activationPolicy() == .regular, Spaces.fullScreen else { return }
+        NSApp.setActivationPolicy(.accessory)
+        accessory = true
+        guard back == nil else { return }
+        back = NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { _ in
+            guard accessory else { return }
+            accessory = false
+            NSApp.setActivationPolicy(.regular)
+        }
+    }
+    private static var back: NSObjectProtocol?
+}
+
+/// The Space on the screen, from WindowServer (its private calls, as yabai): a full-screen app's Space or not.
+enum Spaces {
+    static var fullScreen: Bool { CGSSpaceGetType(CGSMainConnectionID(), CGSGetActiveSpace(CGSMainConnectionID())) == 4 }
 }
 
 final class Delegate: NSObject, NSApplicationDelegate {
@@ -583,3 +608,7 @@ struct UpdatesRow: View {
         }
     }
 }
+
+@_silgen_name("CGSMainConnectionID") private func CGSMainConnectionID() -> Int32
+@_silgen_name("CGSGetActiveSpace") private func CGSGetActiveSpace(_ cid: Int32) -> UInt64
+@_silgen_name("CGSSpaceGetType") private func CGSSpaceGetType(_ cid: Int32, _ space: UInt64) -> Int32
