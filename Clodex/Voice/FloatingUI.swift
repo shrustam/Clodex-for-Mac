@@ -229,7 +229,7 @@ final class FloatingUI {
         let full = stackModel.dialogFull > 0 ? stackModel.dialogFull : 200
         let dialogHeight = showDialog ? min(limit, full) : 0
         let bubbleWidth = min(780, max(140, stackModel.bubbleWidth > 0 ? stackModel.bubbleWidth : 400))
-        let width = max(showDialog || choicesH > 0 ? 400 : 0, showBubble ? bubbleWidth + Self.SIZE + Self.SIDE_GAP : 0)
+        let width = max(showDialog || choicesH > 0 ? DialogScale.width : 0, showBubble ? bubbleWidth + Self.SIZE + Self.SIDE_GAP : 0)
         let beyond = (showDialog ? dialogHeight : 0) + choicesH   // the answers and the dialog beyond the bubble
         let height = (showBubble ? row : 0) + (beyond > 0 ? beyond - (showBubble ? StackView.OVERLAP : 0) : 0)
         let x = onRightHalf ? c.maxX - width : c.minX
@@ -1080,7 +1080,7 @@ struct ChoiceBar: View {
     var body: some View {
         ChoiceRow(talk: talk)
             .padding(.horizontal, 12)
-            .frame(width: 400, height: ChoiceRow.HEIGHT, alignment: model.right ? .trailing : .leading)
+            .frame(width: 400 * model.scale, height: ChoiceRow.HEIGHT, alignment: model.right ? .trailing : .leading)
             .environment(\.colorScheme, .light)
     }
 }
@@ -1215,6 +1215,10 @@ final class DraftTextView: NSTextView {
         case (0, false): selectAll(nil)
         case (6, false): undoManager?.undo()
         case (6, true): undoManager?.redo()
+        // owner 30.11.2026: ⌘+ (⌘= too) and ⌘− make the dialog and its text bigger or smaller, ⌘0 back to normal
+        case (24, _): DialogScale.step(DialogScale.STEP, why: "key")
+        case (27, false): DialogScale.step(-DialogScale.STEP, why: "key")
+        case (29, false): DialogScale.set(1, why: "key")
         default: return false
         }
         Log.info("conversation", "draft shortcut", ["key": event.keyCode, "via": via])
@@ -1313,6 +1317,7 @@ struct HistoryView: View {
     /// The newest message at the top, the earlier ones below it.
     let newestFirst: Bool
     @ObservedObject private var pin = HistoryPin.shared
+    @EnvironmentObject var stack: StackModel
     @State private var hover = false
     @State private var hoverLink = false
     @State private var linesHeight: CGFloat = 0
@@ -1345,12 +1350,16 @@ struct HistoryView: View {
             .onChange(of: height) { _, _ in if let last = feed.lines.last?.id { reader.scrollTo(last, anchor: newestFirst ? .top : .bottom) } }
         }
         }
-        .frame(width: 400, height: height)
+        .frame(width: 400 * stack.scale, height: height)
         // owner 28.11.2026: scrolling anywhere on the dialog, not only on a message — macOS gives fully transparent
         // pixels' events to the app below, so the whole area is all but transparent
         .background(Color.white.opacity(0.012))
         // owner 28.11.2026 (variant B): a quiet link over the dialog's far right corner, while the pointer is on the dialog
-        .overlay(alignment: newestFirst ? .bottomTrailing : .topTrailing) { pinLink }
+        // the pin on the button's side, the size grip on the outer corner (owner 30.11.2026)
+        .overlay(alignment: newestFirst ? (stack.right ? .bottomTrailing : .bottomLeading) : (stack.right ? .topTrailing : .topLeading)) { pinLink }
+        .overlay(alignment: newestFirst ? (stack.right ? .bottomLeading : .bottomTrailing) : (stack.right ? .topLeading : .topTrailing)) {
+            if hover { ScaleGrip() }
+        }
         .onHover { h in
             withAnimation(.easeInOut(duration: 0.15)) { hover = h }
             FloatingUI.shared.dialogHover(h)
@@ -1370,7 +1379,7 @@ struct HistoryView: View {
         }
         .padding(8)
         .padding(newestFirst ? .bottom : .top, 20)   // room for the pin link
-        .frame(width: 400)
+        .frame(width: 400 * stack.scale)
         .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -1398,7 +1407,7 @@ struct HistoryView: View {
             .buttonStyle(.plain)
             .onHover { hoverLink = $0 }
             .help(pin.pinned ? "Show the conversation only from the menu" : "Keep the conversation shown")
-            .padding(.trailing, 8).padding(newestFirst ? .bottom : .top, 3)
+            .padding(stack.right ? .trailing : .leading, 8).padding(newestFirst ? .bottom : .top, 3)
             .transition(.opacity)
         }
     }
@@ -1474,6 +1483,8 @@ final class StackModel: ObservableObject {
     @Published private(set) var showDialog = false
     @Published private(set) var dialogHeight: CGFloat = 200
     @Published private(set) var showChoices = false
+    /// The dialog's size, its window and its text together (DialogScale).
+    @Published var scale: CGFloat = DialogScale.value
     /// The bubble's height above the button's: what its text needs (FloatingUI.fitBubble).
     @Published var bubbleExtra: CGFloat = 0
     var bubbleWidth: CGFloat = 0
@@ -1683,14 +1694,16 @@ struct DialogLine: View {
     static let RECENT = 3
     let m: DialogFeed.Line
     let recent: Bool
+    @EnvironmentObject var stack: StackModel
     @State private var hover = false
 
     var body: some View {
+        let k = stack.scale
         HStack {
-            if m.who == .me { Spacer(minLength: 40) }
+            if m.who == .me { Spacer(minLength: 40 * k) }
             Text(Linked.text(m.text))
-                .font(.system(size: m.who == .tool ? 11.5 : 13))
-                .padding(.horizontal, m.who == .tool ? 9 : 12).padding(.vertical, m.who == .tool ? 3 : 8)
+                .font(.system(size: (m.who == .tool ? 11.5 : 13) * k))
+                .padding(.horizontal, (m.who == .tool ? 9 : 12) * k).padding(.vertical, (m.who == .tool ? 3 : 8) * k)
                 .foregroundStyle(m.who == .me ? BubbleColor.userText : BubbleColor.text)
                 .glassBubble(radius: m.who == .tool ? 10 : 14,
                              tint: m.who == .me ? BubbleColor.userTint : (m.who == .tool ? Color.black.opacity(0.06) : BubbleColor.clodexTint),
@@ -1711,9 +1724,69 @@ struct DialogLine: View {
                     .offset(x: 8, y: 8)
                 }
                 .padding(.bottom, 6)
-            if m.who != .me { Spacer(minLength: 40) }
+            if m.who != .me { Spacer(minLength: 40 * k) }
         }
         .onHover { hover = $0 }
+    }
+}
+
+/// The dialog's size (owner 30.11.2026: «with the dialog's corner scale the window and its fonts, to read more easily»;
+/// all three ways: the corner, ⌘+ ⌘− ⌘0 in the draft, and by voice — the setting dialog_scale): one factor for its
+/// width and its text, so lines break as before; kept.
+enum DialogScale {
+    static let KEY = "dialog_scale", RANGE: ClosedRange<CGFloat> = 0.8...1.6, STEP: CGFloat = 0.1
+    static var value: CGFloat {
+        let v = UserDefaults.standard.double(forKey: KEY)
+        return v == 0 ? 1 : min(max(CGFloat(v), RANGE.lowerBound), RANGE.upperBound)
+    }
+    static var width: CGFloat { 400 * value }
+
+    /// The new size, rounded to 5 %, within RANGE; the dialog laid out again.
+    @discardableResult
+    static func set(_ v: CGFloat, why: String) -> CGFloat {
+        let x = (min(max(v, RANGE.lowerBound), RANGE.upperBound) * 20).rounded() / 20
+        guard x != value || UserDefaults.standard.object(forKey: KEY) == nil else { return x }
+        UserDefaults.standard.set(Double(x), forKey: KEY)
+        DispatchQueue.main.async {
+            FloatingUI.shared.stackModel.scale = x
+            FloatingUI.shared.layout()
+        }
+        if why != "corner" { Log.info("dialog", "scale", ["to": Double(x), "why": why]) }
+        return x
+    }
+    static func step(_ d: CGFloat, why: String) { set(value + d, why: why) }
+}
+
+/// The dialog's outer corner (away from the button), dragged: the dialog and its text grow as it goes out, shrink as
+/// it comes in (DialogScale). By the pointer's place on the screen: the panel grows while it is dragged.
+struct ScaleGrip: View {
+    @EnvironmentObject var stack: StackModel
+    @State private var start: (x: CGFloat, y: CGFloat, scale: CGFloat)?
+
+    var body: some View {
+        Image(systemName: "arrow.up.left.and.arrow.down.right")
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundStyle(Color.white)
+            .frame(width: 20, height: 20)
+            .background(Circle().fill(Color.black.opacity(0.45)))
+            .padding(4)
+            .contentShape(Rectangle())
+            .pointerStyle(.frameResize(position: stack.top ? (stack.right ? .bottomLeading : .bottomTrailing) : (stack.right ? .topLeading : .topTrailing)))
+            .gesture(DragGesture(minimumDistance: 1)
+                .onChanged { _ in
+                    let p = NSEvent.mouseLocation
+                    if start == nil { start = (p.x, p.y, stack.scale) }
+                    guard let start else { return }
+                    // outward: away from the button's side and from the bubble's level
+                    let dx = stack.right ? start.x - p.x : p.x - start.x
+                    let dy = stack.top ? start.y - p.y : p.y - start.y
+                    DialogScale.set(start.scale * (1 + (dx + dy) / 2 / 400), why: "corner")
+                }
+                .onEnded { _ in
+                    start = nil
+                    Log.info("dialog", "scale", ["to": Double(DialogScale.value), "why": "corner"])
+                })
+            .help("Drag to make the dialog and its text bigger or smaller (⌘+ ⌘− ⌘0 in the draft)")
     }
 }
 

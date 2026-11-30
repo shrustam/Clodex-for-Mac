@@ -13,6 +13,8 @@ enum Guide {
         a session read, an answer telling its message, notice or question — has a small arrow at its bottom right that \
         opens that Claude chat or Codex thread); right click — the menu (Settings, the counters, «Watch Clodex» for an hour: a window asks which agent session \
         watches each line and fixes Clodex's faults; anyone can start it), the conversation \
+        (its outer corner, away from the button, dragged makes it and its text bigger or smaller; ⌘+ ⌘− ⌘0 in the draft too; \
+        the setting dialog_scale by voice) \
         hidden while it is open; drag — move it. The bubble next to it holds the draft: editable, \
         new speech goes in at the cursor; a stop word at the end of a phrase (by default the system language's first, then «over» \
         for every language; Settings → Speech) or Send sends it; Correct fixes it with the corrector, a second Correct undoes \

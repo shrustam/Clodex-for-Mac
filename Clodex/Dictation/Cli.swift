@@ -30,6 +30,8 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --watch                            new dialog lines, corrector pairs and notable log lines, while the menu's watching lasts
 ///   Clodex.app/Contents/MacOS/Clodex --choices-test [out.png]           offer_choices' answers cleaned; with a path, the bubble
 ///                                                                        with two answers drawn (nothing is sent)
+///   Clodex.app/Contents/MacOS/Clodex --dialog-scale-test [out.png]     the dialog's size: limits, steps, the voice setting;
+///                                                                        with a path, the dialog drawn at 140 % (the size put back)
 ///   Clodex.app/Contents/MacOS/Clodex --bubble-fit-test                 the bubble's height for short, long and cleared drafts
 ///   Clodex.app/Contents/MacOS/Clodex --prompt-parts-test               Clodex's prompt: the built-in general rules, then the
 ///                                                                        personal ones saved and read back (the user's own put back)
@@ -245,6 +247,32 @@ enum Cli {
             talk.choices = []
             failed.forEach { say("FAIL \($0)") }
             say(failed.isEmpty ? "choices: cleaned, at most 4 of 40 characters, only offered ones taken" : "choices: \(failed.count) failed")
+            exit(failed.isEmpty ? 0 : 1)
+        }
+        if args.contains("--dialog-scale-test") {
+            // the user's own size put back before exit() (a defer does not run then)
+            let own = UserDefaults.standard.object(forKey: DialogScale.KEY)
+            func putBack() { if let own { UserDefaults.standard.set(own, forKey: DialogScale.KEY) } else { UserDefaults.standard.removeObject(forKey: DialogScale.KEY) } }
+            var failed: [String] = []
+            func check(_ name: String, _ got: CGFloat, _ want: CGFloat) { if abs(got - want) > 0.001 { failed.append("\(name): \(got), not \(want)") } }
+            check("normal", DialogScale.set(1, why: "test"), 1)
+            check("too big", DialogScale.set(3, why: "test"), 1.6)
+            check("too small", DialogScale.set(0.1, why: "test"), 0.8)
+            check("rounded", DialogScale.set(1.234, why: "test"), 1.25)
+            DialogScale.set(1, why: "test"); DialogScale.step(DialogScale.STEP, why: "test")
+            check("⌘+", DialogScale.value, 1.1)
+            check("width", DialogScale.width, 440)
+            let out = MainActor.assumeIsolated { SelfSettings.change(["dialog_scale": "-0.2"], confirmed: false, outside: false) }
+            check("voice step", DialogScale.value, 0.9)
+            if !out.contains("0.9") { failed.append("voice answer: \(out)") }
+            if let path = value("--dialog-scale-test"), !path.hasPrefix("--") {
+                DialogScale.set(1.4, why: "test")
+                _ = stackBench { $0 == "--stack-bench" ? path : nil }
+                say("drawn at 140 %: \(path)")
+            }
+            failed.forEach { say("FAIL \($0)") }
+            putBack()
+            say(failed.isEmpty ? "dialog scale: 80–160 %, 5 % steps, ⌘± and the voice setting move it" : "dialog scale: \(failed.count) failed")
             exit(failed.isEmpty ? 0 : 1)
         }
         if args.contains("--bubble-fit-test") {

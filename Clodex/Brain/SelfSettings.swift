@@ -70,6 +70,14 @@ enum SelfSettings {
                      let x = step ? min(max(s.speechRate + n, Settings.speechRates.lowerBound), Settings.speechRates.upperBound) : n
                      guard Settings.speechRates.contains(x) else { throw Failure(description: "speech_rate: a number from 0.5 to 2") }
                      s.speechRate = (x * 10).rounded() / 10; return s.speechRate }),
+            // owner 30.11.2026: «make the text bigger» — the dialog's window and its text together
+            Item(id: "dialog_scale", label: "The size of Clodex's dialog, its window and its text together: 0.8–1.6 (1 normal); \"+0.1\" / \"-0.1\" — a step from the current", confirm: false,
+                 get: { Double(DialogScale.value) }, set: { v in
+                     let text = "\(v)".trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".").replacingOccurrences(of: "−", with: "-")
+                     guard let n = (v as? Double) ?? (v as? Int).map(Double.init) ?? Double(text) else {
+                         throw Failure(description: "dialog_scale: a number from 0.8 to 1.6, or a step like \"+0.1\"") }
+                     let step = v is String && (text.hasPrefix("+") || text.hasPrefix("-"))
+                     return Double(DialogScale.set(step ? DialogScale.value + n : n, why: "voice")) }),
             Item(id: "right_shift_retype", label: "Right Shift twice retypes in the other layout", confirm: false,
                  get: { s.doubleShift }, set: { s.doubleShift = try access(bool($0), "Switching the layout with Shift") { s.doubleShift = true }; return s.doubleShift }),
             Item(id: "left_shift_fix", label: "Left Shift twice has the corrector fix the text", confirm: false,
