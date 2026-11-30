@@ -348,7 +348,7 @@ enum Cli {
             let room1 = 400 - FloatingUI.SIZE - FloatingUI.SIDE_GAP - 24, room15 = 600 - FloatingUI.SIZE - FloatingUI.SIDE_GAP - 24
             check("bubble width at 100 %", BubbleView.width(long, scale: 1, room: room1), room1)
             check("bubble width at 150 %", BubbleView.width(long, scale: 1.5, room: room15), room15)
-            check("short bubble at 150 %", BubbleView.width("Yes", scale: 1.5, room: room15), 240)
+            if BubbleView.width("Yes", scale: 1.5, room: room15) > 80 { failed.append("short bubble at 150 % wider than its word") }
             let tall1 = BubbleView.extra(long, width: room1, scale: 1), tall15 = BubbleView.extra(long, width: room15, scale: 1.5)
             if tall15 <= tall1 { failed.append("bubble at 150 % not taller: \(tall15) vs \(tall1)") }
             check("one line at 100 %", BubbleView.extra("Yes", width: 160, scale: 1), 0)

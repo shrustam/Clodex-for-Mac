@@ -208,10 +208,11 @@ final class FloatingUI {
         }
         lastState = talk.state
         idleCheck(talk, editing: editing)
-        // owner 30.11.2026: no bubble while Clodex thinks (it showed the request cut short and a Cancel button): the
-        // button cancels, its pointer shows an ✕
-        let bubbleVisible = ((talk.active && !idle) || talk.state == .speaking || talk.notice != nil || peek || editing)
-            && talk.state != .thinking && menu.isEmpty && !quiet
+        // owner 30.11.2026: while Clodex thinks the bubble shows the request whole, as the corrector left it («it is
+        // handy to see how the corrector changed my request»), without a Cancel button: the round button cancels, its
+        // pointer shows an ✕
+        let bubbleVisible = ((talk.active && !idle) || talk.state == .speaking || talk.state == .thinking || talk.notice != nil
+                             || peek || editing) && menu.isEmpty && !quiet
         // why it shows, in the journal when that changes (owner 28.11.2026: it stayed and nobody knew why)
         let why = bubbleVisible ? [talk.active && !idle ? "talk" : "", talk.state != .listening ? "\(talk.state)" : "",
                                    talk.notice != nil ? "notice" : "", peek ? "peek" : "", editing ? "editing" : "",
@@ -1035,13 +1036,14 @@ struct BubbleView: View {
     // owner 28.11.2026: the empty draft says both ways in — typing and talking
     private var placeholder: String { talk.active ? "Listening…" : "Type a request, or click the round button to talk…" }
 
-    /// The text part's width: the text's own width on one line, at least 160 pt (scaled), at most what the window
-    /// leaves beside the button and the bubble's buttons (owner 30.11.2026: «the bubble no wider than the window»).
+    /// The text part's width: the text's own width on one line (owner 30.11.2026: «bounded only by the text in it»,
+    /// no 160 pt at least), at most what the window leaves beside the button and the bubble's buttons («the bubble
+    /// no wider than the window»).
     private func width(_ text: String) -> CGFloat { Self.width(text, scale: k, room: room) }
 
     static func width(_ text: String, scale k: CGFloat, room: CGFloat) -> CGFloat {
         let w = (text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 14 * k)]).width + 24
-        return min(room, max(min(160 * k, room), w))
+        return min(room, w)
     }
 
     /// The text's room in the window: its width less the button and its gap, the bubble's padding and what stands
@@ -1051,7 +1053,7 @@ struct BubbleView: View {
         let pictures = listening ? CGFloat(talk.images.count) * 52 : 0
         let icon: CGFloat = talk.state == .speaking && talk.receivedIcon != nil ? 34 : 0
         let clear: CGFloat = !talk.pending.isEmpty || !talk.images.isEmpty ? 1 : 0, wand: CGFloat = correctable ? 1 : 0
-        let buttons: CGFloat = listening ? (clear + wand + 1) * 38 : talk.state == .thinking ? 38 : 0
+        let buttons: CGFloat = listening ? (clear + wand + 1) * 38 : 0
         return max(100, DialogScale.width - FloatingUI.SIZE - FloatingUI.SIDE_GAP - 24 - pictures - icon - buttons)
     }
 
@@ -1124,9 +1126,6 @@ struct BubbleView: View {
                     }
                 }
                 IconButton(symbol: "arrow.right", title: "Send  ↩", enabled: !talk.pending.isEmpty || !talk.images.isEmpty, primary: true) { talk.send() }
-            } else if talk.state == .thinking {
-                // owner 27.11.2026: Cancel instead of the metronome's button (the metronome is a setting now)
-                IconButton(symbol: "xmark", title: "Cancel", enabled: true, primary: false) { talk.cancel() }
             }
         }
         .padding(.horizontal, 12)
