@@ -102,8 +102,11 @@ permissions across updates: every build is signed with the same certificate, Clo
    fixes what goes wrong, changes how it behaves and builds your ideas, sending each change as a pull request with your
    yes. It turns on after three steps there: the Command Line Tools, Clodex's source (Download clones it), «Run Clodex
    from its source». Then «Clodex Developer Session» suggests the session for it — the newest with «Clodex» in its title
-   — which must run Opus or a stronger model (Claude: Opus, Fable, Mythos; Codex: Sol, Astra); «Watch Clodex» sends a
-   session you choose each line of your conversation for an hour; your merged pull requests show as badges.
+   — which must run Opus or a stronger model (Claude: Opus, Fable, Mythos; Codex: Sol, Astra); your merged pull
+   requests show as badges.
+   **Watch Clodex** (the floating button's menu, for everyone): for an hour a session you choose gets each line of
+   your conversation, the corrector's fixes and Clodex's notable log lines, and fixes Clodex's faults. What it does is
+   the Watching Prompt in Settings → Prompts, next to the Assistant Prompt and the Corrector Prompt.
 7. **Executors:** Settings → Executors lists agent sessions (Claude Desktop or Codex) with the folders
    each leads. At the first task for a folder no executor leads, Clodex offers to make the session most active there
    its executor, or to start a new Codex session there for it (Claude Desktop cannot start a chat for another app);

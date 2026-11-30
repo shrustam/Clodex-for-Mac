@@ -16,7 +16,7 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --code-history '{"action":"log","repo":"…"}'   the tool code_history with these arguments
 ///   Clodex.app/Contents/MacOS/Clodex --open-page-check   the tool open_page's checks (owner's turn, outside text, scheme), nothing opened
 ///   Clodex.app/Contents/MacOS/Clodex --catalogs   the speech catalogs fetched from the repository now, then listed
-///   Clodex.app/Contents/MacOS/Clodex --snapshot out.png [--tab dictation|ai|updates|update-problem|developer|executors|sessions|watch]
+///   Clodex.app/Contents/MacOS/Clodex --snapshot out.png [--tab dictation|ai|prompts|updates|update-problem|developer|executors|sessions|watch]
 ///                                                                 that tab (the session list, the watch window) drawn off screen
 ///   Clodex.app/Contents/MacOS/Clodex --stack-bench [stack.png]    the bubble and the dialog shown and hidden off screen: ms
 ///   Clodex.app/Contents/MacOS/Clodex --transcript-search "<words>" [--from T --to T]   the kept history searched
@@ -27,7 +27,9 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --session-start-hook claude|codex   the agents' SessionStart hook (ExecutorMap)
 ///   Clodex.app/Contents/MacOS/Clodex --edit-hook claude                  Claude's PostToolUse hook of file edits (AreaClaims)
 ///   Clodex.app/Contents/MacOS/Clodex --send-to <session id> "task"       a task into that Claude or Codex session
-///   Clodex.app/Contents/MacOS/Clodex --watch                            new dialog lines, corrector pairs and notable log lines, while Settings → Developer's watching lasts
+///   Clodex.app/Contents/MacOS/Clodex --watch                            new dialog lines, corrector pairs and notable log lines, while the menu's watching lasts
+///   Clodex.app/Contents/MacOS/Clodex --watch-prompt-test               the Watching Prompt saved, read, in the task, back to
+///                                                                        the default (the user's own one put back)
 ///   Clodex.app/Contents/MacOS/Clodex --session-find "<name>"            the sessions give_task's session fits and what a task
 ///                                                                        would do there (nothing is sent)
 ///   Clodex.app/Contents/MacOS/Clodex --session-find-test                 the by-name lookup's rules on made-up sessions
@@ -203,7 +205,8 @@ enum Cli {
             exit(failed.isEmpty ? 0 : 1)
         }
         if args.contains("--sync-hooks") { HookInstaller.sync(force: true); exit(0) }
-        if args.contains("--watch") { exit(Watch.run()) }   // Settings → Developer → «Watch Clodex», in a Claude session's Monitor
+        if args.contains("--watch-prompt-test") { exit(Watch.promptTest()) }
+        if args.contains("--watch") { exit(Watch.run()) }   // the floating menu's «Watch Clodex», in a Claude session's Monitor
         if let i = args.firstIndex(of: "--send-to"), i + 2 < args.count {
             // an agent session hands a task to an executor (ExecutorMap): Codex has no SendMessage
             guard let s = Executors.find(args[i + 1]) else { say("no agent session \(args[i + 1]) on this Mac"); exit(2) }
@@ -754,6 +757,7 @@ enum Cli {
         case "sessions": (AnyView(SessionList(sessions: sessions, selection: Settings.shared.executorId, clodex: true, strongOnly: true, none: "None") { _ in }),
                           NSSize(width: 440, height: 420))
         case "watch": (AnyView(WatchChooser(sessions: sessions) {}), NSSize(width: 480, height: 420))
+        case "prompts": (AnyView(PromptsView()), NSSize(width: 640, height: 1100))
         default: (AnyView(DictationView()), NSSize(width: 600, height: 900))
         }
         let view = NSHostingView(rootView: root.frame(width: size.width, height: size.height))

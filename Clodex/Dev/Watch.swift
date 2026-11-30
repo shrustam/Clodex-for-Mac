@@ -2,8 +2,9 @@ import AppKit
 
 /// Watching Clodex from an agent session (owner 29.11.2026: the monitor an executor ran by hand on the other Mac — the
 /// conversation, the corrector's pairs and the log's notable lines as events in its session — made a feature for
-/// developers: Settings → Developer → Watch Clodex, in Developer Mode only, not in the floating button's menu). A window
-/// asks each time where: the developer session, a new Codex session in the source folder, the best Claude session or
+/// developers; owner 30.11.2026: for everyone, from the menu bar icon's menu, out of Developer Mode — «a very useful
+/// feature we will improve on its own»; its rules are the Watching Prompt, Settings → Prompts). A window asks each time
+/// where: the developer session, a new Codex session in the source folder, the best Claude session or
 /// another one; the choice does not change the developer session (owner: «watching apart»). Each new line comes to that
 /// session at once (owner: each event at once, not in batches). It ends by itself after an hour (owner: an hour, then by
 /// itself) or by «Stop Watching». A Claude session runs `Clodex --watch` with its Monitor tool: the command exits at
@@ -98,7 +99,8 @@ enum Watch {
     /// Starts the watching in a new Codex session in the source folder (its model: Codex's default, which must be
     /// strong); the session's id comes once Codex has made it. failed: told on the main thread.
     @MainActor static func startNewCodex(show: Bool, failed: @escaping (String) -> Void) {
-        guard let folder = DevMode.shared.clone else { failed("Clodex's source is not on this Mac: Settings → Developer → Clodex source."); return }
+        // Clodex's source when it is on this Mac; else Clodex's own folder (its database, log and corrector notes)
+        let folder = DevMode.shared.clone ?? Paths.root.path
         guard CodexJobs.binary != nil else { failed("Codex is not installed: the Codex app brings the codex command."); return }
         let model = CodexApp.defaultModel()
         guard Executors.strong(model) else { failed(newCodexRefusal(model) ?? ""); return }
@@ -165,7 +167,8 @@ enum Watch {
     /// cancelled his task without him, gave small fixes to the busy executor, reported «no faults» after every event,
     /// and nearly did the same fix as the executor; what helped was checking the facts itself (code, database, log, git)
     /// and fixing the cause: a 1500-character cut in read_session, a timer instead of the model deciding on notices.
-    static var RULES: String { """
+    static var RULES: String { WatchPrompt.text }
+    static var DEFAULT_RULES: String { """
         Each event is a new line of the owner's conversation with Clodex (D…: time, who, text, ↗ the session it links), a corrector pair (C…: ms, what was heard, what it became) or a notable line of Clodex's log.
         Look for Clodex's own faults: a wrong, stale or odd answer, a misheard word the corrector kept, a promise Clodex cannot keep, an error, a crash. The best signs: the owner repeats a request, doubts an answer, or Clodex says it cannot do something.
         Check, don't guess: before calling something a fault or not, look at the facts yourself — Clodex's source (its Clodex-for-Mac checkout on this Mac, when there is one), its database and log (\(Paths.root.appendingPathComponent("database.db").path), \(AppLog.url.path)), the session it read, git. Find the cause, not only the symptom, and check that a fix Clodex proposes would work (often code decides, not the model).
@@ -173,11 +176,30 @@ enum Watch {
         Fix small faults yourself: the owner's corrector notes (\(Paths.root.appendingPathComponent("corrector.md").path), his own, not in the repository), a prompt, a few lines of code. In Clodex for Mac first look at git status: files the executor is changing are his; commit only your own files to main and push; run ./run.sh only when nothing of his is uncommitted, else say his next install brings it. Hand only large work to the executor that leads the folder, after checking it is not already doing it (its uncommitted files, its latest commits).
         """ }
 
+    /// `Clodex --watch-prompt-test`: the Watching Prompt saved and read back, in both tasks, back to the default; the
+    /// user's own prompt, if any, put back as it was.
+    static func promptTest() -> Int32 {
+        let own = WatchPrompt.custom ? try? String(contentsOf: WatchPrompt.url, encoding: .utf8) : nil
+        defer { if let own { try? own.write(to: WatchPrompt.url, atomically: true, encoding: .utf8) } else { try? FileManager.default.removeItem(at: WatchPrompt.url) } }
+        var fails: [String] = []
+        let mine = "Look only for misheard words. (test \(Int(Date().timeIntervalSince1970)))"
+        do { try WatchPrompt.save("  " + mine + "\n") } catch { fails.append("save: \(error)") }
+        if !(WatchPrompt.custom && WatchPrompt.text == mine) { fails.append("read back: \(WatchPrompt.text.prefix(80))") }
+        if !codexTask(nil).contains(mine) || !task(AgentSession(kind: .claude, id: "local_test", cli: "test", title: "Test", cwd: "/", model: "", updated: Date(), open: true)).contains(mine) {
+            fails.append("the tasks do not carry it")
+        }
+        do { try WatchPrompt.save(WatchPrompt.DEFAULT) } catch { fails.append("default: \(error)") }
+        if WatchPrompt.custom || WatchPrompt.text != WatchPrompt.DEFAULT { fails.append("the default saved as the user's own") }
+        if (try? WatchPrompt.save(String(repeating: "x", count: WatchPrompt.MAX + 1))) != nil { fails.append("an over-long prompt saved") }
+        print(fails.isEmpty ? "watching prompt: saved, read, in the tasks, default restored, over-long refused" : "FAIL " + fails.joined(separator: "; "))
+        return fails.isEmpty ? 0 : 1
+    }
+
     /// What the executor gets: start the Monitor, look at each event, start it again only while the command lasts.
     static func task(_ s: AgentSession) -> String {
         let binary = Bundle.main.executablePath ?? "/Applications/Clodex.app/Contents/MacOS/Clodex"
         return """
-        The owner pressed «Watch Clodex» in Clodex's settings (Developer): watch Clodex for Mac on this Mac for an hour.
+        The owner pressed «Watch Clodex» in Clodex's menu: watch Clodex for Mac on this Mac for an hour.
         Start your Monitor tool now with:
         - command: '\(binary)' --watch
         - description: Clodex activity on this Mac
@@ -192,7 +214,7 @@ enum Watch {
     /// one: not known before Codex makes it).
     static func codexTask(_ id: String?) -> String {
         """
-        The owner pressed «Watch Clodex» in Clodex's settings (Developer): for an hour Clodex sends this session what happens in Clodex for Mac on this Mac. You run nothing for it: each later message from Clodex headed «Clodex watch» brings the new events — at once while you are idle; while you work they wait and come together after your turn.
+        The owner pressed «Watch Clodex» in Clodex's menu: for an hour Clodex sends this session what happens in Clodex for Mac on this Mac. You run nothing for it: each later message from Clodex headed «Clodex watch» brings the new events — at once while you are idle; while you work they wait and come together after your turn.
         \(RULES) A turn whose events show no fault ends with «—» alone.
 
         """ + Executors.clodexLines(id)
@@ -207,7 +229,7 @@ enum Watch {
     static func run() -> Int32 {
         setvbuf(stdout, nil, _IOLBF, 0)
         func say(_ s: String) { print(s); fflush(stdout) }
-        let ended = "watch: the watching ended (an hour passed or the owner stopped it in Clodex's settings)"
+        let ended = "watch: the watching ended (an hour passed or the owner stopped it in Clodex's menu)"
         guard on else { say(ended); return 0 }
         var cursor = Cursor()
         while true {
@@ -367,5 +389,27 @@ enum Watch {
                 }
             }
         }
+    }
+}
+
+/// The Watching Prompt (owner 30.11.2026: on the Prompts tab with the other two): what the watching session does with
+/// each event, kept in Application Support/Clodex/watch.md when the user changed it; none — Clodex's own rules.
+enum WatchPrompt {
+    static let MAX = 8000
+    static var url: URL { Paths.root.appendingPathComponent("watch.md") }
+    static var DEFAULT: String { Watch.DEFAULT_RULES.trimmingCharacters(in: .whitespacesAndNewlines) }
+    static var custom: Bool { FileManager.default.fileExists(atPath: url.path) }
+    static var text: String {
+        guard custom, let own = try? String(contentsOf: url, encoding: .utf8), !own.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return DEFAULT }
+        return own.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func save(_ text: String) throws {
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard clean.count <= MAX else { throw SelfSettings.Failure(description: "the Watching Prompt is at most \(MAX) characters: shorten it") }
+        Log.info("settings", "watching prompt", ["chars_before": self.text.count, "chars": clean.count])
+        // empty or the default again: no file of the user's, so Clodex's next rules apply
+        if clean.isEmpty || clean == DEFAULT { try? FileManager.default.removeItem(at: url); return }
+        try clean.write(to: url, atomically: true, encoding: .utf8)
     }
 }

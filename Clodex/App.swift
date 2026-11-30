@@ -271,6 +271,8 @@ struct MainView: View {
     private var pages: [Page] {
         [Page(id: "General", symbol: "gearshape", view: AnyView(GeneralView())),
          Page(id: "AI", symbol: "sparkles", view: AnyView(AIView())),
+         // owner 30.11.2026: the Assistant Prompt, the corrector's and the watching one together
+         Page(id: "Prompts", symbol: "text.quote", view: AnyView(PromptsView())),
          Page(id: "Speech", symbol: "mic", view: AnyView(DictationView())),
          Page(id: "Corrector", symbol: "wand.and.stars", view: AnyView(CorrectorView())),
          Page(id: "Keyboard", symbol: "keyboard", view: AnyView(KeyboardView())),
@@ -298,7 +300,8 @@ struct MainView: View {
     }
 }
 
-/// Settings → AI (owner 28.11.2026): the providers with their sign-ins, the Assistant Prompt, the MCP servers.
+/// Settings → AI (owner 28.11.2026): the providers with their sign-ins and the MCP servers (the Assistant Prompt is
+/// on the Prompts tab since 30.11.2026).
 /// Each provider has two ways (owner 30.11.2026, by Anthropic's and OpenAI's rules): its own sign-in — OpenAI's
 /// «Continue with ChatGPT», Claude Code's own `claude auth login` — or the user's API key, used only while not signed in.
 struct AIView: View {
@@ -393,7 +396,6 @@ struct AIView: View {
                 }
             }
             SignInsSection()
-            AssistantPromptSection()
             McpSections()
         }
         .formStyle(.grouped)

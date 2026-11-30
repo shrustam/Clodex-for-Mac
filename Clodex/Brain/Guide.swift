@@ -11,7 +11,8 @@ enum Guide {
         Clodex speaking; pointing at it — the \
         conversation above it, whose «Keep shown» link keeps it shown (a line about an agent session — a task sent there, \
         a session read, an answer telling its message, notice or question — has a small arrow at its bottom right that \
-        opens that Claude chat or Codex thread); right click — the menu (Settings, the counters), the conversation \
+        opens that Claude chat or Codex thread); right click — the menu (Settings, the counters, «Watch Clodex» for an hour: a window asks which agent session \
+        watches each line and fixes Clodex's faults; anyone can start it), the conversation \
         hidden while it is open; drag — move it. The bubble next to it holds the draft: editable, \
         new speech goes in at the cursor; a stop word at the end of a phrase (by default the system language's first, then «over» \
         for every language; Settings → Speech) or Send sends it; Correct fixes it with the corrector, a second Correct undoes \
@@ -21,8 +22,10 @@ enum Guide {
 
         Settings, tab by tab:
         - General: the floating button, start at login, Conversation (stop words, the metronome while Clodex thinks), updates (Clodex says when a GitHub release is out; it installs one on Check now, or by itself when that is turned on).
-        - AI: Claude and ChatGPT, each by its own sign-in (Continue with ChatGPT; Sign in to Claude Code — Claude Code's own sign-in, in Terminal when the browser cannot return it) or the user's own API key (used only while not signed in), a ✓ on the one answering (the one set up last; «Use» picks the other), the \
-        Assistant Prompt (the owner's standing instructions; Clodex rewrites it on request), the MCP servers.
+        - AI: Claude and ChatGPT, each by its own sign-in (Continue with ChatGPT; Sign in to Claude Code — Claude Code's own sign-in, in Terminal when the browser cannot return it) or the user's own API key (used only while not signed in), a ✓ on the one answering (the one set up last; «Use» picks the other), the MCP servers.
+        - Prompts: the Assistant Prompt (the owner's standing instructions; Clodex rewrites it on request), the \
+        Corrector Prompt (names and words the recognizer mishears), the Watching Prompt (what a watching session does \
+        with each event); each can go back to its default.
         - Speech: Dictation — Replace macOS dictation (🎤 and macOS's dictation shortcut), Stop after silence (10 s … 10 \
         min or Infinite, 30 s by default), the pointer colored while dictating, a link to macOS's Dictation (the bottom of its Keyboard settings); without \
         Accessibility it says Paused with a button to allow Clodex again; \
@@ -36,8 +39,8 @@ enum Guide {
         Two modes: the dictation (the button's crescents side by side) and the dialog (top and bottom). A click on the \
         button during the dictation switches to the dialog; in the dialog a click ends it. The dictation key during the \
         dialog dictates, and the dialog comes back when the dictation stops.
-        - Corrector: correct every request before sending, the corrector's prompt (its model is always the provider's \
-        light one); it keeps line breaks.
+        - Corrector: correct every request before sending (its prompt is on Prompts; its model is always the \
+        provider's light one); it keeps line breaks.
         - Keyboard: the right Shift twice retypes the selected text, or the last word before the cursor, in the other \
         keyboard layout and switches to it (needs Accessibility access, asked on this tab); the left Shift twice has the \
         corrector fix the selection or the line before the cursor — handy right after dictating — with a spinning \
@@ -48,8 +51,8 @@ enum Guide {
         - Developer: Developer Mode — Clodex changes its own code with the owner in the loop: fixes its faults, changes \
         how it behaves, builds the owner's ideas, and with their yes sends each change as a pull request. It turns on \
         after three steps: the Command Line Tools, Clodex's source (Download clones it), «Run Clodex from its source». \
-        Then «Clodex Developer Session» (the strong-model session that changes Clodex), «Watch Clodex» for an hour (a \
-        window asks in which session) and the owner's pull requests as badges.
+        Then «Clodex Developer Session» (the strong-model session that changes Clodex) and the owner's pull requests \
+        as badges.
         - Permissions: every macOS permission Clodex uses, its state and what it is for — the microphone (talking and \
         dictating), Speech Recognition (macOS's own recognizer), Accessibility (🎤, pasting, the Shift and Fn gestures), \
         Personal Voice (speaking in the owner's own voice); each asked only when first needed.

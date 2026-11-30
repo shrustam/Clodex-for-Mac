@@ -1,15 +1,13 @@
 import AppKit
 import SwiftUI
 
-/// Settings → Developer (owner 29.11.2026): Developer Mode, the steps that unlock it, the developer session, watching
-/// and the user's pull requests as achievements.
+/// Settings → Developer (owner 29.11.2026): Developer Mode, the steps that unlock it, the developer session and the
+/// user's pull requests as achievements. Watching moved to the menu, for everyone (owner 30.11.2026: WatchMenuRow).
 struct DeveloperView: View {
     @ObservedObject private var dev = DevMode.shared
     @ObservedObject private var settings = Settings.shared
     @ObservedObject private var contributions = Contributions.shared
     @State private var sessions: [AgentSession] = []
-    @State private var choosing = false
-    @State private var tick = 0   // the watching started or stopped: the row is drawn again
 
     var body: some View {
         Form {
@@ -56,27 +54,10 @@ struct DeveloperView: View {
                 SessionPicker(label: "Session", sessions: sessions,
                               selection: Binding(get: { settings.executorId }, set: { choose($0) }),
                               clodex: true, strongOnly: true)
-                Text("The Claude or Codex session that changes Clodex: it gets Clodex's faults, your ideas for it and the watching. Needs Sol or Astra in Codex, or Opus, Fable or Mythos in Claude.")
+                Text("The Claude or Codex session that changes Clodex: it gets Clodex's faults and your ideas for it. Needs Sol or Astra in Codex, or Opus, Fable or Mythos in Claude.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             .highlighted("fixes")
-            .disabled(!dev.enabled)
-            LitSection("Watch Clodex") {
-                TimelineView(.periodic(from: .now, by: 20)) { _ in
-                    let _ = tick
-                    HStack {
-                        Text(watching).foregroundStyle(Watch.on ? Color.primary : Color.secondary)
-                        Spacer()
-                        if Watch.on {
-                            Button("Stop Watching") { Watch.stop("user"); tick += 1 }
-                        } else {
-                            Button("Watch for an Hour…") { choosing = true }
-                        }
-                    }
-                }
-                Text("For an hour each line of your conversation with Clodex, the corrector's fixes and Clodex's notable log lines go to a session you choose; it fixes what is clearly Clodex's.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
             .disabled(!dev.enabled)
             if !contributions.list.isEmpty {
                 LitSection("Your contributions · \(contributions.merged) merged") {
@@ -96,13 +77,6 @@ struct DeveloperView: View {
                 DispatchQueue.main.async { sessions = all }
             }
         }
-        .sheet(isPresented: $choosing, onDismiss: { tick += 1 }) { WatchChooser(sessions: sessions) { choosing = false } }
-    }
-
-    private var watching: String {
-        guard Watch.on else { return "Off" }
-        let title = Watch.session.flatMap { id in sessions.first { $0.id == id }?.title } ?? "A new Codex session"
-        return "«\(title)» watches · \(Watch.minutesLeft) min left"
     }
 
     private func step<Action: View>(_ n: Int, done: Bool, title: String, detail: String, @ViewBuilder action: () -> Action) -> some View {
@@ -164,7 +138,8 @@ struct WatchChooser: View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Watch Clodex for an hour").font(.headline)
-                Text("Each line of your conversation, the corrector's fixes and Clodex's notable log lines go to the session you choose; it fixes what is Clodex's in \(DevMode.shared.clone.map(ExecutorMap.tilde) ?? "its source").")
+                Text("Each line of your conversation, the corrector's fixes and Clodex's notable log lines go to the session you choose; "
+                     + (DevMode.shared.clone.map { "it fixes what is Clodex's in \(ExecutorMap.tilde($0))." } ?? "it looks for Clodex's faults and fixes your corrector notes. What it does: Settings → Prompts → Watching Prompt."))
                     .font(.callout).foregroundStyle(.secondary).lineLimit(3).truncationMode(.middle)
             }
             if codex {
@@ -174,7 +149,7 @@ struct WatchChooser: View {
                         option(.developer, s.title, "\(s.about) · your developer session\(s.id == last?.id ? LAST_TOO : "") · \(SessionList.ago(s.updated))")
                     }
                     option(.newCodex, "A new Codex session", Watch.newCodexRefusal(codexModel)
-                           ?? "\(Executors.short(codexModel)), in \(DevMode.shared.clone.map(ExecutorMap.tilde) ?? "the source folder")",
+                           ?? "\(Executors.short(codexModel)), in \(ExecutorMap.tilde(DevMode.shared.clone ?? Paths.root.path))",
                            off: Watch.newCodexRefusal(codexModel) != nil)
                     if let s = claude { option(.claude, s.title, "\(s.about)" + (s.reason.isEmpty ? "" : " · \(s.reason)") + " · \(SessionList.ago(s.updated))") }
                     HStack(alignment: .top, spacing: 8) {

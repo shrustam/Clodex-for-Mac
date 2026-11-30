@@ -15,7 +15,6 @@ final class DevMode: ObservableObject {
     @Published var on: Bool {
         didSet {
             UserDefaults.standard.set(on, forKey: Self.ON)
-            if !on { Watch.stop("Developer Mode off") }
             Log.info("dev", on ? "developer mode on" : "developer mode off")
         }
     }

@@ -360,6 +360,9 @@ final class FloatingUI {
         var items: [(String, String, String?, () -> Void)] = [("gearshape.fill", "Settings", nil, { Delegate.showMain() })]
         if notices > 0 { items.append(("bell.fill", "Notices: tell the most important", "\(notices)", { Brain.shared.clicked(.notices) })) }
         if questions > 0 { items.append(("questionmark", "Open questions: put the most important", "\(questions)", { Brain.shared.clicked(.questions) })) }
+        // owner 30.11.2026: watching back in this menu, for everyone (it was in Developer Mode only since 29.11)
+        items.append(Watch.on ? ("eye.slash", "Stop watching Clodex (\(Watch.minutesLeft) min left)", nil, { Watch.stop("menu") })
+                              : ("eye", "Watch Clodex for an hour: a session you choose sees each line and fixes Clodex's faults", nil, { WatchWindow.show() }))
         Log.info("menu", "opened", ["notices": notices, "questions": questions])
         for (symbol, title, count, action) in items {
             let side = Self.MENU_SIZE + 24   // room for the shadow
