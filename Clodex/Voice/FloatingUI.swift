@@ -1052,15 +1052,16 @@ struct BubbleView: View {
         let listening = talk.state == .listening
         let pictures = listening ? CGFloat(talk.images.count) * 52 : 0
         let icon: CGFloat = talk.state == .speaking && talk.receivedIcon != nil ? 34 : 0
-        let clear: CGFloat = !talk.pending.isEmpty || !talk.images.isEmpty ? 1 : 0, wand: CGFloat = correctable ? 1 : 0
-        let buttons: CGFloat = listening ? (clear * 2 + wand) * 38 : 0
+        let buttons: CGFloat = listening && drafted ? 3 * 38 : 0
         return max(100, DialogScale.width - FloatingUI.SIZE - FloatingUI.SIDE_GAP - 24 - pictures - icon - buttons)
     }
 
-    /// The correction button only with words to correct (owner 30.11.2026: on an empty draft it means nothing),
-    /// or while a correction runs or can be undone.
-    private var correctable: Bool {
-        !talk.pending.isEmpty || !talk.partial.isEmpty || talk.correcting || talk.beforeCorrection != nil
+    /// The draft's three buttons (clear, correct, send) by one rule (owner 30.11.2026: «all three only when there is
+    /// text»): words in the draft other than spaces and the stop word, a pasted picture (cleared or sent alone),
+    /// or a correction running (its spinner cancels it).
+    private var drafted: Bool {
+        !StopWords.strip(talk.pending + talk.partial).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !talk.images.isEmpty || talk.correcting
     }
 
     @ViewBuilder private var talkBody: some View {
@@ -1108,27 +1109,20 @@ struct BubbleView: View {
                     }
                 }
             }
-            if listening {
-                if !talk.pending.isEmpty || !talk.images.isEmpty {
-                    IconButton(symbol: "xmark", title: "Clear the draft", enabled: true, primary: false) { talk.clearDraft() }
-                }
+            if listening && drafted {   // the three by one rule: drafted
+                IconButton(symbol: "xmark", title: "Clear the draft", enabled: true, primary: false) { talk.clearDraft() }
                 // owner 30.11.2026: a click turns auto-correct on or off (lit while on); a right click (and ⇧↩) is what
                 // the click was — correct now (27.11.2026: a spinner while the corrector works, pressed — cancels; then
                 // it gives the draft back)
-                if correctable {
-                    IconButton(symbol: talk.beforeCorrection == nil ? "wand.and.stars" : "arrow.uturn.backward",
-                               title: "Auto-correct " + (settings.autoCorrect ? "on" : "off") + ": click to turn it " + (settings.autoCorrect ? "off" : "on")
-                                   + " · right click — " + (talk.correcting ? "cancel the correction" : talk.beforeCorrection == nil ? "correct now" : "undo the correction") + "  ⇧↩",
-                               enabled: true, primary: false, busy: talk.correcting, lit: settings.autoCorrect,
-                               secondary: talk.correcting || talk.canCorrect || talk.beforeCorrection != nil ? { talk.correct() } : nil) {
-                        settings.autoCorrect.toggle()
-                        Log.info("bubble", "auto-correct", ["on": settings.autoCorrect])
-                    }
+                IconButton(symbol: talk.beforeCorrection == nil ? "wand.and.stars" : "arrow.uturn.backward",
+                           title: "Auto-correct " + (settings.autoCorrect ? "on" : "off") + ": click to turn it " + (settings.autoCorrect ? "off" : "on")
+                               + " · right click — " + (talk.correcting ? "cancel the correction" : talk.beforeCorrection == nil ? "correct now" : "undo the correction") + "  ⇧↩",
+                           enabled: true, primary: false, busy: talk.correcting, lit: settings.autoCorrect,
+                           secondary: talk.correcting || talk.canCorrect || talk.beforeCorrection != nil ? { talk.correct() } : nil) {
+                    settings.autoCorrect.toggle()
+                    Log.info("bubble", "auto-correct", ["on": settings.autoCorrect])
                 }
-                // owner 30.11.2026: like the correction button, Send only with something to send
-                if !talk.pending.isEmpty || !talk.images.isEmpty {
-                    IconButton(symbol: "arrow.right", title: "Send  ↩", enabled: true, primary: true) { talk.send() }
-                }
+                IconButton(symbol: "arrow.right", title: "Send  ↩", enabled: true, primary: true) { talk.send() }
             }
         }
         .padding(.horizontal, 12)
