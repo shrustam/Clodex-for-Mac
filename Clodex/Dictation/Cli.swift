@@ -53,11 +53,13 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --dialog-scale-test [out.png]     the window's size: limits, steps, height, the voice
 ///                                                                        settings, the bubble's width and height at a scale;
 ///                                                                        with a path, the dialog drawn at 140 % (the size put back)
+///   Clodex.app/Contents/MacOS/Clodex --cursor-test                     the resize pointer shown by an inactive app (the corner)
 ///   Clodex.app/Contents/MacOS/Clodex --bubble-fit-test                 the bubble's height for short, long and cleared drafts
 ///   Clodex.app/Contents/MacOS/Clodex --prompt-parts-test               Clodex's prompt: the built-in general rules, then the
 ///                                                                        personal ones saved and read back (the user's own put back)
-///   Clodex.app/Contents/MacOS/Clodex --watch-prompt-test               the Watching Prompt saved, read, in the task, back to
-///                                                                        the default (the user's own one put back)
+///   Clodex.app/Contents/MacOS/Clodex --watch-prompt-test               the Watching Prompt: the user's own lines after the
+///                                                                        built-in rules, old default lines dropped, cleared
+///                                                                        (the user's own lines put back)
 ///   Clodex.app/Contents/MacOS/Clodex --session-find "<name>"            the sessions give_task's session fits and what a task
 ///                                                                        would do there (nothing is sent)
 ///   Clodex.app/Contents/MacOS/Clodex --session-find-test                 the by-name lookup's rules on made-up sessions
@@ -182,6 +184,13 @@ enum Cli {
             let failed = RoutingShadow.selfTest()
             failed.forEach { say("FAIL \($0)") }
             say(failed.isEmpty ? "routing: all checks passed" : "routing: \(failed.count) failed")
+            exit(failed.isEmpty ? 0 : 1)
+        }
+        if args.contains("--cursor-test") {
+            // the resize pointer shown by an inactive app, as the dialog's corner needs it (the arrow put back)
+            let failed = BackgroundPointer.selfTest()
+            failed.forEach { say("FAIL \($0)") }
+            say(failed.isEmpty ? "cursor: all checks passed" : "cursor: \(failed.count) failed")
             exit(failed.isEmpty ? 0 : 1)
         }
         if args.contains("--corrector-test") {

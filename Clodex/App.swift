@@ -139,6 +139,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
         Extensions.all.forEach { $0.start() }
         Busy.shared.start()
         PointerColors.giveBack()   // the user's pointer colors, if a crash left Clodex's on
+        BackgroundPointer.allow()   // the dialog's corner shows the resize pointer though Clodex is never active
         Crashes.reportPrevious()
         Executors.suggestOnce()   // the developer session: the newest named after Clodex, on a new install
         StatusIcon.shared.apply()

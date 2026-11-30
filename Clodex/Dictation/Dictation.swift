@@ -749,6 +749,55 @@ enum PointerColors {
     }
 }
 
+/// Clodex is never the active app (a menu-bar app whose panels do not activate it), and macOS shows only the active
+/// app's pointer changes: without this the dialog's corner kept the arrow (owner 30.11.2026: «the resize pointer still
+/// does not show on the corner»). Asked for at launch and again whenever the corner is hovered.
+enum BackgroundPointer {
+    static func allow(_ on: Bool = true) {
+        let cid = CGSMainConnectionID()
+        let error = CGSSetConnectionProperty(cid, cid, "SetsCursorInBackground" as CFString, on ? kCFBooleanTrue : kCFBooleanFalse)
+        if error != .success { Log.warn("dialog", "background pointer refused", ["error": error.rawValue]) }
+    }
+
+    /// Whether the pointer macOS shows now is the given one (by its hot spot and size, within a point: the system's
+    /// copy of the resize pointer is 23×22 with its spot at 11.5, NSCursor's 22×22 at 11).
+    static func shown(_ cursor: NSCursor) -> Bool {
+        guard let now = NSCursor.currentSystem else { return false }
+        func near(_ a: CGFloat, _ b: CGFloat) -> Bool { abs(a - b) <= 1 }
+        return near(now.hotSpot.x, cursor.hotSpot.x) && near(now.hotSpot.y, cursor.hotSpot.y)
+            && near(now.image.size.width, cursor.image.size.width) && near(now.image.size.height, cursor.image.size.height)
+    }
+
+    /// Checks (--cursor-test): from this inactive process the resize pointer is not shown unless allowed (the fault),
+    /// and is once allowed (a moving mouse makes the front app take it back: run with the mouse still). The arrow put back.
+    static func selfTest() -> [String] {
+        _ = NSApplication.shared   // a command-line run: the window server's connection made as the app's is
+        let resize = NSCursor.frameResize(position: .bottomRight, directions: .all)
+        func d(_ c: NSCursor?) -> String { c.map { "spot \($0.hotSpot) size \($0.image.size)" } ?? "none" }
+        allow(false)
+        resize.set()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+        let before = shown(resize)
+        allow()
+        // the front app puts its own pointer back on each move of the mouse: tried a few times
+        var ok = false, seen = ""
+        for _ in 0..<10 where !ok {
+            resize.set()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+            ok = shown(resize)
+            seen = d(NSCursor.currentSystem)
+        }
+        NSCursor.arrow.set()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+        var failed: [String] = []
+        if NSRunningApplication.current.isActive { failed.append("the test process is active: it proves nothing") }
+        print("not allowed: \(before ? "shown" : "not shown"); allowed: \(ok ? "shown" : "not shown") (resize \(d(resize)); shown \(seen))")
+        if !ok { failed.append("the resize pointer set from an inactive app is not the one shown") }
+        if !shown(NSCursor.arrow) { failed.append("the arrow not put back") }
+        return failed
+    }
+}
+
 // the WindowServer's cursor calls (SkyLight, re-exported by CoreGraphics), as Mousecape's CGSCursor.h
 @_silgen_name("CGSMainConnectionID") private func CGSMainConnectionID() -> Int32
 @_silgen_name("CGSRegisterCursorWithImages") private func CGSRegisterCursorWithImages(_ cid: Int32, _ name: UnsafePointer<CChar>, _ global: Bool, _ instant: Bool, _ size: CGSize, _ hot: CGPoint, _ frames: Int, _ duration: CGFloat, _ images: CFArray, _ seed: UnsafeMutablePointer<Int32>) -> CGError
