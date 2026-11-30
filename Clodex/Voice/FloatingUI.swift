@@ -45,7 +45,10 @@ final class FloatingUI {
         // owner 29.11.2026: the pointer on the button shows it, so a right click hides it (hushed) instead of showing
         // it with the menu; not while the button is dragged: the panel of up to 200 lines moved on every step and turned over when the
         // button crossed the screen's middle, and the drag stuttered (owner 29.11.2026) — it is back on the drop
-        return !dragging && !DialogFeed.shared.lines.isEmpty && !hushed
+        // owner 30.11.2026: the conversation ended by the button leaves the button alone — the dialog goes with the
+        // bubble, though Clodex spoke a moment ago, the pointer is on the panel's corner or the dialog is kept shown;
+        // it is back when the pointer leaves the button and comes back, or a conversation, a notice or an answer comes
+        return !dragging && !DialogFeed.shared.lines.isEmpty && !hushed && !quiet
             && (historyPeek || spoken || thinking || (talk.active ? showsHistory : historyOpen) || held)
     }
     /// The whole dialog stays while its corner is dragged or the pointer is on its window (owner 30.11.2026: «the dialog
@@ -270,6 +273,7 @@ final class FloatingUI {
         let dialogWhy = whole ? [historyPeek ? "hover" : "", spoken ? "speaking" : "", thinking ? "thinking" : "",
                                  (talk.active ? showsHistory : historyOpen) ? "kept" : "", held ? "pointer" : ""].filter { !$0.isEmpty }.joined(separator: ",")
             : DialogFeed.shared.lines.isEmpty ? "hidden: no lines" : hushed ? "hidden: right click"
+            : quiet ? "hidden: ended by the button"
             : Self.choicesLine > 0 ? "its last question with answers" : "hidden"
         if dialogWhy != lastDialogWhy { lastDialogWhy = dialogWhy; Log.info("dialog", "shown", ["why": dialogWhy]) }
         dialogWhole = whole
@@ -292,7 +296,7 @@ final class FloatingUI {
         if abs(stackModel.scale - DialogScale.shown) > 0.001 { stackModel.scale = DialogScale.shown }
         // owner 30.11.2026: the dialog hidden with quick answers to click is not hidden but shrinks to its last question
         // and its answers, the same scroll, the earlier lines scrolled to
-        let compact = !showDialog && !hushed && !dragging && Self.choicesLine > 0
+        let compact = !showDialog && !hushed && !quiet && !dragging && Self.choicesLine > 0
         guard showBubble || showDialog || compact else { hideStack(); return }
         if stack == nil {
             // a key panel: the draft takes the keyboard and the conversation's texts can be selected and copied
@@ -694,7 +698,7 @@ final class FloatingUI {
     private var peek = false
     private var unpeek: DispatchWorkItem?
 
-    /// After a stop the bubble stays hidden until the pointer leaves the button and comes back, a conversation starts,
+    /// After a stop the bubble and the dialog stay hidden until the pointer leaves the button and comes back, a conversation starts,
     /// a notice or an answer comes.
     private var quiet = false, quietLeft = false
     private var lastState: Conversation.State?
