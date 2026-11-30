@@ -32,6 +32,8 @@ import SwiftUI
 ///                                                                        answer ends with (the check when offer_choices was forgotten)
 ///   Clodex.app/Contents/MacOS/Clodex --button-size-test [out.png]     the button half as wide outside a conversation, full in
 ///                                                                        one (out-idle.png, out-active.png)
+///   Clodex.app/Contents/MacOS/Clodex --told-bubble-test out.png        a notice and a question told: the icon by the time in the
+///                                                                        bubble's bottom corner (out-notice.png, out-question.png)
 ///   Clodex.app/Contents/MacOS/Clodex --stop-tip-test                   the button's cross tip: stop speaking, cancel the request,
 ///                                                                        end the dictation, end the conversation; none when off
 ///   Clodex.app/Contents/MacOS/Clodex --metronome-test                  the metronome silent while the voice speaks, on after
@@ -236,6 +238,38 @@ enum Cli {
                 done.signal()
             }
             while done.wait(timeout: .now() + 0.05) == .timedOut { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+            exit(0)
+        }
+        if let path = value("--told-bubble-test") {
+            // owner 30.11.2026: a notice's bell and a question's mark by the time it came, in the bubble's bottom corner
+            _ = NSApplication.shared
+            let talk = Conversation.shared, ui = FloatingUI.shared
+            let kept = UserDefaults.standard.string(forKey: "last_reply")
+            let model = ui.stackModel
+            let host = NSHostingView(rootView: AnyView(StackView(model: model).environmentObject(talk)))
+            host.sizingOptions = []
+            let window = NSWindow(contentRect: NSRect(x: -10000, y: -10000, width: 700, height: 200), styleMask: [.borderless], backing: .buffered, defer: false)
+            window.contentView = host
+            window.orderFrontRegardless()
+            for (name, text, icon) in [("notice", "The build session finished: the button is smaller outside a conversation.", "bell.fill"),
+                                       ("question", "The app session asks whether to pause the recording while you speak.", "questionmark.circle.fill")] {
+                talk.preview(text, received: "18:42", icon: icon)
+                model.set(right: true, top: false, bubble: true, dialog: false, dialogHeight: 0)
+                wait(0.6) { false }
+                let height = FloatingUI.SIZE + model.bubbleExtra + 20
+                host.frame = NSRect(x: 0, y: 0, width: 700, height: height)
+                window.setContentSize(NSSize(width: 700, height: height))
+                host.layoutSubtreeIfNeeded()
+                wait(0.4) { false }
+                let out = path.replacingOccurrences(of: ".png", with: "-\(name).png")
+                if let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                    host.cacheDisplay(in: host.bounds, to: bitmap)
+                    try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out))
+                    say("drawn: \(out)")
+                }
+            }
+            talk.preview(nil)
+            if let kept { UserDefaults.standard.set(kept, forKey: "last_reply") }
             exit(0)
         }
         if let path = value("--draft-buttons-test") {

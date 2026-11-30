@@ -166,8 +166,15 @@ final class Conversation: ObservableObject {
     /// When the notices being told came (Notices.received), shown under the subtitles while the telling is spoken, never
     /// said (owner 29.11.2026); gone when it ends or the next request starts.
     @Published private(set) var received: String?
-    /// The told thing's icon (a notice's bell, a question's mark), at the bubble's left while it is spoken.
+    /// The told thing's icon (a notice's bell, a question's mark), beside its time while it is spoken.
     @Published private(set) var receivedIcon: String?
+    /// The bubble as while a told thing is said, nothing spoken (--told-bubble-test's drawings); nil text — back as it was.
+    func preview(_ text: String?, received: String? = nil, icon: String? = nil) {
+        if let text { reply = text } else if let kept = UserDefaults.standard.string(forKey: "last_reply") { reply = kept }
+        self.received = received
+        receivedIcon = icon
+        state = text == nil ? .listening : .speaking
+    }
     @Published private(set) var problem: String?
     /// A line the bubble shows outside a conversation: the speech model downloading, a missing permission.
     @Published private(set) var notice: String?

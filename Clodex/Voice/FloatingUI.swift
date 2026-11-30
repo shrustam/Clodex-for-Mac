@@ -1174,14 +1174,13 @@ struct BubbleView: View {
     }
 
     /// The text's room in the window: its width less the button and its gap, the bubble's padding and what stands
-    /// beside the text (pictures, the icon of a notice told, the bubble's buttons).
+    /// beside the text (pictures, the bubble's buttons).
     private var room: CGFloat { room(buttons: talk.state == .listening && drafted ? (column ? 38 : 3 * 38) : 0) }
 
     private func room(buttons: CGFloat) -> CGFloat {
         let listening = talk.state == .listening
         let pictures = listening ? CGFloat(talk.images.count) * 52 : 0
-        let icon: CGFloat = talk.state == .speaking && talk.receivedIcon != nil ? 34 : 0
-        return max(100, DialogScale.width - FloatingUI.SIZE - FloatingUI.SIDE_GAP - 24 - pictures - icon - buttons)
+        return max(100, DialogScale.width - FloatingUI.SIZE - FloatingUI.SIDE_GAP - 24 - pictures - buttons)
     }
 
     /// The draft's three buttons one above the other in the bubble's bottom corner, once the bubble is tall enough
@@ -1210,10 +1209,6 @@ struct BubbleView: View {
         HStack(spacing: 8) {
             if listening && !talk.images.isEmpty {
                 ForEach(Array(talk.images.enumerated()), id: \.offset) { i, image in PictureChip(image: image) { talk.detach(i) } }
-            }
-            // a notice or a question being told: its icon where pasted pictures stand (owner 29.11.2026)
-            if talk.state == .speaking, let icon = talk.receivedIcon {
-                Image(systemName: icon).font(.system(size: 20)).foregroundStyle(BubbleColor.cyan).frame(width: 26)
             }
             VStack(alignment: .leading, spacing: 2) {
                 switch talk.state {
@@ -1244,9 +1239,17 @@ struct BubbleView: View {
                         .frame(width: width(line), alignment: .leading)
                     // owner 29.11.2026: a notice or a question told shows when it came, in the hint's dress (shown, not
                     // said), in the bottom corner on the button's side: the bubble's other edge moves as the words go by
+                    // owner 30.11.2026: the bell or the question's icon stands by that time, not at the bubble's left
+                    // where it took the words' room
                     if let received = talk.received {
-                        Text(received).font(.system(size: 10.5 * k)).foregroundStyle(.secondary).lineLimit(1).fixedSize()
-                            .frame(minWidth: width(line), alignment: stack.right ? .trailing : .leading)
+                        HStack(spacing: 4) {
+                            if let icon = talk.receivedIcon {
+                                Image(systemName: icon).font(.system(size: 10.5 * k)).foregroundStyle(BubbleColor.cyan)
+                            }
+                            Text(received).foregroundStyle(.secondary)
+                        }
+                        .font(.system(size: 10.5 * k)).lineLimit(1).fixedSize()
+                        .frame(minWidth: width(line), alignment: stack.right ? .trailing : .leading)
                     }
                 }
             }
