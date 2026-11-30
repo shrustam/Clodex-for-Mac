@@ -46,7 +46,18 @@ final class FloatingUI {
         // it with the menu; not while the button is dragged: the panel of up to 200 lines moved on every step and turned over when the
         // button crossed the screen's middle, and the drag stuttered (owner 29.11.2026) — it is back on the drop
         return !dragging && !DialogFeed.shared.lines.isEmpty && !hushed
-            && (historyPeek || spoken || thinking || (talk.active ? showsHistory : historyOpen))
+            && (historyPeek || spoken || thinking || (talk.active ? showsHistory : historyOpen) || held)
+    }
+    /// The whole dialog stays while its corner is dragged or the pointer is on its window (owner 30.11.2026: «the dialog
+    /// must not shrink or go while the pointer is on it» — it went while its corner was dragged, as Clodex stopped
+    /// speaking: the window grows under the pointer, and its hover was lost). A shrunk one is not made whole by it.
+    private var held: Bool { DialogScale.dragging || dialogWhole && pointerOnStack }
+    /// The dialog was shown whole at the last layout.
+    private var dialogWhole = false
+    private var heldCheck = false
+    private var pointerOnStack: Bool {
+        guard let stack, stack.isVisible, stack.alphaValue > 0.5 else { return false }
+        return stack.frame.insetBy(dx: -2, dy: -2).contains(NSEvent.mouseLocation)
     }
 
     /// Clodex speaks, or spoke less than SPOKEN_S ago: the dialog shows whatever «Keep shown» says (owner 30.11.2026:
@@ -255,12 +266,19 @@ final class FloatingUI {
         if !bubbleVisible, menu.isEmpty, !cancelling { tipTimer?.cancel(); tip?.orderOut(nil) }
         // the conversation: during a conversation, or the last one when the menu opens it
         // the dialog's showing and why, in the journal when that changes (29.11.2026: it was gone once, nobody knew why)
-        let dialogWhy = historyVisible ? [historyPeek ? "hover" : "", spoken ? "speaking" : "", thinking ? "thinking" : "",
-                                          (talk.active ? showsHistory : historyOpen) ? "kept" : ""].filter { !$0.isEmpty }.joined(separator: ",")
+        let whole = historyVisible
+        let dialogWhy = whole ? [historyPeek ? "hover" : "", spoken ? "speaking" : "", thinking ? "thinking" : "",
+                                 (talk.active ? showsHistory : historyOpen) ? "kept" : "", held ? "pointer" : ""].filter { !$0.isEmpty }.joined(separator: ",")
             : DialogFeed.shared.lines.isEmpty ? "hidden: no lines" : hushed ? "hidden: right click"
             : Self.choicesLine > 0 ? "its last question with answers" : "hidden"
         if dialogWhy != lastDialogWhy { lastDialogWhy = dialogWhy; Log.info("dialog", "shown", ["why": dialogWhy]) }
-        placeStack(c, bubble: bubbleVisible, dialog: historyVisible)
+        dialogWhole = whole
+        placeStack(c, bubble: bubbleVisible, dialog: whole)
+        // held by the pointer alone: looked at again, as no hover event may come when it leaves
+        if whole && held && !heldCheck {
+            heldCheck = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.heldCheck = false; self?.layout() }
+        }
     }
 
     /// The stack's panel by the button: its outer edge at the button's outer edge, the bubble's row level with the
@@ -2289,6 +2307,15 @@ struct ScaleGrip: View {
             .frame(width: 26, height: 26, alignment: Alignment(horizontal: leading ? .leading : .trailing, vertical: topEdge ? .top : .bottom))
             .contentShape(Rectangle())
             .onHover { hover = $0 }
+            // owner 30.11.2026: «the pointer does not always change on the corner» — the pointer style holds only
+            // while Clodex is the active app, and its panels never activate it: the resize pointer is set on every move
+            // over the corner, the arrow back when the pointer leaves it (not while the corner is dragged)
+            .onContinuousHover { phase in
+                switch phase {
+                case .active: resizeCursor.set()
+                case .ended: if start == nil { NSCursor.arrow.set() }
+                }
+            }
             .pointerStyle(.frameResize(position: topEdge ? (leading ? .topLeading : .topTrailing) : (leading ? .bottomLeading : .bottomTrailing)))
             .gesture(DragGesture(minimumDistance: 1)
                 .onChanged { _ in
@@ -2312,6 +2339,7 @@ struct ScaleGrip: View {
                 .onEnded { _ in
                     start = nil
                     DialogScale.dragging = false
+                    if !hover { NSCursor.arrow.set() }
                     FloatingUI.shared.layout()
                     Log.info("dialog", "size", ["scale": Double(DialogScale.value), "height": Double(DialogScale.height), "why": "corner"])
                 })
