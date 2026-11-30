@@ -123,6 +123,10 @@ final class Conversation: ObservableObject {
     @Published private(set) var state = State.listening {
         didSet {
             if state == .listening && oldValue != .listening && staleRecognizer { DispatchQueue.main.async { self.recheckRecognizer() } }
+            // owner 30.11.2026: the metronome at once on the stop word, so it is clear Clodex took the request — not
+            // seconds later, when the model's turn begins after the corrector (the turn keeps it going and ends it)
+            if state == .thinking && oldValue != .thinking && Settings.shared.metronome { Cues.shared.thinkStart() }
+            if state == .listening && oldValue == .thinking { Cues.shared.thinkStop() }   // cancelled, or done unsaid
         }
     }
     /// The draft: said (whole phrases) and typed since the last request. It outlives a conversation and the app (owner
