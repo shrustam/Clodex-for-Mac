@@ -106,7 +106,7 @@ enum Outbox {
             Database.shared.run("UPDATE outbox SET sent_at = ? WHERE id = ?", [Int64(Date().timeIntervalSince1970 * 1000), id])
             reached(s.id)
             Log.info("outbox", "sent", ["session": session])
-            Conversation.shared.note("→ \(row["title"] as? String ?? "") · sent", session: s.id)
+            Conversation.shared.note("→ \(row["title"] as? String ?? "") · sent", session: s.id, detail: Brain.detail(message))
         }
     }
 }

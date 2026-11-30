@@ -2015,7 +2015,8 @@ struct DialogLine: View {
     let m: DialogFeed.Line
     @EnvironmentObject var stack: StackModel
     @State private var hover = false
-    /// A tool line with something to show (the message sent to an executor) opened by a click (owner 30.11.2026).
+    /// A tool line with something to show (the message sent to an executor, what a tool was given and gave back) opened
+    /// by a click (owner 30.11.2026).
     @State private var open = false
 
     init(m: DialogFeed.Line) { self.m = m }
@@ -2033,7 +2034,7 @@ struct DialogLine: View {
                     withAnimation(.easeOut(duration: 0.15)) { open.toggle() }
                     Log.info("dialog", open ? "line opened" : "line closed", ["chars": m.detail.count])
                 }
-                .help(open ? "Hide the message sent" : "Show the message sent")
+                .help(m.text.hasPrefix("→") ? (open ? "Hide the message sent" : "Show the message sent") : (open ? "Hide the details" : "Show the details"))
                 if open {
                     Text(m.detail).font(.system(size: 12 * k)).foregroundStyle(BubbleColor.text.opacity(0.85))
                         .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)

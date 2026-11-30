@@ -386,6 +386,31 @@ final class Brain {
 
     /// The message to an executor as the owner heard it (its task and details, without Clodex's lines around it): what
     /// its dialog line shows when clicked (owner 30.11.2026).
+    /// A tool line's details, opened by a click on it in the dialog (owner 30.11.2026: «Answer question 9» and the other
+    /// tool lines opened as the message sent to an executor does): the parts that are not empty, cut at 4000 characters.
+    static func detail(_ parts: String?...) -> String {
+        let text = parts.compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.joined(separator: "\n\n")
+        return text.count > 4000 ? String(text.prefix(4000)) + "…" : text
+    }
+
+    /// A tool's arguments as lines «name: value», for its line's details.
+    static func shown(_ args: [String: Any], leaving: Set<String> = ["confirmed"]) -> String {
+        args.keys.sorted().filter { !leaving.contains($0) }.compactMap { key in
+            let value = args[key].map { v -> String in
+                if let s = v as? String { return s }
+                if let d = try? JSONSerialization.data(withJSONObject: v, options: [.sortedKeys]), let s = String(data: d, encoding: .utf8) { return s }
+                return "\(v)"
+            } ?? ""
+            return value.isEmpty ? nil : key + ": " + value
+        }.joined(separator: "\n")
+    }
+
+    /// An open question with its answer, for the line of the answer sent.
+    static func questionDetail(_ id: Int64?) -> String {
+        guard let id, let q = Database.shared.query("SELECT text, answer FROM questions WHERE id = ?", [id]).first else { return "" }
+        return detail((q["text"] as? String).map { "Question: " + $0 }, (q["answer"] as? String).map { "Answer: " + $0 })
+    }
+
     static func sent(_ task: String, _ details: String) -> String {
         let d = details.trimmingCharacters(in: .whitespacesAndNewlines)
         return task.trimmingCharacters(in: .whitespacesAndNewlines) + (d.isEmpty ? "" : "\n\n" + d)
@@ -778,7 +803,7 @@ final class Brain {
         if dryRun { return "Would open \(address)." }
         let opened = await MainActor.run { NSWorkspace.shared.open(url) }
         Log.info("brain", "page opened", ["host": url.host ?? "", "opened": opened])
-        await MainActor.run { Conversation.shared.note("🌐 \(url.host ?? address)") }
+        await MainActor.run { Conversation.shared.note("🌐 \(url.host ?? address)", detail: address) }
         return opened ? "Opened in the default browser." : "macOS did not open it."
     }
 
@@ -894,7 +919,7 @@ final class Brain {
         if TaskGate.TOOLS.contains(name) || TaskGate.OWNER_ONLY.contains(name),
            let held = TaskGate.check(name, byOwner: turnByOwner, outside: TaskGate.TOOLS.contains(name) && readOutside,
                                      confirmed: args["confirmed"] as? Bool == true) {
-            await MainActor.run { Conversation.shared.note("⏸ \(name) · waits for your yes") }
+            await MainActor.run { Conversation.shared.note("⏸ \(name) · waits for your yes", detail: Self.shown(args)) }
             return (held, nil)
         }
         switch name {
@@ -906,13 +931,13 @@ final class Brain {
             // the folder's thread goes on (owner 29.11.2026: a suitable session, not a new one each time)
             if args["new"] as? Bool != true, CodexJobs.project(folder) != nil, let t = CodexApp.thread(for: folder),
                let job = try? codex.follow(task: task, thread: t.id, folder: t.cwd, title: t.title, done: ended) {
-                await MainActor.run { Conversation.shared.note("→ Codex · \(t.title) · job \(job)", session: t.id) }
+                await MainActor.run { Conversation.shared.note("→ Codex · \(t.title) · job \(job)", session: t.id, detail: Self.detail(task)) }
                 let result = "Sent to the Codex session «\(t.title)» in \(folder) (job \(job)); it goes on there."
                 RoutingShadow.record(tool: name, task: task, folder: folder, routed: .init(id: t.id, title: t.title), result: result, probe: probe)
                 return (result, nil)
             }
             let job = codex.start(task: task, folder: folder, done: ended)
-            await MainActor.run { Conversation.shared.note("→ Codex · \((folder as NSString).lastPathComponent) · job \(job)") }
+            await MainActor.run { Conversation.shared.note("→ Codex · \((folder as NSString).lastPathComponent) · job \(job)", detail: Self.detail(folder, task)) }
             let result = "Started Codex job \(job) in a new session in \(folder)."
             RoutingShadow.record(tool: name, task: task, folder: folder, routed: .init(id: "codex-job-\(job)", title: "a new Codex session"), result: result, probe: probe)
             return (result, nil)
@@ -960,13 +985,13 @@ final class Brain {
             let changes = args["changes"] as? [String: Any] ?? [:], confirmed = args["confirmed"] as? Bool ?? false
             let outside = readOutside
             let result = await MainActor.run { SelfSettings.change(changes, confirmed: confirmed, outside: outside) }
-            await MainActor.run { Conversation.shared.note("⚙︎ " + changes.keys.sorted().joined(separator: ", ")) }
+            await MainActor.run { Conversation.shared.note("⚙︎ " + changes.keys.sorted().joined(separator: ", "), detail: Self.detail(Self.shown(changes), result)) }
             return (result, nil)
         case "read_clipboard":
             readOutside = true   // copied text may come from anywhere
             let board = NSPasteboard.general
             if let text = board.string(forType: .string), !text.isEmpty {
-                await MainActor.run { Conversation.shared.note("📋 clipboard · text, \(text.count) characters") }
+                await MainActor.run { Conversation.shared.note("📋 clipboard · text, \(text.count) characters", detail: Self.detail(text)) }
                 return (String(text.prefix(20_000)), nil)
             }
             if let image = NSImage(pasteboard: board), let png = Clipboard.png(image, maxSide: 1600) {
@@ -992,7 +1017,7 @@ final class Brain {
             await MainActor.run {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(text, forType: .string)
-                Conversation.shared.note("📋 copied · text, \(text.count) characters")
+                Conversation.shared.note("📋 copied · text, \(text.count) characters", detail: Self.detail(text))
             }
             return ("Copied (\(text.count) characters): the owner can paste it now.", nil)
         case "guide":
@@ -1000,13 +1025,15 @@ final class Brain {
         case "open_page":
             return (await Self.openPage(args["url"] as? String ?? "", byOwner: turnByOwner, outside: readOutside), nil)
         case "mac_status":
-            await MainActor.run { Conversation.shared.note("📊 Mac status") }
-            return (await Task.detached(priority: .userInitiated) { MacStatus.tool(args) }.value, nil)
+            let status = await Task.detached(priority: .userInitiated) { MacStatus.tool(args) }.value
+            await MainActor.run { Conversation.shared.note("📊 Mac status", detail: Self.detail(Self.shown(args), status)) }
+            return (status, nil)
         case "code_history":
             readOutside = true   // the repositories' text: tasks in this turn wait for the owner's yes
             let what = [args["repo"] as? String, args["rev"] as? String, args["query"] as? String].compactMap { $0 }.filter { !$0.isEmpty }
-            await MainActor.run { Conversation.shared.note("📜 code history" + (what.isEmpty ? "" : " · " + what.joined(separator: " · "))) }
-            return (await Task.detached(priority: .userInitiated) { await CodeHistory.tool(args) }.value, nil)
+            let history = await Task.detached(priority: .userInitiated) { await CodeHistory.tool(args) }.value
+            await MainActor.run { Conversation.shared.note("📜 code history" + (what.isEmpty ? "" : " · " + what.joined(separator: " · ")), detail: Self.detail(history)) }
+            return (history, nil)
         case "usage":
             return (Usage.tool(args), nil)
         case "notices":
@@ -1015,7 +1042,7 @@ final class Brain {
             readOutside = true   // an agent's text: tasks in this turn wait for the owner's yes
             let byOwner = turnByOwner
             let (title, text, read) = await MainActor.run { SessionReader.tool(args, byName: byOwner) }
-            if !title.isEmpty { await MainActor.run { Conversation.shared.note("📖 " + title, session: read) } }
+            if !title.isEmpty { await MainActor.run { Conversation.shared.note("📖 " + title, session: read, detail: Self.detail(Self.shown(args, leaving: ["session"]), text)) } }
             // read at the owner's request: what that session sent is in front of the model now and is told from it, not
             // offered again as a notice (29.11.2026: twice «Claude sent the answer I just told — tell it again?»)
             if turnByOwner, !title.isEmpty, (args["query"] as? String ?? "").isEmpty {
@@ -1026,7 +1053,7 @@ final class Brain {
             // the answer goes into an agent's session: as a task, only by the owner's own will (TaskGate)
             if ["answer", "message", "route"].contains(args["action"] as? String ?? ""),
                let held = TaskGate.check(name, byOwner: turnByOwner, outside: readOutside, confirmed: args["confirmed"] as? Bool == true) {
-                await MainActor.run { Conversation.shared.note("⏸ answer · waits for your yes") }
+                await MainActor.run { Conversation.shared.note("⏸ answer · waits for your yes", detail: Self.shown(args)) }
                 return (held, nil)
             }
             let days = (args["days"] as? Int) ?? (args["days"] as? Double).map { Int($0) } ?? QuestionScan.DAYS
@@ -1042,8 +1069,9 @@ final class Brain {
                 return (await QuestionScan.shared.gather(days: days, background: QuestionScan.shared.estimatedRecently), nil)
             }
             if args["action"] as? String == "review" {
-                await MainActor.run { Conversation.shared.note("🔎 open questions · review") }
-                return (await QuestionReview.told(), nil)
+                let told = await QuestionReview.told()
+                await MainActor.run { Conversation.shared.note("🔎 open questions · review", detail: Self.detail(told)) }
+                return (told, nil)
             }
             // owner 29.11.2026: an old question is checked in its session before it is put (only changed sessions read)
             if args["action"] as? String == "next" {
@@ -1051,8 +1079,10 @@ final class Brain {
             }
             let result = await MainActor.run { Questions.tool(args) }
             if ["answer", "message", "route"].contains(args["action"] as? String ?? ""), result.hasPrefix("Sent") || result.hasPrefix("A test") {
-                let asked = Database.shared.query("SELECT session FROM questions WHERE id = ?", [(args["id"] as? Int64) ?? (args["id"] as? Int).map(Int64.init) ?? (args["id"] as? Double).map { Int64($0) }]).first?["session"] as? String
-                await MainActor.run { Conversation.shared.note("→ answer · question \(args["id"] ?? "")", session: asked) }
+                let id = (args["id"] as? Int64) ?? (args["id"] as? Int).map(Int64.init) ?? (args["id"] as? Double).map { Int64($0) }
+                let asked = Database.shared.query("SELECT session FROM questions WHERE id = ?", [id]).first?["session"] as? String
+                let detail = Self.detail(Self.questionDetail(id), result)
+                await MainActor.run { Conversation.shared.note("→ answer · question \(args["id"] ?? "")", session: asked, detail: detail) }
             }
             return (result, nil)
         case "show_settings":
@@ -1074,14 +1104,16 @@ final class Brain {
         case "transcript_search":
             let asked = DeleteGate.requestAt
             let query = args["query"] as? String ?? ""
-            await MainActor.run { Conversation.shared.note("🔎 history" + (query.isEmpty ? "" : " · " + query)) }
-            return (History.tool(args, before: asked > 0 ? asked : nil), nil)
+            let found = History.tool(args, before: asked > 0 ? asked : nil)
+            await MainActor.run { Conversation.shared.note("🔎 history" + (query.isEmpty ? "" : " · " + query), detail: Self.detail(Self.shown(args, leaving: ["query"]), found)) }
+            return (found, nil)
         default:
             guard McpTools.shared.handles(name) else { return ("Unknown tool \(name).", nil) }
             readOutside = true
             let shown = name == "call_tool" ? (args["name"] as? String ?? name) : name
-            await MainActor.run { Conversation.shared.note("🔧 \(shown)") }
-            return (await McpTools.shared.call(name, args), nil)
+            let answered = await McpTools.shared.call(name, args)
+            await MainActor.run { Conversation.shared.note("🔧 \(shown)", detail: Self.detail(Self.shown(args), answered)) }
+            return (answered, nil)
         }
     }
 }

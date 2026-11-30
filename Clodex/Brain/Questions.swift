@@ -100,7 +100,7 @@ enum Questions {
                 Log.info("questions", "answer still waits", ["id": id, "why": why.prefix(160).description])
                 Outbox.failed("answer \(id)", title: row["title"] as? String ?? "", what: "Your answer", why: why)
             }
-            else { Conversation.shared.note("→ answer · \(row["title"] as? String ?? "") · sent", session: row["session"] as? String) }
+            else { Conversation.shared.note("→ answer · \(row["title"] as? String ?? "") · sent", session: row["session"] as? String, detail: Brain.questionDetail(id)) }
         }
     }
 
