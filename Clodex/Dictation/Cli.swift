@@ -239,7 +239,9 @@ enum Cli {
             // their life: the question is Clodex's first answer after the offer, any later line ends them (no line written)
             let last = Transcript.lastId()
             talk.offer(["Yes", "No"])
+            if !talk.choices.isEmpty { failed.append("shown before their message") }
             talk.lineAdded(last + 1, kind: "tool")
+            if !talk.choices.isEmpty { failed.append("shown after a tool line, before their message") }
             talk.lineAdded(last + 2, kind: "assistant")
             if talk.choices != ["Yes", "No"] { failed.append("gone before their question was asked") }
             talk.lineAdded(last + 3, kind: "user")

@@ -137,7 +137,10 @@ final class Conversation: ObservableObject {
     /// (owner 30.11.2026: «they go as soon as a new message comes»): kept while Clodex's answer that asks it is the
     /// dialog's last line — any later line, the owner's next request among them, takes them away — and brought back
     /// after a restart only while it still is.
+    /// Shown only once the answer that asks the question is in the dialog (owner 30.11.2026: they came before the
+    /// message — a click would answer something not there yet); `offered` holds them until then.
     @Published var choices: [String] = []
+    private var offered: [String] = []
     static let CHOICES = "choices_kept"
     /// The dialog's last line when they were offered, and then the answer that asks the question (0: not written yet).
     private var choicesAfter: Int64 = 0, choicesQuestion: Int64 = 0
@@ -146,15 +149,16 @@ final class Conversation: ObservableObject {
     func offer(_ options: [String], question: Int64 = 0) {
         choicesAfter = question > 0 ? question - 1 : Transcript.lastId()
         choicesQuestion = question
-        choices = options
+        offered = options
+        choices = question > 0 ? options : []
         keepChoices()
     }
 
     /// A line written to the dialog: Clodex's first answer after the offer is the question; any later line ends them.
     func lineAdded(_ id: Int64, kind: String) {
-        guard !choices.isEmpty, id > choicesAfter else { return }
+        guard !offered.isEmpty, id > choicesAfter else { return }
         if choicesQuestion == 0 {
-            if kind == "assistant" { choicesQuestion = id; keepChoices() }
+            if kind == "assistant" { choicesQuestion = id; choices = offered; keepChoices() }
             return
         }
         guard id > choicesQuestion else { return }
@@ -163,12 +167,12 @@ final class Conversation: ObservableObject {
     }
 
     private func dropChoices() {
-        choices = []; choicesAfter = 0; choicesQuestion = 0
+        choices = []; offered = []; choicesAfter = 0; choicesQuestion = 0
         UserDefaults.standard.removeObject(forKey: Self.CHOICES)
     }
 
     private func keepChoices() {
-        UserDefaults.standard.set(["options": choices, "after": choicesAfter, "question": choicesQuestion], forKey: Self.CHOICES)
+        UserDefaults.standard.set(["options": offered, "after": choicesAfter, "question": choicesQuestion], forKey: Self.CHOICES)
     }
 
     /// At launch: the answers kept, if the question they belong to is still the dialog's last line.
@@ -178,6 +182,7 @@ final class Conversation: ObservableObject {
               Transcript.lastId() == question else { UserDefaults.standard.removeObject(forKey: Self.CHOICES); return }
         choicesAfter = (kept["after"] as? NSNumber)?.int64Value ?? 0
         choicesQuestion = question
+        offered = options
         choices = options
         Log.info("bubble", "choices back after the restart", ["count": options.count])
     }
@@ -528,7 +533,7 @@ final class Conversation: ObservableObject {
 
     private func dispatch(_ text: String) {
         pending = ""; partial = ""; beforeCorrection = nil; selection = nil
-        if !choices.isEmpty { dropChoices() }
+        if !offered.isEmpty { dropChoices() }
         lastRequest = text
         requestAt = Date()
         received = nil

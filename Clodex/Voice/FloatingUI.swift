@@ -271,14 +271,24 @@ final class FloatingUI {
         // is locked or asleep, and putting it in front every second then only filled the log (236 lines in 3.5 hours)
         guard Date().timeIntervalSince(movedAt) > 0.5 else { return }
         let seen = stack.isOnActiveSpace && stack.occlusionState.contains(.visible)
-        if seen { refronted = false }   // seen again: a later time it goes unseen is put in front once more
-        if !seen && !refronted {
+        if seen { refronted = false; return }   // seen again: a later time it goes unseen is told once more
+        if !refronted {
             refronted = true
             Log.warn("dialog", "panel not on screen: put in front again", ["space": stack.isOnActiveSpace])
             stack.orderFrontRegardless()
             button?.orderFrontRegardless()
         }
+        // left on another Space (30.11.2026: from 15:37 only the button showed, the bubble and the dialog stayed on the
+        // Space it was shown on until a restart — putting it in front does not move it): taken out and put back, which
+        // puts a panel that joins all Spaces on the active one; tried again every 2 s while it stays there (told once)
+        guard !stack.isOnActiveSpace, Date().timeIntervalSince(spaceTry) > 2 else { return }
+        spaceTry = Date()
+        stack.orderOut(nil)
+        stack.orderFrontRegardless()
+        button?.orderFrontRegardless()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.1) { [weak self] in self?.layout() }
     }
+    private var spaceTry = Date.distantPast
 
     /// Neither the bubble nor the dialog: the panel fades out (owner 29.11.2026: shown fast, hidden smoothly, both
     /// together), then it is ordered out and its views let go; at once while the button is dragged. Shown again
