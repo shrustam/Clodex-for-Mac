@@ -1660,7 +1660,11 @@ struct HistoryView: View {
                 reader.scrollTo(old, anchor: .top)
                 DispatchQueue.main.async { reader.scrollTo(old, anchor: .top) }
             }
-            .onChange(of: height) { _, _ in if let last = feed.lines.last?.id { reader.scrollTo(last, anchor: newestFirst ? .top : .bottom) } }
+            // owner 30.11.2026: «the dialog shrinks to the quick answers, but shows old lines, not the last one with its
+            // buttons» — one scroll in the same pass as the new height lands before the lazy list is laid out at it: the
+            // end is scrolled to again once it is, and when the dialog first shows (the shrunk one comes so)
+            .onChange(of: height) { _, _ in toLast(reader) }
+            .onAppear { toLast(reader) }
             // owner 30.11.2026: a request sent scrolls the dialog to its end, as its arrow does — again once its line is
             // in the list and laid out (the lazy list may not have it at once)
             .onReceive(NotificationCenter.default.publisher(for: Conversation.sent)) { _ in
@@ -1695,6 +1699,15 @@ struct HistoryView: View {
             FloatingUI.shared.dialogHover(h)
         }
         .environment(\.colorScheme, .light)
+    }
+
+    /// The newest end in view now and after the lazy list has been laid out at a new height.
+    private func toLast(_ reader: ScrollViewProxy) {
+        for delay in [0.0, 0.1, 0.35] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                if let last = feed.lines.last?.id { reader.scrollTo(last, anchor: newestFirst ? .top : .bottom) }
+            }
+        }
     }
 
     /// Owner 30.11.2026: «the dialog scrolled not to its very end — a half transparent round button with an arrow down at

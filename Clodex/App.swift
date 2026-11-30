@@ -275,7 +275,7 @@ struct MainView: View {
          // owner 30.11.2026: the Assistant Prompt, the corrector's and the watching one together
          Page(id: "Prompts", symbol: "text.quote", view: AnyView(PromptsView())),
          Page(id: "Speech", symbol: "mic", view: AnyView(DictationView())),
-         Page(id: "Corrector", symbol: "wand.and.stars", view: AnyView(CorrectorView())),
+         // owner 30.11.2026: no Corrector tab — auto-correct is turned on and off in the bubble
          Page(id: "Keyboard", symbol: "keyboard", view: AnyView(KeyboardView())),
          Page(id: "Executors", symbol: "person.2", view: AnyView(ExecutorsView())),
          // owner 29.11.2026: Clodex changing itself, for developers

@@ -1,25 +1,6 @@
 import SwiftUI
 
-/// Settings → Corrector (owner 27.11.2026): the small model that fixes recognition mistakes, spelling and
-/// punctuation — whether it runs on every request; its prompt is on the Prompts tab (owner 30.11.2026). Its model is
-/// always the provider's light one (owner 28.11.2026: no model choice); the keyboard's left Shift uses the same prompt.
-struct CorrectorView: View {
-    @ObservedObject private var settings = Settings.shared
-
-    var body: some View {
-        Form {
-            LitSection("Correcting") {
-                Toggle("Correct every request before sending", isOn: $settings.autoCorrect)
-                Text("On: what you said is fixed by the corrector before Clodex gets it. Off: the bubble's Correct button does it when you want. Its prompt: Settings → Prompts.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-        }
-        .formStyle(.grouped)
-        .textSelection(.enabled)
-    }
-}
-
-/// Settings → Prompts → Corrector Prompt (owner 30.11.2026: moved from the Corrector tab): what the corrector reads
+/// Settings → Prompts → Corrector Prompt (owner 30.11.2026: moved from the Corrector tab, which is gone): what the corrector reads
 /// before every phrase; Clodex adds to it when the user fixes a word.
 struct CorrectorPromptSection: View {
     @State private var prompt = Corrector.prompt
@@ -43,7 +24,7 @@ struct CorrectorPromptSection: View {
                 Button("Clear") { prompt = "" }
                 Text(note).font(.caption).foregroundStyle(.secondary)
             }
-            Text("Your own notes, read before every phrase after Clodex's built-in rules: the names you use, words the recognizer mishears. Clodex adds to it when you fix a word. Whether it runs on every request: the Corrector tab. Kept in ~/Library/Application Support/Clodex/corrector.md.")
+            Text("Your own notes, read before every phrase after Clodex's built-in rules: the names you use, words the recognizer mishears. Clodex adds to it when you fix a word. Whether it runs on every request: the bubble's auto-correct button. Kept in ~/Library/Application Support/Clodex/corrector.md.")
                 .font(.caption).foregroundStyle(.secondary)
         }
         .onAppear { prompt = Corrector.prompt; saved = prompt }

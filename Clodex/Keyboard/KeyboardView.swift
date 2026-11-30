@@ -12,7 +12,7 @@ struct KeyboardView: View {
                 Text("Typed in the wrong layout? Tap the right Shift twice: the selected text, or the last word before the cursor, is retyped in your other keyboard layout (the one you used before this one), and the Mac switches to it. Tap twice again to undo.")
                     .font(.caption).foregroundStyle(.secondary)
                 Toggle("Fix mistakes with the left Shift twice", isOn: gated($settings.tripleShift, "Fixing mistakes with Shift"))
-                Text("Tap the left Shift twice: the corrector (its prompt on the Corrector tab) fixes the selected text, or the line before the cursor. Best right after dictating: it fixes the words the recognizer misheard. The text goes to your AI subscription (Settings → AI), so don't use it on passwords and secrets. Clodex's turning icon by the pointer shows while it works.")
+                Text("Tap the left Shift twice: the corrector (its prompt: Settings → Prompts) fixes the selected text, or the line before the cursor. Best right after dictating: it fixes the words the recognizer misheard. The text goes to your AI subscription (Settings → AI), so don't use it on passwords and secrets. Clodex's turning icon by the pointer shows while it works.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             LitSection("Fn") {
