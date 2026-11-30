@@ -174,34 +174,49 @@ enum Watch {
     /// cancelled his task without him, gave small fixes to the busy executor, reported «no faults» after every event,
     /// and nearly did the same fix as the executor; what helped was checking the facts itself (code, database, log, git)
     /// and fixing the cause: a 1500-character cut in read_session, a timer instead of the model deciding on notices.
-    static var RULES: String { WatchPrompt.text }
+    /// The built-in rules, then the user's own lines (owner 30.11.2026: «split the monitoring prompt as the others: the
+    /// general part updated with the app, my own settings only in my part»).
+    static var RULES: String { let own = WatchPrompt.text; return DEFAULT_RULES + (own.isEmpty ? "" : "\nThe user's own rules for watching:\n" + own) }
     static var DEFAULT_RULES: String { """
         Each event is a new line of the owner's conversation with Clodex (D…: time, who, text, ↗ the session it links), a corrector pair (C…: ms, what was heard, what it became) or a notable line of Clodex's log.
         Look for Clodex's own faults: a wrong, stale or odd answer, a misheard word the corrector kept, a promise Clodex cannot keep, an error, a crash. The best signs: the owner repeats a request, doubts an answer, or Clodex says it cannot do something.
         Check, don't guess: before calling something a fault or not, look at the facts yourself — Clodex's source (its Clodex-for-Mac checkout on this Mac, when there is one), its database and log (\(Paths.root.appendingPathComponent("database.db").path), \(AppLog.url.path)), the session it read, git. Find the cause, not only the symptom, and check that a fix Clodex proposes would work (often code decides, not the model).
         Never step into the owner's conversation with Clodex and never act for him: do not look things up for him, open pages, send Clodex hints, or pass on, change or cancel his tasks and wishes — those go through Clodex in his words. When Clodex cannot do what he asks, that is a fault to fix, not a job to do by hand. When the owner writes to you, answer him here in your own session, never through Clodex.
-        Fix small faults yourself: the owner's corrector notes (\(Paths.root.appendingPathComponent("corrector.md").path), his own, not in the repository), a prompt, a few lines of code. In Clodex for Mac first look at git status: files the executor is changing are his; commit only your own files to main and push; run ./run.sh only when nothing of his is uncommitted, else say his next install brings it. Hand only large work to the executor that leads the folder, after checking it is not already doing it (its uncommitted files, its latest commits).
-        """ }
+        A fault found: name its cause and what would fix it. Change things yourself only as the user's own rules below allow; without them, report the fault and change nothing.
+        """.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    /// `Clodex --watch-prompt-test`: the Watching Prompt saved and read back, in both tasks, back to the default; the
-    /// user's own prompt, if any, put back as it was.
+    /// The built-in rules as they were before the split (owner 30.11.2026): a watch.md holding them whole is the user's
+    /// copy of the old default, not his own lines — those lines are dropped from it once.
+    static let OLD_DEFAULT_LINES: Set<String> = [
+        "Each event is a new line of the owner's conversation with Clodex (D…: time, who, text, ↗ the session it links), a corrector pair (C…: ms, what was heard, what it became) or a notable line of Clodex's log.",
+        "Look for Clodex's own faults: a wrong, stale or odd answer, a misheard word the corrector kept, a promise Clodex cannot keep, an error, a crash. The best signs: the owner repeats a request, doubts an answer, or Clodex says it cannot do something.",
+        "Never step into the owner's conversation with Clodex and never act for him: do not look things up for him, open pages, send Clodex hints, or pass on, change or cancel his tasks and wishes — those go through Clodex in his words. When Clodex cannot do what he asks, that is a fault to fix, not a job to do by hand. When the owner writes to you, answer him here in your own session, never through Clodex.",
+    ]
+
+    /// `Clodex --watch-prompt-test`: the user's own lines saved and read back after the built-in rules, in both tasks;
+    /// a file holding the built-in lines keeps only the user's; cleared, the built-in alone; the user's own lines, if
+    /// any, put back as they were.
     static func promptTest() -> Int32 {
-        let own = WatchPrompt.custom ? try? String(contentsOf: WatchPrompt.url, encoding: .utf8) : nil
+        let own = try? String(contentsOf: WatchPrompt.url, encoding: .utf8)
         defer { if let own { try? own.write(to: WatchPrompt.url, atomically: true, encoding: .utf8) } else { try? FileManager.default.removeItem(at: WatchPrompt.url) } }
         var fails: [String] = []
+        let claude = { task(AgentSession(kind: .claude, id: "local_test", cli: "test", title: "Test", cwd: "/", model: "", updated: Date(), open: true)) }
         let mine = "Look only for misheard words. (test \(Int(Date().timeIntervalSince1970)))"
         do { try WatchPrompt.save("  " + mine + "\n") } catch { fails.append("save: \(error)") }
         if !(WatchPrompt.custom && WatchPrompt.text == mine) { fails.append("read back: \(WatchPrompt.text.prefix(80))") }
-        if !codexTask(nil).contains(NOTES.path) || !task(AgentSession(kind: .claude, id: "local_test", cli: "test", title: "Test", cwd: "/", model: "", updated: Date(), open: true)).contains(NOTES.path) {
-            fails.append("a task does not name the memory note")
+        if !codexTask(nil).contains(NOTES.path) || !claude().contains(NOTES.path) { fails.append("a task does not name the memory note") }
+        for (name, t) in [("codex", codexTask(nil)), ("claude", claude())] {
+            guard let rules = t.range(of: DEFAULT_RULES), let user = t.range(of: mine) else { fails.append("\(name): the built-in rules or the user's lines missing"); continue }
+            if rules.lowerBound > user.lowerBound { fails.append("\(name): the user's lines before the built-in rules") }
         }
-        if !codexTask(nil).contains(mine) || !task(AgentSession(kind: .claude, id: "local_test", cli: "test", title: "Test", cwd: "/", model: "", updated: Date(), open: true)).contains(mine) {
-            fails.append("the tasks do not carry it")
-        }
-        do { try WatchPrompt.save(WatchPrompt.DEFAULT) } catch { fails.append("default: \(error)") }
-        if WatchPrompt.custom || WatchPrompt.text != WatchPrompt.DEFAULT { fails.append("the default saved as the user's own") }
+        // a file from before the split: the old default whole, then a line of the user's
+        try? (OLD_DEFAULT_LINES.sorted().joined(separator: "\n") + "\n" + mine + "\n").write(to: WatchPrompt.url, atomically: true, encoding: .utf8)
+        if WatchPrompt.text != mine { fails.append("the old default's lines kept as the user's: \(WatchPrompt.text.prefix(80))") }
+        if (try? String(contentsOf: WatchPrompt.url, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) != mine { fails.append("the file not cleaned of the built-in lines") }
+        do { try WatchPrompt.save("") } catch { fails.append("clear: \(error)") }
+        if WatchPrompt.custom || FileManager.default.fileExists(atPath: WatchPrompt.url.path) || !claude().contains(DEFAULT_RULES) { fails.append("cleared: not the built-in alone") }
         if (try? WatchPrompt.save(String(repeating: "x", count: WatchPrompt.MAX + 1))) != nil { fails.append("an over-long prompt saved") }
-        print(fails.isEmpty ? "watching prompt: saved, read, in the tasks with the memory note, default restored, over-long refused" : "FAIL " + fails.joined(separator: "; "))
+        print(fails.isEmpty ? "watching prompt: own lines after the built-in rules in both tasks, old default lines dropped, cleared to the built-in, over-long refused" : "FAIL " + fails.joined(separator: "; "))
         return fails.isEmpty ? 0 : 1
     }
 
@@ -422,24 +437,30 @@ enum Watch {
     }
 }
 
-/// The Watching Prompt (owner 30.11.2026: on the Prompts tab with the other two): what the watching session does with
-/// each event, kept in Application Support/Clodex/watch.md when the user changed it; none — Clodex's own rules.
+/// The Watching Prompt's own part (owner 30.11.2026: on the Prompts tab with the other two; then «split it as the
+/// others: the general part updated with the app, my own settings only in mine»): the user's own lines, read after
+/// Clodex's built-in rules (Watch.DEFAULT_RULES), kept in Application Support/Clodex/watch.md; none — the built-in alone.
 enum WatchPrompt {
     static let MAX = 8000
     static var url: URL { Paths.root.appendingPathComponent("watch.md") }
-    static var DEFAULT: String { Watch.DEFAULT_RULES.trimmingCharacters(in: .whitespacesAndNewlines) }
-    static var custom: Bool { FileManager.default.fileExists(atPath: url.path) }
+    static var custom: Bool { !text.isEmpty }
+    /// The user's own lines; lines of a built-in default (current or before the split) are dropped from the file once.
     static var text: String {
-        guard custom, let own = try? String(contentsOf: url, encoding: .utf8), !own.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return DEFAULT }
-        return own.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let file = try? String(contentsOf: url, encoding: .utf8) else { return "" }
+        let builtIn = Watch.OLD_DEFAULT_LINES.union(Watch.DEFAULT_RULES.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) })
+        let own = file.components(separatedBy: "\n").filter { !builtIn.contains($0.trimmingCharacters(in: .whitespaces)) }
+            .joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        if own != file.trimmingCharacters(in: .whitespacesAndNewlines) {
+            if own.isEmpty { try? FileManager.default.removeItem(at: url) } else { try? (own + "\n").write(to: url, atomically: true, encoding: .utf8) }
+        }
+        return own
     }
 
     static func save(_ text: String) throws {
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard clean.count <= MAX else { throw SelfSettings.Failure(description: "the Watching Prompt is at most \(MAX) characters: shorten it") }
         Log.info("settings", "watching prompt", ["chars_before": self.text.count, "chars": clean.count])
-        // empty or the default again: no file of the user's, so Clodex's next rules apply
-        if clean.isEmpty || clean == DEFAULT { try? FileManager.default.removeItem(at: url); return }
-        try clean.write(to: url, atomically: true, encoding: .utf8)
+        if clean.isEmpty { try? FileManager.default.removeItem(at: url); return }
+        try (clean + "\n").write(to: url, atomically: true, encoding: .utf8)
     }
 }

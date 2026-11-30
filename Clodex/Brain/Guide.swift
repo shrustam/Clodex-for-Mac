@@ -32,8 +32,9 @@ enum Guide {
         - AI: Claude and ChatGPT, each by its own sign-in (Continue with ChatGPT; Sign in to Claude Code — Claude Code's own sign-in, in Terminal when the browser cannot return it) or the user's own API key (used only while not signed in), a ✓ on the one answering (the one set up last; «Use» picks the other), the MCP servers.
         - Prompts: the Assistant Prompt (only the owner's personal rules; Clodex's general rules are built in and not \
         shown; Clodex rewrites it on request), the \
-        Corrector Prompt (names and words the recognizer mishears), the Watching Prompt (what a watching session does \
-        with each event); the last two can go back to their defaults.
+        Corrector Prompt and the Watching Prompt likewise hold only the user's own lines (names and words the recognizer \
+        mishears; what a watching session may fix itself and where it commits), read after Clodex's built-in rules, \
+        which come with each update.
         - Speech: Dictation — Replace macOS dictation (🎤 and macOS's dictation shortcut), Stop after silence (10 s … 10 \
         min or Infinite, 30 s by default), the pointer colored while dictating, a link to macOS's Dictation (the bottom of its Keyboard settings); without \
         Accessibility it says Paused with a button to allow Clodex again; \

@@ -14,7 +14,8 @@ struct PromptsView: View {
     }
 }
 
-/// Settings → Prompts → Watching Prompt: what the session that watches Clodex does with each event (WatchPrompt).
+/// Settings → Prompts → Watching Prompt: the user's own rules for the session that watches Clodex, read after Clodex's
+/// built-in ones (WatchPrompt).
 struct WatchPromptSection: View {
     @State private var prompt = WatchPrompt.text
     @State private var saved = WatchPrompt.text
@@ -35,12 +36,10 @@ struct WatchPromptSection: View {
                     } catch { note = "Not saved: \(error)" }
                 }
                 .disabled(prompt == saved)
-                Button("Restore the default") { prompt = WatchPrompt.DEFAULT }
-                    .disabled(prompt == WatchPrompt.DEFAULT)
+                Button("Clear") { prompt = "" }
                 Text(note).font(.caption).foregroundStyle(.secondary)
             }
-            Text("What the session you choose in the menu's «Watch Clodex» does with each line of your conversation, each corrector fix and each notable log line: what to look for, what to fix itself, what never to do. \(prompt.count) of \(WatchPrompt.MAX) characters."
-                 + (prompt == WatchPrompt.DEFAULT ? " This is the default prompt." : " Kept in ~/Library/Application Support/Clodex/watch.md."))
+            Text("Your own rules for the session you choose in the menu's «Watch Clodex», read after Clodex's built-in ones (they come with each update): what it may fix itself, where to commit, what else to look for. \(prompt.count) of \(WatchPrompt.MAX) characters. Kept in ~/Library/Application Support/Clodex/watch.md.")
                 .font(.caption).foregroundStyle(.secondary)
         }
         .onAppear { prompt = WatchPrompt.text; saved = prompt }
