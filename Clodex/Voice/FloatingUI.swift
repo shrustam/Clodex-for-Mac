@@ -96,6 +96,14 @@ final class FloatingUI {
                 Conversation.shared.hush()
                 return
             }
+            // owner 30.11.2026: while Clodex thinks a click cancels the request (as it stops his speech); the request
+            // goes back to the draft
+            if Conversation.shared.state == .thinking {
+                Conversation.shared.cancel()
+                self?.cancelTip(false)
+                Log.info("conversation", "request cancelled by the button")
+                return
+            }
             let was = Conversation.shared.active
             // owner 28.11.2026: two modes — a click during the dictation switches to the dialog (the dictation stops,
             // the dialog goes on or starts); in the dialog a click ends it
@@ -181,13 +189,18 @@ final class FloatingUI {
         if talk.active || talk.notice != nil || (talk.state == .speaking && lastState != .speaking) { quiet = false }
         lastState = talk.state
         idleCheck(talk, editing: editing)
-        let bubbleVisible = ((talk.active && !idle) || talk.state != .listening || talk.notice != nil || peek || editing) && menu.isEmpty && !quiet
+        // owner 30.11.2026: no bubble while Clodex thinks (it showed the request cut short and a Cancel button): the
+        // button cancels, its pointer shows an ✕
+        let bubbleVisible = ((talk.active && !idle) || talk.state == .speaking || talk.notice != nil || peek || editing)
+            && talk.state != .thinking && menu.isEmpty && !quiet
         // why it shows, in the journal when that changes (owner 28.11.2026: it stayed and nobody knew why)
         let why = bubbleVisible ? [talk.active && !idle ? "talk" : "", talk.state != .listening ? "\(talk.state)" : "",
                                    talk.notice != nil ? "notice" : "", peek ? "peek" : "", editing ? "editing" : "",
                                    hoverButton ? "hover-button" : "", hoverBubble ? "hover-bubble" : ""].filter { !$0.isEmpty }.joined(separator: ",") : "hidden"
         if why != lastWhy { lastWhy = why; Log.info("bubble", "shown", ["why": why]) }
-        if !bubbleVisible, menu.isEmpty { tipTimer?.cancel(); tip?.orderOut(nil) }
+        let cancelling = talk.state == .thinking && hoverButton
+        buttonView?.showCancel(cancelling)
+        if !bubbleVisible, menu.isEmpty, !cancelling { tipTimer?.cancel(); tip?.orderOut(nil) }
         // the conversation: during a conversation, or the last one when the menu opens it
         // the dialog's showing and why, in the journal when that changes (29.11.2026: it was gone once, nobody knew why)
         let dialogWhy = historyVisible ? [historyPeek ? "hover" : "",
@@ -554,6 +567,21 @@ final class FloatingUI {
         hoverButton = inside
         hoverChanged()
         layout()
+        cancelTip(inside && Conversation.shared.state == .thinking)
+    }
+
+    /// «Cancel the request» by the button while the pointer is on it and Clodex thinks (owner 30.11.2026).
+    func cancelTip(_ on: Bool) {
+        tipTimer?.cancel()
+        guard on, let b = button else { tip?.orderOut(nil); return }
+        let item = DispatchWorkItem { [weak self] in
+            guard let self, self.hoverButton, Conversation.shared.state == .thinking else { return }
+            let f = b.frame
+            if self.onTopHalf { self.placeTip("Cancel the request", centerX: f.midX, top: f.minY + 4, screen: b.screen) }
+            else { self.placeTip("Cancel the request", centerX: f.midX, bottom: f.maxY - 4, screen: b.screen) }
+        }
+        tipTimer = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: item)
     }
     func bubbleHover(_ inside: Bool) { hoverBubble = inside; hoverChanged(); layout() }
 
@@ -658,6 +686,25 @@ final class ButtonView: NSView {
     private var moved = false
     /// The situation's animated emoji over the icon (ButtonEmoji.swift)
     let emoji = EmojiLayerView(frame: NSRect(x: 8, y: 8, width: FloatingUI.SIZE, height: FloatingUI.SIZE))
+    /// ✕ in the emoji's place while Clodex thinks and the pointer is on the button: a click cancels (owner 30.11.2026).
+    private let cancelMark: NSImageView = {
+        let side: CGFloat = 26
+        let v = NSImageView(frame: NSRect(x: 8 + (FloatingUI.SIZE - side) / 2, y: 8 + (FloatingUI.SIZE - side) / 2, width: side, height: side))
+        v.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: "Cancel the request")?
+            .withSymbolConfiguration(.init(pointSize: 13, weight: .bold))
+        v.contentTintColor = .white
+        v.wantsLayer = true
+        v.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.55).cgColor
+        v.layer?.cornerRadius = side / 2
+        v.isHidden = true
+        return v
+    }()
+
+    func showCancel(_ on: Bool) {
+        guard cancelMark.isHidden == on else { return }
+        cancelMark.isHidden = !on
+        emoji.isHidden = on
+    }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -668,6 +715,7 @@ final class ButtonView: NSView {
             for: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification
         ).sink { [weak self] _ in self?.refreshHalo() }
         addSubview(emoji)
+        addSubview(cancelMark)
         addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
                                        owner: self, userInfo: nil))
     }
