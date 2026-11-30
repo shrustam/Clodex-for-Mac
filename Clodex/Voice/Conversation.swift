@@ -14,8 +14,96 @@ struct Message: Identifiable, Equatable, Codable {
     /// The agent session the message is about (a Claude chat's local_… id or a Codex thread's): the dialog's button
     /// opens it (owner 29.11.2026). Optional, so the history kept before it still decodes.
     var session: String? = nil
-    /// What the line shows when clicked (a tool line: the message sent to an executor; owner 30.11.2026).
+    /// What the line shows when clicked (a tool line: the message sent to an executor; owner 30.11.2026), or Clodex's
+    /// text block under his answer (TextBlock).
     var detail: String? = nil
+    /// The text block's title (the dialog table's name column).
+    var title: String? = nil
+}
+
+/// A long text shown, not said (owner 30.11.2026: «long text goes into a collapsible block, as Telegram's quotes; aloud
+/// only a short intro; I open it, read it and copy it»): the model's show_text, a fenced ``` part of an answer, or the
+/// tail of an answer too long to say. Kept as the answer's line's detail, its title in the line's name.
+struct TextBlock: Equatable {
+    var title: String
+    var text: String
+
+    /// An answer spoken this long at most; the rest is boxed (the model is told to use show_text long before).
+    static let HARD = 1500
+    /// What stays spoken of an answer too long: its first sentences up to this.
+    static let INTRO = 400
+
+    /// Several blocks of one turn as one: the titles joined, the texts one after another.
+    static func joined(_ blocks: [TextBlock]) -> TextBlock? {
+        guard let first = blocks.first else { return nil }
+        if blocks.count == 1 { return first }
+        return TextBlock(title: blocks.map(\.title).joined(separator: " · "),
+                         text: blocks.map { $0.title + "\n\n" + $0.text }.joined(separator: "\n\n"))
+    }
+
+    /// The block written into a text that is told later (a notice, a telling made ready), fenced: answer() boxes it
+    /// again when that text is said, the model sees it whole when it tells it.
+    static func attach(_ text: String, _ block: TextBlock?) -> String {
+        guard let block else { return text }
+        var longest = 0, run = 0
+        for ch in block.text { run = ch == "`" ? run + 1 : 0; longest = max(longest, run) }
+        let fence = String(repeating: "`", count: max(3, longest + 1))
+        return text + "\n\n" + fence + block.title + "\n" + block.text + "\n" + fence
+    }
+
+    private static let FENCED = try! NSRegularExpression(pattern: "(`{3,})([^\\n`]*)\\n?([\\s\\S]*?)(?:\\n?\\1(?!`)|$)")
+
+    /// What of an answer is said and what is shown as a block: the fenced parts boxed (Speaker.speakable only dropped
+    /// the backticks, so code was read out), and beyond HARD the rest after the first sentences (boxed: true).
+    static func split(_ answer: String, block given: TextBlock? = nil) -> (said: String, block: TextBlock?, boxed: Bool) {
+        var blocks = given.map { [$0] } ?? []
+        var said = answer
+        let ns = answer as NSString
+        let found = FENCED.matches(in: answer, range: NSRange(location: 0, length: ns.length))
+        if !found.isEmpty {
+            var kept = "", at = 0
+            for m in found {
+                kept += ns.substring(with: NSRange(location: at, length: m.range.location - at))
+                at = NSMaxRange(m.range)
+                let title = ns.substring(with: m.range(at: 2)).trimmingCharacters(in: .whitespaces)
+                let body = ns.substring(with: m.range(at: 3)).trimmingCharacters(in: .newlines)
+                if !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    blocks.append(TextBlock(title: title.isEmpty ? "Text" : title, text: body))
+                } else if !title.isEmpty {
+                    blocks.append(TextBlock(title: "Text", text: title))   // ```inline``` on one line
+                }
+                kept += " "
+            }
+            kept += ns.substring(from: at)
+            said = kept.replacingOccurrences(of: #"[ \t]*\n[ \t\n]*"#, with: "\n", options: .regularExpression)
+                .replacingOccurrences(of: #"[ \t]{2,}"#, with: " ", options: .regularExpression)
+        }
+        said = said.trimmingCharacters(in: .whitespacesAndNewlines)
+        var boxed = false
+        if said.count > HARD {
+            // the first sentences said, the rest shown
+            var end = said.startIndex, pieces = 0
+            for piece in Speaker.fragments(said) {
+                guard let r = said.range(of: piece, range: end..<said.endIndex) else { break }
+                if pieces > 0 && said.distance(from: said.startIndex, to: r.upperBound) > INTRO { break }
+                end = r.upperBound; pieces += 1
+            }
+            var cut = ""
+            if pieces == 0 || said.distance(from: said.startIndex, to: end) > INTRO * 2 {
+                // no sentence end early enough: cut at a space near INTRO
+                end = said.index(said.startIndex, offsetBy: INTRO)
+                if let space = said[..<end].lastIndex(where: \.isWhitespace) { end = space }
+                cut = "…"
+            }
+            let rest = said[end...].trimmingCharacters(in: .whitespacesAndNewlines)
+            blocks.append(TextBlock(title: "More", text: (cut.isEmpty ? "" : cut) + rest))
+            said = said[..<end].trimmingCharacters(in: .whitespacesAndNewlines) + cut
+            boxed = true
+        }
+        let block = joined(blocks)
+        if said.isEmpty, let block { said = block.title }   // only a block: its title is the line's text
+        return (said, block, boxed)
+    }
 }
 
 /// A voice conversation with Clodex (owner 27.11.2026): started and stopped by a right click on the floating button.
@@ -631,19 +719,26 @@ final class Conversation: ObservableObject {
     /// The brain's answer: said (subtitles in the bubble) and kept in the history; listening again after it.
     /// session — the agent session the answer is about (Brain: the told notice's or the turn's source): its line in
     /// the dialog gets the button that opens it.
-    func answer(_ text: String, tool: String? = nil, session: String? = nil) {
+    /// detail — a text block shown under it, not said (show_text); fenced parts of the text and the tail of a text too
+    /// long to say become one too (TextBlock.split). reply and lastSaid hold only what is said.
+    func answer(_ text: String, tool: String? = nil, session: String? = nil, detail: TextBlock? = nil) {
         let session = SessionLink.valid(session)
+        let (said, block, boxed) = TextBlock.split(text, block: detail)
+        if boxed { Log.warn("conversation", "long answer boxed", ["chars": text.count, "said": said.count]) }
+        let line = Message(who: .clodex, text: said, session: session, detail: block?.text, title: block?.title)
+        if let block { Log.info("conversation", "answer with a block", ["said": said.count, "block": block.text.count]) }
         // owner 29.11.2026: «when Clodex is not in the dialog it says nothing at all»: shown in the history, not spoken
         guard active else {
             if let tool { add(Message(who: .tool, text: tool)) }
-            add(Message(who: .clodex, text: text, session: session))
+            add(line)
             if state == .thinking { state = .listening }   // a typed request answered: the draft is back
-            Log.info("conversation", "not said: the dialog is off", ["chars": text.count])
+            Log.info("conversation", "not said: the dialog is off", ["chars": said.count])
             return
         }
-        if introducing { afterIntro = { [weak self] in self?.answer(text, tool: tool, session: session) }; return }
+        if introducing { afterIntro = { [weak self] in self?.answer(text, tool: tool, session: session, detail: detail) }; return }
         if let tool { add(Message(who: .tool, text: tool)) }
-        add(Message(who: .clodex, text: text, session: session))
+        add(line)
+        let text = said
         reply = text
         lastSaid = text
         let told = Notices.shared.takeTold()
@@ -716,8 +811,14 @@ final class Conversation: ObservableObject {
         }
     }
 
+    /// Takes the lines instead of the dialog's database and history.json (Cli --text-block-test: the owner's dialog
+    /// gets no test lines).
+    var sink: ((Message) -> Void)?
+
     private func add(_ m: Message) {
-        Transcript.line(m.who == .me ? "user" : m.who == .clodex ? "assistant" : "tool", m.text, session: m.session ?? "", detail: m.detail ?? "")
+        if let sink { sink(m); return }
+        Transcript.line(m.who == .me ? "user" : m.who == .clodex ? "assistant" : "tool", m.text, name: m.title ?? "",
+                        session: m.session ?? "", detail: m.detail ?? "")
         DialogFeed.shared.refresh()
         history.append(m)
         if history.count > Self.HISTORY { history.removeFirst(history.count - Self.HISTORY) }

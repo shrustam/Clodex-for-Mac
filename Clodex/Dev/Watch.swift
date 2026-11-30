@@ -280,14 +280,17 @@ enum Watch {
 
         mutating func next() -> [String] {
             var out: [String] = []
-            for r in Database.shared.query("select id, at, kind, text, session from dialog where id > ? or at > ? order by at, id", [dialog, dialogAt]) {
+            for r in Database.shared.query("select id, at, kind, name, text, session, detail from dialog where id > ? or at > ? order by at, id", [dialog, dialogAt]) {
                 guard let id = r["id"] as? Int64 else { continue }
                 let ms = r["at"] as? Int64 ?? 0
                 dialog = max(dialog, id)
                 dialogAt = max(dialogAt, ms)
                 let at = Date(timeIntervalSince1970: Double(ms) / 1000)
                 let session = r["session"] as? String ?? ""
+                // a text block under Clodex's answer (TextBlock): shown, not said; only its size here
+                let block = r["kind"] as? String == "assistant" ? r["detail"] as? String ?? "" : ""
                 out.append("D\(id) | \(time.string(from: at)) | \(r["kind"] as? String ?? "") | \(clip(r["text"] as? String ?? "", 600))"
+                    + (block.isEmpty ? "" : " [block: \(r["name"] as? String ?? ""), \(block.count) chars]")
                     + (session.isEmpty ? "" : " [↗ \(session)]"))
             }
             for r in Database.shared.query("select id, ms, original, corrected, error from corrections where id > ? and source != 'test' order by id", [correction]) {

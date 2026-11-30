@@ -11,7 +11,9 @@ enum Guide {
         Clodex speaking; pointing at it — the \
         conversation above it, whose «Keep shown» link keeps it shown (a line about an agent session — a task sent there, \
         a session read, an answer telling its message, notice or question — has a small arrow at its bottom right that \
-        opens that Claude chat or Codex thread); right click — the menu (Settings, the counters, «Watch Clodex» for an hour: a window asks which agent session \
+        opens that Claude chat or Codex thread; a long text Clodex shows — a prompt, a document, code — is a block under \
+        his answer, collapsed to its first lines and never read aloud: a click opens or closes it, its copy button copies \
+        the text alone); right click — the menu (Settings, the counters, «Watch Clodex» for an hour: a window asks which agent session \
         watches each line and fixes Clodex's faults; anyone can start it: a Claude session follows the lines itself with \
         its Monitor tool; Codex has none, so Clodex sends a Codex session each line as a message while it is idle, and \
         while it works keeps them and sends them together after its turn), the conversation \

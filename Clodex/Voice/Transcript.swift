@@ -34,7 +34,10 @@ enum Transcript {
 enum History {
     static let CONTEXT_LINES = 3, CONTEXT_MS: Int64 = 30_000, MAX_RESULTS = 50
     static let KINDS = ["user", "assistant"]
-    struct Line { let start: Int64; let source: String; let text: String }
+    /// detail, title — the text block shown under Clodex's answer (TextBlock): searched too, so «copy that prompt
+    /// again» finds it; given whole with the matching line only.
+    struct Line { let start: Int64; let source: String; let text: String; var detail = ""; var title = "" }
+    static let BLOCK_MAX = 20_000
     struct Failure: Error, CustomStringConvertible { let description: String }
 
     static let TOOL: [String: Any] = [
@@ -64,24 +67,26 @@ enum History {
 
     static func lines(since: Int64?, until: Int64?) -> [Line] {
         let a = since ?? Int64.min / 2, b = until ?? Int64.max / 2
-        return Database.shared.query("SELECT at, kind, text FROM dialog WHERE kind IN ('user', 'assistant') AND at >= ? AND at < ? ORDER BY at", [a, b])
-            .map { Line(start: $0["at"] as? Int64 ?? 0, source: $0["kind"] as? String == "user" ? "owner" : "clodex", text: $0["text"] as? String ?? "") }
+        return Database.shared.query("SELECT at, kind, name, text, detail FROM dialog WHERE kind IN ('user', 'assistant') AND at >= ? AND at < ? ORDER BY at", [a, b])
+            .map { Line(start: $0["at"] as? Int64 ?? 0, source: $0["kind"] as? String == "user" ? "owner" : "clodex", text: $0["text"] as? String ?? "",
+                        detail: $0["kind"] as? String == "assistant" ? $0["detail"] as? String ?? "" : "", title: $0["name"] as? String ?? "") }
     }
 
-    static func search(_ query: String, since: Int64?, until: Int64?, before: Int64?) throws -> [String: Any] {
+    /// given — these lines instead of the dialog's (a check without the database).
+    static func search(_ query: String, since: Int64?, until: Int64?, before: Int64?, given: [Line]? = nil) throws -> [String: Any] {
         let wanted = words(fold(query))
         if wanted.isEmpty && since == nil && until == nil { throw Failure(description: "give query words or a period from_local/to_local") }
         if let since, let until, since >= until { throw Failure(description: "from_local must be before to_local") }
         var until = until
         if let before { until = until.map { min($0, before) } ?? before }
         var days: [String: [Line]] = [:]
-        for line in lines(since: since, until: until) { days[Times.local(line.start, "yyyy-MM-dd"), default: []].append(line) }
+        for line in given ?? lines(since: since, until: until) { days[Times.local(line.start, "yyyy-MM-dd"), default: []].append(line) }
         typealias Group = (index: Int, rank: (Int, Int, Int64), first: Int, last: Int)
         var kept: [(String, [Line], Group)] = []
         func greater(_ a: (Int, Int, Int64), _ b: (Int, Int, Int64)) -> Bool { a > b }
         for name in days.keys.sorted() {
             let rows = days[name]!
-            let counts = rows.map { line in wanted.map { occurrences(fold(line.text), $0) } }
+            let counts = rows.map { line in wanted.map { occurrences(fold(line.detail.isEmpty ? line.text : line.text + "\n" + line.title + "\n" + line.detail), $0) } }
             var matches: [Group] = []
             for (index, line) in rows.enumerated() {
                 if !wanted.isEmpty && !counts[index].contains(where: { $0 > 0 }) { continue }
@@ -110,9 +115,15 @@ enum History {
         kept.sort { greater($0.2.rank, $1.2.rank) }
         let excerpts: [[String: Any]] = kept.prefix(MAX_RESULTS).map { name, rows, g in
             ["day": name, "time": Times.local(rows[g.index].start, "HH:mm:ss"), "start_ms": rows[g.index].start,
-             "lines": (g.first...g.last).map { i in
-                 ["time": Times.local(rows[i].start, "HH:mm:ss"), "start_ms": rows[i].start,
-                  "source": rows[i].source, "text": rows[i].text, "match": i == g.index] as [String: Any]
+             "lines": (g.first...g.last).map { i -> [String: Any] in
+                 var line: [String: Any] = ["time": Times.local(rows[i].start, "HH:mm:ss"), "start_ms": rows[i].start,
+                                            "source": rows[i].source, "text": rows[i].text, "match": i == g.index]
+                 if !rows[i].detail.isEmpty {
+                     line["block"] = i == g.index
+                         ? ["title": rows[i].title, "text": String(rows[i].detail.prefix(BLOCK_MAX))] as [String: Any]
+                         : ["title": rows[i].title, "chars": rows[i].detail.count] as [String: Any]
+                 }
+                 return line
              }]
         }
         return ["found": found, "excerpts": excerpts]

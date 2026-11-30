@@ -1734,7 +1734,8 @@ final class DialogFeed: ObservableObject {
     var reading = false
     private var trimmer: Timer?
     /// session — the agent session the line is about (SessionLink), nil for none.
-    struct Line: Identifiable, Equatable { let id: Int64; let who: Message.Who; let text: String; var session: String? = nil; var detail = "" }
+    /// title — the text block's (TextBlock), on Clodex's lines with a detail.
+    struct Line: Identifiable, Equatable { let id: Int64; let who: Message.Who; let text: String; var session: String? = nil; var detail = ""; var title = "" }
     @Published private(set) var lines: [Line] = []
     /// Whether earlier lines are in the database.
     @Published private(set) var more = false
@@ -1752,20 +1753,21 @@ final class DialogFeed: ObservableObject {
             guard let id = row["id"] as? Int64, let text = row["text"] as? String else { return nil }
             let kind = row["kind"] as? String
             return Line(id: id, who: kind == "user" ? .me : kind == "assistant" ? .clodex : .tool, text: text,
-                        session: SessionLink.valid(row["session"] as? String), detail: row["detail"] as? String ?? "")
+                        session: SessionLink.valid(row["session"] as? String), detail: row["detail"] as? String ?? "",
+                        title: row["name"] as? String ?? "")
         }
     }
 
     /// The last page again (after a start or a deletion).
     func reload() {
-        let page = Self.rows("SELECT id, kind, text, session, detail FROM dialog ORDER BY id DESC LIMIT ?", [Int64(Self.PAGE)])
+        let page = Self.rows("SELECT id, kind, name, text, session, detail FROM dialog ORDER BY id DESC LIMIT ?", [Int64(Self.PAGE)])
         lines = page.reversed()
         more = page.count == Self.PAGE
     }
 
     /// The lines written since the newest shown.
     func refresh() {
-        let new = Self.rows("SELECT id, kind, text, session, detail FROM dialog WHERE id > ? ORDER BY id", [lines.last?.id ?? 0])
+        let new = Self.rows("SELECT id, kind, name, text, session, detail FROM dialog WHERE id > ? ORDER BY id", [lines.last?.id ?? 0])
         if !new.isEmpty { lines += new }
     }
 
@@ -1792,7 +1794,7 @@ final class DialogFeed: ObservableObject {
 
     func loadEarlier() {
         guard more, let first = lines.first?.id else { return }
-        let page = Self.rows("SELECT id, kind, text, session, detail FROM dialog WHERE id < ? ORDER BY id DESC LIMIT ?", [first, Int64(Self.PAGE)])
+        let page = Self.rows("SELECT id, kind, name, text, session, detail FROM dialog WHERE id < ? ORDER BY id DESC LIMIT ?", [first, Int64(Self.PAGE)])
         more = page.count == Self.PAGE
         if !page.isEmpty { lines.insert(contentsOf: page.reversed(), at: 0) }
     }
@@ -1862,6 +1864,8 @@ struct DialogLine: View {
     /// A tool line with something to show (the message sent to an executor) opened by a click (owner 30.11.2026).
     @State private var open = false
 
+    init(m: DialogFeed.Line) { self.m = m }
+
     /// The line's text, and under it what it opens to while open.
     @ViewBuilder private func content(_ k: CGFloat) -> some View {
         if m.who == .tool && !m.detail.isEmpty {
@@ -1881,6 +1885,12 @@ struct DialogLine: View {
                         .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                 }
             }
+        } else if m.who == .clodex && !m.detail.isEmpty {
+            // owner 30.11.2026: a long text under the answer, as Telegram's expandable quote
+            VStack(alignment: .leading, spacing: 6 * k) {
+                Text(Linked.text(m.text)).textSelection(.enabled)
+                TextBlockView(title: m.title, text: m.detail, k: k)
+            }
         } else {
             Text(Linked.text(m.text)).textSelection(.enabled)
         }
@@ -1899,7 +1909,8 @@ struct DialogLine: View {
                              bar: m.who == .me ? BubbleColor.user : (m.who == .tool ? .clear : BubbleColor.cyan),
                              barOnRight: m.who == .me, shadow: m.who != .tool)
                 .contextMenu {
-                    Button("Copy") { LineCopyButton.copy(open && !m.detail.isEmpty ? m.text + "\n\n" + m.detail : m.text) }
+                    Button("Copy") { LineCopyButton.copy((open || m.who == .clodex) && !m.detail.isEmpty ? m.text + "\n\n" + m.detail : m.text) }
+                    if m.who == .clodex && !m.detail.isEmpty { Button("Copy the Block") { LineCopyButton.copy(m.detail, what: "block") } }
                 }
                 // owner 29.11.2026: a line about a session has a small button at its bottom right to go there;
                 // its centre on the corner, clear of the text (inside the padding), room for it below
@@ -1915,6 +1926,64 @@ struct DialogLine: View {
             if m.who != .me { Spacer(minLength: 40 * k) }
         }
         .onHover { hover = $0 }
+    }
+}
+
+/// A text block under Clodex's answer (TextBlock; owner 30.11.2026: «long text in a collapsible block, as Telegram's
+/// quotes: I open it, read it in full and copy it»): a bar at its left, the title, the first lines faded while closed.
+/// A click opens or closes it; open, its text can be selected. Its own copy button copies the block alone, open or not.
+struct TextBlockView: View {
+    let title: String
+    let text: String
+    let k: CGFloat
+    @State private var open: Bool
+    static let LINES = 3
+
+    /// open — drawn open (Cli --text-block-test).
+    init(title: String, text: String, k: CGFloat, open: Bool = false) {
+        self.title = title; self.text = text; self.k = k
+        _open = State(initialValue: open)
+    }
+
+    /// More than LINES lines at the dialog's width: faded at the bottom while closed.
+    private var long: Bool { text.count > 150 || text.filter { $0 == "\n" }.count >= Self.LINES }
+
+    private func toggle() {
+        withAnimation(.easeOut(duration: 0.15)) { open.toggle() }
+        Log.info("dialog", open ? "block opened" : "block closed", ["chars": text.count])
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 0) {
+            RoundedRectangle(cornerRadius: 1.5 * k).fill(BubbleColor.cyan).frame(width: 3 * k)
+            VStack(alignment: .leading, spacing: 3 * k) {
+                HStack(spacing: 5 * k) {
+                    Text(title.isEmpty ? "Text" : title).font(.system(size: 12 * k, weight: .semibold)).lineLimit(1)
+                    Spacer(minLength: 4 * k)
+                    LineCopyButton(text: text, tip: "Copy this text", what: "block").scaleEffect(k).frame(width: 16 * k, height: 16 * k)
+                    Image(systemName: open ? "chevron.up" : "chevron.down").font(.system(size: 9 * k, weight: .semibold)).opacity(0.6)
+                }
+                .contentShape(Rectangle())
+                .onTapGesture { toggle() }
+                if open {
+                    Text(text).font(.system(size: 12 * k)).foregroundStyle(BubbleColor.text.opacity(0.9))
+                        .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                } else {
+                    Text(text).font(.system(size: 12 * k)).foregroundStyle(BubbleColor.text.opacity(0.85))
+                        .lineLimit(Self.LINES).truncationMode(.tail).fixedSize(horizontal: false, vertical: true)
+                        .mask(LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: long ? 0.45 : 1),
+                                                     .init(color: .black.opacity(long ? 0.15 : 1), location: 1)],
+                                             startPoint: .top, endPoint: .bottom))
+                        .contentShape(Rectangle())
+                        .onTapGesture { toggle() }
+                }
+            }
+            .padding(.leading, 8 * k).padding(.trailing, 6 * k).padding(.vertical, 5 * k)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(BubbleColor.cyan.opacity(0.09))
+        .clipShape(RoundedRectangle(cornerRadius: 6 * k))
+        .help(open ? "Hide the text" : "Show the whole text")
     }
 }
 
@@ -2099,17 +2168,20 @@ struct LineTip: View {
 /// Copies the line's text; «Copied» for a moment over the button, its icon a check.
 struct LineCopyButton: View {
     let text: String
+    var tip = "Copy this message"
+    /// What is copied, for the log: a line, or a text block (TextBlockView).
+    var what = "line"
     @State private var copied = false
 
-    static func copy(_ text: String) {
+    static func copy(_ text: String, what: String = "line") {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
-        Log.info("dialog", "line copied", ["chars": text.count])
+        Log.info("dialog", "\(what) copied", ["chars": text.count])
     }
 
     var body: some View {
-        LineButton(symbol: copied ? "checkmark" : "doc.on.doc", tip: copied ? "Copied" : "Copy this message", forceTip: copied) {
-            Self.copy(text)
+        LineButton(symbol: copied ? "checkmark" : "doc.on.doc", tip: copied ? "Copied" : tip, forceTip: copied) {
+            Self.copy(text, what: what)
             withAnimation(.easeOut(duration: 0.12)) { copied = true }
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { withAnimation(.easeIn(duration: 0.2)) { copied = false } }
         }

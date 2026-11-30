@@ -49,6 +49,9 @@ final class Brain {
         Every answer of yours that ends with a question the owner answers with yes or no or one of a few answers («Send \
         it?», «Tell it now or later?»), reading a message to an executor before sending it among them: call \
         offer_choices with those answers first, so he can click one; still ask it aloud.
+        Any long text the owner will read or copy (a prompt, a document, a list, code, a message, anything over about three \
+        sentences) goes through show_text, and you say only a short intro (its title or a sentence or two), never the \
+        text itself; a ``` block in a notice or a telling is shown the same way.
         Notices: tell them one at a time and wait for the owner's answer after each; join repeated messages about one event.
         Open questions (open_questions): say how many there are, then go through them one at a time, the most important \
         first. Before putting one, check in its session (read_session) that it is still open; if it is settled, say so in \
@@ -105,6 +108,11 @@ final class Brain {
          "parameters": ["type": "object", "additionalProperties": false, "required": ["options"], "properties": [
             "options": ["type": "array", "minItems": 1, "maxItems": 4, "items": ["type": "string"],
                         "description": "1 to 4 short answers in the owner's language and words, as he would say them, the likely one first («Yes, send it», «Not now»)."]]]],
+        // owner 30.11.2026: «long text in a collapsible block, as Telegram's quotes; aloud only a short intro»
+        ["type": "function", "name": "show_text", "description": "Show the owner a long text (a prompt, a document, a list, code, a message) as a collapsed block under your answer, which he opens, reads and copies; it is never spoken. Your answer then says only a short intro: its title or a sentence or two.",
+         "parameters": ["type": "object", "additionalProperties": false, "required": ["title", "text"], "properties": [
+            "title": ["type": "string", "description": "A few words naming it, in the owner's language («Prompt for the agent»)."],
+            "text": ["type": "string", "description": "The whole text, exactly as the owner should read and copy it."]]]],
         ["type": "function", "name": "copy_to_clipboard", "description": "Put a text on the owner's clipboard, when the owner asks (to paste or edit it elsewhere); it replaces what was copied.",
          "parameters": ["type": "object", "additionalProperties": false, "required": ["text"], "properties": [
             "text": ["type": "string", "description": "The whole text, exactly as the owner should get it."]]]],
@@ -137,7 +145,7 @@ final class Brain {
         Conversation.shared.history.suffix(30).map { m -> [String: Any] in
             switch m.who {
             case .me: return ["role": "user", "content": m.text]
-            case .clodex: return ["role": "assistant", "content": m.text]
+            case .clodex: return ["role": "assistant", "content": m.text + (m.detail.map { "\n[shown as a block «\(m.title ?? "")», \($0.count) characters]" } ?? "")]
             case .tool: return ["role": "developer", "content": "Clodex did: " + m.text]
             }
         }
@@ -301,6 +309,32 @@ final class Brain {
     private var turnByOwner = false
     /// offer_choices was called in the running turn.
     private var offeredThisTurn = false
+    /// show_text's blocks of the running turn: shown under its answer, with it (never before it, never without it).
+    private var blocks: [TextBlock] = []
+
+    /// show_text: the block kept for the turn's answer (a tool runs mid-turn; a line written now would come before the
+    /// answer, or show while the answer waits as a notice).
+    func showText(_ args: [String: Any]) -> String {
+        let title = (args["title"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = (args["text"] as? String ?? "").trimmingCharacters(in: .newlines)
+        guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { return "Nothing shown: the text is empty." }
+        blocks.append(TextBlock(title: title.isEmpty ? "Text" : String(title.prefix(80)), text: text))
+        Log.info("brain", "text block", ["chars": text.count, "blocks": blocks.count])
+        return "Shown as a collapsed block under your answer (\(text.count) characters): say only a short intro, its title or a sentence or two, never the text itself."
+    }
+
+    /// The running turn's blocks as one, taken (nil: none).
+    func takeBlock() -> TextBlock? {
+        defer { blocks = [] }
+        return TextBlock.joined(blocks)
+    }
+
+    /// A block whose turn ended with no answer: a dialog line of its own.
+    @MainActor static func flush(_ block: TextBlock?) {
+        guard let block else { return }
+        Conversation.shared.note("📄 " + block.title, detail: block.text)
+        Log.info("brain", "text block without an answer: a note", ["chars": block.text.count])
+    }
     /// What the running turn began with: set by run() before turn().
     private var turnOutside = false
 
@@ -472,6 +506,7 @@ final class Brain {
         task?.cancel()
         if turnStart <= input.count { input.removeSubrange(turnStart...) }
         waiting = []
+        blocks = []
         busy = false
         Cues.shared.thinkStop()
         Log.info("brain", "turn cancelled")
@@ -500,6 +535,7 @@ final class Brain {
         let items = tagged.map { var item = $0; item.removeValue(forKey: Self.SOURCE); return item }
         turnByOwner = items.contains { $0["role"] as? String == "user" }
         offeredThisTurn = false
+        blocks = []
         let source = !turnByOwner && Set(sources).count == 1 ? sources[0] : ""
         turnOutside = items.contains { $0["role"] as? String == "developer" }
         // owner 28.11.2026: what a turn without the owner's request has to say waits as a notice and is asked about
@@ -518,7 +554,9 @@ final class Brain {
             let text = try await turn()
             await MainActor.run {
                 guard g == self.generation else { return }
-                guard !text.isEmpty else { if spoken { Conversation.shared.noAnswer() }; return }
+                // show_text's block goes with the answer said, or with the notice it waits in
+                let block = self.takeBlock()
+                guard !text.isEmpty else { Self.flush(block); if spoken { Conversation.shared.noAnswer() }; return }
                 // the session the answer is about: the told notices' (or the question put), else the turn's source
                 let about = Notices.shared.toldSession ?? source
                 // the owner began speaking while a notice's turn ran (a sound, a phrase): nothing of it is said
@@ -535,17 +573,19 @@ final class Brain {
                 // the owner's own turn follows (29.11.2026: it came back later as a notice repeating the question just put)
                 let questionsTurn = items.contains { ($0["content"] as? String)?.contains("(the questions counter)") == true }
                 if questionsTurn && !self.turnByOwner && interrupted && !ended {
+                    if block != nil { Log.info("brain", "text block dropped: its answer not said") }
                     Notices.shared.dropTold()
                     self.input.append(["role": "developer", "content": "Your answer above was not said: the owner began speaking and has not heard it. Answer what the owner says; going on with the questions, put the question again in full, with who asked and what it is about."])
                     return
                 }
                 if (clicked || self.turnByOwner) && !asks && ended || clicked && !self.turnByOwner && interrupted {
-                    Notices.shared.keepUnsaid(text, why: why, link: about)
+                    Notices.shared.keepUnsaid(TextBlock.attach(text, block), why: why, link: about)
                     if self.turnByOwner { talk.noAnswer() }   // not left «thinking»: the draft comes back
                     self.input.append(["role": "developer", "content": "Your answer above was not said: \(why). It waits as a notice."])
                     return
                 }
                 if asks && (interrupted || ended) {
+                    if block != nil { Log.info("brain", "text block dropped: its question not said") }
                     Notices.shared.dropQuestion()
                     self.input.append(["role": "developer", "content": "Your question above was not said: \(why)."])
                     return
@@ -554,18 +594,19 @@ final class Brain {
                 // a question turn that asks nothing says nothing
                 let question = asks ? String(text[..<(text.range(of: Notices.TELL_MARK)?.lowerBound ?? text.endIndex)]) : ""
                 if asks && !question.contains("?") {
+                    if block != nil { Log.info("brain", "text block dropped: its question not said") }
                     Notices.shared.notAsked()
                     self.input.append(["role": "developer", "content": "Your answer above was not said: it asked nothing. The notices wait."])
                     return
                 }
                 if asks, let mark = text.range(of: Notices.TELL_MARK) {
-                    // the question is said; the telling after the mark waits for the owner's yes
+                    // the question is said; the telling after the mark waits for the owner's yes, the block with it
                     let said = String(text[..<mark.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
                     Conversation.shared.answer(said, session: about)
-                    Notices.shared.prepare(String(text[mark.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines))
+                    Notices.shared.prepare(TextBlock.attach(String(text[mark.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines), block))
                     self.choicesIfAsked(said)
                 } else if spoken {
-                    Conversation.shared.answer(text, session: about)
+                    Conversation.shared.answer(text, session: about, detail: block)
                     self.choicesIfAsked(text)
                     if let first { FirstDialog.shared.said(first.step) }
                 } else {
@@ -575,7 +616,7 @@ final class Brain {
                         priority = Int(text[r].filter(\.isNumber)) ?? 1
                         body = String(text[r.upperBound...])
                     }
-                    Notices.shared.add(body, cause: String(cause.prefix(120)), link: about, priority: priority)
+                    Notices.shared.add(TextBlock.attach(body, block), cause: String(cause.prefix(120)), link: about, priority: priority)
                 }
             }
             // owner 28.11.2026: Clodex said «as I said» of a notice it had never spoken — the context says it was not
@@ -590,6 +631,9 @@ final class Brain {
             // provider rows lit, and the answer says so
             let signIn = error is Models.NotSignedIn || error is ChatGptSignIn.Failure || (error as? ClaudeCli.Failure)?.signIn == true || ((error as? ModelApi.ServiceError).map { $0.code == 401 || $0.code == 403 } ?? false)
             await MainActor.run {
+                // a block shown before the turn failed: kept as a line of its own when the turn was the owner's
+                let block = self.takeBlock()
+                if spoken { Self.flush(block) }
                 Notices.shared.dropTold()   // a failure's words are not the notice told
                 // a turn the owner did not start (a notice's question, an agent's message) says nothing of it: it is
                 // the owner's next request that hears why (owner 29.11.2026: «sign in» said five times unasked)
@@ -932,6 +976,8 @@ final class Brain {
             await MainActor.run { Conversation.shared.offer(options) }
             Log.info("brain", "choices offered", ["count": options.count])
             return ("Shown as buttons under the dialog: ask the question aloud too.", nil)
+        case "show_text":
+            return (showText(args), nil)
         case "copy_to_clipboard":
             let text = args["text"] as? String ?? ""
             guard turnByOwner else { return ("Only when the owner asks in this turn.", nil) }
