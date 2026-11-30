@@ -61,7 +61,8 @@ enum QuickModel {
             for e in Corrector.EFFORTS[first...] {
                 let p = profile(e)
                 do {
-                    let response = try await retried(source) { try await ModelApi.responses(payload, profile: p, source: source, timeout: timeout) }
+                    // the dictation waits for the corrector: a fast failure is tried again, a timeout is not waited out twice
+                    let response = try await retried(source, afterTimeout: false) { try await ModelApi.responses(payload, profile: p, source: source, timeout: timeout) }
                     if UserDefaults.standard.string(forKey: kept) != e {
                         UserDefaults.standard.set(e, forKey: kept)
                         Log.info("corrector", "effort", ["model": base.model, "effort": e])
@@ -79,9 +80,12 @@ enum QuickModel {
     /// A dropped or unanswered connection is tried once more, a second later, before the caller hears of it (29.11.2026:
     /// two connect timeouts in four minutes, the dialog's turn lost). ModelApi wraps the URLError in its ServiceError
     /// (30.11.2026: a catch of a bare URLError never matched). The model's own answers, 4xx and 5xx, go to the caller.
-    static func retried<T>(_ source: String, _ call: () async throws -> T) async throws -> T {
+    /// `afterTimeout`: false when the caller cannot wait out a second timeout (the corrector).
+    static func retried<T>(_ source: String, afterTimeout: Bool = true, _ call: () async throws -> T) async throws -> T {
         do { return try await call() }
-        catch let e as ModelApi.ServiceError where e.network.map({ [.timedOut, .networkConnectionLost, .cannotConnectToHost].contains($0) }) == true {
+        catch let e as ModelApi.ServiceError where e.network.map({
+            (afterTimeout ? [.timedOut, .networkConnectionLost, .cannotConnectToHost] : [.networkConnectionLost, .cannotConnectToHost]).contains($0)
+        }) == true {
             Log.warn("brain", "model call failed, tried again", ["source": source, "error": "\(e.network?.rawValue ?? 0)"])
             try await Task.sleep(nanoseconds: 1_000_000_000)
             return try await call()
