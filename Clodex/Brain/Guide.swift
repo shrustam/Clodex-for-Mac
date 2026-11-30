@@ -15,8 +15,9 @@ enum Guide {
         watches each line and fixes Clodex's faults; anyone can start it: a Claude session follows the lines itself with \
         its Monitor tool; Codex has none, so Clodex sends a Codex session each line as a message while it is idle, and \
         while it works keeps them and sends them together after its turn), the conversation \
-        (its outer corner, away from the button, dragged makes it and its text bigger or smaller; ⌘+ ⌘− ⌘0 in the draft too; \
-        the setting dialog_scale by voice) \
+        (the bubble and the dialog are one window: the lit corner at its outer edge, dragged sideways, makes it and its text \
+        bigger or smaller, dragged along the dialog makes it taller or shorter; the bubble is no wider than the window, the \
+        dialog no taller; ⌘+ ⌘− ⌘0 in the draft too; the settings dialog_scale and dialog_height by voice) \
         hidden while it is open; drag — move it. The bubble next to it holds the draft: editable, \
         new speech goes in at the cursor; a stop word at the end of a phrase (by default the system language's first, then «over» \
         for every language; Settings → Speech) or Send sends it; Correct fixes it with the corrector, a second Correct undoes \

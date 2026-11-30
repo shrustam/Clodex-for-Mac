@@ -214,6 +214,8 @@ final class FloatingUI {
     /// button (10 pt of room for the shadow above and below), the conversation above it or above the button, no taller
     /// than the room up to the screen's top (a longer one scrolls, its last lines in view).
     private var movedAt = Date.distantPast, refronted = false
+    /// The window's height beyond the button's row, as last placed (the corner's drag starts from it).
+    private(set) var windowHeight: CGFloat = 400
     private func placeStack(_ c: NSRect, bubble showBubble: Bool, dialog showDialog: Bool) {
         // the answers to click stay in view while there are some, the dialog shown or not (owner 30.11.2026)
         let choicesH = ChoiceRow.height(Conversation.shared.choices, width: ChoiceRow.room(DialogScale.width))
@@ -236,11 +238,18 @@ final class FloatingUI {
         // the bubble's row level with the button; the conversation beyond it, or beyond the button without the bubble
         let near = down ? (showBubble ? c.maxY + 10 : c.minY - 8) : (showBubble ? c.minY - 10 : c.maxY + 8)
         let dialogNear = showBubble ? (down ? near - row + StackView.OVERLAP : near + row - StackView.OVERLAP) : near
-        let room = (down ? dialogNear - area.minY - 4 : area.maxY - 4 - dialogNear) - choicesH
-        // up to 40% of the screen's height (owner 29.11.2026; 2/3 before); a longer conversation scrolls
-        let limit = max(80, min(area.height * 0.4, room))
+        // one window, the bubble and the dialog (owner 30.11.2026): its far edge stays where its height puts it from the
+        // button's row, the bubble growing takes the dialog's room; 40 % of the screen beyond the row unless the owner
+        // set it (owner 29.11.2026; 2/3 before), within the screen; a longer conversation scrolls
+        let base = down ? c.maxY + 10 : c.minY - 10
+        let windowH = DialogScale.windowHeight(screen: area.height, room: down ? base - area.minY - 4 : area.maxY - 4 - base)
+        windowHeight = windowH
+        let far = down ? base - windowH : base + windowH
+        let room = (down ? dialogNear - far : far - dialogNear) - choicesH
+        let limit = max(80, room)
         let full = stackModel.dialogFull > 0 ? stackModel.dialogFull : 200
-        let dialogHeight = showDialog ? min(limit, full) : 0
+        // while the corner is dragged the whole height, so the corner stays under the pointer; then what the lines need
+        let dialogHeight = showDialog ? (DialogScale.dragging ? limit : min(limit, full)) : 0
         let bubbleWidth = min(780, max(140, stackModel.bubbleWidth > 0 ? stackModel.bubbleWidth : 400))
         let width = max(showDialog || choicesH > 0 ? DialogScale.width : 0, showBubble ? bubbleWidth + Self.SIZE + Self.SIDE_GAP : 0)
         let beyond = (showDialog ? dialogHeight : 0) + choicesH   // the answers and the dialog beyond the bubble
@@ -976,8 +985,10 @@ struct BubbleView: View {
     @EnvironmentObject var talk: Conversation
     @EnvironmentObject var stack: StackModel
     @ObservedObject private var settings = Settings.shared
-    /// Two lines at the button's height, one more for every 19 pt the bubble is taller.
-    private var lines: Int { 2 + Int(stack.bubbleExtra / 19) }
+    /// The window's scale (DialogScale): the bubble's text grows with it (owner 30.11.2026).
+    private var k: CGFloat { stack.scale }
+    /// The lines the request has while Clodex thinks: as many as the text's room holds.
+    private var lines: Int { max(1, Int(Self.textRoom(stack.bubbleExtra, scale: k) / (18 * k))) }
     @ObservedObject private var speaker = Speaker.shared
 
     var body: some View {
@@ -987,9 +998,9 @@ struct BubbleView: View {
     private func noticeBody(_ text: String) -> some View {
         HStack(spacing: 7) {
             Circle().fill(Color.orange).frame(width: 8, height: 8)
-            Text(text).font(.system(size: 13)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            Text(text).font(.system(size: 13 * k)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
         }
-        .frame(maxWidth: 520, alignment: .leading)
+        .frame(maxWidth: max(120, DialogScale.width - FloatingUI.SIZE - FloatingUI.SIDE_GAP - 39), alignment: .leading)
         .padding(.horizontal, 12)
         .frame(height: FloatingUI.SIZE)
         .foregroundStyle(BubbleColor.text)
@@ -1002,10 +1013,23 @@ struct BubbleView: View {
     // owner 28.11.2026: the empty draft says both ways in — typing and talking
     private var placeholder: String { talk.active ? "Speak — I'm listening…" : "Type a request, or click the round button to talk…" }
 
-    /// The text part's width: the text's own width on one line, between 160 and 560 pt (two lines then).
-    private func width(_ text: String) -> CGFloat {
-        let w = (text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 14)]).width + 24
-        return min(560, max(160, w))
+    /// The text part's width: the text's own width on one line, at least 160 pt (scaled), at most what the window
+    /// leaves beside the button and the bubble's buttons (owner 30.11.2026: «the bubble no wider than the window»).
+    private func width(_ text: String) -> CGFloat { Self.width(text, scale: k, room: room) }
+
+    static func width(_ text: String, scale k: CGFloat, room: CGFloat) -> CGFloat {
+        let w = (text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 14 * k)]).width + 24
+        return min(room, max(min(160 * k, room), w))
+    }
+
+    /// The text's room in the window: its width less the button and its gap, the bubble's padding and what stands
+    /// beside the text (pictures, the icon of a notice told, the bubble's buttons).
+    private var room: CGFloat {
+        let listening = talk.state == .listening
+        let pictures = listening ? CGFloat(talk.images.count) * 52 : 0
+        let icon: CGFloat = talk.state == .speaking && talk.receivedIcon != nil ? 34 : 0
+        let buttons: CGFloat = listening ? CGFloat(!talk.pending.isEmpty || !talk.images.isEmpty ? 3 : 2) * 38 : talk.state == .thinking ? 38 : 0
+        return max(100, DialogScale.width - FloatingUI.SIZE - FloatingUI.SIDE_GAP - 24 - pictures - icon - buttons)
     }
 
     @ViewBuilder private var talkBody: some View {
@@ -1023,32 +1047,32 @@ struct BubbleView: View {
                 case .listening:
                     // an empty draft shows a hint in a paler color (owner 27.11.2026: an empty bubble said nothing)
                     let empty = talk.pending.isEmpty && talk.partial.isEmpty
-                    DraftEditor(talk: talk).frame(width: width(empty ? placeholder : talk.pending + talk.partial), height: 36 + stack.bubbleExtra)
+                    DraftEditor(talk: talk, size: 14 * k).frame(width: width(empty ? placeholder : talk.pending + talk.partial), height: Self.textRoom(stack.bubbleExtra, scale: k))
                         .overlay(alignment: .topLeading) {
                             if empty {
-                                Text(placeholder).font(.system(size: 14)).foregroundStyle(BubbleColor.accent.opacity(0.7))
-                                    .lineLimit(1).allowsHitTesting(false)
+                                Text(placeholder).font(.system(size: 14 * k)).foregroundStyle(BubbleColor.accent.opacity(0.7))
+                                    .lineLimit(2).allowsHitTesting(false)
                             }
                         }
                     // owner 29.11.2026: the button's hint lives here, not in a tooltip over the dialog
                     Text(talk.active ? "say «\(StopWords.first)» to send · click the button — stop"
                                      : "⌘V adds a picture · right click the button — menu · drag it — move")
-                        .font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+                        .font(.system(size: 10.5 * k)).foregroundStyle(.secondary).lineLimit(1).fixedSize()
                         .frame(minWidth: width(empty ? placeholder : talk.pending + talk.partial), alignment: .leading)
                 case .thinking:
-                    Text(talk.asked).font(.system(size: 14)).lineLimit(lines).truncationMode(.head)
+                    Text(talk.asked).font(.system(size: 14 * k)).lineLimit(lines).truncationMode(.head)
                         .frame(width: width(talk.asked), alignment: .leading)
-                    Text("thinking…").font(.system(size: 10.5)).foregroundStyle(.secondary)
+                    Text("thinking…").font(.system(size: 10.5 * k)).foregroundStyle(.secondary)
                 case .speaking:
                     // the piece being said, as subtitles (owner 28.11.2026), not the whole answer cut at its head
                     let line = speaker.subtitle.isEmpty ? talk.reply : speaker.subtitle
                     // owner 30.11.2026: no words cut — wider first (up to 560 pt), then taller, as the draft grows
-                    Text(Linked.text(line)).font(.system(size: 14)).fixedSize(horizontal: false, vertical: true)
+                    Text(Linked.text(line)).font(.system(size: 14 * k)).fixedSize(horizontal: false, vertical: true)
                         .frame(width: width(line), alignment: .leading)
                     // owner 29.11.2026: a notice or a question told shows when it came, in the hint's dress (shown, not
                     // said), in the bottom corner on the button's side: the bubble's other edge moves as the words go by
                     if let received = talk.received {
-                        Text(received).font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+                        Text(received).font(.system(size: 10.5 * k)).foregroundStyle(.secondary).lineLimit(1).fixedSize()
                             .frame(minWidth: width(line), alignment: stack.right ? .trailing : .leading)
                     }
                 }
@@ -1082,10 +1106,10 @@ struct BubbleView: View {
         .fixedSize(horizontal: true, vertical: false)
         .environment(\.colorScheme, .light)
         .onHover { FloatingUI.shared.bubbleHover($0) }
-        .onChange(of: fitted + (talk.state == .speaking && talk.received != nil ? "\u{1}" : ""), initial: true) { _, _ in
+        .onChange(of: fitted + (talk.state == .speaking && talk.received != nil ? "\u{1}" : "") + "\(k) \(room)", initial: true) { _, _ in
             // a notice's «when it came» line under the words while it is said
-            let received: CGFloat = talk.state == .speaking && talk.received != nil ? 15 : 0
-            FloatingUI.shared.fitBubble(Self.extra(fitted, width: width(fitted)) + received)
+            let received: CGFloat = talk.state == .speaking && talk.received != nil ? 15 * k : 0
+            FloatingUI.shared.fitBubble(Self.extra(fitted, width: width(fitted), scale: k) + received)
         }
     }
 
@@ -1099,14 +1123,25 @@ struct BubbleView: View {
         }
     }
 
-    /// The height a text needs above the two lines the bubble always has, at the width it is shown with.
-    static func extra(_ text: String, width: CGFloat) -> CGFloat {
-        guard !text.isEmpty else { return 0 }
-        let box = (text as NSString).boundingRect(with: NSSize(width: width, height: .greatestFiniteMagnitude),
-                                                  options: [.usesLineFragmentOrigin, .usesFontLeading],
-                                                  attributes: [.font: NSFont.systemFont(ofSize: 14)])
-        return max(0, ceil(box.height) + 2 - 36)
+    /// The height a text needs above the two lines the bubble always has, at the width it is shown with; with a
+    /// bigger scale the two lines and the hint under them need more than the button's height too.
+    static func extra(_ text: String, width: CGFloat, scale k: CGFloat = 1) -> CGFloat {
+        var more: CGFloat = 0
+        if !text.isEmpty {
+            let box = (text as NSString).boundingRect(with: NSSize(width: width, height: .greatestFiniteMagnitude),
+                                                      options: [.usesLineFragmentOrigin, .usesFontLeading],
+                                                      attributes: [.font: NSFont.systemFont(ofSize: 14 * k)])
+            more = max(0, ceil(box.height) + 2 - 36 * k)
+        }
+        return max(0, more + grown(k))
     }
+
+    /// What two lines and the hint (51 pt at the normal size) need beyond the button's height at this scale.
+    static func grown(_ k: CGFloat) -> CGFloat { 51 * (k - 1) }
+
+    /// The text's height in a bubble that is `extra` taller than the button: two lines' worth, and what the text
+    /// needed more.
+    static func textRoom(_ extra: CGFloat, scale k: CGFloat) -> CGFloat { 36 * k + max(0, extra - grown(k)) }
 }
 
 /// The answers the model offered (offer_choices) as small buttons: a click sends one as the owner's answer (owner
@@ -1184,6 +1219,8 @@ struct ChoiceBar: View {
 /// The draft as an editable text: typing changes it, the cursor's place is where new speech goes in.
 struct DraftEditor: NSViewRepresentable {
     @ObservedObject var talk: Conversation
+    /// The font's size: the window's scale (DialogScale).
+    var size: CGFloat = 14
 
     func makeCoordinator() -> Coordinator { Coordinator(talk) }
 
@@ -1194,7 +1231,7 @@ struct DraftEditor: NSViewRepresentable {
         scroll.borderType = .noBorder
         let text = DraftTextView()
         text.talk = talk
-        text.font = .systemFont(ofSize: 14)
+        text.font = .systemFont(ofSize: size)
         text.textColor = NSColor(BubbleColor.text)
         text.insertionPointColor = NSColor(BubbleColor.accent)
         text.drawsBackground = false
@@ -1219,12 +1256,18 @@ struct DraftEditor: NSViewRepresentable {
         let c = context.coordinator
         let focused = text.window?.firstResponder === text
         let shown = (talk.pending, talk.partial, focused ? talk.selection : nil)
+        if c.size != size {   // the window scaled: the text drawn again at the new size
+            c.size = size
+            c.last = nil
+            text.font = .systemFont(ofSize: size)
+            text.textStorage?.setAttributedString(NSAttributedString(string: ""))
+        }
         guard c.last.map({ $0 != shown }) ?? true else { return }
         c.last = shown
         c.rendering = true
         defer { c.rendering = false }
         let pending = talk.pending as NSString
-        let font = NSFont.systemFont(ofSize: 14)
+        let font = NSFont.systemFont(ofSize: size)
         let plain: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor(BubbleColor.text)]
 
         if talk.partial.isEmpty {
@@ -1256,6 +1299,7 @@ struct DraftEditor: NSViewRepresentable {
         let talk: Conversation
         /// What the text view shows (draft, phrase being said, selection) and whether this view is changing it.
         var last: (String, String, NSRange?)?
+        var size: CGFloat = 0
         var rendering = false
         init(_ talk: Conversation) { self.talk = talk }
         func textDidChange(_ note: Notification) {
@@ -1314,7 +1358,7 @@ final class DraftTextView: NSTextView {
         // owner 30.11.2026: ⌘+ (⌘= too) and ⌘− make the dialog and its text bigger or smaller, ⌘0 back to normal
         case (24, _): DialogScale.step(DialogScale.STEP, why: "key")
         case (27, false): DialogScale.step(-DialogScale.STEP, why: "key")
-        case (29, false): DialogScale.set(1, why: "key")
+        case (29, false): DialogScale.reset(why: "key")
         default: return false
         }
         Log.info("conversation", "draft shortcut", ["key": event.keyCode, "via": via])
@@ -1454,7 +1498,7 @@ struct HistoryView: View {
         // the pin on the button's side, the size grip on the outer corner (owner 30.11.2026)
         .overlay(alignment: newestFirst ? (stack.right ? .bottomTrailing : .bottomLeading) : (stack.right ? .topTrailing : .topLeading)) { pinLink }
         .overlay(alignment: newestFirst ? (stack.right ? .bottomLeading : .bottomTrailing) : (stack.right ? .topLeading : .topTrailing)) {
-            if hover { ScaleGrip() }
+            ScaleGrip(lit: hover)
         }
         .onHover { h in
             withAnimation(.easeInOut(duration: 0.15)) { hover = h }
@@ -1848,16 +1892,30 @@ struct DialogLine: View {
     }
 }
 
-/// The dialog's size (owner 30.11.2026: «with the dialog's corner scale the window and its fonts, to read more easily»;
-/// all three ways: the corner, ⌘+ ⌘− ⌘0 in the draft, and by voice — the setting dialog_scale): one factor for its
-/// width and its text, so lines break as before; kept.
+/// The size of Clodex's window — the bubble and the dialog as one (owner 30.11.2026: «with the dialog's corner scale the
+/// window and its fonts, to read more easily»; all three ways: the corner, ⌘+ ⌘− ⌘0 in the draft, and by voice — the
+/// settings dialog_scale and dialog_height; then «the bubble and the dialogs one window, its size set by hand with that
+/// corner: the bubble no wider than the window, the dialogs no taller than it»). Its width and the text go together
+/// (one factor, so lines break as before); its height is the owner's own, or 40 % of the screen beyond the button's row.
 enum DialogScale {
     static let KEY = "dialog_scale", RANGE: ClosedRange<CGFloat> = 0.8...1.6, STEP: CGFloat = 0.1
+    static let HEIGHT_KEY = "dialog_height", HEIGHT_MIN: CGFloat = 200
     static var value: CGFloat {
         let v = UserDefaults.standard.double(forKey: KEY)
         return v == 0 ? 1 : min(max(CGFloat(v), RANGE.lowerBound), RANGE.upperBound)
     }
+    /// The window's width: the dialog's, and the bubble's with the button beside it at most.
     static var width: CGFloat { 400 * value }
+    /// The window's height set by the owner (0: none, the default).
+    static var height: CGFloat { CGFloat(UserDefaults.standard.double(forKey: HEIGHT_KEY)) }
+    /// The corner is being dragged: the dialog takes the window's whole height, so the corner stays under the pointer.
+    static var dragging = false
+
+    /// The window's height from the button's row to its far edge (screen: the screen's height), within the room there.
+    static func windowHeight(screen: CGFloat, room: CGFloat) -> CGFloat {
+        let h = height
+        return min(h > 0 ? h : screen * 0.4 + FloatingUI.SIZE + 20, room)
+    }
 
     /// The new size, rounded to 5 %, within RANGE; the dialog laid out again.
     @discardableResult
@@ -1873,38 +1931,81 @@ enum DialogScale {
         return x
     }
     static func step(_ d: CGFloat, why: String) { set(value + d, why: why) }
+
+    /// The window's height in points, at least HEIGHT_MIN; 0 — back to the default.
+    @discardableResult
+    static func setHeight(_ v: CGFloat, why: String) -> CGFloat {
+        let x = v <= 0 ? 0 : max(HEIGHT_MIN, v.rounded())
+        if x == 0 { UserDefaults.standard.removeObject(forKey: HEIGHT_KEY) } else { UserDefaults.standard.set(Double(x), forKey: HEIGHT_KEY) }
+        DispatchQueue.main.async { FloatingUI.shared.layout() }
+        if why != "corner" { Log.info("dialog", "height", ["to": Double(x), "why": why]) }
+        return x
+    }
+
+    /// ⌘0: the normal size and the default height.
+    static func reset(why: String) { set(1, why: why); setHeight(0, why: why) }
 }
 
-/// The dialog's outer corner (away from the button), dragged: the dialog and its text grow as it goes out, shrink as
-/// it comes in (DialogScale). By the pointer's place on the screen: the panel grows while it is dragged.
+/// The window's outer corner (away from the button, at the dialog's far end), a lit corner mark on its very edge
+/// (owner 30.11.2026: «not a button — a highlighted corner of the dialogs' window, right on its edge»). Dragged sideways
+/// it makes the window and its text wider or narrower (DialogScale), along the dialog it makes the window taller or
+/// shorter. By the pointer's place on the screen: the panel grows while it is dragged.
 struct ScaleGrip: View {
     @EnvironmentObject var stack: StackModel
-    @State private var start: (x: CGFloat, y: CGFloat, scale: CGFloat)?
+    /// The pointer is on the dialog: the mark lit fully (half lit otherwise).
+    let lit: Bool
+    @State private var start: (x: CGFloat, y: CGFloat, scale: CGFloat, height: CGFloat)?
+    @State private var hover = false
+
+    /// The corner the mark stands in: away from the button's side, at the dialog's end away from the bubble.
+    private var leading: Bool { stack.right }
+    private var topEdge: Bool { !stack.top }
 
     var body: some View {
-        Image(systemName: "arrow.up.left.and.arrow.down.right")
-            .font(.system(size: 10, weight: .semibold))
-            .foregroundStyle(Color.white)
-            .frame(width: 20, height: 20)
-            .background(Circle().fill(Color.black.opacity(0.45)))
-            .padding(4)
+        CornerMark(leading: leading, top: topEdge)
+            .stroke(BubbleColor.accent, style: StrokeStyle(lineWidth: 3.5, lineCap: .round, lineJoin: .round))
+            .frame(width: 18, height: 18)
+            .opacity(start != nil || hover ? 1 : lit ? 0.8 : 0.4)
+            .padding(2)
+            .frame(width: 26, height: 26, alignment: Alignment(horizontal: leading ? .leading : .trailing, vertical: topEdge ? .top : .bottom))
             .contentShape(Rectangle())
-            .pointerStyle(.frameResize(position: stack.top ? (stack.right ? .bottomLeading : .bottomTrailing) : (stack.right ? .topLeading : .topTrailing)))
+            .onHover { hover = $0 }
+            .pointerStyle(.frameResize(position: topEdge ? (leading ? .topLeading : .topTrailing) : (leading ? .bottomLeading : .bottomTrailing)))
             .gesture(DragGesture(minimumDistance: 1)
                 .onChanged { _ in
                     let p = NSEvent.mouseLocation
-                    if start == nil { start = (p.x, p.y, stack.scale) }
+                    if start == nil {
+                        start = (p.x, p.y, stack.scale, FloatingUI.shared.windowHeight)
+                        DialogScale.dragging = true
+                    }
                     guard let start else { return }
-                    // outward: away from the button's side and from the bubble's level
+                    // outward: away from the button's side, and away from the bubble's level
                     let dx = stack.right ? start.x - p.x : p.x - start.x
                     let dy = stack.top ? start.y - p.y : p.y - start.y
-                    DialogScale.set(start.scale * (1 + (dx + dy) / 2 / 400), why: "corner")
+                    DialogScale.set(start.scale + dx / 400, why: "corner")
+                    DialogScale.setHeight(start.height + dy, why: "corner")
                 }
                 .onEnded { _ in
                     start = nil
-                    Log.info("dialog", "scale", ["to": Double(DialogScale.value), "why": "corner"])
+                    DialogScale.dragging = false
+                    FloatingUI.shared.layout()
+                    Log.info("dialog", "size", ["scale": Double(DialogScale.value), "height": Double(DialogScale.height), "why": "corner"])
                 })
-            .help("Drag to make the dialog and its text bigger or smaller (⌘+ ⌘− ⌘0 in the draft)")
+            .help("Drag to make Clodex's window and its text bigger or smaller (⌘+ ⌘− ⌘0 in the draft)")
+    }
+}
+
+/// An L at a corner: its two arms along the edges that meet there.
+struct CornerMark: Shape {
+    let leading: Bool, top: Bool
+    func path(in r: CGRect) -> Path {
+        let x = leading ? r.minX : r.maxX, y = top ? r.minY : r.maxY
+        let dx: CGFloat = leading ? 1 : -1, dy: CGFloat = top ? 1 : -1
+        var p = Path()
+        p.move(to: CGPoint(x: x, y: y + dy * r.height))
+        p.addLine(to: CGPoint(x: x, y: y))
+        p.addLine(to: CGPoint(x: x + dx * r.width, y: y))
+        return p
     }
 }
 

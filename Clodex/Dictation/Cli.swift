@@ -34,7 +34,8 @@ import SwiftUI
 ///                                                                        it while thinking goes on, off at the turn's end (heard: ~2 s)
 ///   Clodex.app/Contents/MacOS/Clodex --choices-test [out.png]           offer_choices' answers cleaned; with a path, the bubble
 ///                                                                        with two answers drawn (nothing is sent)
-///   Clodex.app/Contents/MacOS/Clodex --dialog-scale-test [out.png]     the dialog's size: limits, steps, the voice setting;
+///   Clodex.app/Contents/MacOS/Clodex --dialog-scale-test [out.png]     the window's size: limits, steps, height, the voice
+///                                                                        settings, the bubble's width and height at a scale;
 ///                                                                        with a path, the dialog drawn at 140 % (the size put back)
 ///   Clodex.app/Contents/MacOS/Clodex --bubble-fit-test                 the bubble's height for short, long and cleared drafts
 ///   Clodex.app/Contents/MacOS/Clodex --prompt-parts-test               Clodex's prompt: the built-in general rules, then the
@@ -308,8 +309,11 @@ enum Cli {
         }
         if args.contains("--dialog-scale-test") {
             // the user's own size put back before exit() (a defer does not run then)
-            let own = UserDefaults.standard.object(forKey: DialogScale.KEY)
-            func putBack() { if let own { UserDefaults.standard.set(own, forKey: DialogScale.KEY) } else { UserDefaults.standard.removeObject(forKey: DialogScale.KEY) } }
+            let own = UserDefaults.standard.object(forKey: DialogScale.KEY), ownHeight = UserDefaults.standard.object(forKey: DialogScale.HEIGHT_KEY)
+            func putBack() {
+                if let own { UserDefaults.standard.set(own, forKey: DialogScale.KEY) } else { UserDefaults.standard.removeObject(forKey: DialogScale.KEY) }
+                if let ownHeight { UserDefaults.standard.set(ownHeight, forKey: DialogScale.HEIGHT_KEY) } else { UserDefaults.standard.removeObject(forKey: DialogScale.HEIGHT_KEY) }
+            }
             var failed: [String] = []
             func check(_ name: String, _ got: CGFloat, _ want: CGFloat) { if abs(got - want) > 0.001 { failed.append("\(name): \(got), not \(want)") } }
             check("normal", DialogScale.set(1, why: "test"), 1)
@@ -322,6 +326,23 @@ enum Cli {
             let out = MainActor.assumeIsolated { SelfSettings.change(["dialog_scale": "-0.2"], confirmed: false, outside: false) }
             check("voice step", DialogScale.value, 0.9)
             if !out.contains("0.9") { failed.append("voice answer: \(out)") }
+            // the window's height: the owner's, at least 200, within the room; 0 — 40 % of the screen beyond the row
+            check("height too small", DialogScale.setHeight(100, why: "test"), 200)
+            check("height", DialogScale.setHeight(500.4, why: "test"), 500)
+            check("height in the room", DialogScale.windowHeight(screen: 900, room: 300), 300)
+            let voiced = MainActor.assumeIsolated { SelfSettings.change(["dialog_height": 0], confirmed: false, outside: false) }
+            check("height by voice, default", DialogScale.windowHeight(screen: 900, room: 2000), 900 * 0.4 + FloatingUI.SIZE + 20)
+            if !voiced.contains("dialog_height") { failed.append("voice height answer: \(voiced)") }
+            // the bubble no wider than the window leaves it, its text growing with the scale
+            let long = String(repeating: "a longer sentence of the answer ", count: 6)
+            let room1 = 400 - FloatingUI.SIZE - FloatingUI.SIDE_GAP - 24, room15 = 600 - FloatingUI.SIZE - FloatingUI.SIDE_GAP - 24
+            check("bubble width at 100 %", BubbleView.width(long, scale: 1, room: room1), room1)
+            check("bubble width at 150 %", BubbleView.width(long, scale: 1.5, room: room15), room15)
+            check("short bubble at 150 %", BubbleView.width("Yes", scale: 1.5, room: room15), 240)
+            let tall1 = BubbleView.extra(long, width: room1, scale: 1), tall15 = BubbleView.extra(long, width: room15, scale: 1.5)
+            if tall15 <= tall1 { failed.append("bubble at 150 % not taller: \(tall15) vs \(tall1)") }
+            check("one line at 100 %", BubbleView.extra("Yes", width: 160, scale: 1), 0)
+            say("bubble: \(Int(room1)) pt wide and +\(Int(tall1)) pt at 100 %, \(Int(room15)) pt and +\(Int(tall15)) pt at 150 %")
             if let path = value("--dialog-scale-test"), !path.hasPrefix("--") {
                 DialogScale.set(1.4, why: "test")
                 _ = stackBench { $0 == "--stack-bench" ? path : nil }
@@ -329,7 +350,7 @@ enum Cli {
             }
             failed.forEach { say("FAIL \($0)") }
             putBack()
-            say(failed.isEmpty ? "dialog scale: 80–160 %, 5 % steps, ⌘± and the voice setting move it" : "dialog scale: \(failed.count) failed")
+            say(failed.isEmpty ? "dialog scale: 80–160 %, 5 % steps, ⌘± and the voice setting move it; the height is kept; the bubble fits the window" : "dialog scale: \(failed.count) failed")
             exit(failed.isEmpty ? 0 : 1)
         }
         if args.contains("--bubble-fit-test") {
