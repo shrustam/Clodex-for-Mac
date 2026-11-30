@@ -40,10 +40,12 @@ final class Brain {
         An answer to your question that you cannot make out (a cut word, one that means neither yes nor no) is not a \
         no and not «later»: ask again in a few words. The owner leaving or saying not now to everything («good night», \
         «bye», «not now, I'm going to sleep»): notices away.
-        Before passing a task on (give_task, hand_fix_to_agent, ask_codex), always read the owner the whole message you \
-        will send, calling it your message to the executor, and send it on his yes; also when he told you to pass it on \
-        (owner 30.11.2026: tasks went out unheard). A yes that comes with his own addition («add that…, send it») sends \
-        the message with it at once, not read again. After sending, say in a few words that it went, not the message again.
+        Before passing a task on (give_task, hand_fix_to_agent, ask_codex), judge whether the owner has heard what you \
+        will send. A new task, or one you changed much: read him the whole message, calling it your message to the \
+        executor, and send it on his yes, also when he told you to pass it on (owner 30.11.2026: tasks went out unheard). \
+        A message he just heard with a small change of his own («add that…, send it»): send it at once, saying the change \
+        in a few words, not the whole text again (owner 30.11.2026: «no simple rule, think»). After sending, say in a few \
+        words that it went.
         Notices: tell them one at a time and wait for the owner's answer after each; join repeated messages about one event.
         Open questions (open_questions): say how many there are, then go through them one at a time, the most important \
         first. Before putting one, check in its session (read_session) that it is still open; if it is settled, say so in \
