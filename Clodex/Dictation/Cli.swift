@@ -18,7 +18,8 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --catalogs   the speech catalogs fetched from the repository now, then listed
 ///   Clodex.app/Contents/MacOS/Clodex --snapshot out.png [--tab dictation|ai|prompts|updates|update-problem|developer|executors|sessions|watch]
 ///                                                                 that tab (the session list, the watch window) drawn off screen
-///   Clodex.app/Contents/MacOS/Clodex --stack-bench [stack.png]    the bubble and the dialog shown and hidden off screen: ms
+///   Clodex.app/Contents/MacOS/Clodex --stack-bench [stack.png]    the bubble and the dialog shown and hidden off screen: ms;
+///                                                                 the heights after a click opening a block (one each)
 ///   Clodex.app/Contents/MacOS/Clodex --transcript-search "<words>" [--from T --to T]   the kept history searched
 ///   Clodex.app/Contents/MacOS/Clodex --crash-test exception|trap   a crash's records (last-crash.txt, its .signal file)
 ///   Clodex.app/Contents/MacOS/Clodex --hold-sign-ins | --restore-sign-ins   sign-ins aside in the secrets file and back
@@ -1283,6 +1284,35 @@ enum Cli {
             hides.append(pass(true, false)); wait(0.3) { false }
         }
         say("show bubble+dialog ms: \(shows) · hide the dialog ms: \(hides) · lines now: \(DialogFeed.shared.lines.count)")
+        // owner 30.11.2026: «the dialog jerks as a block opens»: the last lines with something to open opened and closed
+        // by their click's own call, the panel's height following the dialog's as placeStack sets it (no taller than
+        // `limit`); the heights the dialog reported in the 1.5 s after each click — more than one is a flap
+        for limit: CGFloat in [480, 2000] {
+            _ = pass(true, true)
+            wait(0.5) { false }
+            var runs: [String] = []
+            for line in DialogFeed.shared.lines.suffix(15).filter({ !$0.detail.isEmpty }).suffix(3) {
+                for _ in 0..<2 {
+                    let before = FloatingUI.shared.fullReports.count
+                    let opened = DialogFeed.shared.toggle(line.id)
+                    let t = Date()
+                    var shown = model.dialogHeight
+                    while Date().timeIntervalSince(t) < 1.5 {
+                        wait(0.02) { false }
+                        let full = FloatingUI.shared.stackModel.dialogFull
+                        let h = min(limit, full > 0 ? full : 200)
+                        if abs(h - shown) > 0.5 {
+                            shown = h
+                            model.set(right: true, top: false, bubble: true, dialog: true, dialogHeight: h)
+                            host.layoutSubtreeIfNeeded(); panel.displayIfNeeded()
+                        }
+                    }
+                    let seen = FloatingUI.shared.fullReports.dropFirst(before).map { Int($0.rounded()) }
+                    runs.append("\(opened ? "open" : "close") \(line.id): \(seen)")
+                }
+            }
+            say("limit \(Int(limit)) — heights after each click: " + runs.joined(separator: " · "))
+        }
         // a page of earlier lines (owner 30.11.2026: paging back was slow): the query, then the stack laid out and drawn
         _ = pass(true, true)
         var queries: [Int] = [], draws: [Int] = []

@@ -53,7 +53,7 @@ final class FloatingUI {
     /// speaking: the window grows under the pointer, and its hover was lost). A shrunk one is not made whole by it.
     private var held: Bool { DialogScale.dragging || dialogWhole && pointerOnStack }
     /// The dialog was shown whole at the last layout.
-    private var dialogWhole = false
+    private(set) var dialogWhole = false
     private var heldCheck = false
     private var pointerOnStack: Bool {
         guard let stack, stack.isVisible, stack.alphaValue > 0.5 else { return false }
@@ -434,8 +434,44 @@ final class FloatingUI {
         var changed = false
         if let h = last, abs(h - stackModel.lastFull) > 0.5 { stackModel.lastFull = h; changed = true }
         if let w = bubbleWidth, abs(w - stackModel.bubbleWidth) > 0.5 { stackModel.bubbleWidth = w; changed = true }
-        if let h = dialogFull, abs(h - stackModel.dialogFull) > 0.5 { stackModel.dialogFull = h; changed = true }
+        if let h = dialogFull { changed = fullReported(h) || changed }
         if changed { DispatchQueue.main.async { self.layout() } }
+    }
+
+    /// Owner 30.11.2026: «the dialog window jerked for a second or two as something opened». The lazy list measures the
+    /// lines in view and estimates the others: as the dialog crosses its window's limit its whole height flips between
+    /// the two, the panel placed anew at each. A growth is taken at once, a shrink once the height stays so SHRINK_S,
+    /// so a flip back cancels it; a flapping height is told in the journal.
+    static let SHRINK_S = 0.25
+    private var shrink: DispatchWorkItem?
+    private var fullChanges: [Date] = []
+    private var flapTold = Date.distantPast
+
+    /// The dialog's heights as reported, the last ones (Cli --stack-bench).
+    private(set) var fullReports: [CGFloat] = []
+
+    /// True: the dialog's height taken now.
+    private func fullReported(_ h: CGFloat) -> Bool {
+        fullReports = fullReports.suffix(199) + [h]
+        let now = stackModel.dialogFull
+        guard abs(h - now) > 0.5 else { shrink?.cancel(); shrink = nil; return false }
+        let t = Date()
+        fullChanges = fullChanges.filter { t.timeIntervalSince($0) < 1 } + [t]
+        if fullChanges.count >= 8, t.timeIntervalSince(flapTold) > 10 {
+            flapTold = t
+            Log.warn("dialog", "height flapping", ["changes_1s": fullChanges.count, "from": Double(now.rounded()), "to": Double(h.rounded())])
+        }
+        shrink?.cancel(); shrink = nil
+        if h > now || now == 0 || !(stack?.isVisible ?? false) { stackModel.dialogFull = h; return true }
+        let w = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.shrink = nil
+            self.stackModel.dialogFull = h
+            self.layout()
+        }
+        shrink = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.SHRINK_S, execute: w)
+        return false
     }
 
     /// ⌘C and ⌘A in the conversation's panel: with no Edit menu (a menu bar app whose panels never activate it) the
@@ -1651,6 +1687,9 @@ struct HistoryView: View {
     @State private var linesHeight: CGFloat = 0
     /// Scrolled away from the newest end: the round arrow to it is shown (owner 30.11.2026).
     @State private var awayFromEnd = false
+    /// A line above the newest one was just opened or closed: the dialog keeps it in place, not its newest end.
+    @State private var keepPlace = false
+    static let KEEP_S = 0.8
 
     private func report() { FloatingUI.shared.reported(dialogFull: linesHeight) }
     /// The list's room beyond its lines (padding and the pin link's row), at scale 1: the shrunk dialog's height is the
@@ -1670,9 +1709,21 @@ struct HistoryView: View {
             // .never hides both, the wheel and the trackpad still scroll
             .scrollIndicators(.never)
             .defaultScrollAnchor(newestFirst ? .top : .bottom)
-            .defaultScrollAnchor(newestFirst ? .top : .bottom, for: .sizeChanges)
+            // a line opened or closed above the newest one stays where it was clicked, its text growing below it (owner
+            // 30.11.2026: «the blocks open wrongly» — anchored at the bottom, the line clicked moved up and away)
+            .defaultScrollAnchor(newestFirst || keepPlace ? .top : .bottom, for: .sizeChanges)
+            .onChange(of: feed.opened) { _, _ in
+                let t = feed.toggled
+                guard t.id != feed.lines.last?.id else { return }
+                keepPlace = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + Self.KEEP_S) { if Date().timeIntervalSince(feed.toggled.at) >= Self.KEEP_S - 0.05 { keepPlace = false } }
+            }
             // a new message brings the newest end into view
-            .onChange(of: feed.lines.last?.id) { _, last in if let last { reader.scrollTo(last, anchor: newestFirst ? .top : .bottom) } }
+            // — not while the owner, reading earlier lines, says or types his next request (owner 30.11.2026)
+            .onChange(of: feed.lines.last?.id) { _, last in
+                let drafting = !talk.pending.isEmpty || !talk.partial.isEmpty
+                if let last, !(awayFromEnd && drafting) { reader.scrollTo(last, anchor: newestFirst ? .top : .bottom) }
+            }
             // owner 30.11.2026: earlier lines paged in above must not move what is read — the line that was first stays
             // where it was (the bottom anchor for size changes would jump to the newest end)
             .onChange(of: feed.lines.first?.id) { old, new in
@@ -1683,7 +1734,14 @@ struct HistoryView: View {
             // owner 30.11.2026: «the dialog shrinks to the quick answers, but shows old lines, not the last one with its
             // buttons» — one scroll in the same pass as the new height lands before the lazy list is laid out at it: the
             // end is scrolled to again once it is, and when the dialog first shows (the shrunk one comes so)
-            .onChange(of: height) { _, _ in toLast(reader) }
+            // not when the new height comes from a line opened or closed: the end scrolled to three times took the line
+            // clicked away (owner 30.11.2026). Nor while the owner reads earlier lines (owner 30.11.2026: «as I dictate
+            // the dialog scrolls down — it is to scroll only once my request, corrected, is in the dialog»: the bubble
+            // growing with the draft takes the dialog's room, each new height scrolled to the end): only the dialog at
+            // its end already, or shrunk to its question with answers. The request sent scrolls it (Conversation.sent).
+            .onChange(of: height) { _, _ in
+                if !keepPlace && (!awayFromEnd || !FloatingUI.shared.dialogWhole) { toLast(reader) }
+            }
             .onAppear { toLast(reader) }
             // owner 30.11.2026: a request sent scrolls the dialog to its end, as its arrow does — again once its line is
             // in the list and laid out (the lazy list may not have it at once)
@@ -1751,33 +1809,45 @@ struct HistoryView: View {
         .transition(.opacity)
     }
 
-    /// Lazy: only the messages in view are made (29.11.2026: a plain stack made all of them, each with its own frosted
-    /// glass, on every show — over a second for a thousand lines after a few hovers, the hover's long wait; and its
-    /// «earlier» row appeared at once, loading another page on every show).
+    /// The earlier pages lazy: only the messages in view are made (29.11.2026: a plain stack made all of them, each with
+    /// its own frosted glass, on every show — over a second for a thousand lines after a few hovers, the hover's long
+    /// wait; and its «earlier» row appeared at once, loading another page on every show). The last PAGE lines are one
+    /// plain stack in it (owner 30.11.2026: «the dialog jerks as a block opens» — the lazy list estimated the lines out
+    /// of view, its height flipping three to five times after a click, 4 200 to 10 100 pt for the same lines, the end
+    /// anchored at the bottom moving at each; plain, one exact height: `--stack-bench`).
     private var lines: some View {
-        LazyVStack(alignment: .leading, spacing: 6) {
+        let all = feed.lines, cut = max(0, all.count - DialogFeed.PAGE)
+        let older = Array(all[..<cut]), recent = Array(all[cut...])
+        return LazyVStack(alignment: .leading, spacing: 6) {
             // the earlier lines come when the far end is scrolled to (owner 28.11.2026: the whole history, not the last 30)
             if feed.more && !newestFirst { earlier }
-            // the last line's quick answers right under it, in the same scroll (owner 30.11.2026)
-            let asking = FloatingUI.choicesLine, last = feed.lines.last?.id
-            ForEach(newestFirst ? feed.lines.reversed() : feed.lines) { m in
-                VStack(alignment: .leading, spacing: 6) {
-                    DialogLine(m: m)
-                    if m.id == asking {
-                        ChoiceRow(talk: talk, width: ChoiceRow.room(400 * stack.scale))
-                            .padding(.horizontal, 4)
-                            .frame(height: ChoiceRow.height(talk.choices, width: ChoiceRow.room(400 * stack.scale)), alignment: .leading)
-                    }
-                }
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
-                    if m.id == last { FloatingUI.shared.reported(last: h / stack.scale) }
-                }
+            if !newestFirst { ForEach(older) { row($0) } }
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(newestFirst ? recent.reversed() : recent) { row($0) }
             }
+            if newestFirst { ForEach(older.reversed()) { row($0) } }
         }
         .padding(8)
         .padding(newestFirst ? .bottom : .top, 20)   // room for the pin link
         .frame(width: 400 * stack.scale)
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// A message, and the last line's quick answers right under it, in the same scroll (owner 30.11.2026).
+    private func row(_ m: DialogFeed.Line) -> some View {
+        let asking = FloatingUI.choicesLine
+        return VStack(alignment: .leading, spacing: 6) {
+            DialogLine(m: m, open: feed.opened.contains(m.id))
+            if m.id == asking {
+                ChoiceRow(talk: talk, width: ChoiceRow.room(400 * stack.scale))
+                    .padding(.horizontal, 4)
+                    .frame(height: ChoiceRow.height(talk.choices, width: ChoiceRow.room(400 * stack.scale)), alignment: .leading)
+            }
+        }
+        .id(m.id)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { h in
+            if m.id == feed.lines.last?.id { FloatingUI.shared.reported(last: h / stack.scale) }
+        }
     }
 
     /// The top of the list while earlier lines are in the database: reached, it brings the earlier page. Nothing is
@@ -1969,6 +2039,21 @@ final class DialogFeed: ObservableObject {
     func line(_ id: Int64) -> Line? { id > 0 ? lines.last { $0.id == id } : nil }
     /// Whether earlier lines are in the database.
     @Published private(set) var more = false
+    /// The lines opened by a click (a tool line's detail, a text block). Kept here, not in the line's view: the dialog's
+    /// views go each time it hides, and the lazy list drops a line scrolled out of view (owner 30.11.2026: «the blocks
+    /// often open wrongly» — a block opened closed again by itself at the next show).
+    @Published private(set) var opened: Set<Int64> = []
+    /// The line last opened or closed, and when: the size change that follows keeps it in place (HistoryView).
+    private(set) var toggled: (id: Int64, at: Date) = (0, .distantPast)
+
+    /// Opens or closes a line; true — opened.
+    @discardableResult
+    func toggle(_ id: Int64) -> Bool {
+        toggled = (id, Date())
+        if opened.remove(id) != nil { return false }
+        opened.insert(id)
+        return true
+    }
 
     private init() {
         reload()
@@ -2092,10 +2177,10 @@ struct DialogLine: View {
     @EnvironmentObject var stack: StackModel
     @State private var hover = false
     /// A tool line with something to show (the message sent to an executor, what a tool was given and gave back) opened
-    /// by a click (owner 30.11.2026).
-    @State private var open = false
+    /// by a click (owner 30.11.2026); a Clodex line's text block. Kept in DialogFeed.opened.
+    let open: Bool
 
-    init(m: DialogFeed.Line) { self.m = m }
+    init(m: DialogFeed.Line, open: Bool = false) { self.m = m; self.open = open }
 
     /// The line's text, and under it what it opens to while open.
     @ViewBuilder private func content(_ k: CGFloat) -> some View {
@@ -2107,8 +2192,10 @@ struct DialogLine: View {
                 }
                 .contentShape(Rectangle())
                 .onTapGesture {
-                    withAnimation(.easeOut(duration: 0.15)) { open.toggle() }
-                    Log.info("dialog", open ? "line opened" : "line closed", ["chars": m.detail.count])
+                    // no animation: the panel takes its new height at once while an animation drew the line's in steps,
+                    // the dialog jerking between them (owner 30.11.2026)
+                    let now = DialogFeed.shared.toggle(m.id)
+                    Log.info("dialog", now ? "line opened" : "line closed", ["chars": m.detail.count])
                 }
                 .help(m.text.hasPrefix("→") ? (open ? "Hide the message sent" : "Show the message sent") : (open ? "Hide the details" : "Show the details"))
                 if open {
@@ -2120,7 +2207,7 @@ struct DialogLine: View {
             // owner 30.11.2026: a long text under the answer, as Telegram's expandable quote
             VStack(alignment: .leading, spacing: 6 * k) {
                 Text(Linked.text(m.text)).textSelection(.enabled)
-                TextBlockView(title: m.title, text: m.detail, k: k)
+                TextBlockView(title: m.title, text: m.detail, k: k, open: open, id: m.id)
             }
         } else {
             Text(Linked.text(m.text)).textSelection(.enabled)
@@ -2167,21 +2254,23 @@ struct TextBlockView: View {
     let title: String
     let text: String
     let k: CGFloat
-    @State private var open: Bool
+    /// Kept in DialogFeed.opened by the line's id (DialogLine).
+    let open: Bool
+    let id: Int64
     static let LINES = 3
 
-    /// open — drawn open (Cli --text-block-test).
-    init(title: String, text: String, k: CGFloat, open: Bool = false) {
-        self.title = title; self.text = text; self.k = k
-        _open = State(initialValue: open)
+    /// open — drawn open (Cli --text-block-test); id — its line's.
+    init(title: String, text: String, k: CGFloat, open: Bool = false, id: Int64 = 0) {
+        self.title = title; self.text = text; self.k = k; self.open = open; self.id = id
     }
 
     /// More than LINES lines at the dialog's width: faded at the bottom while closed.
     private var long: Bool { text.count > 150 || text.filter { $0 == "\n" }.count >= Self.LINES }
 
+    /// No animation, as a tool line's (DialogLine).
     private func toggle() {
-        withAnimation(.easeOut(duration: 0.15)) { open.toggle() }
-        Log.info("dialog", open ? "block opened" : "block closed", ["chars": text.count])
+        let now = DialogFeed.shared.toggle(id)
+        Log.info("dialog", now ? "block opened" : "block closed", ["chars": text.count])
     }
 
     var body: some View {
