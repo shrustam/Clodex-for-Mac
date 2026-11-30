@@ -381,11 +381,12 @@ final class Notices {
     }
 
     /// When a notice came, as it is said (owner 30.11.2026: «today — the exact time; older — how long ago, yesterday
-    /// morning, a week ago»): «today at 14:20», «yesterday morning», «3 days ago, on Friday afternoon», «a week ago»,
+    /// morning, a week ago»; up to five minutes old — «just now»): «just now», «today at 14:20», «yesterday morning», «3 days ago, on Friday afternoon», «a week ago»,
     /// «3 weeks ago», «2 months ago».
     static func came(_ at: Int64, now: Date = Date()) -> String {
         let calendar = Calendar.current
         let d = Date(timeIntervalSince1970: Double(at) / 1000)
+        if now.timeIntervalSince(d) <= 5 * 60 { return "just now" }
         let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: d), to: calendar.startOfDay(for: now)).day ?? 0
         if days <= 0 { return "today at " + Times.local(at, "HH:mm") }
         let hour = calendar.component(.hour, from: d)
@@ -436,6 +437,7 @@ final class Notices {
         }
         let now = at(2026, 11, 30, 17, 40)   // a Monday
         let said: [(Date, String)] = [
+            (at(2026, 11, 30, 17, 38), "just now"), (at(2026, 11, 30, 17, 35), "just now"), (at(2026, 11, 30, 17, 34), "today at 17:34"),
             (at(2026, 11, 30, 14, 20), "today at 14:20"), (at(2026, 11, 30, 0, 5), "today at 00:05"),
             (at(2026, 11, 29, 9, 0), "yesterday morning"), (at(2026, 11, 29, 13, 0), "yesterday afternoon"),
             (at(2026, 11, 29, 20, 0), "yesterday evening"), (at(2026, 11, 29, 23, 30), "yesterday at night"),
@@ -528,7 +530,7 @@ final class Notices {
         Brain.shared.ask(["role": "developer", "content": """
             \(Self.ASK_HEAD); the next one:
             \(Self.lines(one))
-            Ask the owner in one short sentence whether to tell it now, naming when it came (as its line says; today with its time), its project (when its line has one), \
+            Ask the owner in one short sentence whether to tell it now, naming when it came (as its line says: just now, or today with its time), its project (when its line has one), \
             from whom and about what; \
             not how many more wait (\(list.count - one.count)) unless the owner asks. Then a line \(Self.TELL_MARK) \
             and the telling you would give on a yes (not spoken now). Then: yes — notices tell; later — notices later; \
