@@ -295,8 +295,10 @@ final class CodexJobs {
 }
 
 /// Messages to Clodex from other sessions and tools on this Mac (owner 27.11.2026: other sessions must be able to send
-/// Clodex a message): `Clodex.app/Contents/MacOS/Clodex --message "<from>" "<text>"` posts a distributed notification
-/// the running app receives; the brain passes the message on to the owner or acts on it.
+/// Clodex a message): `Clodex --message "<from>" "<text>"` and `Clodex --ask …` write a file into Application
+/// Support/Clodex/inbox and post a distributed notification; the running app takes the inbox's files at once, a
+/// stopped one when it starts (30.11.2026: a question asked while Clodex was not running was lost, the CLI still said
+/// «asked»). The brain passes a message on to the owner or acts on it; a question is kept and told as a notice.
 final class Inbox {
     static let shared = Inbox()
     static let NAME = Notification.Name("com.robrogurus.clodex.message")
@@ -305,8 +307,18 @@ final class Inbox {
     static let QUESTION = Notification.Name("com.robrogurus.clodex.question")
     private var questions: NSObjectProtocol?
 
+    static let LOOK = Notification.Name("com.robrogurus.clodex.inbox")
+    private var look: NSObjectProtocol?
+    private var received: ((String, String, String) -> Void)?
+    static var dir: URL { Paths.folder("inbox") }
+
     func start(_ received: @escaping (String, String, String) -> Void) {
         guard observer == nil else { return }
+        self.received = received
+        look = DistributedNotificationCenter.default().addObserver(forName: Self.LOOK, object: nil, queue: .main) { [weak self] _ in
+            self?.drain()
+        }
+        drain()   // what came while Clodex was not running
         observer = DistributedNotificationCenter.default().addObserver(forName: Self.NAME, object: nil, queue: .main) { note in
             let from = note.userInfo?["from"] as? String ?? "?"
             let text = note.userInfo?["text"] as? String ?? ""
@@ -325,16 +337,57 @@ final class Inbox {
         }
     }
 
-    /// The sender's side (the CLI).
-    static func send(from: String, text: String, session: String = "") {
-        DistributedNotificationCenter.default().postNotificationName(NAME, object: nil, userInfo: ["from": from, "text": text, "session": session],
-                                                                     deliverImmediately: true)
+    /// The inbox's files, oldest first, each taken once (renamed before it is read: a second look skips it).
+    func drain() {
+        let fm = FileManager.default
+        let names = ((try? fm.contentsOfDirectory(atPath: Self.dir.path)) ?? []).filter { $0.hasSuffix(".json") && !$0.hasPrefix(".") }.sorted()
+        for name in names {
+            let file = Self.dir.appendingPathComponent(name), taken = Self.dir.appendingPathComponent(".taken-" + name)
+            guard (try? fm.moveItem(at: file, to: taken)) != nil else { continue }
+            defer { try? fm.removeItem(at: taken) }   // the app's own spool file, read
+            guard let data = try? Data(contentsOf: taken),
+                  let item = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+                Log.warn("inbox", "unreadable file", ["name": name]); continue
+            }
+            let text = item["text"] as? String ?? "", session = item["session"] as? String ?? ""
+            guard !text.isEmpty else { continue }
+            switch item["kind"] as? String {
+            case "question":
+                guard !session.isEmpty else { continue }
+                let options = item["options"] as? [String] ?? []
+                let priority = min(2, max(0, item["priority"] as? Int ?? 1))
+                Questions.received(session: session, text: text, options: options, priority: priority)
+            default:
+                let from = item["from"] as? String ?? "?"
+                Log.info("inbox", "message", ["from": from, "chars": text.count, "session": !session.isEmpty])
+                received?(from, text, session)
+            }
+        }
     }
 
-    static func ask(session: String, text: String, options: [String], priority: Int = 1) {
-        let json = (try? JSONSerialization.data(withJSONObject: options)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
-        DistributedNotificationCenter.default().postNotificationName(QUESTION, object: nil,
-                                                                     userInfo: ["session": session, "text": text, "options": json, "priority": String(priority)],
-                                                                     deliverImmediately: true)
+    /// The sender's side (the CLI): the item written into the inbox, the running app told to look; false — not written.
+    private static func put(_ item: [String: Any]) -> Bool {
+        do {
+            let data = try JSONSerialization.data(withJSONObject: item)
+            let name = String(format: "%013lld-", Int64(Date().timeIntervalSince1970 * 1000)) + UUID().uuidString + ".json"
+            let part = dir.appendingPathComponent("." + name)
+            try data.write(to: part)
+            try FileManager.default.moveItem(at: part, to: dir.appendingPathComponent(name))
+        } catch {
+            FileHandle.standardError.write(Data("Clodex's inbox could not be written: \(error)\n".utf8))
+            return false
+        }
+        DistributedNotificationCenter.default().postNotificationName(LOOK, object: nil, userInfo: nil, deliverImmediately: true)
+        return true
+    }
+
+    @discardableResult
+    static func send(from: String, text: String, session: String = "") -> Bool {
+        put(["kind": "message", "from": from, "text": text, "session": session])
+    }
+
+    @discardableResult
+    static func ask(session: String, text: String, options: [String], priority: Int = 1) -> Bool {
+        put(["kind": "question", "session": session, "text": text, "options": options, "priority": priority])
     }
 }

@@ -507,14 +507,15 @@ enum Cli {
             var rest = Array(args[(i + 1)...]), session = ""
             if rest.first == "--session", rest.count >= 2 { session = rest[1]; rest.removeFirst(2) }
             guard rest.count >= 2 else { say("usage: --message [--session <id>] \"<from>\" \"<text>\""); exit(2) }
-            Inbox.send(from: rest[0], text: rest[1], session: session); say("sent to the running Clodex"); exit(0)
+            guard Inbox.send(from: rest[0], text: rest[1], session: session) else { exit(1) }
+            say("sent: Clodex reads it now, or when it starts"); exit(0)
         }
         if let i = args.firstIndex(of: "--ask") {   // --ask <session id> [--priority 0|1|2] "<question>" ["<option>" …]
             var rest = Array(args[(i + 1)...]), priority = 1
             if rest.count >= 3, rest[1] == "--priority" { priority = Int(rest[2]) ?? 1; rest.removeSubrange(1...2) }
             guard rest.count >= 2 else { say("usage: --ask <session id> [--priority 0|1|2] \"<question>\" [\"<option>\" …]"); exit(2) }
-            Inbox.ask(session: rest[0], text: rest[1], options: Array(rest.dropFirst(2)), priority: priority)
-            say("asked: Clodex tells the user and sends the answer back"); exit(0)
+            guard Inbox.ask(session: rest[0], text: rest[1], options: Array(rest.dropFirst(2)), priority: priority) else { exit(1) }
+            say("asked: Clodex tells the user (now, or when it starts) and sends the answer back"); exit(0)
         }
         if let path = value("--transcribe") { exit(transcribe(path, model: value("--model"), whole: args.contains("--whole"))) }
         // a command this build does not know: said so, never the app started instead (29.11.2026: a copy run so from an
