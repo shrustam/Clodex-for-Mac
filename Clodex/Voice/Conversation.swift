@@ -14,6 +14,8 @@ struct Message: Identifiable, Equatable, Codable {
     /// The agent session the message is about (a Claude chat's local_… id or a Codex thread's): the dialog's button
     /// opens it (owner 29.11.2026). Optional, so the history kept before it still decodes.
     var session: String? = nil
+    /// What the line shows when clicked (a tool line: the message sent to an executor; owner 30.11.2026).
+    var detail: String? = nil
 }
 
 /// A voice conversation with Clodex (owner 27.11.2026): started and stopped by a right click on the floating button.
@@ -157,16 +159,19 @@ final class Conversation: ObservableObject {
     /// A line written to the dialog: Clodex's first answer after the offer is the question; any later line ends them.
     func lineAdded(_ id: Int64, kind: String) {
         guard !offered.isEmpty, id > choicesAfter else { return }
+        // the owner's own line answers them, however it came (typed, said, clicked; owner 30.11.2026: they stayed after
+        // an answer said aloud), also before the question's line is written
+        if kind == "user" { dropChoices("the owner answered", line: id); return }
         if choicesQuestion == 0 {
             if kind == "assistant" { choicesQuestion = id; choices = offered; keepChoices() }
             return
         }
         guard id > choicesQuestion else { return }
-        Log.info("bubble", "choices gone: a newer line", ["line": id])
-        dropChoices()
+        dropChoices("a newer line", line: id)
     }
 
-    private func dropChoices() {
+    private func dropChoices(_ why: String, line: Int64 = 0) {
+        Log.info("bubble", "choices gone", ["why": why, "line": line, "shown": !choices.isEmpty])
         choices = []; offered = []; choicesAfter = 0; choicesQuestion = 0
         UserDefaults.standard.removeObject(forKey: Self.CHOICES)
     }
@@ -533,7 +538,7 @@ final class Conversation: ObservableObject {
 
     private func dispatch(_ text: String) {
         pending = ""; partial = ""; beforeCorrection = nil; selection = nil
-        if !offered.isEmpty { dropChoices() }
+        if !offered.isEmpty { dropChoices("a request sent") }
         lastRequest = text
         requestAt = Date()
         received = nil
@@ -692,7 +697,9 @@ final class Conversation: ObservableObject {
 
     /// A tool's line in the history (a chip): what Clodex did.
     /// session — the agent session it names (a task sent there, a session read or shown): its button opens it.
-    func note(_ text: String, session: String? = nil) { add(Message(who: .tool, text: text, session: SessionLink.valid(session))) }
+    func note(_ text: String, session: String? = nil, detail: String? = nil) {
+        add(Message(who: .tool, text: text, session: SessionLink.valid(session), detail: detail))
+    }
 
     /// A check without the microphone (Cli --converse): the file's samples go the microphone's way.
     func simulate(_ samples: [Float], model: SpeechModel) {
@@ -707,7 +714,7 @@ final class Conversation: ObservableObject {
     }
 
     private func add(_ m: Message) {
-        Transcript.line(m.who == .me ? "user" : m.who == .clodex ? "assistant" : "tool", m.text, session: m.session ?? "")
+        Transcript.line(m.who == .me ? "user" : m.who == .clodex ? "assistant" : "tool", m.text, session: m.session ?? "", detail: m.detail ?? "")
         DialogFeed.shared.refresh()
         history.append(m)
         if history.count > Self.HISTORY { history.removeFirst(history.count - Self.HISTORY) }

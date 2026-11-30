@@ -12,9 +12,9 @@ enum Transcript {
     }
 
     /// session — the agent session the line is about (SessionLink), empty for none.
-    static func line(_ kind: String, _ text: String, name: String = "", session: String = "") {
-        Database.shared.run("INSERT INTO dialog (at, kind, name, text, phrase_at, session) VALUES (?, ?, ?, ?, '[]', ?)",
-                            [Int64(Date().timeIntervalSince1970 * 1000), kind, name, text, session])
+    static func line(_ kind: String, _ text: String, name: String = "", session: String = "", detail: String = "") {
+        Database.shared.run("INSERT INTO dialog (at, kind, name, text, phrase_at, session, detail) VALUES (?, ?, ?, ?, '[]', ?, ?)",
+                            [Int64(Date().timeIntervalSince1970 * 1000), kind, name, text, session, detail])
         // the answers to click belong to the question: a later line ends them (Conversation.lineAdded)
         let id = lastId()
         DispatchQueue.main.async { Conversation.shared.lineAdded(id, kind: kind) }

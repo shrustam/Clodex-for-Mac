@@ -1664,7 +1664,7 @@ final class DialogFeed: ObservableObject {
     var reading = false
     private var trimmer: Timer?
     /// session — the agent session the line is about (SessionLink), nil for none.
-    struct Line: Identifiable, Equatable { let id: Int64; let who: Message.Who; let text: String; var session: String? = nil }
+    struct Line: Identifiable, Equatable { let id: Int64; let who: Message.Who; let text: String; var session: String? = nil; var detail = "" }
     @Published private(set) var lines: [Line] = []
     /// Whether earlier lines are in the database.
     @Published private(set) var more = false
@@ -1682,20 +1682,20 @@ final class DialogFeed: ObservableObject {
             guard let id = row["id"] as? Int64, let text = row["text"] as? String else { return nil }
             let kind = row["kind"] as? String
             return Line(id: id, who: kind == "user" ? .me : kind == "assistant" ? .clodex : .tool, text: text,
-                        session: SessionLink.valid(row["session"] as? String))
+                        session: SessionLink.valid(row["session"] as? String), detail: row["detail"] as? String ?? "")
         }
     }
 
     /// The last page again (after a start or a deletion).
     func reload() {
-        let page = Self.rows("SELECT id, kind, text, session FROM dialog ORDER BY id DESC LIMIT ?", [Int64(Self.PAGE)])
+        let page = Self.rows("SELECT id, kind, text, session, detail FROM dialog ORDER BY id DESC LIMIT ?", [Int64(Self.PAGE)])
         lines = page.reversed()
         more = page.count == Self.PAGE
     }
 
     /// The lines written since the newest shown.
     func refresh() {
-        let new = Self.rows("SELECT id, kind, text, session FROM dialog WHERE id > ? ORDER BY id", [lines.last?.id ?? 0])
+        let new = Self.rows("SELECT id, kind, text, session, detail FROM dialog WHERE id > ? ORDER BY id", [lines.last?.id ?? 0])
         if !new.isEmpty { lines += new }
     }
 
@@ -1722,7 +1722,7 @@ final class DialogFeed: ObservableObject {
 
     func loadEarlier() {
         guard more, let first = lines.first?.id else { return }
-        let page = Self.rows("SELECT id, kind, text, session FROM dialog WHERE id < ? ORDER BY id DESC LIMIT ?", [first, Int64(Self.PAGE)])
+        let page = Self.rows("SELECT id, kind, text, session, detail FROM dialog WHERE id < ? ORDER BY id DESC LIMIT ?", [first, Int64(Self.PAGE)])
         more = page.count == Self.PAGE
         if !page.isEmpty { lines.insert(contentsOf: page.reversed(), at: 0) }
     }
@@ -1789,12 +1789,38 @@ struct DialogLine: View {
     let m: DialogFeed.Line
     @EnvironmentObject var stack: StackModel
     @State private var hover = false
+    /// A tool line with something to show (the message sent to an executor) opened by a click (owner 30.11.2026).
+    @State private var open = false
+
+    /// The line's text, and under it what it opens to while open.
+    @ViewBuilder private func content(_ k: CGFloat) -> some View {
+        if m.who == .tool && !m.detail.isEmpty {
+            VStack(alignment: .leading, spacing: 5 * k) {
+                HStack(spacing: 4 * k) {
+                    Text(Linked.text(m.text))
+                    Image(systemName: open ? "chevron.up" : "chevron.down").font(.system(size: 8.5 * k, weight: .semibold)).opacity(0.6)
+                }
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    withAnimation(.easeOut(duration: 0.15)) { open.toggle() }
+                    Log.info("dialog", open ? "line opened" : "line closed", ["chars": m.detail.count])
+                }
+                .help(open ? "Hide the message sent" : "Show the message sent")
+                if open {
+                    Text(m.detail).font(.system(size: 12 * k)).foregroundStyle(BubbleColor.text.opacity(0.85))
+                        .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                }
+            }
+        } else {
+            Text(Linked.text(m.text)).textSelection(.enabled)
+        }
+    }
 
     var body: some View {
         let k = stack.scale
         HStack {
             if m.who == .me { Spacer(minLength: 40 * k) }
-            Text(Linked.text(m.text))
+            content(k)
                 .font(.system(size: (m.who == .tool ? 11.5 : 13) * k))
                 .padding(.horizontal, (m.who == .tool ? 9 : 12) * k).padding(.vertical, (m.who == .tool ? 3 : 8) * k)
                 .foregroundStyle(m.who == .me ? BubbleColor.userText : BubbleColor.text)
@@ -1802,9 +1828,8 @@ struct DialogLine: View {
                              tint: m.who == .me ? BubbleColor.userTint : (m.who == .tool ? Color.black.opacity(0.06) : BubbleColor.clodexTint),
                              bar: m.who == .me ? BubbleColor.user : (m.who == .tool ? .clear : BubbleColor.cyan),
                              barOnRight: m.who == .me, shadow: m.who != .tool)
-                .textSelection(.enabled)
                 .contextMenu {
-                    Button("Copy") { LineCopyButton.copy(m.text) }
+                    Button("Copy") { LineCopyButton.copy(open && !m.detail.isEmpty ? m.text + "\n\n" + m.detail : m.text) }
                 }
                 // owner 29.11.2026: a line about a session has a small button at its bottom right to go there;
                 // its centre on the corner, clear of the text (inside the padding), room for it below

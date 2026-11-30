@@ -262,6 +262,10 @@ enum Cli {
             talk.lineAdded(last + 2, kind: "assistant")
             if talk.choices != ["Yes", "No"] { failed.append("gone before their question was asked") }
             talk.lineAdded(last + 3, kind: "user")
+            if !talk.choices.isEmpty { failed.append("kept after the owner's answer") }
+            talk.offer(["Yes", "No"])
+            talk.lineAdded(last + 2, kind: "assistant")
+            talk.lineAdded(last + 3, kind: "tool")
             if !talk.choices.isEmpty { failed.append("kept after a newer line") }
             // after a restart: back only while their question is the last line
             UserDefaults.standard.set(["options": ["Yes", "No"], "after": last - 1, "question": last], forKey: Conversation.CHOICES)

@@ -123,6 +123,8 @@ final class Database {
         }
         sqlite3_finalize(statement)
         if !columns.contains("session") { sqlite3_exec(db, "ALTER TABLE dialog ADD COLUMN session TEXT NOT NULL DEFAULT ''", nil, nil, nil) }
+        // what a tool line shows when clicked: the message sent to an executor (owner 30.11.2026)
+        if !columns.contains("detail") { sqlite3_exec(db, "ALTER TABLE dialog ADD COLUMN detail TEXT NOT NULL DEFAULT ''", nil, nil, nil) }
         // the answer as it goes to the session, kept while it cannot go (owner 28.11.2026)
         columns = []
         if sqlite3_prepare_v2(db, "PRAGMA table_info(questions)", -1, &statement, nil) == SQLITE_OK {

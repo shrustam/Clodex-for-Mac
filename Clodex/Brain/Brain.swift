@@ -236,11 +236,11 @@ final class Brain {
         let text = Executors.userTask(task: task, details: details, session: session)
         let routed = RoutingShadow.Routed(id: session.id, title: session.title, paths: e.paths)
         // a closed chat cannot take it now: it waits and goes once the chat is open (owner 28.11.2026)
-        if session.kind == .claude && !session.open { RoutingShadow.routed = routed; return Outbox.keep(text, to: session) }
+        if session.kind == .claude && !session.open { RoutingShadow.routed = routed; return Outbox.keep(text, to: session, detail: Self.sent(task, details)) }
         do {
             let queued = try Executors.send(text, to: session, strongOnly: false)
             RoutingShadow.routed = routed
-            Conversation.shared.note("→ \(e.title) · task" + (queued ? " · queued" : ""), session: session.id)
+            Conversation.shared.note("→ \(e.title) · task" + (queued ? " · queued" : ""), session: session.id, detail: Self.sent(task, details))
             return queued ? Self.queuedText(e.title, session) : "Sent to \(e.title)."
         } catch {
             return "Not sent: \(error)"
@@ -258,11 +258,11 @@ final class Brain {
         let text = Executors.userTask(task: task, details: details, session: s)
         let routed = RoutingShadow.Routed(id: s.id, title: s.title, paths: s.cwd.isEmpty ? [] : [s.cwd])
         // a closed chat: it waits and goes once the chat is open (owner: «closed sessions can be written to»)
-        if s.kind == .claude && !s.open { RoutingShadow.routed = routed; return Outbox.keep(text, to: s) }
+        if s.kind == .claude && !s.open { RoutingShadow.routed = routed; return Outbox.keep(text, to: s, detail: Self.sent(task, details)) }
         do {
             let queued = try Executors.send(text, to: s, strongOnly: false)
             RoutingShadow.routed = routed
-            Conversation.shared.note("→ \(s.title) · task" + (queued ? " · queued" : ""), session: s.id)
+            Conversation.shared.note("→ \(s.title) · task" + (queued ? " · queued" : ""), session: s.id, detail: Self.sent(task, details))
             return queued ? Self.queuedText(s.title, s) : "Sent to \(s.title)."
         } catch {
             return "Not sent: \(error)"
@@ -348,7 +348,14 @@ final class Brain {
         return choices(Updater.points(text))
     }
 
-    /// offer_choices' answers as buttons: trimmed, not empty, not repeated, at most 4 of 40 characters.
+    /// The message to an executor as the owner heard it (its task and details, without Clodex's lines around it): what
+    /// its dialog line shows when clicked (owner 30.11.2026).
+    static func sent(_ task: String, _ details: String) -> String {
+        let d = details.trimmingCharacters(in: .whitespacesAndNewlines)
+        return task.trimmingCharacters(in: .whitespacesAndNewlines) + (d.isEmpty ? "" : "\n\n" + d)
+    }
+
+        /// offer_choices' answers as buttons: trimmed, not empty, not repeated, at most 4 of 40 characters.
     static func choices(_ value: Any?) -> [String] {
         var seen = Set<String>()
         return ((value as? [Any]) ?? []).compactMap { $0 as? String }
@@ -807,7 +814,7 @@ final class Brain {
         do {
             let queued = try Executors.send(Executors.fixTask(problem: problem, details: details, session: session), to: session)
             RoutingShadow.routed = .init(id: session.id, title: session.title)
-            Conversation.shared.note("→ \(session.title) · fix" + (queued ? " · queued" : ""), session: session.id)
+            Conversation.shared.note("→ \(session.title) · fix" + (queued ? " · queued" : ""), session: session.id, detail: Self.sent(problem, details))
             return queued ? Self.queuedText(session.title, session) : "Sent to \(session.title)."
         } catch {
             if !session.open && session.kind == .claude { Highlight.shared.show("fixes", tab: "Developer") }
