@@ -106,6 +106,7 @@ final class FloatingUI {
             // the dictation, the greeting)
             if Speaker.shared.speaking || Conversation.shared.state == .speaking {
                 Conversation.shared.hush()
+                self?.cancelTip(false)
                 return
             }
             // owner 30.11.2026: while Clodex thinks a click cancels the request (as it stops his speech); the request
@@ -221,7 +222,8 @@ final class FloatingUI {
                                    talk.notice != nil ? "notice" : "", peek ? "peek" : "", editing ? "editing" : "",
                                    hoverButton ? "hover-button" : "", hoverBubble ? "hover-bubble" : ""].filter { !$0.isEmpty }.joined(separator: ",") : "hidden"
         if why != lastWhy { lastWhy = why; Log.info("bubble", "shown", ["why": why]) }
-        let cancelling = talk.state == .thinking && hoverButton
+        // owner 30.11.2026: one ✕ for both — stopping the speech and cancelling the request
+        let cancelling = Self.stoppable && hoverButton
         buttonView?.showCancel(cancelling)
         if !bubbleVisible, menu.isEmpty, !cancelling { tipTimer?.cancel(); tip?.orderOut(nil) }
         // the conversation: during a conversation, or the last one when the menu opens it
@@ -614,18 +616,25 @@ final class FloatingUI {
         hoverButton = inside
         hoverChanged()
         layout()
-        cancelTip(inside && Conversation.shared.state == .thinking)
+        cancelTip(inside && Self.stoppable)
     }
 
-    /// «Cancel the request» by the button while the pointer is on it and Clodex thinks (owner 30.11.2026).
+    /// A click on the button now stops Clodex's speech or cancels the request it thinks over.
+    static var stoppable: Bool {
+        let talk = Conversation.shared
+        return talk.state == .thinking || talk.state == .speaking || Speaker.shared.speaking
+    }
+
+    /// «Cancel the request» or «Stop speaking» by the button while the pointer is on it (owner 30.11.2026).
     func cancelTip(_ on: Bool) {
         tipTimer?.cancel()
         guard on, let b = button else { tip?.orderOut(nil); return }
         let item = DispatchWorkItem { [weak self] in
-            guard let self, self.hoverButton, Conversation.shared.state == .thinking else { return }
+            guard let self, self.hoverButton, Self.stoppable else { return }
+            let text = Conversation.shared.state == .thinking ? "Cancel the request" : "Stop speaking"
             let f = b.frame
-            if self.onTopHalf { self.placeTip("Cancel the request", centerX: f.midX, top: f.minY + 4, screen: b.screen) }
-            else { self.placeTip("Cancel the request", centerX: f.midX, bottom: f.maxY - 4, screen: b.screen) }
+            if self.onTopHalf { self.placeTip(text, centerX: f.midX, top: f.minY + 4, screen: b.screen) }
+            else { self.placeTip(text, centerX: f.midX, bottom: f.maxY - 4, screen: b.screen) }
         }
         tipTimer = item
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: item)
@@ -733,7 +742,8 @@ final class ButtonView: NSView {
     private var moved = false
     /// The situation's animated emoji over the icon (ButtonEmoji.swift)
     let emoji = EmojiLayerView(frame: NSRect(x: 8, y: 8, width: FloatingUI.SIZE, height: FloatingUI.SIZE))
-    /// ✕ in the emoji's place while Clodex thinks and the pointer is on the button: a click cancels (owner 30.11.2026).
+    /// ✕ over the emoji while Clodex thinks or speaks and the pointer is on the button: a click cancels the request or
+    /// stops the speech (owner 30.11.2026: one cross for both).
     private let cancelMark: NSImageView = {
         let side: CGFloat = 26
         let v = NSImageView(frame: NSRect(x: 8 + (FloatingUI.SIZE - side) / 2, y: 8 + (FloatingUI.SIZE - side) / 2, width: side, height: side))
@@ -747,11 +757,11 @@ final class ButtonView: NSView {
         return v
     }()
 
+    /// Owner 30.11.2026: the ✕ over what the button shows now (the emoji's animation goes on under it), not in its
+    /// place — hiding the emoji left the app's plain icon.
     func showCancel(_ on: Bool) {
         guard cancelMark.isHidden == on else { return }
         cancelMark.isHidden = !on
-        // back only when an emoji plays (30.11.2026: shown back always, its empty grey face covered the icon)
-        emoji.isHidden = on || emoji.showing == nil
     }
 
     override init(frame: NSRect) {
