@@ -1005,6 +1005,11 @@ final class ButtonView: NSView {
         downAt = NSEvent.mouseLocation
         if let window { grab = NSPoint(x: NSEvent.mouseLocation.x - window.frame.minX, y: NSEvent.mouseLocation.y - window.frame.minY) }
         moved = false
+        // the release taken here, not left to mouseUp (owner 30.11.2026: at 18:10–18:11 three presses reached the
+        // button and none of their releases did — the click neither ended the conversation nor cancelled the request)
+        while downAt != nil, let next = window?.nextEvent(matching: [.leftMouseUp, .leftMouseDragged]) {
+            if next.type == .leftMouseDragged { mouseDragged(with: next) } else { release() }
+        }
     }
 
     override func mouseDragged(with event: NSEvent) {
@@ -1022,9 +1027,12 @@ final class ButtonView: NSView {
         onDrag?()
     }
 
-    override func mouseUp(with event: NSEvent) {
-        if moved { onMoved?() } else { onLeft?() }
+    override func mouseUp(with event: NSEvent) { release() }
+
+    private func release() {
+        guard downAt != nil else { return }
         downAt = nil
+        if moved { onMoved?() } else { onLeft?() }
         moved = false
     }
 
@@ -1123,13 +1131,27 @@ struct BubbleView: View {
 
     /// The text's room in the window: its width less the button and its gap, the bubble's padding and what stands
     /// beside the text (pictures, the icon of a notice told, the bubble's buttons).
-    private var room: CGFloat {
+    private var room: CGFloat { room(buttons: talk.state == .listening && drafted ? (column ? 38 : 3 * 38) : 0) }
+
+    private func room(buttons: CGFloat) -> CGFloat {
         let listening = talk.state == .listening
         let pictures = listening ? CGFloat(talk.images.count) * 52 : 0
         let icon: CGFloat = talk.state == .speaking && talk.receivedIcon != nil ? 34 : 0
-        let buttons: CGFloat = listening && drafted ? 3 * 38 : 0
         return max(100, DialogScale.width - FloatingUI.SIZE - FloatingUI.SIDE_GAP - 24 - pictures - icon - buttons)
     }
+
+    /// The draft's three buttons one above the other in the bubble's bottom corner, once the bubble is tall enough
+    /// for them (owner 30.11.2026: «in a tall bubble the row of buttons takes too much room; in a wide one it looks
+    /// good»). Judged by the height the draft needs with the buttons in a column, so the wider text it gets then
+    /// cannot bring the row back.
+    private var column: Bool {
+        guard talk.state == .listening && drafted else { return false }
+        let w = Self.width(fitted, scale: k, room: room(buttons: 38))
+        return FloatingUI.SIZE + Self.extra(fitted, width: w, scale: k) >= Self.COLUMN
+    }
+
+    /// The bubble's height the column of three buttons needs: their 26 pt each, two gaps of 6 and 8 pt above and below.
+    static let COLUMN: CGFloat = 106
 
     /// The draft's three buttons (clear, correct, send) by one rule (owner 30.11.2026: «all three only when there is
     /// text»): words in the draft other than spaces and the stop word, a pasted picture (cleared or sent alone),
@@ -1185,19 +1207,11 @@ struct BubbleView: View {
                 }
             }
             if listening && drafted {   // the three by one rule: drafted
-                IconButton(symbol: "xmark", title: "Clear the draft", enabled: true, primary: false) { talk.clearDraft() }
-                // owner 30.11.2026: a click turns auto-correct on or off (lit while on); a right click (and ⇧↩) is what
-                // the click was — correct now (27.11.2026: a spinner while the corrector works, pressed — cancels; then
-                // it gives the draft back)
-                IconButton(symbol: talk.beforeCorrection == nil ? "wand.and.stars" : "arrow.uturn.backward",
-                           title: "Auto-correct " + (settings.autoCorrect ? "on" : "off") + ": click to turn it " + (settings.autoCorrect ? "off" : "on")
-                               + " · right click — " + (talk.correcting ? "cancel the correction" : talk.beforeCorrection == nil ? "correct now" : "undo the correction") + "  ⇧↩",
-                           enabled: true, primary: false, busy: talk.correcting, lit: settings.autoCorrect,
-                           secondary: talk.correcting || talk.canCorrect || talk.beforeCorrection != nil ? { talk.correct() } : nil) {
-                    settings.autoCorrect.toggle()
-                    Log.info("bubble", "auto-correct", ["on": settings.autoCorrect])
+                if column {
+                    VStack(spacing: 6) { draftButtons }.frame(maxHeight: .infinity, alignment: .bottom).padding(.vertical, 8)
+                } else {
+                    HStack(spacing: 8) { draftButtons }
                 }
-                IconButton(symbol: "arrow.right", title: "Send  ↩", enabled: true, primary: true) { talk.send() }
             }
         }
         .padding(.horizontal, 12)
@@ -1213,6 +1227,23 @@ struct BubbleView: View {
             let received: CGFloat = talk.state == .speaking && talk.received != nil ? 15 * k : 0
             FloatingUI.shared.fitBubble(Self.extra(fitted, width: width(fitted), scale: k) + received)
         }
+    }
+
+    /// Clear, correct and send, in a row or in a column (column).
+    @ViewBuilder private var draftButtons: some View {
+        IconButton(symbol: "xmark", title: "Clear the draft", enabled: true, primary: false) { talk.clearDraft() }
+        // owner 30.11.2026: a click turns auto-correct on or off (lit while on); a right click (and ⇧↩) is what
+        // the click was — correct now (27.11.2026: a spinner while the corrector works, pressed — cancels; then
+        // it gives the draft back)
+        IconButton(symbol: talk.beforeCorrection == nil ? "wand.and.stars" : "arrow.uturn.backward",
+                   title: "Auto-correct " + (settings.autoCorrect ? "on" : "off") + ": click to turn it " + (settings.autoCorrect ? "off" : "on")
+                       + " · right click — " + (talk.correcting ? "cancel the correction" : talk.beforeCorrection == nil ? "correct now" : "undo the correction") + "  ⇧↩",
+                   enabled: true, primary: false, busy: talk.correcting, lit: settings.autoCorrect,
+                   secondary: talk.correcting || talk.canCorrect || talk.beforeCorrection != nil ? { talk.correct() } : nil) {
+            settings.autoCorrect.toggle()
+            Log.info("bubble", "auto-correct", ["on": settings.autoCorrect])
+        }
+        IconButton(symbol: "arrow.right", title: "Send  ↩", enabled: true, primary: true) { talk.send() }
     }
 
     /// The text the bubble's height is fitted to: the draft while listening, the request while thinking, the piece

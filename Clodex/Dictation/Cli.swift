@@ -34,6 +34,8 @@ import SwiftUI
 ///                                                                        end the dictation, end the conversation; none when off
 ///   Clodex.app/Contents/MacOS/Clodex --metronome-test                  the metronome silent while the voice speaks, on after
 ///                                                                        it while thinking goes on, off at the turn's end (silent, ~2 s)
+///   Clodex.app/Contents/MacOS/Clodex --draft-buttons-test out.png      the draft's three buttons: in a row in a low bubble, in a
+///                                                                        column in a tall one (out-row.png, out-column.png; the draft kept)
 ///   Clodex.app/Contents/MacOS/Clodex --choices-test [out.png]           offer_choices' answers cleaned; with a path, the bubble
 ///                                                                        with two answers drawn (nothing is sent)
 ///   Clodex.app/Contents/MacOS/Clodex --text-block-test [out.png]        show_text's block under the answer, fenced code boxed,
@@ -233,6 +235,43 @@ enum Cli {
             }
             while done.wait(timeout: .now() + 0.05) == .timedOut { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
             exit(0)
+        }
+        if let path = value("--draft-buttons-test") {
+            // owner 30.11.2026: in a tall bubble the three buttons one above the other in its bottom corner
+            _ = NSApplication.shared
+            let talk = Conversation.shared, ui = FloatingUI.shared
+            let kept = talk.pending
+            let model = ui.stackModel
+            let host = NSHostingView(rootView: AnyView(StackView(model: model).environmentObject(talk)))
+            host.sizingOptions = []
+            let window = NSWindow(contentRect: NSRect(x: -10000, y: -10000, width: 900, height: 400), styleMask: [.borderless], backing: .buffered, defer: false)
+            window.contentView = host
+            window.orderFrontRegardless()
+            var failed: [String] = []
+            let texts = [("row", "Short draft to send"),
+                         ("column", String(repeating: "A long draft said aloud, line after line, to see the bubble grow taller. ", count: 6))]
+            for (name, text) in texts {
+                talk.pending = text
+                model.set(right: false, top: false, bubble: true, dialog: false, dialogHeight: 0)
+                wait(0.6) { false }
+                let height = FloatingUI.SIZE + model.bubbleExtra + 20
+                host.frame = NSRect(x: 0, y: 0, width: 900, height: height)
+                window.setContentSize(NSSize(width: 900, height: height))
+                host.layoutSubtreeIfNeeded()
+                wait(0.4) { false }
+                let tall = FloatingUI.SIZE + model.bubbleExtra >= BubbleView.COLUMN
+                if (name == "column") != tall { failed.append("\(name): bubble \(Int(FloatingUI.SIZE + model.bubbleExtra)) pt") }
+                let out = path.replacingOccurrences(of: ".png", with: "-\(name).png")
+                if let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                    host.cacheDisplay(in: host.bounds, to: bitmap)
+                    try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out))
+                    say("drawn: \(out) (bubble \(Int(FloatingUI.SIZE + model.bubbleExtra)) pt)")
+                }
+            }
+            talk.pending = kept
+            failed.forEach { say("FAIL \($0)") }
+            say(failed.isEmpty ? "draft buttons: a row when low, a column when tall" : "draft buttons: \(failed.count) failed")
+            exit(failed.isEmpty ? 0 : 1)
         }
         if args.contains("--stop-tip-test") {   // the button's cross tip: what a click stops in each state
             let cases: [(Bool, Conversation.State, Bool, Bool, String?)] = [
