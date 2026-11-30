@@ -16,10 +16,11 @@ final class Notices {
 
     static let TOOL: [String: Any] = [
         "type": "function", "name": "notices",
-        "description": "The notices waiting for the owner (sessions' messages, agents' results, failures). tell — their texts, marked told: tell them briefly, in order (also when the owner asks what is new, or to discuss or go through the notices — the menu's notices counter says «What notices are there for me? Read them out.»: he wants to hear them, not to change how they work). later — asked about again in 10 minutes, or in the minutes the owner names («in an hour» — 60). hold — the owner said no: not asked about again until a new one comes. away — the owner leaves or says not now to everything (good night, bye): nothing is asked or told, the latest task's news too, until the owner speaks to you again. A notice whose news you already said is passed over in silence. count — how many wait and from whom (nothing marked).",
+        "description": "The notices waiting for the owner (sessions' messages, agents' results, failures). tell — their texts, marked told: tell them briefly, in order (also when the owner asks what is new, or to discuss or go through the notices — the menu's notices counter says «What notices are there for me? Read them out.»: he wants to hear them, not to change how they work). later — asked about again in 10 minutes, or in the minutes the owner names («in an hour» — 60). hold — the owner said no: not asked about again until a new one comes. away — the owner leaves or says not now to everything (good night, bye): nothing is asked or told, the latest task's news too, until the owner speaks to you again. A notice whose news you already said is passed over in silence. They come the most important first, so the one told need not be the newest: never call it the newest unless newest was passed. count — how many wait and from whom (nothing marked).",
         "parameters": ["type": "object", "additionalProperties": false, "required": ["action"], "properties": [
             "action": ["type": "string", "enum": ["tell", "later", "hold", "away", "count"]],
-            "minutes": ["type": "integer", "description": "later only: the wait the owner named, in minutes (1 to 1440); without it 10."]]]]
+            "minutes": ["type": "integer", "description": "later only: the wait the owner named, in minutes (1 to 1440); without it 10."],
+            "newest": ["type": "boolean", "description": "tell only: true when the owner asks for the newest first; they then come by when they came, newest first, until he says no or later."]]]]
 
     /// link — the session the dialog's line of its telling opens (SessionLink): its session, or a Codex job's thread.
     struct Notice { let id: Int64; let at: Int64; let cause: String; let text: String; var session = ""; var link = ""; var priority = 1 }
@@ -35,6 +36,9 @@ final class Notices {
     /// silent; I'll stop you when I've had enough» — started by the menu's notices counter): ended by no, later, a
     /// click on the speaking button or the dialog's end; while it holds, the next is told after a pause, unasked.
     private(set) var reading = false
+    /// The owner asked for the newest first (30.11.2026: «start with the newest and go in order» — the most important
+    /// came first, a notice from the morning, and Clodex called it the newest).
+    private var newestFirst = false
     /// The wait a question's end set (AGAIN_S) does not hold the reading the owner asked for (29.11.2026: after the
     /// first notice the rest waited ten minutes, until the owner asked why).
     /// The wait the owner named himself (later with minutes): until then a new notice does not cut it short, nor
@@ -49,6 +53,7 @@ final class Notices {
     func ownerAsked() { namedUntil = .distantPast; heldUpTo = 0; Log.info("notices", "holds ended: the owner asked") }
     func startReading() { reading = true; namedUntil = .distantPast; heldUpTo = 0; nextAt = Date(); Log.info("notices", "reading started") }
     func stopReading(_ why: String) {
+        newestFirst = false
         guard reading else { return }
         reading = false
         Log.info("notices", "reading ended", ["why": why])
@@ -213,7 +218,7 @@ final class Notices {
     /// The owner's short yes to the question, the telling ready and its notices still the waiting ones: the telling to
     /// say at once (the notices marked told); else nil, and the request goes to the model as usual.
     func quickYes(_ request: String) -> String? {
-        guard asking, let ready = prepared, Date().timeIntervalSince(ready.at) < 120 else { return nil }
+        guard asking, !newestFirst, let ready = prepared, Date().timeIntervalSince(ready.at) < 120 else { return nil }
         let words = request.lowercased().components(separatedBy: CharacterSet.letters.inverted).filter { !$0.isEmpty }
         // one misheard word among two yes words still counts (owner 28.11.2026: a yes with one misheard word went to the model)
         let yes = words.filter { Self.YES.contains($0) }.count
@@ -251,7 +256,10 @@ final class Notices {
             Log.info("notices", "away", ["waiting": waiting().count])
             return "They wait, nothing is asked or told until the owner speaks to you again. Say good night or goodbye in a few words."
         }
-        if args["action"] as? String == "tell" { awayAt = 0; namedUntil = .distantPast }   // the owner asked: back
+        if args["action"] as? String == "tell" {   // the owner asked: back
+            awayAt = 0; namedUntil = .distantPast
+            if args["newest"] as? Bool == true { newestFirst = true }
+        }
         if args["action"] as? String == "hold" {
             heldUpTo = max(heldUpTo, waiting().map(\.id).max() ?? 0)
             Log.info("notices", "held", ["waiting": waiting().count])
@@ -267,16 +275,16 @@ final class Notices {
             return "They wait; you will ask again in \(minutes) minutes, " + (named != nil ? "not sooner, a new notice too (his own request still can)."
                 : "sooner only if a new notice comes.") + " Say so in a few words."
         }
-        let all = waiting()
+        let all = newestFirst ? waiting().sorted { $0.id > $1.id } : waiting()
         guard !all.isEmpty else { stopReading("none left"); return "No notices wait." }
         // one at a time (owner 29.11.2026: «in a voice dialog it is unclear when you pour them all out at once»)
         // the one the owner was asked about, while it still waits (29.11.2026: a newer one came meanwhile and was told instead)
-        let asked = all.filter { askedIds.contains($0.id) }
+        let asked = newestFirst ? [] : all.filter { askedIds.contains($0.id) }
         let list = asked.isEmpty ? Self.first(all) : asked, now = Int64(Date().timeIntervalSince1970 * 1000)
         for n in list { Database.shared.run("UPDATE notices SET told_at = ? WHERE id = ?", [now, n.id]) }
         toldAts = list.map(\.at)
         toldLinks = list.map(\.link)
-        Log.info("notices", "told", ["count": list.count, "left": all.count - list.count])
+        Log.info("notices", "told", ["count": list.count, "left": all.count - list.count, "newest": newestFirst])
         let left = all.count - list.count
         // owner 28.11.2026: the model took the telling it had made ready for already said and answered «the notices are told»
         let ready = prepared.map { "\nThe telling you made ready (use it if it still fits):\n\($0.text)" } ?? ""
