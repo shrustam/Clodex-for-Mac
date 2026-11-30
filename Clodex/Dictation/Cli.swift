@@ -8,6 +8,8 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --download gigaam-v3-ru     a catalog model through the app's ModelDownloads
 ///   Clodex.app/Contents/MacOS/Clodex --transcribe file.wav [--model id] [--whole]
 ///   Clodex.app/Contents/MacOS/Clodex --plain-errors   what is said of a failed model call (a timeout, no connection, HTTP 500)
+///   Clodex.app/Contents/MacOS/Clodex --topic-check   the notices' judge on the dialog's last lines: is the discussion still open
+///   Clodex.app/Contents/MacOS/Clodex --code-history '{"action":"log","repo":"…"}'   the tool code_history with these arguments
 ///   Clodex.app/Contents/MacOS/Clodex --open-page-check   the tool open_page's checks (owner's turn, outside text, scheme), nothing opened
 ///   Clodex.app/Contents/MacOS/Clodex --catalogs   the speech catalogs fetched from the repository now, then listed
 ///   Clodex.app/Contents/MacOS/Clodex --snapshot out.png [--tab dictation|ai|updates|update-problem|developer|executors|sessions|watch]
@@ -346,6 +348,14 @@ enum Cli {
         }
         if let id = value("--download") { exit(download(id)) }
         if args.contains("--catalogs") { exit(catalogs()) }
+        if let json = value("--code-history") {   // the tool code_history, its arguments as JSON
+            guard let a = JSON.object(Data(json.utf8)) else { say("not JSON"); exit(1) }
+            var out: String?
+            Task { out = await CodeHistory.tool(a) }
+            wait(120) { out != nil }
+            say(out ?? "no answer")
+            exit(0)
+        }
         if args.contains("--topic-check") {   // the notices' judge on the dialog's last lines: open or finished
             guard let (_, text) = Notices.topicLines() else { say("no dialog"); exit(1) }
             say(text)
