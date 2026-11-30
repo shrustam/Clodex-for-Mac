@@ -464,12 +464,12 @@ final class FloatingUI {
     private func toggleMenu() { menu.isEmpty ? openMenu() : closeMenu() }
 
     private func openMenu() {
-        // owner 29.11.2026: the counters live in the menu; 30.11.2026: a click sends «I'd like to discuss …» into the dialog
+        // owner 29.11.2026: the counters live in the menu; 30.11.2026: a click asks in the dialog to read them out
         let notices = Notices.shared.waiting().count, questions = Questions.open().count
         // Settings the nearest to the button (owner 29.11.2026), the counters after it
         var items: [(String, String, String?, () -> Void)] = [("gearshape.fill", "Settings", nil, { Delegate.showMain() })]
-        if notices > 0 { items.append(("bell.fill", "Notices: discuss them", "\(notices)", { Brain.shared.clicked(.notices) })) }
-        if questions > 0 { items.append(("questionmark", "Open questions: discuss them", "\(questions)", { Brain.shared.clicked(.questions) })) }
+        if notices > 0 { items.append(("bell.fill", "Notices: read them out", "\(notices)", { Brain.shared.clicked(.notices) })) }
+        if questions > 0 { items.append(("questionmark", "Open questions: read them out", "\(questions)", { Brain.shared.clicked(.questions) })) }
         // owner 30.11.2026: watching back in this menu, for everyone (it was in Developer Mode only since 29.11)
         items.append(Watch.on ? ("eye.slash", "Stop watching Clodex (\(Watch.minutesLeft) min left)", nil, { Watch.stop("menu") })
                               : ("eye", "Watch Clodex for an hour: a session you choose sees each line and fixes Clodex's faults", nil, { WatchWindow.show() }))
