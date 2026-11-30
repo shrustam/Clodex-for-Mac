@@ -19,17 +19,29 @@ final class Cues {
 
     private var volume: Float { PhoneTools.voiceGain }
 
-    /// The metronome from now until thinkStop().
+    /// The metronome from now until thinkStop(), silent while the voice speaks (voice).
     func thinkStart() {
+        wanted = true
         if metronome == nil { metronome = Self.player("metronome") }
-        guard let metronome, !metronome.isPlaying else { return }
+        guard let metronome, !metronome.isPlaying, !voiceOn else { return }
         metronome.numberOfLoops = -1
         metronome.volume = volume
         metronome.currentTime = 0
         metronome.play()
     }
 
-    func thinkStop() { metronome?.stop() }
+    func thinkStop() { wanted = false; metronome?.stop() }
+
+    private var wanted = false, voiceOn = false
+    /// The voice began or ended (Clodex for Mac, owner 30.11.2026: «while you speak there must be no metronome» — it
+    /// ticked over an answer said while a turn still thought): it waits while the voice speaks and goes on after it
+    /// while the turn still thinks.
+    func voice(_ on: Bool) {
+        voiceOn = on
+        if on { metronome?.pause() } else if wanted { thinkStart() }
+    }
+    /// The metronome is heard now (checks).
+    var ticking: Bool { metronome?.isPlaying ?? false }
 
     private var listen: AVAudioPlayer?
 

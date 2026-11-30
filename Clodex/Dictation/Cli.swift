@@ -30,6 +30,8 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --watch                            new dialog lines, corrector pairs and notable log lines, while the menu's watching lasts
 ///   Clodex.app/Contents/MacOS/Clodex --choices-suggest "answer"        the answers the quick model gives to the question an
 ///                                                                        answer ends with (the check when offer_choices was forgotten)
+///   Clodex.app/Contents/MacOS/Clodex --metronome-test                  the metronome silent while the voice speaks, on after
+///                                                                        it while thinking goes on, off at the turn's end (heard: ~2 s)
 ///   Clodex.app/Contents/MacOS/Clodex --choices-test [out.png]           offer_choices' answers cleaned; with a path, the bubble
 ///                                                                        with two answers drawn (nothing is sent)
 ///   Clodex.app/Contents/MacOS/Clodex --dialog-scale-test [out.png]     the dialog's size: limits, steps, the voice setting;
@@ -223,6 +225,21 @@ enum Cli {
             }
             while done.wait(timeout: .now() + 0.05) == .timedOut { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
             exit(0)
+        }
+        if args.contains("--metronome-test") {
+            let cues = Cues.shared
+            var steps: [String] = []
+            cues.thinkStart(); wait(0.5) { false }; steps.append("thinking \(cues.ticking)")
+            cues.voice(true); wait(0.5) { false }; steps.append("speaking \(cues.ticking)")
+            cues.voice(false); wait(0.5) { false }; steps.append("after the voice \(cues.ticking)")
+            cues.thinkStop(); steps.append("turn ended \(cues.ticking)")
+            cues.voice(true); cues.thinkStart(); steps.append("a turn begun while speaking \(cues.ticking)")
+            cues.voice(false); wait(0.3) { false }; steps.append("its voice ended \(cues.ticking)")
+            cues.thinkStop(); cues.voice(false); steps.append("all ended \(cues.ticking)")
+            let ok = steps.map { $0.hasSuffix("true") } == [true, false, true, false, false, true, false]
+            say(steps.joined(separator: " · "))
+            say(ok ? "metronome: never over the voice" : "FAIL metronome")
+            exit(ok ? 0 : 1)
         }
         if args.contains("--choices-test") {
             let cases: [([Any], [String])] = [

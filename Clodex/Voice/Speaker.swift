@@ -13,7 +13,9 @@ final class Speaker: ObservableObject {
     static let UNLOAD_S = 600.0
 
     @Published private(set) var status = ""
-    @Published private(set) var speaking = false
+    @Published private(set) var speaking = false {
+        didSet { if speaking != oldValue { Cues.shared.voice(speaking) } }   // no metronome over the voice
+    }
     /// When the current speech's first sound played: its first moments come back loudest before the canceller adapts.
     private(set) var soundAt = Date.distantPast
     /// The piece being said now — the bubble's subtitle (owner 28.11.2026: a short fragment, not the whole answer).
