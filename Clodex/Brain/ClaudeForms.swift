@@ -1,10 +1,11 @@
 import Foundation
 
-/// A Claude Desktop chat held by its own question form: the owner is told by a notice which chat waits (its line's
-/// button opens it). A chat whose live row says it waits for input (Claude Desktop's question form or a permission) for
-/// WAIT_S gets one notice per wait, never two within REOPEN_S. Clodex never opens the chat itself (owner 29.11.2026:
-/// one waiting chat was put in front of his Claude Desktop every 10 minutes; «do not open sessions without my explicit
-/// command»).
+/// A Claude Desktop chat held by its own question form or a permission: an open question for the owner, as a Codex
+/// approval is (owner 30.11.2026: «the same for Codex and Claude»), with what it asks; Clodex opens the chat when it
+/// puts the question, and the question closes by itself once the chat no longer waits. A chat whose live row says it
+/// waits for input for WAIT_S gets one question per wait, never two within REOPEN_S. Clodex never opens the chat on its
+/// own (owner 29.11.2026: one waiting chat was put in front of his Claude Desktop every 10 minutes; «do not open
+/// sessions without my explicit command»).
 final class ClaudeForms {
     static let shared = ClaudeForms()
     static let WAIT_S = 60.0, REOPEN_S = 600.0
@@ -12,6 +13,8 @@ final class ClaudeForms {
     /// Main thread only. host → when its wait began; host → when the owner was last told.
     private var waiting: [String: Date] = [:]
     private var told: [String: Date] = [:]
+    /// The chats an open question was made for, settled when their wait ends.
+    private var asked: Set<String> = []
     private var timer: Timer?
 
     func start() {
@@ -23,6 +26,10 @@ final class ClaudeForms {
         let rows = ClaudeDesktop.live().filter { $0["status"] as? String == "waiting" && !($0["waitingFor"] as? String ?? "").isEmpty }
         let now = Set(rows.compactMap { $0["hostSessionId"] as? String })
         waiting = waiting.filter { now.contains($0.key) }
+        for host in asked where !now.contains(host) {
+            asked.remove(host)
+            Questions.approvalSettled(session: host)
+        }
         for host in now where waiting[host] == nil { waiting[host] = Date() }
         for (host, since) in waiting.sorted(by: { $0.value < $1.value })
         where Date().timeIntervalSince(since) > Self.WAIT_S && Date().timeIntervalSince(told[host] ?? .distantPast) > Self.REOPEN_S {
@@ -31,19 +38,42 @@ final class ClaudeForms {
             told[host] = Date()
             let title = Executors.find(host)?.title ?? "A Claude session"
             Log.info("forms", "chat waits for the owner: told", ["session": host, "s": Int(Date().timeIntervalSince(since))])
+            asked.insert(host)
             // the form's questions read from its transcript (30.11.2026: the notice named only the chat, and asked what
-            // it was about Clodex could not say)
+            // it was about Clodex could not say); no form — the permission, with the tool and what it would run
             Task.detached(priority: .utility) {
-                let asked = Self.pending(host)
-                let text = asked.isEmpty ? "" : " It asks: " + asked.map { q in
-                    q.text + (q.options.isEmpty ? "" : " (options: " + q.options.joined(separator: "; ") + ")")
-                }.joined(separator: " Also: ") + " The answer is the owner's click in that chat (the line's button opens it)."
+                let form = Self.pending(host)
+                let text: String
+                if form.isEmpty {
+                    let tool = Self.permission(host)
+                    text = "«\(title)» asks your permission in Claude Desktop (Allow or Deny there)" + (tool.isEmpty ? "." : ": \(tool)")
+                } else {
+                    text = "«\(title)» waits for your answer in its question form in Claude Desktop: " + form.map { q in
+                        q.text + (q.options.isEmpty ? "" : " (options: " + q.options.joined(separator: "; ") + ")")
+                    }.joined(separator: " Also: ")
+                }
                 DispatchQueue.main.async {
-                    Notices.shared.add("«\(title)» waits for the owner's answer in its question form in Claude Desktop." + text,
-                                       cause: "A Claude session held by its question form (session id \(host))", session: host, priority: 1)
+                    Questions.received(session: host, text: text, options: [], priority: 2, context: Questions.APPROVAL)
                 }
             }
         }
+    }
+
+    /// The tool call a chat waits on for a permission, as the owner reads it: the tool and its command, file or
+    /// description; empty when its transcript ends otherwise.
+    static func permission(_ host: String) -> String {
+        guard let s = Executors.find(host), let file = Executors.transcript(s) else { return "" }
+        for line in Executors.tail(file, bytes: 400_000).split(separator: "\n").reversed() {
+            guard let o = JSON.object(Data(line.utf8)), let message = o["message"] as? [String: Any] else { continue }
+            let items = message["content"] as? [[String: Any]] ?? []
+            if o["type"] as? String == "user" { return "" }   // a tool's result or the user's words came after it
+            guard o["type"] as? String == "assistant", let use = items.last(where: { $0["type"] as? String == "tool_use" }) else { continue }
+            let input = use["input"] as? [String: Any] ?? [:]
+            let what = ["description", "command", "file_path", "url", "prompt"].compactMap { input[$0] as? String }.first ?? ""
+            let one = what.replacingOccurrences(of: "\n", with: " ")
+            return (use["name"] as? String ?? "a tool") + (one.isEmpty ? "" : " — " + (one.count > 200 ? String(one.prefix(200)) + "…" : one))
+        }
+        return ""
     }
 
     /// The questions of the form a chat waits on: the agent's last questions with no answer of the user after them.

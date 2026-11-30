@@ -104,9 +104,10 @@ enum Questions {
         }
     }
 
-    /// The context of an approval waiting in the Codex app (owner 30.11.2026: «Codex's permission request is told as an
-    /// open question, and I am sent to its session»): only the owner's click there answers it.
-    static let APPROVAL = "An approval waiting in the Codex app: the owner presses Allow or Deny in that session, which Clodex opens in front when it puts the question; an answer cannot be sent to the session. It closes by itself once Codex goes on."
+    /// The context of a session waiting for the owner's own click — a permission in the Codex app or in Claude Desktop,
+    /// or Claude Desktop's question form (owner 30.11.2026: «a permission request is told as an open question, and I am
+    /// sent to its session»; «the same for Codex and Claude»): only the owner's click there answers it.
+    static let APPROVAL = "Waits for the owner's own click in its session (a permission, Allow or Deny, or a question form): Clodex opens the session in front when it puts the question; an answer cannot be sent to the session. It closes by itself once the session goes on."
 
     /// An agent's question (`Clodex --ask`): kept, and told as a notice — asked about first, like any other.
     static func received(session: String, text: String, options: [String], priority: Int = 1, context: String = "") {
@@ -119,7 +120,7 @@ enum Questions {
                            cause: "A question from the session «\(title)» (session id \(session))", session: session, priority: priority)
     }
 
-    /// The Codex turn went on: its approval questions still open are settled (answered in the app).
+    /// The session went on (a Codex turn, a Claude chat no longer waiting): its open click questions are settled.
     static func approvalSettled(session: String) {
         let open = Database.shared.query("SELECT id FROM questions WHERE session = ? AND state = 'open' AND context = ?", [session, APPROVAL])
         for r in open {
@@ -164,7 +165,7 @@ enum Questions {
             let context = Database.shared.query("SELECT context FROM questions WHERE id = ?", [q.id]).first?["context"] as? String ?? ""
             if !context.isEmpty { text += "\nContext: \(context)" }
             if context == APPROVAL {
-                CodexApp.show(q.session)
+                SessionLink.open(q.session)
                 Log.info("questions", "approval session shown", ["id": q.id])
             }
             // owner 29.11.2026: a question whose session is gone stays open, but is told as such
@@ -211,8 +212,8 @@ enum Questions {
             guard let q = Database.shared.query("SELECT session, title, text, state, context FROM questions WHERE id = ?", [id]).first,
                   q["state"] as? String == "open" else { return "No open question \(id)." }
             if q["context"] as? String == APPROVAL {
-                CodexApp.show(q["session"] as? String ?? "")
-                return "Not sent: an approval is answered only by the owner's click in the Codex app (its session is open in front now). Say so in a sentence."
+                SessionLink.open(q["session"] as? String ?? "")
+                return "Not sent: it is answered only by the owner's click in that session (open in front now). Say so in a sentence."
             }
             let session = q["session"] as? String ?? "", title = q["title"] as? String ?? ""
             let message = "The user's answer to your question, passed on by Clodex (their voice secretary).\n\nYour question: \(q["text"] as? String ?? "")\nThe user's words: «\(words)»" + (decision.isEmpty ? "" : "\nIn short: \(decision)")
