@@ -313,6 +313,7 @@ final class FloatingUI {
         stack.displayIfNeeded()
         if !stack.isVisible {
             refronted = false
+            movedAt = Date()   // nor right after a show: macOS updates its occlusion a moment later (false warnings, 30.11.2026)
             stack.alphaValue = 1
             stack.orderFrontRegardless()
             button?.orderFrontRegardless()   // the button stays over the panel's empty corner beside the bubble

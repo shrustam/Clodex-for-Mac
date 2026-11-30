@@ -130,7 +130,8 @@ final class Conversation: ObservableObject {
                 Cues.shared.thinkStart()
                 Log.info("conversation", "metronome on: a request sent")
             }
-            if state == .listening && oldValue == .thinking { Cues.shared.thinkStop() }   // cancelled, or done unsaid
+            // cancelled, or done unsaid; or said with no model turn going on (a reply made ready, a notice's quick yes)
+            if state == .listening && (oldValue == .thinking || (oldValue == .speaking && !Brain.shared.busy)) { Cues.shared.thinkStop() }
         }
     }
     /// The draft: said (whole phrases) and typed since the last request. It outlives a conversation and the app (owner

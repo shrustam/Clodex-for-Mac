@@ -16,7 +16,7 @@ final class Brain {
     static let SUMMARY_PROMPT = "Summarize the earlier part of a voice conversation between the user and Clodex, for Clodex's own memory: facts, the user's wishes and decisions, tasks handed over and their state, names, open questions. Merge in the earlier summary if there is one. At most 1500 characters, in the conversation's language, no introduction."
 
     private var input: [[String: Any]] = []
-    private var busy = false
+    private(set) var busy = false
     /// A turn runs or waits (Notices asks only when not).
     var isBusy: Bool { busy || !waiting.isEmpty }
     private var waiting: [[String: Any]] = []
@@ -467,6 +467,9 @@ final class Brain {
             if pictures.isEmpty, let self, !self.busy, let telling = Notices.shared.quickYes(text) {
                 self.input += [["role": "user", "content": Self.stamped(text)], ["role": "assistant", "content": telling]]
                 self.keep()
+                // no model turn, whose end stops the metronome the request started (30.11.2026: it went on while
+                // Clodex only listened, after «tell it» to a notice's question)
+                Cues.shared.thinkStop()
                 Conversation.shared.answer(telling, session: Notices.shared.toldSession)
                 return
             }
