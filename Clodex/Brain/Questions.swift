@@ -267,6 +267,15 @@ enum Questions {
     /// The session of a question Clodex adds of its own (not an agent's): nothing to answer into.
     static let OWN = "clodex"
 
+    /// An own question (OWN) whose answer went out as a task to `to`: closed, the task named as its answer.
+    @discardableResult
+    static func settledByTask(_ id: Int64, to: String) -> Bool {
+        guard Database.shared.query("SELECT id FROM questions WHERE id = ? AND session = ? AND state = 'open'", [id, OWN]).first != nil else { return false }
+        Database.shared.run("UPDATE questions SET state = 'answered', answer = ?, answered_at = ? WHERE id = ?", ["Given as a task to \(to)", now(), id])
+        Log.info("questions", "own question closed by a task", ["id": id, "to": to])
+        return true
+    }
+
     /// An open question with the same words from the same session (or of its own), one containing the other or nine
     /// tenths of their words shared: a question already in the list is not added again.
     static func duplicate(_ text: String, session: String) -> Question? {
@@ -346,7 +355,13 @@ enum Questions {
             if !tool(["action": "answer", "id": b, "words": "Again"]).hasPrefix("No open question") { failed.append("answered twice") }
             _ = tool(["action": "drop", "id": a])
             if open().contains(where: { $0.id == a }) { failed.append("drop left it open") }
-            Database.shared.run("DELETE FROM questions WHERE id IN (?, ?)", [a, b])
+            // an own question given as a task is closed; another session's is not
+            let own = add(session: OWN, title: "Clodex", agent: "clodex", project: "check", priority: 0, text: "Check own?")
+            if !settledByTask(own, to: "check executor") || open().contains(where: { $0.id == own }) { failed.append("an own question given as a task stayed open") }
+            if settledByTask(own, to: "again") { failed.append("an own question closed twice") }
+            let other = add(session: TEST, title: "check C", agent: "claude", project: "check", priority: 0, text: "Check C?")
+            if settledByTask(other, to: "check executor") { failed.append("a session's question closed by a task") }
+            Database.shared.run("DELETE FROM questions WHERE id IN (?, ?, ?, ?)", [a, b, own, other])
             return failed.isEmpty ? "questions: all checks passed" : failed.map { "FAIL " + $0 }.joined(separator: "\n")
         case "ask":   // an agent's question as --ask brings it: kept and made a notice (both removed after)
             received(session: TEST, text: "Check: a question from a session?", options: ["Yes", "No"])

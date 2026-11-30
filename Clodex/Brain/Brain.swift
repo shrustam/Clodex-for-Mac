@@ -71,6 +71,7 @@ final class Brain {
             "details": ["type": "string", "description": "Everything the user said about it."],
             "folder": ["type": "string", "description": "The project folder the task is for, when known: a path or the project's name."],
             "new_executor": ["type": "string", "enum": ["session", "codex", "no"], "description": "Only after you offered the owner an executor for that folder: their choice."],
+            "question": ["type": "integer", "description": "The id of your own open question (one you added to the open questions) that this task carries out after the owner's answer: it is closed once the task is passed on."],
             "confirmed": ["type": "boolean", "description": Brain.CONFIRMED]]]],
         ["type": "function", "name": "read_settings", "description": "Your settings: id, label, current value, whether a change needs the user's yes.",
          "parameters": ["type": "object", "additionalProperties": false, "properties": [String: Any]()]],
@@ -790,6 +791,11 @@ final class Brain {
             // an offer of an executor waits for the owner's choice: nothing was routed yet
             if routed != nil || !result.hasPrefix("Not sent yet") {
                 RoutingShadow.record(tool: name, task: task + " " + details, folder: folder, routed: routed, result: result, probe: probe)
+            }
+            // 30.11.2026: an own question stayed open after the owner's answer went out as a task, and was asked again
+            let question = (args["question"] as? Int).map(Int64.init) ?? (args["question"] as? Double).map { Int64($0) }
+            if let question, let routed, Questions.settledByTask(question, to: routed.title) {
+                return (result + " Your question \(question) is closed.", nil)
             }
             return (result, nil)
         case "compact_session":
