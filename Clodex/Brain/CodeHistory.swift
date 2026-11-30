@@ -229,7 +229,7 @@ enum CodeHistory {
 
     /// A read command, no shell; its output goes to a file (a long diff never blocks it), read up to a cap. One that
     /// does not end in TIMEOUT_S is no longer waited for (not stopped: processes are not killed).
-    static func run(_ tool: String, _ args: [String], env: [String: String]) -> (Int32, String) {
+    static func run(_ tool: String, _ args: [String], env: [String: String], timeout: Double = TIMEOUT_S) -> (Int32, String) {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("clodex-history-\(UUID().uuidString).txt")
         FileManager.default.createFile(atPath: file.path, contents: nil)
         defer { try? FileManager.default.removeItem(at: file) }
@@ -246,13 +246,13 @@ enum CodeHistory {
         let done = DispatchSemaphore(value: 0)
         p.terminationHandler = { _ in done.signal() }
         do { try p.run() } catch { try? handle.close(); return (1, "\(tool) did not start: \(error.localizedDescription)") }
-        let ended = done.wait(timeout: .now() + TIMEOUT_S) == .success
+        let ended = done.wait(timeout: .now() + timeout) == .success
         try? handle.close()
         guard let reader = try? FileHandle(forReadingFrom: file) else { return (1, "") }
         let data = (try? reader.read(upToCount: 4 * DIFF_MAX)) ?? nil
         try? reader.close()
         let text = String(decoding: data ?? Data(), as: UTF8.self)
-        guard ended else { return (1, "it did not finish in \(Int(TIMEOUT_S)) s") }
+        guard ended else { return (1, "it did not finish in \(Int(timeout)) s") }
         return (p.terminationStatus, text)
     }
 

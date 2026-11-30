@@ -11,6 +11,7 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --gather-last-test   the last gathering's state (cut by a restart, finished) as summary tells it
 ///   Clodex.app/Contents/MacOS/Clodex --form-questions <session id>   the questions that chat's question form waits on
 ///   Clodex.app/Contents/MacOS/Clodex --topic-check   the notices' judge on the dialog's last lines: is the discussion still open
+///   Clodex.app/Contents/MacOS/Clodex --mac-status [cpu memory disk network power]   the tool mac_status (all without sections)
 ///   Clodex.app/Contents/MacOS/Clodex --code-history '{"action":"log","repo":"…"}'   the tool code_history with these arguments
 ///   Clodex.app/Contents/MacOS/Clodex --open-page-check   the tool open_page's checks (owner's turn, outside text, scheme), nothing opened
 ///   Clodex.app/Contents/MacOS/Clodex --catalogs   the speech catalogs fetched from the repository now, then listed
@@ -350,6 +351,11 @@ enum Cli {
         }
         if let id = value("--download") { exit(download(id)) }
         if args.contains("--catalogs") { exit(catalogs()) }
+        if args.contains("--mac-status") {   // the tool mac_status: [sections…] after it, e.g. --mac-status cpu memory
+            let i = args.firstIndex(of: "--mac-status")!
+            say(MacStatus.tool(["sections": Array(args[(i + 1)...]).filter(MacStatus.SECTIONS.contains)]))
+            exit(0)
+        }
         if let json = value("--code-history") {   // the tool code_history, its arguments as JSON
             guard let a = JSON.object(Data(json.utf8)) else { say("not JSON"); exit(1) }
             var out: String?
