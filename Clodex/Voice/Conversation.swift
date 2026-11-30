@@ -232,7 +232,7 @@ final class Conversation: ObservableObject {
     @Published private(set) var asked = ""
     /// Answers the owner can click under the dialog (owner 30.11.2026: «after "Send it?" a button "Yes, send it"; several
     /// answers may be offered»): set by the model's offer_choices with its question. They belong to that question,
-    /// shown with them under the dialog (ChoiceBar): the owner's next line, or the answer to his next request, takes
+    /// shown under it while it is the dialog's last line (FloatingUI.choicesLine): the owner's next line, or the answer to his next request, takes
     /// them away; a notice told meanwhile does not. Brought back after a restart only while it is the last line.
     /// Shown only once the answer that asks the question is in the dialog (owner 30.11.2026: they came before the
     /// message — a click would answer something not there yet); `offered` holds them until then.
@@ -241,7 +241,7 @@ final class Conversation: ObservableObject {
     static let CHOICES = "choices_kept"
     /// The dialog's last line when they were offered, and then the answer that asks the question (0: not written yet).
     private var choicesAfter: Int64 = 0
-    /// The question's line: shown with its answers under the dialog, not in the list (owner 30.11.2026).
+    /// The question's line: its answers are shown under it while it is the dialog's last line (owner 30.11.2026).
     @Published private(set) var choicesQuestion: Int64 = 0
 
     /// question: the answer that asks it when it is written already (the check after the answer), else the next one.
@@ -264,7 +264,7 @@ final class Conversation: ObservableObject {
             if kind == "assistant" { choicesQuestion = id; choices = offered; keepChoices() }
             return
         }
-        // owner 30.11.2026, with the question under the dialog over its answers: a notice or an update told meanwhile
+        // owner 30.11.2026: a notice or an update told meanwhile
         // (unasked, not an answer to him) leaves them — at 17:03 an update told over «Send it?» took its buttons and the
         // owner had to ask for it again; a line of the answer to his own request still ends them
         guard id > choicesQuestion, answering ?? (state == .thinking) else { return }

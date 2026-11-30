@@ -292,17 +292,18 @@ enum Cli {
             if r1 != 1 || r2 < 2 || r3 != 4 { failed.append("rows \(r1) \(r2) \(r3)") }
             talk.choices = long
             if let path = value("--choices-test"), !path.hasPrefix("--") {
-                // the dialog's last line as their question: drawn over them, under the dialog (owner 30.11.2026)
+                // the dialog's last line as their question: the answers drawn under it, in the list (owner 30.11.2026)
                 talk.offer(long, question: Transcript.lastId())
                 UserDefaults.standard.removeObject(forKey: Conversation.CHOICES)   // not brought back in the app
                 _ = stackBench { $0 == "--stack-bench" ? path : nil }
                 say("drawn: \(path)")
-                // the dialog hidden: the bubble and the answers' bar alone (owner 30.11.2026)
+                // the dialog hidden: shrunk to its last question and the answers under it, the same list (owner 30.11.2026)
+                if FloatingUI.choicesLine != Transcript.lastId() { failed.append("the last line's answers not shown") }
                 let model = StackModel()
-                model.set(right: true, top: false, bubble: true, dialog: false, dialogHeight: 0, choices: true)
+                model.set(right: true, top: false, bubble: true, dialog: true, dialogHeight: 220)
                 let host = NSHostingView(rootView: AnyView(StackView(model: model).environmentObject(talk)))
-                host.frame = NSRect(x: 0, y: 0, width: 640, height: 160)
-                let window = NSWindow(contentRect: NSRect(x: -10000, y: -10000, width: 640, height: 160), styleMask: [.borderless], backing: .buffered, defer: false)
+                host.frame = NSRect(x: 0, y: 0, width: 640, height: 320)
+                let window = NSWindow(contentRect: NSRect(x: -10000, y: -10000, width: 640, height: 320), styleMask: [.borderless], backing: .buffered, defer: false)
                 window.contentView = host
                 window.orderFrontRegardless()
                 wait(1) { false }
@@ -1129,7 +1130,7 @@ enum Cli {
         say("dialog lines: \(DialogFeed.shared.lines.count)")
         func pass(_ bubble: Bool, _ dialog: Bool) -> Int {
             let t = Date()
-            model.set(right: true, top: false, bubble: bubble, dialog: dialog, dialogHeight: 480, choices: !Conversation.shared.choices.isEmpty)
+            model.set(right: true, top: false, bubble: bubble, dialog: dialog, dialogHeight: 480)
             host.layoutSubtreeIfNeeded()
             panel.displayIfNeeded()
             CATransaction.flush()
