@@ -1286,31 +1286,7 @@ struct HistoryView: View {
         LazyVStack(alignment: .leading, spacing: 6) {
             // the earlier lines come when the far end is scrolled to (owner 28.11.2026: the whole history, not the last 30)
             if feed.more && !newestFirst { earlier }
-            ForEach(newestFirst ? feed.lines.reversed() : feed.lines) { m in
-                HStack {
-                    if m.who == .me { Spacer(minLength: 40) }
-                    Text(Linked.text(m.text))
-                        .font(.system(size: m.who == .tool ? 11.5 : 13))
-                        .padding(.horizontal, m.who == .tool ? 9 : 12).padding(.vertical, m.who == .tool ? 3 : 8)
-                        .foregroundStyle(m.who == .me ? BubbleColor.userText : BubbleColor.text)
-                        .glassBubble(radius: m.who == .tool ? 10 : 14,
-                                     tint: m.who == .me ? BubbleColor.userTint : (m.who == .tool ? Color.black.opacity(0.06) : BubbleColor.clodexTint),
-                                     bar: m.who == .me ? BubbleColor.user : (m.who == .tool ? .clear : BubbleColor.cyan),
-                                     barOnRight: m.who == .me, shadow: m.who != .tool)
-                        .textSelection(.enabled)
-                        .contextMenu {
-                            Button("Copy") {
-                                NSPasteboard.general.clearContents()
-                                NSPasteboard.general.setString(m.text, forType: .string)
-                            }
-                        }
-                        // owner 29.11.2026: a line about a session has a small button at its bottom right to go there;
-                        // its centre on the corner, clear of the text (inside the padding), room for it below
-                        .overlay(alignment: .bottomTrailing) { if let s = m.session { SessionLinkButton(session: s).offset(x: 8, y: 8) } }
-                        .padding(.bottom, m.session == nil ? 0 : 6)
-                    if m.who != .me { Spacer(minLength: 40) }
-                }
-            }
+            ForEach(newestFirst ? feed.lines.reversed() : feed.lines) { m in DialogLine(m: m) }
         }
         .padding(8)
         .padding(newestFirst ? .bottom : .top, 20)   // room for the pin link
@@ -1614,14 +1590,58 @@ enum SessionLink {
     }
 }
 
-/// The small, quiet button at the bottom right of a dialog line about a session: opens it (SessionLink).
-struct SessionLinkButton: View {
-    let session: String
+/// One line of the dialog: its bubble, the right-click Copy, and at its bottom right the small buttons — the session
+/// it is about (always), and Copy (owner 30.11.2026: «a button that copies this bubble's text, with a quiet
+/// "Copied"»), shown while the pointer is on the line or the session button is there anyway.
+struct DialogLine: View {
+    let m: DialogFeed.Line
     @State private var hover = false
 
     var body: some View {
-        Button { SessionLink.open(session) } label: {
-            Image(systemName: "arrow.up.right")
+        HStack {
+            if m.who == .me { Spacer(minLength: 40) }
+            Text(Linked.text(m.text))
+                .font(.system(size: m.who == .tool ? 11.5 : 13))
+                .padding(.horizontal, m.who == .tool ? 9 : 12).padding(.vertical, m.who == .tool ? 3 : 8)
+                .foregroundStyle(m.who == .me ? BubbleColor.userText : BubbleColor.text)
+                .glassBubble(radius: m.who == .tool ? 10 : 14,
+                             tint: m.who == .me ? BubbleColor.userTint : (m.who == .tool ? Color.black.opacity(0.06) : BubbleColor.clodexTint),
+                             bar: m.who == .me ? BubbleColor.user : (m.who == .tool ? .clear : BubbleColor.cyan),
+                             barOnRight: m.who == .me, shadow: m.who != .tool)
+                .textSelection(.enabled)
+                .contextMenu {
+                    Button("Copy") { LineCopyButton.copy(m.text) }
+                }
+                // owner 29.11.2026: a line about a session has a small button at its bottom right to go there;
+                // its centre on the corner, clear of the text (inside the padding), room for it below
+                .overlay(alignment: .bottomTrailing) {
+                    HStack(spacing: 4) {
+                        if hover || m.session != nil { LineCopyButton(text: m.text) }
+                        if let s = m.session { SessionLinkButton(session: s) }
+                    }
+                    .offset(x: 8, y: 8)
+                }
+                .padding(.bottom, m.session == nil ? 0 : 6)
+            if m.who != .me { Spacer(minLength: 40) }
+        }
+        .onHover { hover = $0 }
+    }
+}
+
+/// A dialog line's small round button: the look the session button had first (owner 29.11.2026), and a tip of its own
+/// on hover — the dialog's panel never becomes key, so macOS shows no .help there (owner 30.11.2026: «what the arrow
+/// does is unclear»).
+struct LineButton: View {
+    let symbol: String
+    let tip: String
+    var forceTip = false   // shown without the pointer (Copy's «Copied»)
+    let action: () -> Void
+    @State private var hover = false
+    @State private var tipShown = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
                 .font(.system(size: 9, weight: .bold))
                 .foregroundStyle(BubbleColor.accent)
                 .frame(width: 16, height: 16)
@@ -1632,9 +1652,62 @@ struct SessionLinkButton: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .onHover { hover = $0 }
-        .help(SessionLink.claude(session) ? "Open the session in Claude" : "Open the session in Codex")
-        .accessibilityLabel("Open the session")
+        .onHover { h in
+            hover = h
+            if h {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { if hover { withAnimation(.easeOut(duration: 0.12)) { tipShown = true } } }
+            } else { tipShown = false }
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if tipShown || forceTip { LineTip(text: tip).offset(y: -22).allowsHitTesting(false) }
+        }
+        .accessibilityLabel(tip)
+    }
+}
+
+/// The tip over a line's button: a small dark capsule with one short line.
+struct LineTip: View {
+    let text: String
+    var body: some View {
+        Text(text)
+            .font(.system(size: 11, weight: .medium))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 7).padding(.vertical, 3)
+            .background(Capsule().fill(Color.black.opacity(0.78)))
+            .fixedSize()
+            .transition(.opacity)
+    }
+}
+
+/// Copies the line's text; «Copied» for a moment over the button, its icon a check.
+struct LineCopyButton: View {
+    let text: String
+    @State private var copied = false
+
+    static func copy(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        Log.info("dialog", "line copied", ["chars": text.count])
+    }
+
+    var body: some View {
+        LineButton(symbol: copied ? "checkmark" : "doc.on.doc", tip: copied ? "Copied" : "Copy this message", forceTip: copied) {
+            Self.copy(text)
+            withAnimation(.easeOut(duration: 0.12)) { copied = true }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { withAnimation(.easeIn(duration: 0.2)) { copied = false } }
+        }
+    }
+}
+
+/// The small, quiet button at the bottom right of a dialog line about a session: opens it (SessionLink).
+struct SessionLinkButton: View {
+    let session: String
+
+    var body: some View {
+        LineButton(symbol: "arrow.up.right",
+                   tip: SessionLink.claude(session) ? "Open the session this is about in Claude" : "Open the session this is about in Codex") {
+            SessionLink.open(session)
+        }
     }
 }
 

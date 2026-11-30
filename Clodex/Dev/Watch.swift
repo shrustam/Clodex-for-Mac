@@ -146,6 +146,9 @@ enum Watch {
         d.set(session, forKey: SESSION)
         d.set(session, forKey: LAST)
         d.removeObject(forKey: CODEX)
+        if !FileManager.default.fileExists(atPath: NOTES.path) {
+            try? "# Watching Clodex: findings\n\n".write(to: NOTES, atomically: true, encoding: .utf8)
+        }
         d.set(maxId("dialog"), forKey: LAST_DIALOG)
         d.set(maxId("corrections"), forKey: LAST_CORRECTION)
     }
@@ -185,14 +188,25 @@ enum Watch {
         let mine = "Look only for misheard words. (test \(Int(Date().timeIntervalSince1970)))"
         do { try WatchPrompt.save("  " + mine + "\n") } catch { fails.append("save: \(error)") }
         if !(WatchPrompt.custom && WatchPrompt.text == mine) { fails.append("read back: \(WatchPrompt.text.prefix(80))") }
+        if !codexTask(nil).contains(NOTES.path) || !task(AgentSession(kind: .claude, id: "local_test", cli: "test", title: "Test", cwd: "/", model: "", updated: Date(), open: true)).contains(NOTES.path) {
+            fails.append("a task does not name the memory note")
+        }
         if !codexTask(nil).contains(mine) || !task(AgentSession(kind: .claude, id: "local_test", cli: "test", title: "Test", cwd: "/", model: "", updated: Date(), open: true)).contains(mine) {
             fails.append("the tasks do not carry it")
         }
         do { try WatchPrompt.save(WatchPrompt.DEFAULT) } catch { fails.append("default: \(error)") }
         if WatchPrompt.custom || WatchPrompt.text != WatchPrompt.DEFAULT { fails.append("the default saved as the user's own") }
         if (try? WatchPrompt.save(String(repeating: "x", count: WatchPrompt.MAX + 1))) != nil { fails.append("an over-long prompt saved") }
-        print(fails.isEmpty ? "watching prompt: saved, read, in the tasks, default restored, over-long refused" : "FAIL " + fails.joined(separator: "; "))
+        print(fails.isEmpty ? "watching prompt: saved, read, in the tasks with the memory note, default restored, over-long refused" : "FAIL " + fails.joined(separator: "; "))
         return fails.isEmpty ? 0 : 1
+    }
+
+    /// The watching session's own memory of its findings (owner 30.11.2026: «the monitoring session keeps a memory note
+    /// of its findings and uses it»): a file in Clodex's folder that outlives each watching and each session, read
+    /// first and kept short. Every watching task names it, whatever the Watching Prompt says.
+    static var NOTES: URL { Paths.root.appendingPathComponent("watch-notes.md") }
+    static var notesLine: String {
+        "Your memory across watchings is \(NOTES.path): read it before the first event; after a finding (a fault, its cause, a fix made or handed on, a false alarm worth not raising again) add or update one short dated line there, and drop lines that no longer hold. Use it: do not report again what it already has, and check its open faults when their signs come back. Write only findings there, never the owner's private words."
     }
 
     /// What the executor gets: start the Monitor, look at each event, start it again only while the command lasts.
@@ -205,6 +219,7 @@ enum Watch {
         - description: Clodex activity on this Mac
         - timeout_ms: \(MONITOR_MS)
         \(RULES)
+        \(notesLine)
         When the Monitor expires (30 minutes), start it again the same way: the command goes on where it stopped. When the command itself exits (its last line says the watching ended), do not start it again.
 
         """ + Executors.clodexLines(s.id)
@@ -216,6 +231,7 @@ enum Watch {
         """
         The owner pressed «Watch Clodex» in Clodex's menu: for an hour Clodex sends this session what happens in Clodex for Mac on this Mac. You run nothing for it: each later message from Clodex headed «Clodex watch» brings the new events — at once while you are idle; while you work they wait and come together after your turn.
         \(RULES) A turn whose events show no fault ends with «—» alone.
+        \(notesLine)
 
         """ + Executors.clodexLines(id)
     }
