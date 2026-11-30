@@ -1315,13 +1315,10 @@ struct HistoryView: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    /// The top of the list while earlier lines are in the database: a spinner, then the page comes (owner 30.11.2026:
-    /// the system's spinner and its words were not seen on a dark desktop — a turning arc in a glass bubble of the
-    /// messages' own style, in the middle of the strip the pin link leaves free).
+    /// The top of the list while earlier lines are in the database: reached, it brings the earlier page. Nothing is
+    /// drawn (owner 30.11.2026: a page comes at once, the spinner is not needed).
     private var earlier: some View {
-        PageSpinner()
-            .frame(maxWidth: .infinity)
-            .onAppear { feed.loadEarlierSoon() }
+        Color.clear.frame(height: 1).onAppear { feed.loadEarlierSoon() }
     }
 
     @ViewBuilder
@@ -1484,24 +1481,6 @@ struct BubbleTopEdge: View {
     }
 }
 
-/// The dialog's spinner while earlier lines come: a cyan arc turning in a glass bubble, as the messages are drawn,
-/// so it shows on any desktop, dark or light.
-struct PageSpinner: View {
-    @State private var turning = false
-
-    var body: some View {
-        Circle()
-            .trim(from: 0.12, to: 0.82)
-            .stroke(BubbleColor.accent, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-            .frame(width: 16, height: 16)
-            .rotationEffect(.degrees(turning ? 360 : 0))
-            .animation(.linear(duration: 0.9).repeatForever(autoreverses: false), value: turning)
-            .padding(.horizontal, 16).padding(.vertical, 8)
-            .glassBubble(radius: 14, tint: BubbleColor.clodexTint, bar: .clear)
-            .onAppear { turning = true }
-    }
-}
-
 /// The dialog's lines from the database (owner 28.11.2026: the whole history, scrolled back): the last PAGE at first,
 /// an earlier PAGE each time the top is reached; new lines are added as they are written. Owner 30.11.2026: fewer lines
 /// shown, the dialog was slow — the panel measures the whole list (its height), so every line is laid out and drawn
@@ -1560,7 +1539,7 @@ final class DialogFeed: ObservableObject {
 
     private var paging = false
 
-    /// The earlier page right after the spinner is drawn; one at a time. Owner 30.11.2026: paging back was slow — a
+    /// The earlier page on the next turn of the run loop; one at a time. Owner 30.11.2026: paging back was slow — a
     /// page takes about 1 ms to read and 30–65 ms to lay out (`--stack-bench`); the 0.4 s held for the spinner was
     /// the slowness, so none is held now.
     func loadEarlierSoon() {
