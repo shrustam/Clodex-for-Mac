@@ -43,13 +43,16 @@ final class FloatingUI {
         // it with the menu; not while the button is dragged: the panel of up to 200 lines moved on every step and turned over when the
         // button crossed the screen's middle, and the drag stuttered (owner 29.11.2026) — it is back on the drop
         return !dragging && !DialogFeed.shared.lines.isEmpty && !hushed
-            && (historyPeek || spoken || (talk.active ? showsHistory : historyOpen))
+            && (historyPeek || spoken || thinking || (talk.active ? showsHistory : historyOpen))
     }
 
     /// Clodex speaks, or spoke less than SPOKEN_S ago: the dialog shows whatever «Keep shown» says (owner 30.11.2026:
     /// «while Clodex speaks and a few seconds after»).
     static let SPOKEN_S = 5.0
     private var spokeAt = Date.distantPast
+    /// Owner 30.11.2026: the dialog stays while Clodex thinks over a request, not hidden till the answer.
+    private var thinking: Bool { Conversation.shared.state == .thinking }
+
     private var spoken: Bool {
         Conversation.shared.state == .speaking || Date().timeIntervalSince(spokeAt) < Self.SPOKEN_S
     }
@@ -223,7 +226,7 @@ final class FloatingUI {
         if !bubbleVisible, menu.isEmpty, !cancelling { tipTimer?.cancel(); tip?.orderOut(nil) }
         // the conversation: during a conversation, or the last one when the menu opens it
         // the dialog's showing and why, in the journal when that changes (29.11.2026: it was gone once, nobody knew why)
-        let dialogWhy = historyVisible ? [historyPeek ? "hover" : "", spoken ? "speaking" : "",
+        let dialogWhy = historyVisible ? [historyPeek ? "hover" : "", spoken ? "speaking" : "", thinking ? "thinking" : "",
                                           (talk.active ? showsHistory : historyOpen) ? "kept" : ""].filter { !$0.isEmpty }.joined(separator: ",")
             : DialogFeed.shared.lines.isEmpty ? "hidden: no lines" : hushed ? "hidden: right click" : "hidden"
         if dialogWhy != lastDialogWhy { lastDialogWhy = dialogWhy; Log.info("dialog", "shown", ["why": dialogWhy]) }
