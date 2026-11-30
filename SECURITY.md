@@ -177,7 +177,8 @@ Clodex updates by hand only (Settings → General → Updates): «Check for Upda
 your checkout and sends the titles and descriptions of the new commits (public text) to your AI subscription's quick
 model, which writes what is new for you; «Update» merges `main` into your checkout and rebuilds it. An update is as
 trustworthy as this repository's `main`: it takes only pull requests whose builds pass, and nobody pushes to it
-directly.
+directly. Before a new build replaces the installed app, `tools/build-clt.sh` runs its offline self-tests (no
+network, no model, nothing written to your data); a failing one stops the install and the running version stays.
 
 Every build is signed with a certificate of Clodex's own, made once on your Mac (`tools/signing.sh`): self-signed,
 in a keychain of its own (`~/Library/Application Support/Clodex/Signing`, its random password in the file beside it,

@@ -181,5 +181,24 @@ fi
 codesign --force $SIGN --timestamp=none "$APP/Contents/Frameworks/libonnxruntime.1.dylib"
 codesign --force $SIGN --timestamp=none --identifier "$BUNDLE_ID" "$APP"
 codesign --verify --strict "$APP"
+
+# Self-tests of the new binary before anything installs it (run.sh and the app's Update both build here; a failure
+# stops run.sh, so the installed app stays). Only checks that write nothing to the live database, UserDefaults or the
+# user's files, need no network, model, microphone, window or running Clodex, and pass on a Mac without Claude or
+# Codex data. Left out: --gate-test, --notices-test, --session-link-test, --questions-test (the live database),
+# --stopwords-test (UserDefaults), --text-block-test (the database and the app's singletons), --session-find-test
+# (reads this Mac's real chats, with a time limit). The locale is pinned: --received-test builds its dates with the
+# current calendar, which a non-Gregorian locale changes; git's user and system config are left out of
+# --routing-test's scratch repository (commit signing there would fail its commit).
+TESTS=(--tool-detail-test --escalation-test --received-test --routing-test --corrector-test --stop-tip-test)
+for t in $TESTS; do
+  if ! out=$(GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 "$APP/Contents/MacOS/Clodex" $t -AppleLocale en_US_POSIX 2>&1); then
+    print -r -- "$out"
+    print -u2 "Self-test failed: $t (the new build is not installed)"
+    exit 1
+  fi
+  lines=("${(@f)out}")
+  print -r -- "self-test ${t#--}: ${lines[-1]}"
+done
 rm -rf "$STAGE"
 echo "Clodex: $APP (compiled in $((compiled - start)) s, all in $((SECONDS - start)) s)"
