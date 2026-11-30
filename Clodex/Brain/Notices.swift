@@ -326,7 +326,9 @@ final class Notices {
         let ready = prepared.map { "\nThe telling you made ready (use it if it still fits):\n\($0.text)" } ?? ""
         prepared = nil
         return "Nothing of it has been said to the owner yet: your answer itself must tell it now, briefly (never only " +
-            "that it is told), naming when it came and the project, as its line says:\n" + Self.lines(list) + ready + (left > 0 ? "\n\(left) more wait: you will be asked about the next later; say how many only when the owner asks. " +
+            "that it is told), naming when it came and the project, as its line says, and ending with what it needs from the owner: " +
+            "a decision, a check (what to try) or nothing («nothing is needed from you») (owner 30.11.2026: «it is unclear whether " +
+            "anything is needed from me»):\n" + Self.lines(list) + ready + (left > 0 ? "\n\(left) more wait: you will be asked about the next later; say how many only when the owner asks. " +
             "If this one's news was already said or is done, say so in a few words and call notices tell again in this turn: " +
             "never promise to go on to the next without telling it." : "")
     }
@@ -573,7 +575,8 @@ final class Notices {
             Ask the owner in one short sentence whether to tell it now, naming when it came (as its line says: just now, minutes ago, or today with its time), its project (when its line has one), \
             from whom and about what; \
             not how many more wait (\(list.count - one.count)) unless the owner asks. Then a line \(Self.TELL_MARK) \
-            and the telling you would give on a yes (not spoken now). Then: yes — notices tell; later — notices later; \
+            and the telling you would give on a yes (not spoken now), ending with what it needs from the owner: a decision, \
+            a check (what to try) or nothing. Then: yes — notices tell; later — notices later; \
             no — notices hold. A question in it is answered with open_questions (its id). If you were going through \
             open questions, go back to the one you were on.
             """], session: Set(one.map(\.link)).count == 1 ? one[0].link : "")
