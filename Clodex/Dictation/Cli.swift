@@ -352,6 +352,7 @@ enum Cli {
             let tall1 = BubbleView.extra(long, width: room1, scale: 1), tall15 = BubbleView.extra(long, width: room15, scale: 1.5)
             if tall15 <= tall1 { failed.append("bubble at 150 % not taller: \(tall15) vs \(tall1)") }
             check("one line at 100 %", BubbleView.extra("Yes", width: 160, scale: 1), 0)
+            check("empty draft at 140 % as tall as the button", BubbleView.extra("", width: 160, scale: 1.4), 0)
             say("bubble: \(Int(room1)) pt wide and +\(Int(tall1)) pt at 100 %, \(Int(room15)) pt and +\(Int(tall15)) pt at 150 %")
             if let path = value("--dialog-scale-test"), !path.hasPrefix("--") {
                 DialogScale.set(1.4, why: "test")
@@ -372,7 +373,7 @@ enum Cli {
                          ("lines typed", BubbleView.extra("a\nb\nc\nd\ne", width: width("a")))]
             sizes.forEach { say("\($0.0): +\(Int($0.1)) pt") }
             let ok = sizes[0].1 == 0 && sizes[1].1 == 0 && sizes[2].1 == 0 && sizes[3].1 > 100 && sizes[4].1 > 40
-            say(ok ? "bubble fit: short and cleared drafts take two lines, longer ones grow" : "FAIL bubble fit")
+            say(ok ? "bubble fit: short and cleared drafts fit the button, longer ones grow" : "FAIL bubble fit")
             exit(ok ? 0 : 1)
         }
         if args.contains("--prompt-parts-test") { exit(MainActor.assumeIsolated { promptPartsTest() }) }

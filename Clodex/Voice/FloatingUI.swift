@@ -1033,7 +1033,7 @@ struct BubbleView: View {
     }
 
     // owner 28.11.2026: the empty draft says both ways in — typing and talking
-    private var placeholder: String { talk.active ? "Speak — I'm listening…" : "Type a request, or click the round button to talk…" }
+    private var placeholder: String { talk.active ? "Listening…" : "Type a request, or click the round button to talk…" }
 
     /// The text part's width: the text's own width on one line, at least 160 pt (scaled), at most what the window
     /// leaves beside the button and the bubble's buttons (owner 30.11.2026: «the bubble no wider than the window»).
@@ -1050,8 +1050,15 @@ struct BubbleView: View {
         let listening = talk.state == .listening
         let pictures = listening ? CGFloat(talk.images.count) * 52 : 0
         let icon: CGFloat = talk.state == .speaking && talk.receivedIcon != nil ? 34 : 0
-        let buttons: CGFloat = listening ? CGFloat(!talk.pending.isEmpty || !talk.images.isEmpty ? 3 : 2) * 38 : talk.state == .thinking ? 38 : 0
+        let clear: CGFloat = !talk.pending.isEmpty || !talk.images.isEmpty ? 1 : 0, wand: CGFloat = correctable ? 1 : 0
+        let buttons: CGFloat = listening ? (clear + wand + 1) * 38 : talk.state == .thinking ? 38 : 0
         return max(100, DialogScale.width - FloatingUI.SIZE - FloatingUI.SIDE_GAP - 24 - pictures - icon - buttons)
+    }
+
+    /// The correction button only with words to correct (owner 30.11.2026: on an empty draft it means nothing),
+    /// or while a correction runs or can be undone.
+    private var correctable: Bool {
+        !talk.pending.isEmpty || !talk.partial.isEmpty || talk.correcting || talk.beforeCorrection != nil
     }
 
     @ViewBuilder private var talkBody: some View {
@@ -1077,7 +1084,7 @@ struct BubbleView: View {
                             }
                         }
                     // owner 29.11.2026: the button's hint lives here, not in a tooltip over the dialog
-                    Text(talk.active ? "say «\(StopWords.first)» to send · click the button — stop"
+                    Text(talk.active ? "say «\(StopWords.first)» to send"
                                      : "⌘V adds a picture · right click the button — menu · drag it — move")
                         .font(.system(size: 10.5 * k)).foregroundStyle(.secondary).lineLimit(1).fixedSize()
                         .frame(minWidth: width(empty ? placeholder : talk.pending + talk.partial), alignment: .leading)
@@ -1106,13 +1113,15 @@ struct BubbleView: View {
                 // owner 30.11.2026: a click turns auto-correct on or off (lit while on); a right click (and ⇧↩) is what
                 // the click was — correct now (27.11.2026: a spinner while the corrector works, pressed — cancels; then
                 // it gives the draft back)
-                IconButton(symbol: talk.beforeCorrection == nil ? "wand.and.stars" : "arrow.uturn.backward",
-                           title: "Auto-correct " + (settings.autoCorrect ? "on" : "off") + ": click to turn it " + (settings.autoCorrect ? "off" : "on")
-                               + " · right click — " + (talk.correcting ? "cancel the correction" : talk.beforeCorrection == nil ? "correct now" : "undo the correction") + "  ⇧↩",
-                           enabled: true, primary: false, busy: talk.correcting, lit: settings.autoCorrect,
-                           secondary: talk.correcting || talk.canCorrect || talk.beforeCorrection != nil ? { talk.correct() } : nil) {
-                    settings.autoCorrect.toggle()
-                    Log.info("bubble", "auto-correct", ["on": settings.autoCorrect])
+                if correctable {
+                    IconButton(symbol: talk.beforeCorrection == nil ? "wand.and.stars" : "arrow.uturn.backward",
+                               title: "Auto-correct " + (settings.autoCorrect ? "on" : "off") + ": click to turn it " + (settings.autoCorrect ? "off" : "on")
+                                   + " · right click — " + (talk.correcting ? "cancel the correction" : talk.beforeCorrection == nil ? "correct now" : "undo the correction") + "  ⇧↩",
+                               enabled: true, primary: false, busy: talk.correcting, lit: settings.autoCorrect,
+                               secondary: talk.correcting || talk.canCorrect || talk.beforeCorrection != nil ? { talk.correct() } : nil) {
+                        settings.autoCorrect.toggle()
+                        Log.info("bubble", "auto-correct", ["on": settings.autoCorrect])
+                    }
                 }
                 IconButton(symbol: "arrow.right", title: "Send  ↩", enabled: !talk.pending.isEmpty || !talk.images.isEmpty, primary: true) { talk.send() }
             } else if talk.state == .thinking {
@@ -1145,25 +1154,24 @@ struct BubbleView: View {
         }
     }
 
-    /// The height a text needs above the two lines the bubble always has, at the width it is shown with; with a
-    /// bigger scale the two lines and the hint under them need more than the button's height too.
+    /// What the button's height holds at the normal size: two lines and the hint under them; the hint's own height.
+    static let ROOM: CGFloat = 51, HINT: CGFloat = 15
+
+    /// The height a text needs beyond the button's at the width it is shown with: one line at least and the hint under
+    /// it (owner 30.11.2026: room for a second line made the empty draft taller than the button), scaled with the window.
     static func extra(_ text: String, width: CGFloat, scale k: CGFloat = 1) -> CGFloat {
-        var more: CGFloat = 0
+        var box = 18 * k
         if !text.isEmpty {
-            let box = (text as NSString).boundingRect(with: NSSize(width: width, height: .greatestFiniteMagnitude),
-                                                      options: [.usesLineFragmentOrigin, .usesFontLeading],
-                                                      attributes: [.font: NSFont.systemFont(ofSize: 14 * k)])
-            more = max(0, ceil(box.height) + 2 - 36 * k)
+            let r = (text as NSString).boundingRect(with: NSSize(width: width, height: .greatestFiniteMagnitude),
+                                                    options: [.usesLineFragmentOrigin, .usesFontLeading],
+                                                    attributes: [.font: NSFont.systemFont(ofSize: 14 * k)])
+            box = max(box, ceil(r.height) + 2)
         }
-        return max(0, more + grown(k))
+        return max(0, box + HINT * k - ROOM)
     }
 
-    /// What two lines and the hint (51 pt at the normal size) need beyond the button's height at this scale.
-    static func grown(_ k: CGFloat) -> CGFloat { 51 * (k - 1) }
-
-    /// The text's height in a bubble that is `extra` taller than the button: two lines' worth, and what the text
-    /// needed more.
-    static func textRoom(_ extra: CGFloat, scale k: CGFloat) -> CGFloat { 36 * k + max(0, extra - grown(k)) }
+    /// The text's height in a bubble that is `extra` taller than the button: all of it but the hint.
+    static func textRoom(_ extra: CGFloat, scale k: CGFloat) -> CGFloat { ROOM + extra - HINT * k }
 }
 
 /// The answers the model offered (offer_choices) as small buttons: a click sends one as the owner's answer (owner
