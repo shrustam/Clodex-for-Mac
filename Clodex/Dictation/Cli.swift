@@ -8,6 +8,8 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --download gigaam-v3-ru     a catalog model through the app's ModelDownloads
 ///   Clodex.app/Contents/MacOS/Clodex --transcribe file.wav [--model id] [--whole]
 ///   Clodex.app/Contents/MacOS/Clodex --plain-errors   what is said of a failed model call (a timeout, no connection, HTTP 500)
+///   Clodex.app/Contents/MacOS/Clodex --gather-last-test   the last gathering's state (cut by a restart, finished) as summary tells it
+///   Clodex.app/Contents/MacOS/Clodex --form-questions <session id>   the questions that chat's question form waits on
 ///   Clodex.app/Contents/MacOS/Clodex --topic-check   the notices' judge on the dialog's last lines: is the discussion still open
 ///   Clodex.app/Contents/MacOS/Clodex --code-history '{"action":"log","repo":"…"}'   the tool code_history with these arguments
 ///   Clodex.app/Contents/MacOS/Clodex --open-page-check   the tool open_page's checks (owner's turn, outside text, scheme), nothing opened
@@ -356,6 +358,12 @@ enum Cli {
             say(out ?? "no answer")
             exit(0)
         }
+        if let host = value("--form-questions") {   // the questions a chat's question form waits on, from its transcript
+            let asked = ClaudeForms.pending(host)
+            if asked.isEmpty { say("no pending form questions") }
+            asked.forEach { say("· " + $0.text + ($0.options.isEmpty ? "" : " [" + $0.options.joined(separator: " | ") + "]")) }
+            exit(0)
+        }
         if args.contains("--topic-check") {   // the notices' judge on the dialog's last lines: open or finished
             guard let (_, text) = Notices.topicLines() else { say("no dialog"); exit(1) }
             say(text)
@@ -467,6 +475,19 @@ enum Cli {
         }
         if args.contains("--deliver-kept") {   // the kept answers and tasks tried now, as the app does every 2 minutes
             Questions.deliverKept(); Outbox.deliver(); say("tried; see the log"); exit(0)
+        }
+        if args.contains("--gather-last-test") {   // the last gathering's state as summary tells it (the kept one restored)
+            let d = UserDefaults.standard, key = QuestionScan.LAST_KEY, kept = d.dictionary(forKey: key)
+            let t = Date().timeIntervalSince1970 - 120
+            d.set(["started": t, "days": 3], forKey: key)
+            let cut = QuestionScan.shared.lastGathering()
+            d.set(["started": t, "days": 3, "finished": t + 27, "summary": "looked at 25 changed sessions, 12 model calls, 4 new questions, 2 closed"], forKey: key)
+            let done = QuestionScan.shared.lastGathering()
+            if let kept { d.set(kept, forKey: key) } else { d.removeObject(forKey: key) }
+            say(cut); say(done)
+            let ok = cut.contains("cut by a restart") && done.contains("finished") && done.contains("4 new questions")
+            say(ok ? "gather last: all checks passed" : "gather last: FAIL")
+            exit(ok ? 0 : 1)
         }
         if let what = value("--questions-test") {   // add | clear | list: test questions (their answers are never sent)
             say(Questions.test(what)); exit(0)

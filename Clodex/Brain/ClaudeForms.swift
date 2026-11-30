@@ -31,8 +31,29 @@ final class ClaudeForms {
             told[host] = Date()
             let title = Executors.find(host)?.title ?? "A Claude session"
             Log.info("forms", "chat waits for the owner: told", ["session": host, "s": Int(Date().timeIntervalSince(since))])
-            Notices.shared.add("«\(title)» waits for the owner's answer in its question form in Claude Desktop.",
-                               cause: "A Claude session held by its question form (session id \(host))", session: host, priority: 1)
+            // the form's questions read from its transcript (30.11.2026: the notice named only the chat, and asked what
+            // it was about Clodex could not say)
+            Task.detached(priority: .utility) {
+                let asked = Self.pending(host)
+                let text = asked.isEmpty ? "" : " It asks: " + asked.map { q in
+                    q.text + (q.options.isEmpty ? "" : " (options: " + q.options.joined(separator: "; ") + ")")
+                }.joined(separator: " Also: ") + " The answer is the owner's click in that chat (the line's button opens it)."
+                DispatchQueue.main.async {
+                    Notices.shared.add("«\(title)» waits for the owner's answer in its question form in Claude Desktop." + text,
+                                       cause: "A Claude session held by its question form (session id \(host))", session: host, priority: 1)
+                }
+            }
         }
+    }
+
+    /// The questions of the form a chat waits on: the agent's last questions with no answer of the user after them.
+    static func pending(_ host: String) -> [SessionReader.Line] {
+        guard let s = Executors.find(host), let file = Executors.transcript(s) else { return [] }
+        let lines = SessionReader.parse(Executors.tail(file, bytes: 2_000_000), kind: s.kind)
+        guard let last = lines.lastIndex(where: \.ask), !lines[(last + 1)...].contains(where: \.user) else { return [] }
+        let at = lines[last].at
+        return Array(lines[...last].reversed().prefix { $0.ask && $0.at == at }.reversed().map { q in
+            SessionReader.Line(user: false, text: String(q.text.prefix(600)), at: q.at, ask: true, options: q.options.map { String($0.prefix(120)) })
+        })
     }
 }

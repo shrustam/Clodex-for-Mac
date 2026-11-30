@@ -52,9 +52,10 @@ final class QuestionScan {
     /// background: it goes on in the background at once (after an estimate the owner said yes to).
     @MainActor
     func gather(days: Int, background: Bool = false) async -> String {
-        guard !running else { return "A gathering is running already: its result comes as a notice." }
+        guard !running else { return "A gathering is running already: its result comes as a notice." + lastGathering() }
         running = true
         let days = min(Self.DAYS_MAX, max(1, days))
+        Self.keep(["started": Date().timeIntervalSince1970, "days": days])
         let look = Task.detached(priority: .utility) { await self.look(days: days) }
         let wait = background ? 0.05 : Self.WAIT_S
         let report: Report? = await withTaskGroup(of: Report?.self) { group in
@@ -68,6 +69,7 @@ final class QuestionScan {
             Task { @MainActor in
                 let report = await look.value
                 self.running = false
+                Self.finished(report)
                 Notices.shared.add("Gathering the open questions finished: \(report.summary). " + Self.told(report),
                                    cause: "Open questions gathered from the sessions", priority: 0)
             }
@@ -75,7 +77,28 @@ final class QuestionScan {
                 : "The gathering takes longer: it goes on, and its result comes as a notice."
         }
         running = false
+        Self.finished(report)
         return "Sessions active in the last \(days) days: \(report.summary). " + Self.told(report)
+    }
+
+    /// The last gathering, kept across restarts (30.11.2026: it had finished, Clodex restarted, and asked whether it was
+    /// lost Clodex could only guess): started, days, and when it ended, what it found.
+    static let LAST_KEY = "question_gather_last"
+    private static func keep(_ d: [String: Any]) { UserDefaults.standard.set(d, forKey: LAST_KEY) }
+    private static func finished(_ r: Report) {
+        var d = UserDefaults.standard.dictionary(forKey: LAST_KEY) ?? [:]
+        d["finished"] = Date().timeIntervalSince1970
+        d["summary"] = r.summary + (r.added > 0 ? "; new from " + r.sessions.joined(separator: ", ") : "")
+        keep(d)
+    }
+
+    /// For summary: " The last gathering (3 days) started 04:01, finished 04:01: …"; "" — none yet.
+    func lastGathering() -> String {
+        guard let d = UserDefaults.standard.dictionary(forKey: Self.LAST_KEY), let started = d["started"] as? Double else { return "" }
+        func at(_ t: Double) -> String { Times.local(Int64(t * 1000), Calendar.current.isDateInToday(Date(timeIntervalSince1970: t)) ? "HH:mm" : "d MMM HH:mm") }
+        let head = " The last gathering (\(d["days"] as? Int ?? Self.DAYS) days) started \(at(started))"
+        if let end = d["finished"] as? Double { return head + ", finished \(at(end)): \(d["summary"] as? String ?? "")." }
+        return running ? head + ", still running." : head + " and was cut by a restart of Clodex before it finished: gather again if the owner wants it."
     }
 
     private static func told(_ r: Report) -> String {
