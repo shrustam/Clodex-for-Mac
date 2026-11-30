@@ -44,7 +44,7 @@ enum SelfSettings {
                  get: { s.metronome }, set: { s.metronome = try bool($0); return s.metronome }),
             Item(id: "auto_correct", label: "Correct every request before sending", confirm: false,
                  get: { s.autoCorrect }, set: { s.autoCorrect = try bool($0); return s.autoCorrect }),
-            Item(id: "corrector_prompt", label: "The corrector's prompt, rewritten whole" + PRIVATE_ONLY, confirm: false,
+            Item(id: "corrector_prompt", label: "The corrector's notes (the user's own, read after the built-in rules), rewritten whole" + PRIVATE_ONLY, confirm: false,
                  get: { Corrector.prompt }, set: { try "\($0)".write(to: Corrector.url, atomically: true, encoding: .utf8); return Corrector.prompt }),
             Item(id: "custom_synthesis", label: "Clodex's own Piper voice (off: macOS's voice)", confirm: false,
                  get: { s.customSynthesis }, set: { v in

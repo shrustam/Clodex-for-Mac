@@ -40,10 +40,10 @@ struct CorrectorPromptSection: View {
                     } catch { note = "Not saved: \(error.localizedDescription)" }
                 }
                 .disabled(prompt == saved)
-                Button("Restore the default") { prompt = Corrector.DEFAULT }
+                Button("Clear") { prompt = "" }
                 Text(note).font(.caption).foregroundStyle(.secondary)
             }
-            Text("What the corrector reads before every phrase: the names you use, words the recognizer mishears. Clodex adds to it when you fix a word. Whether it runs on every request: the Corrector tab. Kept in ~/Library/Application Support/Clodex/corrector.md.")
+            Text("Your own notes, read before every phrase after Clodex's built-in rules: the names you use, words the recognizer mishears. Clodex adds to it when you fix a word. Whether it runs on every request: the Corrector tab. Kept in ~/Library/Application Support/Clodex/corrector.md.")
                 .font(.caption).foregroundStyle(.secondary)
         }
         .onAppear { prompt = Corrector.prompt; saved = prompt }

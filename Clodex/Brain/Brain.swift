@@ -1007,6 +1007,7 @@ enum Corrector {
         Keep every line break and paragraph exactly where it is: never join lines or paragraphs into one.
         Names the owner uses: Claude, Codex, Clodex, Mac. Write them so, in Latin letters, in any grammatical form and even when the recognizer heard similar words.
         Clodex for Mac — this app: when the recognizer gives «Codex for Mac» or similar, write «Clodex for Mac» (OpenAI's app is just «Codex»).
+        Clodex's own buttons, tabs and settings have English names (Correct, Prompts, Developer, Watch Clodex): write them so, in Latin letters.
         """
     /// Earlier defaults: a prompt never edited is brought up to the current one (owner 28.11.2026: the line breaks).
     private static let OLD_DEFAULTS = ["""
@@ -1040,17 +1041,32 @@ enum Corrector {
 
     static var url: URL { Paths.root.appendingPathComponent("corrector.md") }
 
+    /// The user's own notes (corrector.md), read after the built-in DEFAULT, as the Assistant Prompt follows Clodex's
+    /// own rules (owner 30.11.2026: «the general rules built in and hidden, the settings show only mine»; a corrector.md
+    /// holding a whole old default kept the built-in lines from ever reaching the user). Lines of a default, current or
+    /// earlier, are dropped from the file once.
     static var prompt: String {
-        if let text = try? String(contentsOf: url, encoding: .utf8), !text.isEmpty,
-           !OLD_DEFAULTS.contains(text.trimmingCharacters(in: .whitespacesAndNewlines)) { return text }
-        try? DEFAULT.write(to: url, atomically: true, encoding: .utf8)
-        return DEFAULT
+        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return "" }
+        let builtIn = Set(([DEFAULT] + OLD_DEFAULTS).flatMap { $0.components(separatedBy: "\n") }
+            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty })
+        let mine = text.components(separatedBy: "\n").filter { !builtIn.contains($0.trimmingCharacters(in: .whitespaces)) }
+            .joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        if mine != text.trimmingCharacters(in: .whitespacesAndNewlines) {
+            try? (mine.isEmpty ? "" : mine + "\n").write(to: url, atomically: true, encoding: .utf8)
+        }
+        return mine
+    }
+
+    /// What the corrector reads: the built-in rules, then the user's own notes.
+    static var full: String {
+        let mine = prompt
+        return DEFAULT.trimmingCharacters(in: .whitespacesAndNewlines) + (mine.isEmpty ? "" : "\n" + mine)
     }
 
     /// The prompt and the owner's stop words: the one that sent the text is cut off before the corrector, but one said
     /// earlier and misheard stays (29.11.2026: «over» heard as another short word was turned into a new question).
     static var instructions: String {
-        prompt.trimmingCharacters(in: .whitespacesAndNewlines) + "\nThe owner ends a request with a stop word ("
+        full + "\nThe owner ends a request with a stop word ("
             + StopWords.words.joined(separator: ", ") + "): a last one-word sentence that sounds like one of them, misheard, is that word — leave it out."
             + "\nThe conversation's last lines may come first, after «Context:», only to understand what the owner answers; correct and return only the text after «Text:»."
     }
