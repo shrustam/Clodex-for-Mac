@@ -45,22 +45,16 @@ enum CodexCompact {
     }
 
     /// The processes holding the thread's writer lock: none when there is no lock file or nobody has it open (left by a
-    /// crash). When lsof cannot say, the thread counts as held.
+    /// crash). When lsof cannot say (it did not start or end within 15 s), the thread counts as held.
     static func holders(_ thread: String) -> [String] {
         let file = lock(thread)
         guard FileManager.default.fileExists(atPath: file.path) else { return [] }
-        let p = Process(), out = Pipe()
-        p.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
-        p.arguments = ["-t", "--", file.path]
-        p.standardOutput = out
-        p.standardError = FileHandle.nullDevice
-        p.standardInput = FileHandle.nullDevice
-        do { try p.run() } catch { return ["unknown (lsof did not run)"] }
-        let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        p.waitUntilExit()
-        let pids = text.split(whereSeparator: \.isNewline).map { "pid " + $0 }
-        if p.terminationStatus == 1 && pids.isEmpty { return [] }   // lsof: nobody has it open
-        return pids.isEmpty ? ["unknown (lsof exit \(p.terminationStatus))"] : pids
+        let r = Shell.run("/usr/sbin/lsof", ["-t", "--", file.path], timeout: 15)
+        if r.status == Shell.NOT_STARTED { return ["unknown (lsof did not run)"] }
+        if r.status == Shell.TIMED_OUT { return ["unknown (lsof did not finish)"] }
+        let pids = r.out.split(whereSeparator: \.isNewline).map { "pid " + $0 }
+        if r.status == 1 && pids.isEmpty { return [] }   // lsof: nobody has it open
+        return pids.isEmpty ? ["unknown (lsof exit \(r.status))"] : pids
     }
 
     static func plan(_ s: AgentSession) -> Plan {

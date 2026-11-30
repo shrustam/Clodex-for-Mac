@@ -303,15 +303,10 @@ enum QuestionReview {
                             "--template", "{date|hgdate}\t{desc|firstline}\n"])
             }
             if let (tool, args) = run {
-                let p = Process(), out = Pipe()
-                p.executableURL = URL(fileURLWithPath: tool)
-                p.arguments = args
-                p.standardOutput = out
-                p.standardError = FileHandle.nullDevice
-                guard (try? p.run()) != nil else { return [] }
-                let data = out.fileHandleForReading.readDataToEndOfFile()
-                p.waitUntilExit()
-                return String(decoding: data, as: UTF8.self).split(separator: "\n").compactMap { row in
+                // not started or not ended within 15 s: no commits
+                let log = Shell.run(tool, args, timeout: 15)
+                guard log.status >= 0 else { return [] }
+                return log.out.split(separator: "\n").compactMap { row in
                     let parts = row.split(separator: "\t", maxSplits: 1)
                     guard parts.count == 2, let seconds = Int64(parts[0].split(separator: " ").first ?? "") else { return nil }
                     let at = seconds * 1000

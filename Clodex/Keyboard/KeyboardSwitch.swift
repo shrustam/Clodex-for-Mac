@@ -74,13 +74,8 @@ final class KeyboardSwitch: ObservableObject {
     /// nothing; without the stale entry it asks again and the user turns the new one on.
     func requestAccess() {
         if !AXIsProcessTrusted(), let id = Bundle.main.bundleIdentifier {
-            let reset = Process()
-            reset.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
-            reset.arguments = ["reset", "Accessibility", id]
-            reset.standardOutput = FileHandle.nullDevice
-            reset.standardError = FileHandle.nullDevice
-            if (try? reset.run()) != nil { reset.waitUntilExit() }
-            Log.info("keyboard", "accessibility entry reset", ["status": reset.isRunning ? -1 : Int(reset.terminationStatus)])
+            let reset = Shell.run("/usr/bin/tccutil", ["reset", "Accessibility", id], timeout: 10)
+            Log.info("keyboard", "accessibility entry reset", ["status": Int(reset.status)])
         }
         let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
         trusted = AXIsProcessTrustedWithOptions(options)

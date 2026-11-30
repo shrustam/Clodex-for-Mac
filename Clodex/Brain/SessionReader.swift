@@ -112,13 +112,7 @@ enum SessionReader {
     }
 
     static func codexRunning(_ id: String) -> Bool {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
-        p.arguments = ["-f", "codex.* resume .*" + id]
-        p.standardOutput = FileHandle.nullDevice
-        try? p.run()
-        p.waitUntilExit()
-        return p.terminationStatus == 0
+        Shell.run("/usr/bin/pgrep", ["-f", "codex.* resume .*" + id], timeout: 10).status == 0
     }
 
     /// The user's and the agent's text from a transcript's lines; tool calls, their output and the harness's own

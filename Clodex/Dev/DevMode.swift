@@ -65,7 +65,7 @@ final class DevMode: ObservableObject {
     /// Apple's installer of the Command Line Tools (its own window); the row is looked at again every 5 s meanwhile.
     func installTools() {
         failure = nil
-        guard Updater.run("/usr/bin/xcode-select", ["--install"]) >= 0 else { failure = "xcode-select did not start."; return }
+        guard Shell.run("/usr/bin/xcode-select", ["--install"], timeout: 10).status != Shell.NOT_STARTED else { failure = "xcode-select did not start."; return }
         busy = Self.INSTALLING
         Log.info("dev", "command line tools: installer asked")
         poll?.invalidate()
@@ -181,7 +181,9 @@ final class DevMode: ObservableObject {
         guard let dir else { return nil }
         let kind = dir.contains(".app/") ? "Xcode" : "Command Line Tools"
         guard version else { return kind }
-        return kind + (output(dir + "/usr/bin/git", ["--version"]).1.split(separator: " ").dropFirst(2).first.map { " · git \($0)" } ?? "")
+        let git = Shell.run(dir + "/usr/bin/git", ["--version"], timeout: 10)
+        guard git.status == 0 else { return kind }
+        return kind + (git.out.split(separator: " ").dropFirst(2).first.map { " · git \($0)" } ?? "")
     }
 
     /// The source: the folder this app was built from, else the clone chosen or downloaded.
@@ -194,17 +196,5 @@ final class DevMode: ObservableObject {
     static func isClone(_ path: String) -> Bool {
         let fm = FileManager.default
         return ["/.git", "/run.sh", "/Clodex/App.swift"].allSatisfy { fm.fileExists(atPath: path + $0) }
-    }
-
-    static func output(_ tool: String, _ args: [String]) -> (Int32, String) {
-        let p = Process(), pipe = Pipe()
-        p.executableURL = URL(fileURLWithPath: tool)
-        p.arguments = args
-        p.standardOutput = pipe
-        p.standardError = FileHandle.nullDevice
-        do { try p.run() } catch { return (-1, "") }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        p.waitUntilExit()
-        return (p.terminationStatus, String(decoding: data, as: UTF8.self))
     }
 }

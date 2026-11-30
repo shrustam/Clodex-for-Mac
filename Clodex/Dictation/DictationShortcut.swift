@@ -100,10 +100,6 @@ enum DictationShortcut {
         CFPreferencesSetValue(KEYS, keys as CFDictionary, DOMAIN, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
         CFPreferencesSynchronize(DOMAIN, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
         // the hot keys are read anew by macOS after this (as System Settings does)
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings")
-        p.arguments = ["-u"]
-        try? p.run()
-        p.waitUntilExit()
+        Shell.run("/System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings", ["-u"], timeout: 10)
     }
 }

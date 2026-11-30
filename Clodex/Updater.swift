@@ -404,47 +404,15 @@ final class Updater: ObservableObject {
         return log
     }
 
-    @discardableResult
-    static func run(_ tool: String, _ args: [String]) -> Int32 {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: tool)
-        p.arguments = args
-        p.standardOutput = FileHandle.nullDevice
-        p.standardError = FileHandle.nullDevice
-        do { try p.run(); p.waitUntilExit(); return p.terminationStatus } catch { return -1 }
-    }
-
     /// git in `dir`, never asking anything (no terminal, no password), waited for at most `timeout`; not on the main
     /// thread. /usr/bin/git: a build from the source has the Command Line Tools behind it. A git that runs longer is
     /// not killed (owner 29.11.2026: no process is killed): it is no longer waited for, and git's own limits end a
     /// stalled transfer by itself (low speed for 30 s, ssh's connect timeout). Its output is read as it comes: a remote
     /// helper holding the pipe after git ended must not hold the caller.
     static func git(_ args: [String], in dir: String, timeout: TimeInterval = 30) -> (status: Int32, out: String) {
-        let p = Process(), pipe = Pipe()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/git")
-        p.arguments = ["-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=30", "-C", dir] + args
-        var env = ProcessInfo.processInfo.environment
-        env["GIT_TERMINAL_PROMPT"] = "0"
-        env["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes -o ConnectTimeout=15"
-        env["GIT_ASKPASS"] = "/usr/bin/false"
-        p.environment = env
-        p.standardOutput = pipe
-        p.standardError = pipe
-        p.standardInput = FileHandle.nullDevice
-        let lock = NSLock(), exited = DispatchSemaphore(value: 0), eof = DispatchSemaphore(value: 0)
-        var data = Data()
-        pipe.fileHandleForReading.readabilityHandler = { h in
-            let chunk = h.availableData
-            if chunk.isEmpty { h.readabilityHandler = nil; eof.signal() } else { lock.withLock { data.append(chunk) } }
-        }
-        p.terminationHandler = { _ in exited.signal() }
-        do { try p.run() } catch { pipe.fileHandleForReading.readabilityHandler = nil; return (-1, "\(error)") }
-        guard exited.wait(timeout: .now() + timeout) == .success else {
-            Log.warn("update", "git did not finish: no longer waited for", ["args": args.prefix(2).joined(separator: " "), "s": Int(timeout)])
-            return (-2, "git did not finish within \(Int(timeout)) s")
-        }
-        _ = eof.wait(timeout: .now() + 2)
-        return (p.terminationStatus, lock.withLock { String(decoding: data, as: UTF8.self) })
+        Shell.run("/usr/bin/git", ["-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=30", "-C", dir] + args,
+                  env: ["GIT_TERMINAL_PROMPT": "0", "GIT_SSH_COMMAND": "ssh -o BatchMode=yes -o ConnectTimeout=15", "GIT_ASKPASS": "/usr/bin/false"],
+                  errors: true, timeout: timeout, what: (["git"] + args.prefix(2)).joined(separator: " "), log: "update")
     }
 }
 

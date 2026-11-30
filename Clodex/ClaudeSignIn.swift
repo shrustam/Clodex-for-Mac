@@ -71,18 +71,10 @@ final class ClaudeSignIn: ObservableObject {
         guard let cli = ClaudeCli.binary else { set(false, ""); then?(); return }
         let env = environment()
         DispatchQueue.global(qos: .utility).async { [self] in
-            let p = Process()
-            p.executableURL = URL(fileURLWithPath: cli)
-            p.arguments = ["auth", "status", "--json"]
-            p.environment = env
-            p.currentDirectoryURL = Paths.folder("claude")
-            let out = Pipe()
-            p.standardOutput = out
-            p.standardError = FileHandle.nullDevice
-            guard (try? p.run()) != nil else { DispatchQueue.main.async { then?() }; return }
-            let data = out.fileHandleForReading.readDataToEndOfFile()
-            p.waitUntilExit()
-            let status = JSON.object(data) ?? [:]
+            // not started or not ended within 30 s: the sign-in stays as it was
+            let r = Shell.run(cli, ["auth", "status", "--json"], environment: env, in: Paths.folder("claude"), timeout: 30)
+            guard r.status >= 0 else { DispatchQueue.main.async { then?() }; return }
+            let status = JSON.object(Data(r.out.utf8)) ?? [:]
             let signed = status["loggedIn"] as? Bool ?? false
             DispatchQueue.main.async {
                 self.set(signed, signed ? status["email"] as? String ?? "" : "")
@@ -199,15 +191,7 @@ final class ClaudeSignIn: ObservableObject {
         guard let cli = ClaudeCli.binary else { set(false, ""); then?(); return }
         let env = environment()
         DispatchQueue.global(qos: .utility).async { [self] in
-            let p = Process()
-            p.executableURL = URL(fileURLWithPath: cli)
-            p.arguments = ["auth", "logout"]
-            p.environment = env
-            p.currentDirectoryURL = Paths.folder("claude")
-            p.standardOutput = FileHandle.nullDevice
-            p.standardError = FileHandle.nullDevice
-            try? p.run()
-            p.waitUntilExit()
+            Shell.run(cli, ["auth", "logout"], environment: env, in: Paths.folder("claude"), timeout: 30)
             refresh(then: then)
         }
     }
@@ -215,14 +199,7 @@ final class ClaudeSignIn: ObservableObject {
     /// The same sign-out, waited for (the app moved to the Trash quits right after it).
     func signOutNow() {
         guard let cli = ClaudeCli.binary else { return }
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: cli)
-        p.arguments = ["auth", "logout"]
-        p.environment = environment()
-        p.standardOutput = FileHandle.nullDevice
-        p.standardError = FileHandle.nullDevice
-        try? p.run()
-        p.waitUntilExit()
+        Shell.run(cli, ["auth", "logout"], environment: environment(), timeout: 30)
         UserDefaults.standard.set(false, forKey: "claude_logged_in")
     }
 

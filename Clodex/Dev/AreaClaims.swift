@@ -180,18 +180,10 @@ enum AreaClaims {
         return nil
     }
 
-    /// A program's output, its arguments passed as they are (no shell); nil when it failed to start or ended in error.
+    /// A program's output, its arguments passed as they are (no shell); nil when it failed to start, ended in error or
+    /// did not end within 30 s.
     static func run(_ exe: String, _ args: [String], env: [String: String]) -> String? {
-        let p = Process(), out = Pipe()
-        p.executableURL = URL(fileURLWithPath: exe)
-        p.arguments = args
-        p.environment = ProcessInfo.processInfo.environment.merging(env) { $1 }
-        p.standardOutput = out
-        p.standardError = FileHandle.nullDevice
-        p.standardInput = FileHandle.nullDevice
-        do { try p.run() } catch { return nil }
-        let data = out.fileHandleForReading.readDataToEndOfFile()
-        p.waitUntilExit()
-        return p.terminationStatus == 0 ? String(decoding: data, as: UTF8.self) : nil
+        let r = Shell.run(exe, args, env: env, timeout: 30)
+        return r.status == 0 ? r.out : nil
     }
 }

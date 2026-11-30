@@ -227,33 +227,15 @@ enum CodeHistory {
         s.count <= max ? s : s.prefix(max) + "\n… the \(what) goes on (\(s.count - max) more characters): narrow it with path"
     }
 
-    /// A read command, no shell; its output goes to a file (a long diff never blocks it), read up to a cap. One that
-    /// does not end in TIMEOUT_S is no longer waited for (not stopped: processes are not killed).
+    /// A read command, no shell (Shell.run): its output and errors, up to a cap (a long diff is read on and dropped,
+    /// never blocking it). One that does not end in TIMEOUT_S is no longer waited for (not stopped: processes are not killed).
     static func run(_ tool: String, _ args: [String], env: [String: String], timeout: Double = TIMEOUT_S) -> (Int32, String) {
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("clodex-history-\(UUID().uuidString).txt")
-        FileManager.default.createFile(atPath: file.path, contents: nil)
-        defer { try? FileManager.default.removeItem(at: file) }
-        guard let handle = try? FileHandle(forWritingTo: file) else { return (1, "no temporary file") }
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: tool)
-        p.arguments = args
-        var environment = ProcessInfo.processInfo.environment
-        environment.merge(env) { $1 }
-        p.environment = environment
-        p.standardInput = FileHandle.nullDevice
-        p.standardOutput = handle
-        p.standardError = handle
-        let done = DispatchSemaphore(value: 0)
-        p.terminationHandler = { _ in done.signal() }
-        do { try p.run() } catch { try? handle.close(); return (1, "\(tool) did not start: \(error.localizedDescription)") }
-        let ended = done.wait(timeout: .now() + timeout) == .success
-        try? handle.close()
-        guard let reader = try? FileHandle(forReadingFrom: file) else { return (1, "") }
-        let data = (try? reader.read(upToCount: 4 * DIFF_MAX)) ?? nil
-        try? reader.close()
-        let text = String(decoding: data ?? Data(), as: UTF8.self)
-        guard ended else { return (1, "it did not finish in \(Int(timeout)) s") }
-        return (p.terminationStatus, text)
+        let r = Shell.run(tool, args, env: env, errors: true, limit: 4 * DIFF_MAX, timeout: timeout)
+        switch r.status {
+        case Shell.NOT_STARTED: return (1, "\(tool) did not start: \(r.out)")
+        case Shell.TIMED_OUT: return (1, "it did not finish in \(Int(timeout)) s")
+        default: return r
+        }
     }
 
     // MARK: - GitHub
