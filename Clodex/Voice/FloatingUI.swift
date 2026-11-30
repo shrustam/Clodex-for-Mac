@@ -916,7 +916,7 @@ struct BubbleView: View {
     @EnvironmentObject var stack: StackModel
     @ObservedObject private var settings = Settings.shared
     /// Two lines at the button's height, one more for every 19 pt the bubble is taller.
-    private var lines: Int { 2 + Int(stack.bubbleExtra / 19) }
+    private var lines: Int { 2 + Int(max(0, stack.bubbleExtra - (talk.choices.isEmpty ? 0 : ChoiceRow.HEIGHT)) / 19) }
     @ObservedObject private var speaker = Speaker.shared
 
     var body: some View {
@@ -962,7 +962,8 @@ struct BubbleView: View {
                 case .listening:
                     // an empty draft shows a hint in a paler color (owner 27.11.2026: an empty bubble said nothing)
                     let empty = talk.pending.isEmpty && talk.partial.isEmpty
-                    DraftEditor(talk: talk).frame(width: width(empty ? placeholder : talk.pending + talk.partial), height: 36 + stack.bubbleExtra)
+                    DraftEditor(talk: talk).frame(width: width(empty ? placeholder : talk.pending + talk.partial),
+                                                  height: 36 + max(0, stack.bubbleExtra - (talk.choices.isEmpty ? 0 : ChoiceRow.HEIGHT)))
                         .overlay(alignment: .topLeading) {
                             if empty {
                                 Text(placeholder).font(.system(size: 14)).foregroundStyle(BubbleColor.accent.opacity(0.7))
@@ -990,6 +991,7 @@ struct BubbleView: View {
                             .frame(minWidth: width(line), alignment: stack.right ? .trailing : .leading)
                     }
                 }
+                if !talk.choices.isEmpty && talk.state != .thinking { ChoiceRow(talk: talk) }
             }
             if listening {
                 if !talk.pending.isEmpty || !talk.images.isEmpty {
@@ -1020,7 +1022,9 @@ struct BubbleView: View {
         .fixedSize(horizontal: true, vertical: false)
         .environment(\.colorScheme, .light)
         .onHover { FloatingUI.shared.bubbleHover($0) }
-        .onChange(of: fitted, initial: true) { _, text in FloatingUI.shared.fitBubble(Self.extra(text, width: width(text))) }
+        .onChange(of: fitted + "\u{1}" + talk.choices.joined(separator: "\u{1}"), initial: true) { _, _ in
+            FloatingUI.shared.fitBubble(Self.extra(fitted, width: width(fitted)) + (talk.choices.isEmpty ? 0 : ChoiceRow.HEIGHT))
+        }
     }
 
     /// The text the bubble's height is fitted to: the draft while listening, the request while thinking; while
@@ -1040,6 +1044,31 @@ struct BubbleView: View {
                                                   options: [.usesLineFragmentOrigin, .usesFontLeading],
                                                   attributes: [.font: NSFont.systemFont(ofSize: 14)])
         return max(0, ceil(box.height) + 2 - 36)
+    }
+}
+
+/// The answers the model offered (offer_choices) as small buttons under the bubble's text: a click sends one as the
+/// owner's answer (owner 30.11.2026).
+struct ChoiceRow: View {
+    static let HEIGHT: CGFloat = 30
+    @ObservedObject var talk: Conversation
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(talk.choices, id: \.self) { option in
+                Button { talk.choose(option) } label: {
+                    Text(option).font(.system(size: 12.5, weight: .medium)).lineLimit(1)
+                        .padding(.horizontal, 10).padding(.vertical, 4)
+                        .foregroundStyle(option == talk.choices.first ? Color.white : BubbleColor.accent)
+                        .background(Capsule().fill(option == talk.choices.first ? BubbleColor.accent : BubbleColor.cyan.opacity(0.16)))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(option)
+            }
+        }
+        .fixedSize()
+        .padding(.top, 4)
     }
 }
 
@@ -1615,11 +1644,11 @@ enum SessionLink {
 }
 
 /// One line of the dialog: its bubble, the right-click Copy, and at its bottom right the small buttons — the session
-/// it is about (always), and Copy (owner 30.11.2026: «a button that copies this bubble's text, with a quiet
-/// "Copied"»), shown while the pointer is on the line or the session button is there anyway.
+/// it is about, and Copy (owner 30.11.2026: «a button that copies this bubble's text, with a quiet "Copied"»). Copy is
+/// on every line and always in the corner, the session button left of it (owner 30.11.2026: Copy jumped — left of the
+/// session button on some lines, alone in the corner on others, and only on hover there).
 struct DialogLine: View {
     let m: DialogFeed.Line
-    @State private var hover = false
 
     var body: some View {
         HStack {
@@ -1640,15 +1669,14 @@ struct DialogLine: View {
                 // its centre on the corner, clear of the text (inside the padding), room for it below
                 .overlay(alignment: .bottomTrailing) {
                     HStack(spacing: 4) {
-                        if hover || m.session != nil { LineCopyButton(text: m.text) }
                         if let s = m.session { SessionLinkButton(session: s) }
+                        LineCopyButton(text: m.text)
                     }
                     .offset(x: 8, y: 8)
                 }
-                .padding(.bottom, m.session == nil ? 0 : 6)
+                .padding(.bottom, 6)
             if m.who != .me { Spacer(minLength: 40) }
         }
-        .onHover { hover = $0 }
     }
 }
 

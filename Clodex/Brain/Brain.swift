@@ -46,6 +46,8 @@ final class Brain {
         A message he just heard with a small change of his own («add that…, send it»): send it at once, saying the change \
         in a few words, not the whole text again (owner 30.11.2026: «no simple rule, think»). After sending, say in a few \
         words that it went.
+        A question the owner answers with yes or no or one of a few answers («Send it?», «Tell it now or later?»): also \
+        offer_choices with those answers, so he can click one in the bubble; still ask it aloud.
         Notices: tell them one at a time and wait for the owner's answer after each; join repeated messages about one event.
         Open questions (open_questions): say how many there are, then go through them one at a time, the most important \
         first. Before putting one, check in its session (read_session) that it is still open; if it is settled, say so in \
@@ -97,6 +99,11 @@ final class Brain {
         ["type": "function", "name": "read_clipboard", "description": "Read what the owner copied (text or an image).",
          "parameters": ["type": "object", "additionalProperties": false, "properties": [String: Any]()]],
         // owner 30.11.2026: «copy this message to my clipboard, I'll edit it» — Clodex could only read it
+        // owner 30.11.2026: «after your "Send it?" a button in the bubble that sends the answer; several answers may be shown»
+        ["type": "function", "name": "offer_choices", "description": "Show the owner, in the bubble under your answer, buttons with the answers to the question you ask now; a click sends that answer as the owner's own. Use with a yes-or-no or a pick-one question (asked aloud as well); they go away with his next request.",
+         "parameters": ["type": "object", "additionalProperties": false, "required": ["options"], "properties": [
+            "options": ["type": "array", "minItems": 1, "maxItems": 4, "items": ["type": "string"],
+                        "description": "1 to 4 short answers in the owner's language and words, as he would say them, the likely one first («Yes, send it», «Not now»)."]]]],
         ["type": "function", "name": "copy_to_clipboard", "description": "Put a text on the owner's clipboard, when the owner asks (to paste or edit it elsewhere); it replaces what was copied.",
          "parameters": ["type": "object", "additionalProperties": false, "required": ["text"], "properties": [
             "text": ["type": "string", "description": "The whole text, exactly as the owner should get it."]]]],
@@ -293,6 +300,15 @@ final class Brain {
     private var turnByOwner = false
     /// What the running turn began with: set by run() before turn().
     private var turnOutside = false
+
+    /// offer_choices' answers as buttons: trimmed, not empty, not repeated, at most 4 of 40 characters.
+    static func choices(_ value: Any?) -> [String] {
+        var seen = Set<String>()
+        return ((value as? [Any]) ?? []).compactMap { $0 as? String }
+            .map { String($0.trimmingCharacters(in: .whitespacesAndNewlines).prefix(40)) }
+            .filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
+            .prefix(4).map { $0 }
+    }
 
     /// The owner's message with its local time in front (owner 29.11.2026: «you should know when each message came»;
     /// Clodex had to search its history to say when the owner went to sleep).
@@ -846,6 +862,12 @@ final class Brain {
                         ["role": "user", "content": [["type": "input_image", "image_url": url]]])
             }
             return ("The clipboard is empty.", nil)
+        case "offer_choices":
+            let options = Self.choices(args["options"])
+            guard !options.isEmpty else { return ("No answers to show: give 1 to 4 short ones.", nil) }
+            await MainActor.run { Conversation.shared.choices = options }
+            Log.info("brain", "choices offered", ["count": options.count])
+            return ("Shown as buttons under your answer: ask the question aloud too.", nil)
         case "copy_to_clipboard":
             let text = args["text"] as? String ?? ""
             guard turnByOwner else { return ("Only when the owner asks in this turn.", nil) }

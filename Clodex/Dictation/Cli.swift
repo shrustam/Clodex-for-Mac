@@ -28,6 +28,8 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --edit-hook claude                  Claude's PostToolUse hook of file edits (AreaClaims)
 ///   Clodex.app/Contents/MacOS/Clodex --send-to <session id> "task"       a task into that Claude or Codex session
 ///   Clodex.app/Contents/MacOS/Clodex --watch                            new dialog lines, corrector pairs and notable log lines, while the menu's watching lasts
+///   Clodex.app/Contents/MacOS/Clodex --choices-test [out.png]           offer_choices' answers cleaned; with a path, the bubble
+///                                                                        with two answers drawn (nothing is sent)
 ///   Clodex.app/Contents/MacOS/Clodex --bubble-fit-test                 the bubble's height for short, long and cleared drafts
 ///   Clodex.app/Contents/MacOS/Clodex --prompt-parts-test               Clodex's prompt: the built-in general rules, then the
 ///                                                                        personal ones saved and read back (the user's own put back)
@@ -209,6 +211,27 @@ enum Cli {
         }
         if args.contains("--sync-hooks") { HookInstaller.sync(force: true); exit(0) }
         if args.contains("--watch-prompt-test") { exit(Watch.promptTest()) }
+        if args.contains("--choices-test") {
+            let cases: [([Any], [String])] = [
+                (["Yes, send it", "Not now"], ["Yes, send it", "Not now"]),
+                (["  Yes ", "", "yes", "No", 3, "Later", "Maybe", "Fifth"], ["Yes", "No", "Later", "Maybe"]),
+                ([String(repeating: "x", count: 60)], [String(repeating: "x", count: 40)]),
+                ([], []),
+            ]
+            var failed = cases.filter { Brain.choices($0.0) != $0.1 }.map { "\($0.0) gave \(Brain.choices($0.0))" }
+            let talk = Conversation.shared
+            talk.choices = ["Yes, send it", "Not now"]
+            talk.choose("Something else")   // not offered: nothing is sent, the answers stay
+            if talk.choices.count != 2 { failed.append("an answer not offered was taken") }
+            if let path = value("--choices-test"), !path.hasPrefix("--") {
+                _ = stackBench { $0 == "--stack-bench" ? path : nil }
+                say("drawn: \(path)")
+            }
+            talk.choices = []
+            failed.forEach { say("FAIL \($0)") }
+            say(failed.isEmpty ? "choices: cleaned, at most 4 of 40 characters, only offered ones taken" : "choices: \(failed.count) failed")
+            exit(failed.isEmpty ? 0 : 1)
+        }
         if args.contains("--bubble-fit-test") {
             // the bubble's text width as BubbleView gives it: one line's width, 160…560
             func width(_ t: String) -> CGFloat { min(560, max(160, (t as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 14)]).width + 24)) }

@@ -132,6 +132,16 @@ final class Conversation: ObservableObject {
     /// The request being sent: the bubble shows it while Clodex thinks, from the stop word on (owner 28.11.2026: the
     /// previous request showed while auto-correct ran, then changed).
     @Published private(set) var asked = ""
+    /// Answers the owner can click in the bubble (owner 30.11.2026: «after "Send it?" a button "Yes, send it"; several
+    /// answers may be offered»): set by the model's offer_choices with its question, gone with the owner's next request.
+    @Published var choices: [String] = []
+
+    /// A choice clicked: sent as the owner's own answer, as if typed and sent (no corrector: it is his words already).
+    func choose(_ option: String) {
+        guard choices.contains(option) else { return }
+        Log.info("bubble", "choice clicked", ["of": choices.count])
+        dispatch(option)
+    }
     private var correction = 0      // a cancelled correction's answer is dropped
 
     /// The greeting is being said: clicks wait for it (owner 27.11.2026: a second click cut it off unheard).
@@ -471,7 +481,7 @@ final class Conversation: ObservableObject {
     }
 
     private func dispatch(_ text: String) {
-        pending = ""; partial = ""; beforeCorrection = nil; selection = nil
+        pending = ""; partial = ""; beforeCorrection = nil; selection = nil; choices = []
         lastRequest = text
         requestAt = Date()
         received = nil
