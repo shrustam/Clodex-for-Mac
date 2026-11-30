@@ -136,10 +136,11 @@ struct DeveloperView: View {
 
 /// Where to watch, asked each time (owner 29.11.2026): the developer session, a new Codex session, the best Claude
 /// session, or another one by search; with Codex not installed, only the search. The choice changes nothing else.
+/// The session that watched last time comes first and is chosen (owner 30.11.2026: the monitoring goes on in it).
 struct WatchChooser: View {
     let sessions: [AgentSession]
     let done: () -> Void
-    private enum Where: Hashable { case developer, newCodex, claude, other }
+    private enum Where: Hashable { case last, developer, newCodex, claude, other }
     @State private var choice: Where?
     @State private var other = ""
     @State private var failure: String?
@@ -148,9 +149,13 @@ struct WatchChooser: View {
     private var codex: Bool { CodexJobs.binary != nil }
     private var usable: [AgentSession] { sessions.filter { $0.strong && $0.blocked.isEmpty } }
     private var developer: AgentSession? { usable.first { $0.id == Settings.shared.executorId } }
-    /// The best Claude session that is not the developer session, an open one first (it takes a message now).
+    /// The session that watched last time (Watch.LAST), when it can still watch.
+    private var lastId: String { UserDefaults.standard.string(forKey: Watch.LAST) ?? "" }
+    private var last: AgentSession? { lastId.isEmpty ? nil : usable.first { $0.id == lastId } }
+    private let LAST_TOO = " · watched last time"
+    /// The best Claude session that is not the developer session nor the last watching one, an open one first.
     private var claude: AgentSession? {
-        let list = usable.filter { $0.kind == .claude && $0.id != developer?.id }
+        let list = usable.filter { $0.kind == .claude && $0.id != developer?.id && $0.id != last?.id }
         return list.first { $0.open } ?? list.first
     }
     private var codexModel: String { CodexApp.defaultModel() }
@@ -164,7 +169,10 @@ struct WatchChooser: View {
             }
             if codex {
                 VStack(alignment: .leading, spacing: 0) {
-                    if let s = developer { option(.developer, s.title, "\(s.about) · your developer session · \(SessionList.ago(s.updated))") }
+                    if let s = last, s.id != developer?.id { option(.last, s.title, "\(s.about)\(LAST_TOO) · \(SessionList.ago(s.updated))") }
+                    if let s = developer {
+                        option(.developer, s.title, "\(s.about) · your developer session\(s.id == last?.id ? LAST_TOO : "") · \(SessionList.ago(s.updated))")
+                    }
                     option(.newCodex, "A new Codex session", Watch.newCodexRefusal(codexModel)
                            ?? "\(Executors.short(codexModel)), in \(DevMode.shared.clone.map(ExecutorMap.tilde) ?? "the source folder")",
                            off: Watch.newCodexRefusal(codexModel) != nil)
@@ -195,8 +203,8 @@ struct WatchChooser: View {
         .padding(20)
         .frame(width: 480)
         .onAppear {
-            if !codex { other = developer?.id ?? claude?.id ?? "" }
-            choice = developer != nil ? .developer : Watch.newCodexRefusal(codexModel) == nil && codex ? .newCodex : claude != nil ? .claude : .other
+            if !codex { other = last?.id ?? developer?.id ?? claude?.id ?? "" }
+            choice = last.map { $0.id == developer?.id ? .developer : .last } ?? (developer != nil ? .developer : Watch.newCodexRefusal(codexModel) == nil && codex ? .newCodex : claude != nil ? .claude : .other)
         }
     }
 
@@ -204,6 +212,7 @@ struct WatchChooser: View {
     private var target: AgentSession?? {
         if !codex { return sessions.first { $0.id == other }.map { .some($0) } }
         switch choice {
+        case .last: return last.map { .some($0) }
         case .developer: return developer.map { .some($0) }
         case .newCodex: return .some(nil)
         case .claude: return claude.map { .some($0) }
@@ -216,17 +225,19 @@ struct WatchChooser: View {
         guard let target else { return }
         failure = nil
         if let s = target {
-            do { try Watch.start(s, show: show); done() } catch { failure = String(describing: error) }
+            do { try Watch.start(s, show: show, failed: Self.notStarted); done() } catch { failure = String(describing: error) }
         } else {
-            Watch.startNewCodex(show: show) { why in
-                let alert = NSAlert()
-                alert.messageText = "Watching did not start"
-                alert.informativeText = why
-                alert.addButton(withTitle: "OK")
-                Ask.show(alert) { _ in }
-            }
+            Watch.startNewCodex(show: show, failed: Self.notStarted)
             done()
         }
+    }
+
+    private static func notStarted(_ why: String) {
+        let alert = NSAlert()
+        alert.messageText = "Watching did not start"
+        alert.informativeText = why
+        alert.addButton(withTitle: "OK")
+        Ask.show(alert) { _ in }
     }
 
     private func option(_ w: Where, _ title: String, _ detail: String, off: Bool = false) -> some View {

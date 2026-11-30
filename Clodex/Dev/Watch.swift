@@ -22,6 +22,9 @@ enum Watch {
     static let MONITOR_MS = 1_800_000   // the Monitor tool's longest life
     static let CODEX = "watch_codex"   // the Codex session Clodex sends the lines to; absent: a Claude session runs the command
     static let SESSION = "watch_session"   // the watching session's id (AgentSession.id), apart from the developer session
+    /// The session that watched last, kept after the hour: the next watching is offered in it (owner 30.11.2026:
+    /// «monitoring goes on in the session it worked in last time»).
+    static let LAST = "watch_last_session"
     static let MESSAGE_MAX = 40_000   // characters in one message to the thread: older lines beyond it are left out
     /// The log's lines worth a look (the script the executor ran on 29.11.2026, the waits handled apart).
     static let NOTABLE = try! NSRegularExpression(pattern: #" E |crash|turn failed|tried again|hushed|first dialog|no lines|reading|codex: job|notices: (latest|telling kept|dropped)|waits for the owner|not said|questions: review|session opened|audio setup changed|panel not on screen|voice: listening"#)
@@ -33,10 +36,13 @@ enum Watch {
     static var on: Bool { until != nil }
     static var minutesLeft: Int { Int(((until?.timeIntervalSinceNow ?? 0) / 60).rounded(.up)) }
 
-    /// Starts the watching in this session; throws with a reason to show. show: the session is brought up.
-    @MainActor static func start(_ s: AgentSession, show: Bool) throws {
+    /// Starts the watching in this session; throws with a reason to show. show: the session is brought up. A Claude
+    /// chat not open in Claude Desktop is opened by Clodex itself (owner 30.11.2026: «let it open it itself»: the owner's
+    /// own click asks for it) and gets the task once its agent runs; failed: told on the main thread when it does not.
+    @MainActor static func start(_ s: AgentSession, show: Bool, failed: @escaping (String) -> Void) throws {
         try Executors.requireStrong(s)
         if !s.blocked.isEmpty { throw Executors.Failure(description: "«\(s.title)» can't take messages: \(s.blocked).") }
+        if s.kind == .claude, !s.open { try open(s, show: show, failed: failed); return }
         begin(s.id)
         let d = UserDefaults.standard
         do {
@@ -57,6 +63,36 @@ enum Watch {
             throw error
         }
         if show { Executors.show(s) }
+    }
+
+    /// Opens the closed Claude chat with Claude Desktop's link, then starts the watching there once its agent runs (it
+    /// starts in about two seconds; waited for at most OPEN_S).
+    static let OPEN_S = 30.0
+    @MainActor private static func open(_ s: AgentSession, show: Bool, failed: @escaping (String) -> Void) throws {
+        if let why = ClaudeDesktop.neverTakes(s.id) { throw Executors.Failure(description: "«\(s.title)» can't take messages: \(why).") }
+        guard !ClaudeDesktop.live().isEmpty else {
+            throw Executors.Failure(description: "Claude Desktop is not running or not signed in: start it and sign in, then ask again.")
+        }
+        guard s.id.range(of: #"^local_[A-Za-z0-9-]{1,64}$"#, options: .regularExpression) != nil else {
+            throw Executors.Failure(description: "That session is not open in Claude Desktop: open it there (its title in the sidebar), then ask again.")
+        }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        p.arguments = (show ? [] : ["-g"]) + ["claude://code/continue?session=" + s.id]
+        try p.run()
+        Log.info("watch", "opening the session", ["session": s.id])
+        let since = Date()
+        func attempt() {
+            if let now = Executors.find(s.id), now.open {
+                do { try start(now, show: false, failed: failed) } catch { failed(String(describing: error)) }
+            } else if Date().timeIntervalSince(since) < OPEN_S {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { attempt() }
+            } else {
+                Log.warn("watch", "not started", ["why": "the session did not open", "session": s.id])
+                failed("Clodex opened «\(s.title)» in Claude Desktop, but it did not start within \(Int(OPEN_S)) s: open it there yourself, then ask again.")
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { attempt() }
     }
 
     /// Starts the watching in a new Codex session in the source folder (its model: Codex's default, which must be
@@ -87,6 +123,7 @@ enum Watch {
                     return
                 }
                 UserDefaults.standard.set(thread, forKey: SESSION)
+                UserDefaults.standard.set(thread, forKey: LAST)
                 UserDefaults.standard.set(thread, forKey: CODEX)
                 pump.start(thread: thread, folder: folder, title: "Watch Clodex", first: job)
                 Log.info("watch", "new codex session", ["session": thread, "job": job])
@@ -105,6 +142,7 @@ enum Watch {
         let d = UserDefaults.standard
         d.set(Date().timeIntervalSince1970 + HOUR_S, forKey: UNTIL)
         d.set(session, forKey: SESSION)
+        d.set(session, forKey: LAST)
         d.removeObject(forKey: CODEX)
         d.set(maxId("dialog"), forKey: LAST_DIALOG)
         d.set(maxId("corrections"), forKey: LAST_CORRECTION)
