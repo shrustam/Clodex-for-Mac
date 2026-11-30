@@ -17,7 +17,9 @@ final class Cues {
         return player
     }
 
-    private var volume: Float { PhoneTools.voiceGain }
+    /// Checks play the sounds at no volume (Clodex for Mac, 30.11.2026: a check's metronome over the app's own, two at once).
+    var silent = false
+    private var volume: Float { silent ? 0 : PhoneTools.voiceGain }
 
     /// The metronome from now until thinkStop(), silent while the voice speaks (voice).
     func thinkStart() {

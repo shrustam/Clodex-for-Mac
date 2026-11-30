@@ -33,7 +33,7 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --stop-tip-test                   the button's cross tip: stop speaking, cancel the request,
 ///                                                                        end the conversation; none in the dictation or off
 ///   Clodex.app/Contents/MacOS/Clodex --metronome-test                  the metronome silent while the voice speaks, on after
-///                                                                        it while thinking goes on, off at the turn's end (heard: ~2 s)
+///                                                                        it while thinking goes on, off at the turn's end (silent, ~2 s)
 ///   Clodex.app/Contents/MacOS/Clodex --choices-test [out.png]           offer_choices' answers cleaned; with a path, the bubble
 ///                                                                        with two answers drawn (nothing is sent)
 ///   Clodex.app/Contents/MacOS/Clodex --text-block-test [out.png]        show_text's block under the answer, fenced code boxed,
@@ -246,6 +246,7 @@ enum Cli {
         }
         if args.contains("--metronome-test") {
             let cues = Cues.shared
+            cues.silent = true   // not heard over the running app's metronome (30.11.2026: two at once)
             var steps: [String] = []
             cues.thinkStart(); wait(0.5) { false }; steps.append("thinking \(cues.ticking)")
             cues.voice(true); wait(0.5) { false }; steps.append("speaking \(cues.ticking)")
