@@ -34,6 +34,7 @@ final class Brain {
         You do no development work yourself: you pass tasks on and report the results briefly. A project's task goes to \
         its executor and anything else to «general» (give_task); a change of Clodex itself to hand_fix_to_agent; \
         ask_codex gives Codex a task in a folder. Write a task complete: what to do, where, how to check it, what to report. \
+        A task about a picture the owner gave (a screenshot) goes with pictures true, so the session sees it. \
         The owner telling you to pass something on («tell him», «ask Claude») is the yes; so is a request put as a \
         question («can you…?»): do it, do not answer that you can.
         When something of Clodex itself fails, say so and ask whether to hand the fix to the owner's AI agent.
@@ -83,6 +84,7 @@ final class Brain {
          "parameters": ["type": "object", "additionalProperties": false, "required": ["problem", "details"], "properties": [
             "problem": ["type": "string", "description": "What does not work or what the user wants changed, concretely, in a sentence."],
             "details": ["type": "string", "description": "Everything the user said about it and what you saw: how it should look or work, steps, error texts."],
+            "pictures": ["type": "boolean", "description": "True when the user wants the pictures he gave in this conversation (screenshots) attached: they go as files the session opens."],
             "confirmed": ["type": "boolean", "description": Brain.CONFIRMED]]]],
         ["type": "function", "name": "give_task",
          "description": "Pass a task of the user's on to an executor (an agent session that leads that work, listed in your instructions): a project's task to its executor, anything else to «general»; or into a session the user names (session). Only after the user agreed. Not for fixes of Clodex itself (hand_fix_to_agent).",
@@ -92,6 +94,7 @@ final class Brain {
             "open_chat": ["type": "boolean", "description": "With session: true only after this tool offered to open that session and the user said yes; it is brought up, nothing is sent."],
             "task": ["type": "string", "description": "What to do, concretely, in a sentence."],
             "details": ["type": "string", "description": "Everything the user said about it."],
+            "pictures": ["type": "boolean", "description": "True when the user wants the pictures he gave in this conversation (screenshots) attached: they go as files the session opens."],
             "folder": ["type": "string", "description": "The project folder the task is for, when known: a path or the project's name."],
             "new_executor": ["type": "string", "enum": ["session", "codex", "no"], "description": "Only after you offered the owner an executor for that folder: their choice."],
             "question": ["type": "integer", "description": "The id of your own open question (one you added to the open questions) that this task carries out after the owner's answer: it is closed once the task is passed on."],
@@ -500,6 +503,7 @@ final class Brain {
                 return
             }
             if pictures.isEmpty { self?.ask(["role": "user", "content": Self.stamped(text)]); return }
+            OwnerPictures.add(pictures)
             // pictures pasted into the draft go as images of the same message
             var content: [[String: Any]] = [["type": "input_text", "text": Self.stamped(text)]]
             content += pictures.map { ["type": "input_image", "image_url": "data:image/png;base64," + $0.base64EncodedString()] }
@@ -942,27 +946,31 @@ final class Brain {
             RoutingShadow.record(tool: name, task: task, folder: folder, routed: .init(id: "codex-job-\(job)", title: "a new Codex session"), result: result, probe: probe)
             return (result, nil)
         case "hand_fix_to_agent":
-            let problem = args["problem"] as? String ?? "", details = args["details"] as? String ?? ""
+            let problem = args["problem"] as? String ?? "", given = args["details"] as? String ?? ""
+            let attach = args["pictures"] as? Bool == true
             let probe = RoutingShadow.Probe.now()
             let (result, routed) = await MainActor.run { () -> (String, RoutingShadow.Routed?) in
                 RoutingShadow.routed = nil
+                let details = given + (attach ? OwnerPictures.line() : "")
                 return (Self.handFix(problem: problem, details: details), RoutingShadow.routed)
             }
-            RoutingShadow.record(tool: name, task: problem + " " + details, folder: "", routed: routed, result: result, probe: probe)
+            RoutingShadow.record(tool: name, task: problem + " " + given, folder: "", routed: routed, result: result, probe: probe)
             return (result, nil)
         case "give_task":
             let key = args["executor"] as? String ?? ExecutorMap.GENERAL
             let task = args["task"] as? String ?? "", given = args["details"] as? String ?? ""
+            let attach = args["pictures"] as? Bool == true
             let details = given + Corrector.heard(in: task + "\n" + given)
             let folder = args["folder"] as? String ?? "", choice = args["new_executor"] as? String ?? ""
             let named = (args["session"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines), openChat = args["open_chat"] as? Bool == true
             let probe = RoutingShadow.Probe.now()
             let (result, routed) = await MainActor.run { () -> (String, RoutingShadow.Routed?) in
                 RoutingShadow.routed = nil
+                let sent = details + (attach ? OwnerPictures.line() : "")
                 if !named.isEmpty {
-                    return (Self.giveTask(toSession: named, task: task, details: details, probe: probe, open: openChat), RoutingShadow.routed)
+                    return (Self.giveTask(toSession: named, task: task, details: sent, probe: probe, open: openChat), RoutingShadow.routed)
                 }
-                return (Self.giveTask(key: key, task: task, details: details, folder: folder, choice: choice), RoutingShadow.routed)
+                return (Self.giveTask(key: key, task: task, details: sent, folder: folder, choice: choice), RoutingShadow.routed)
             }
             // an offer of an executor waits for the owner's choice: nothing was routed yet
             if routed != nil || !result.hasPrefix("Not sent yet") {
