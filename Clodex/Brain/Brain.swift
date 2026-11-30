@@ -46,8 +46,9 @@ final class Brain {
         A message he just heard with a small change of his own («add that…, send it»): send it at once, saying the change \
         in a few words, not the whole text again (owner 30.11.2026: «no simple rule, think»). After sending, say in a few \
         words that it went.
-        A question the owner answers with yes or no or one of a few answers («Send it?», «Tell it now or later?»): also \
-        offer_choices with those answers, so he can click one under the dialog; still ask it aloud.
+        Every answer of yours that ends with a question the owner answers with yes or no or one of a few answers («Send \
+        it?», «Tell it now or later?»), reading a message to an executor before sending it among them: call \
+        offer_choices with those answers first, so he can click one; still ask it aloud.
         Notices: tell them one at a time and wait for the owner's answer after each; join repeated messages about one event.
         Open questions (open_questions): say how many there are, then go through them one at a time, the most important \
         first. Before putting one, check in its session (read_session) that it is still open; if it is settled, say so in \
@@ -298,14 +299,60 @@ final class Brain {
     private var readOutside = false
     /// The running turn began with the owner's own request (spoken or typed), not only with events.
     private var turnByOwner = false
+    /// offer_choices was called in the running turn.
+    private var offeredThisTurn = false
     /// What the running turn began with: set by run() before turn().
     private var turnOutside = false
+
+    /// The answer said ends with a question and the model offered no answers to click (30.11.2026: it often forgot
+    /// offer_choices, the owner: «you could have shown the buttons»): the quick model reads the question and gives
+    /// them, or none, while the answer is said; shown only while that answer is still the dialog's last line.
+    @MainActor private func choicesIfAsked(_ said: String) {
+        guard !offeredThisTurn, Conversation.shared.choices.isEmpty,
+              said.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("?") else { return }
+        let line = Transcript.lastId()
+        Task.detached(priority: .utility) {
+            let options: [String]
+            do { options = try await Self.suggestChoices(said) } catch {
+                Log.warn("brain", "choices not suggested", ["error": "\(error)".prefix(160).description]); return
+            }
+            await MainActor.run {
+                guard !options.isEmpty, Conversation.shared.choices.isEmpty, Transcript.lastId() == line else { return }
+                Conversation.shared.offer(options, question: line)
+                Log.info("brain", "choices offered by the check", ["count": options.count])
+            }
+        }
+    }
+
+    static let SUGGEST = """
+        The text is the end of what a voice assistant just said to its user. If it ends with a question the user answers \
+        with yes or no or by picking one of a few answers, write 1 to 4 short answers as the user would say them (two to \
+        five words, in the text's language, the likely one first), one per line, nothing else. If the question is open \
+        (the user has to say something of their own) or there is no question, answer exactly: NONE
+        """
+
+    /// The quick model's answers to the question that ends `said` (none: an open question or no question).
+    static func suggestChoices(_ said: String) async throws -> [String] {
+        let tail = String(said.suffix(600))
+        let text: String
+        if Models.usesClaude {
+            text = try await ClaudeCli.text(system: SUGGEST, user: tail, source: "choices", warm: false, timeout: 30)
+        } else {
+            let base = try await Models.profile(for: .corrector)
+            let profile = AiProfile(provider: base.provider, model: base.model, effort: "low", base: base.base, key: base.key)
+            let response = try await ModelApi.responses(["instructions": SUGGEST, "input": [["role": "user", "content": tail]]],
+                                                        profile: profile, source: "choices", timeout: 30)
+            text = ModelApi.outputText(response)
+        }
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).uppercased().hasPrefix("NONE") else { return [] }
+        return choices(Updater.points(text))
+    }
 
     /// offer_choices' answers as buttons: trimmed, not empty, not repeated, at most 4 of 40 characters.
     static func choices(_ value: Any?) -> [String] {
         var seen = Set<String>()
         return ((value as? [Any]) ?? []).compactMap { $0 as? String }
-            .map { String($0.trimmingCharacters(in: .whitespacesAndNewlines).prefix(40)) }
+            .map { String($0.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: ".")).prefix(40)) }
             .filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }
             .prefix(4).map { $0 }
     }
@@ -443,6 +490,7 @@ final class Brain {
         let sources = tagged.map { $0[Self.SOURCE] as? String ?? "" }
         let items = tagged.map { var item = $0; item.removeValue(forKey: Self.SOURCE); return item }
         turnByOwner = items.contains { $0["role"] as? String == "user" }
+        offeredThisTurn = false
         let source = !turnByOwner && Set(sources).count == 1 ? sources[0] : ""
         turnOutside = items.contains { $0["role"] as? String == "developer" }
         // owner 28.11.2026: what a turn without the owner's request has to say waits as a notice and is asked about
@@ -500,10 +548,13 @@ final class Brain {
                 }
                 if asks, let mark = text.range(of: Notices.TELL_MARK) {
                     // the question is said; the telling after the mark waits for the owner's yes
-                    Conversation.shared.answer(String(text[..<mark.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines), session: about)
+                    let said = String(text[..<mark.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+                    Conversation.shared.answer(said, session: about)
                     Notices.shared.prepare(String(text[mark.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines))
+                    self.choicesIfAsked(said)
                 } else if spoken {
                     Conversation.shared.answer(text, session: about)
+                    self.choicesIfAsked(text)
                     if let first { FirstDialog.shared.said(first.step) }
                 } else {
                     // the model's own priority of the notice (owner 28.11.2026: «the model chooses it»)
@@ -865,6 +916,7 @@ final class Brain {
         case "offer_choices":
             let options = Self.choices(args["options"])
             guard !options.isEmpty else { return ("No answers to show: give 1 to 4 short ones.", nil) }
+            offeredThisTurn = true
             await MainActor.run { Conversation.shared.offer(options) }
             Log.info("brain", "choices offered", ["count": options.count])
             return ("Shown as buttons under the dialog: ask the question aloud too.", nil)

@@ -28,6 +28,8 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --edit-hook claude                  Claude's PostToolUse hook of file edits (AreaClaims)
 ///   Clodex.app/Contents/MacOS/Clodex --send-to <session id> "task"       a task into that Claude or Codex session
 ///   Clodex.app/Contents/MacOS/Clodex --watch                            new dialog lines, corrector pairs and notable log lines, while the menu's watching lasts
+///   Clodex.app/Contents/MacOS/Clodex --choices-suggest "answer"        the answers the quick model gives to the question an
+///                                                                        answer ends with (the check when offer_choices was forgotten)
 ///   Clodex.app/Contents/MacOS/Clodex --choices-test [out.png]           offer_choices' answers cleaned; with a path, the bubble
 ///                                                                        with two answers drawn (nothing is sent)
 ///   Clodex.app/Contents/MacOS/Clodex --dialog-scale-test [out.png]     the dialog's size: limits, steps, the voice setting;
@@ -213,6 +215,15 @@ enum Cli {
         }
         if args.contains("--sync-hooks") { HookInstaller.sync(force: true); exit(0) }
         if args.contains("--watch-prompt-test") { exit(Watch.promptTest()) }
+        if let said = value("--choices-suggest") {
+            let done = DispatchSemaphore(value: 0)
+            Task.detached {
+                do { say("answers: \(try await Brain.suggestChoices(said))") } catch { say("failed: \(error)") }
+                done.signal()
+            }
+            while done.wait(timeout: .now() + 0.05) == .timedOut { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+            exit(0)
+        }
         if args.contains("--choices-test") {
             let cases: [([Any], [String])] = [
                 (["Yes, send it", "Not now"], ["Yes, send it", "Not now"]),

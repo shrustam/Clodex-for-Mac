@@ -142,9 +142,10 @@ final class Conversation: ObservableObject {
     /// The dialog's last line when they were offered, and then the answer that asks the question (0: not written yet).
     private var choicesAfter: Int64 = 0, choicesQuestion: Int64 = 0
 
-    func offer(_ options: [String]) {
-        choicesAfter = Transcript.lastId()
-        choicesQuestion = 0
+    /// question: the answer that asks it when it is written already (the check after the answer), else the next one.
+    func offer(_ options: [String], question: Int64 = 0) {
+        choicesAfter = question > 0 ? question - 1 : Transcript.lastId()
+        choicesQuestion = question
         choices = options
         keepChoices()
     }
