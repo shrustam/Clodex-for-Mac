@@ -16,9 +16,10 @@ final class Notices {
 
     static let TOOL: [String: Any] = [
         "type": "function", "name": "notices",
-        "description": "The notices waiting for the owner (sessions' messages, agents' results, failures). tell — their texts, marked told: tell them briefly, in order (also when the owner asks what is new). later — asked about again in 10 minutes. hold — the owner said no: not asked about again until a new one comes. away — the owner leaves or says not now to everything (good night, bye): nothing is asked or told, the latest task's news too, until the owner speaks to you again. A notice whose news you already said is passed over in silence. count — how many wait and from whom (nothing marked).",
+        "description": "The notices waiting for the owner (sessions' messages, agents' results, failures). tell — their texts, marked told: tell them briefly, in order (also when the owner asks what is new). later — asked about again in 10 minutes, or in the minutes the owner names («in an hour» — 60). hold — the owner said no: not asked about again until a new one comes. away — the owner leaves or says not now to everything (good night, bye): nothing is asked or told, the latest task's news too, until the owner speaks to you again. A notice whose news you already said is passed over in silence. count — how many wait and from whom (nothing marked).",
         "parameters": ["type": "object", "additionalProperties": false, "required": ["action"], "properties": [
-            "action": ["type": "string", "enum": ["tell", "later", "hold", "away", "count"]]]]]
+            "action": ["type": "string", "enum": ["tell", "later", "hold", "away", "count"]],
+            "minutes": ["type": "integer", "description": "later only: the wait the owner named, in minutes (1 to 1440); without it 10."]]]]
 
     /// link — the session the dialog's line of its telling opens (SessionLink): its session, or a Codex job's thread.
     struct Notice { let id: Int64; let at: Int64; let cause: String; let text: String; var session = ""; var link = ""; var priority = 1 }
@@ -247,9 +248,11 @@ final class Notices {
             return "They wait, and you will not ask about them again: only a new notice or the owner's own request brings them up. Say so in a few words."
         }
         if args["action"] as? String == "later" {
-            nextAt = Date().addingTimeInterval(Self.AGAIN_S)
-            Log.info("notices", "later", ["waiting": waiting().count])
-            return "They wait; you will ask again in 10 minutes. Say so in a few words."
+            // owner 30.11.2026: «ask in an hour, not sooner» — Clodex could only put them off for ten minutes
+            let minutes = min(1440, max(1, (args["minutes"] as? NSNumber)?.intValue ?? Int(Self.AGAIN_S / 60)))
+            nextAt = Date().addingTimeInterval(Double(minutes) * 60)
+            Log.info("notices", "later", ["waiting": waiting().count, "minutes": minutes])
+            return "They wait; you will ask again in \(minutes) minutes, sooner only if a new notice comes. Say so in a few words."
         }
         let all = waiting()
         guard !all.isEmpty else { stopReading("none left"); return "No notices wait." }
