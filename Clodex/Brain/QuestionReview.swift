@@ -43,8 +43,9 @@ enum QuestionReview {
         cleared, a question in it since answered, a failure since fixed, a state since replaced by a newer one, or the \
         user already reacted to it in the session. Lines marked as said to Clodex are the user's own words to his voice \
         assistant since: a notice is outdated (superseded) when he has since asked for something that replaces what it \
-        reports, or shows he already knows it. A result the user has not heard is not outdated just because the work \
-        went on. no — still current. unclear — anything else.
+        reports, or shows he already knows it. Only his words are given, not what Clodex asked: a bare yes, no or «go on» \
+        answers a question you do not see, often about another notice, so it shows nothing about this one. A result the \
+        user has not heard is not outdated just because the work went on. no — still current. unclear — anything else.
         """ + SHARED
     static let SHARED = """
          For yes give that line's number and an exact quote from it, at most 150 characters, and how: done, answered, \
