@@ -37,7 +37,13 @@ final class Notices {
     private(set) var reading = false
     /// The wait a question's end set (AGAIN_S) does not hold the reading the owner asked for (29.11.2026: after the
     /// first notice the rest waited ten minutes, until the owner asked why).
-    func startReading() { reading = true; nextAt = Date(); Log.info("notices", "reading started") }
+    /// The wait the owner named himself (later with minutes): until then a new notice does not cut it short, nor
+    /// coming back to the screen (owner 30.11.2026: «ask in an hour, not sooner»); his own request still can.
+    private var namedUntil = Date(timeIntervalSince1970: UserDefaults.standard.double(forKey: "notices_named_until")) {
+        didSet { UserDefaults.standard.set(namedUntil.timeIntervalSince1970, forKey: "notices_named_until") }
+    }
+
+    func startReading() { reading = true; namedUntil = .distantPast; nextAt = Date(); Log.info("notices", "reading started") }
     func stopReading(_ why: String) {
         guard reading else { return }
         reading = false
@@ -68,7 +74,7 @@ final class Notices {
         center.addObserver(forName: Notification.Name("com.apple.screenIsUnlocked"), object: nil, queue: .main) { [weak self] _ in
             guard let self else { return }
             self.locked = false
-            self.nextAt = Date().addingTimeInterval(3)   // the owner is back: asked soon
+            self.nextAt = max(self.namedUntil, Date().addingTimeInterval(3))   // the owner is back: asked soon
             Log.info("notices", "screen unlocked", ["waiting": self.waiting().count])
         }
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.tick() }
@@ -91,7 +97,7 @@ final class Notices {
         Log.info("notices", "kept", ["chars": text.count, "waiting": waiting().count, "locked": locked])
         // a new notice is asked about at the next quiet moment: «later» put off the ones the owner had heard of
         // (owner 28.11.2026: the answer to a request just given waited ten minutes)
-        if nextAt > Date() { nextAt = Date() }
+        if nextAt > Date(), Date() >= namedUntil { nextAt = Date() }
     }
 
     /// Where the owner's latest task went: a session (Claude chat, Codex thread) or a Codex job (owner 29.11.2026: «the
@@ -241,7 +247,7 @@ final class Notices {
             Log.info("notices", "away", ["waiting": waiting().count])
             return "They wait, nothing is asked or told until the owner speaks to you again. Say good night or goodbye in a few words."
         }
-        if args["action"] as? String == "tell" { awayAt = 0 }   // the owner asked: back
+        if args["action"] as? String == "tell" { awayAt = 0; namedUntil = .distantPast }   // the owner asked: back
         if args["action"] as? String == "hold" {
             heldUpTo = max(heldUpTo, waiting().map(\.id).max() ?? 0)
             Log.info("notices", "held", ["waiting": waiting().count])
@@ -249,10 +255,13 @@ final class Notices {
         }
         if args["action"] as? String == "later" {
             // owner 30.11.2026: «ask in an hour, not sooner» — Clodex could only put them off for ten minutes
-            let minutes = min(1440, max(1, (args["minutes"] as? NSNumber)?.intValue ?? Int(Self.AGAIN_S / 60)))
+            let named = (args["minutes"] as? NSNumber)?.intValue
+            let minutes = min(1440, max(1, named ?? Int(Self.AGAIN_S / 60)))
             nextAt = Date().addingTimeInterval(Double(minutes) * 60)
-            Log.info("notices", "later", ["waiting": waiting().count, "minutes": minutes])
-            return "They wait; you will ask again in \(minutes) minutes, sooner only if a new notice comes. Say so in a few words."
+            namedUntil = named != nil ? nextAt : .distantPast
+            Log.info("notices", "later", ["waiting": waiting().count, "minutes": minutes, "named": named != nil])
+            return "They wait; you will ask again in \(minutes) minutes, " + (named != nil ? "not sooner, a new notice too (his own request still can)."
+                : "sooner only if a new notice comes.") + " Say so in a few words."
         }
         let all = waiting()
         guard !all.isEmpty else { stopReading("none left"); return "No notices wait." }

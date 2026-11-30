@@ -1042,7 +1042,8 @@ struct BubbleView: View {
                 case .speaking:
                     // the piece being said, as subtitles (owner 28.11.2026), not the whole answer cut at its head
                     let line = speaker.subtitle.isEmpty ? talk.reply : speaker.subtitle
-                    Text(Linked.text(line)).font(.system(size: 14)).lineLimit(lines).truncationMode(.head)
+                    // owner 30.11.2026: no words cut — wider first (up to 560 pt), then taller, as the draft grows
+                    Text(Linked.text(line)).font(.system(size: 14)).fixedSize(horizontal: false, vertical: true)
                         .frame(width: width(line), alignment: .leading)
                     // owner 29.11.2026: a notice or a question told shows when it came, in the hint's dress (shown, not
                     // said), in the bottom corner on the button's side: the bubble's other edge moves as the words go by
@@ -1081,16 +1082,20 @@ struct BubbleView: View {
         .fixedSize(horizontal: true, vertical: false)
         .environment(\.colorScheme, .light)
         .onHover { FloatingUI.shared.bubbleHover($0) }
-        .onChange(of: fitted, initial: true) { _, text in FloatingUI.shared.fitBubble(Self.extra(text, width: width(text))) }
+        .onChange(of: fitted + (talk.state == .speaking && talk.received != nil ? "\u{1}" : ""), initial: true) { _, _ in
+            // a notice's «when it came» line under the words while it is said
+            let received: CGFloat = talk.state == .speaking && talk.received != nil ? 15 : 0
+            FloatingUI.shared.fitBubble(Self.extra(fitted, width: width(fitted)) + received)
+        }
     }
 
-    /// The text the bubble's height is fitted to: the draft while listening, the request while thinking; while
-    /// speaking none (two lines of subtitles at a time, the bubble does not jump with each piece).
+    /// The text the bubble's height is fitted to: the draft while listening, the request while thinking, the piece
+    /// being said while speaking (owner 30.11.2026: its words were cut at two lines).
     private var fitted: String {
         switch talk.state {
         case .listening: talk.pending + talk.partial
         case .thinking: talk.asked
-        default: ""
+        case .speaking: speaker.subtitle.isEmpty ? talk.reply : speaker.subtitle
         }
     }
 
