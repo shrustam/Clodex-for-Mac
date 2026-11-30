@@ -491,6 +491,7 @@ final class Brain {
         // end is told as any job's
         codex.adopt { [weak self] job, ok, last in self?.codexEnded(job, ok, last) }
         ClaudeForms.shared.start()
+        CodexApprovals.shared.start()
         FirstDialog.shared.launch()
         // the conversation outlives a restart (owner 27.11.2026: after a build's restart Clodex said «I have not passed
         // anything on in this conversation»): the model's exact context is kept on disk, so the first request after a

@@ -24,6 +24,7 @@ enum Questions {
             "text": ["type": "string", "description": "For message: what the owner asks that session, e.g. whether the question is still open or for more context. For add: the question, clear without the session (what is asked, what the owner decides), at most 400 characters."],
             "context": ["type": "string", "description": "For add: what it is about in plain words — what was done or found, what is proposed; at most 600 characters."],
             "session": ["type": "string", "description": "For add: the id of the session the question comes from (local_… or a Codex thread's), empty when it is your own."],
+            "project": ["type": "string", "description": "For add without a session: the project the question concerns (its folder's name), or «all projects» for a rule of every project."],
             "options": ["type": "array", "items": ["type": "string"], "description": "For add: the answers to choose from, if any."],
             "priority": ["type": "integer", "description": "For add: 2 — the work waits on it, 1 — normal, 0 — minor."],
             "executor": ["type": "string", "description": "For route: the key of the executor (Settings → Executors) whose project the question concerns, when it is not that session's folder's."],
@@ -112,6 +113,11 @@ enum Questions {
 
     /// An agent's question (`Clodex --ask`): kept, and told as a notice — asked about first, like any other.
     static func received(session: String, text: String, options: [String], priority: Int = 1, context: String = "") {
+        // one click question per session: a Codex thread Clodex runs a task in is seen by its job and by CodexApprovals
+        if context == APPROVAL, !Database.shared.query("SELECT id FROM questions WHERE session = ? AND state = 'open' AND context = ?", [session, APPROVAL]).isEmpty {
+            Log.info("questions", "click question already open", ["session": session.prefix(12).description])
+            return
+        }
         let s = Executors.find(session)
         let title = s?.title ?? session
         let id = add(session: session, title: title, agent: s?.kind.rawValue ?? "", project: ((s?.cwd ?? "") as NSString).lastPathComponent,
@@ -164,7 +170,7 @@ enum Questions {
             Log.info("questions", "next", ["id": q.id, "left": all.count, "order": by])
             Notices.shared.showReceived(q.at, session: q.session)
             // owner 30.11.2026: a question says when it came, as a notice does («just now», «today at 14:20», «yesterday morning»)
-            var text = "id \(q.id). \(q.title) (\(q.agent), \(q.project)) asked \(Notices.came(q.at)):\n\(q.text)"
+            var text = "id \(q.id). \(q.title) (\(q.agent), \(q.project.isEmpty ? "project not named: say which it concerns, from its text" : q.project)) asked \(Notices.came(q.at)):\n\(q.text)"
             if q.options != "[]", !q.options.isEmpty { text += "\nOptions: \(q.options)" }
             let context = Database.shared.query("SELECT context FROM questions WHERE id = ?", [q.id]).first?["context"] as? String ?? ""
             if !context.isEmpty { text += "\nContext: \(context)" }
@@ -255,10 +261,14 @@ enum Questions {
                 return "Already open as id \(same.id) (\(same.title)): not added again."
             }
             let s = session.isEmpty ? nil : Executors.find(session)
+            // owner 30.11.2026: «which project is this about?» — a question Clodex added itself was kept with no project
+            let folder = ((s?.cwd ?? "") as NSString).lastPathComponent
+            let project = folder.isEmpty ? (args["project"] as? String ?? "").trimmingCharacters(in: .whitespaces) : folder
+            guard !project.isEmpty else { return "Not added: say which project it concerns (project), or «all projects»." }
             let title = s?.title ?? (session.isEmpty ? "Clodex" : session)
             let priority = min(2, max(0, (args["priority"] as? Int) ?? Int(args["priority"] as? Double ?? 1)))
             let id = add(session: session.isEmpty ? OWN : session, title: title, agent: s?.kind.rawValue ?? "clodex",
-                         project: ((s?.cwd ?? "") as NSString).lastPathComponent, priority: priority, text: String(text.prefix(400)),
+                         project: project, priority: priority, text: String(text.prefix(400)),
                          options: args["options"] as? [String] ?? [], context: String((args["context"] as? String ?? "").prefix(600)))
             Log.info("questions", "added by Clodex", ["id": id, "session": !session.isEmpty, "known": s != nil])
             return "Added as id \(id). \(open().count) open questions now."

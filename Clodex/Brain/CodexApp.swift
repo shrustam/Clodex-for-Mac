@@ -89,16 +89,20 @@ enum CodexApp {
         ((lastStep(rollout)?["type"] as? String) ?? "").hasSuffix("_call")
     }
 
-    /// The journal's last model step (a response item's payload), read from its end.
+    /// The journal's last model step (a response item's payload), read from its end; nil when the turn ended after it
+    /// (stopped, or complete): a call the owner stopped waits for nothing.
     private static func lastStep(_ rollout: URL) -> [String: Any]? {
         guard let handle = try? FileHandle(forReadingFrom: rollout) else { return nil }
         defer { try? handle.close() }
         let end = (try? handle.seekToEnd()) ?? 0
         try? handle.seek(toOffset: end > 64_000 ? end - 64_000 : 0)
         let tail = String(decoding: (try? handle.readToEnd()) ?? Data(), as: UTF8.self)
-        let last = tail.split(separator: "\n").reversed().compactMap { JSON.object(Data($0.utf8)) }
-            .first { $0["type"] as? String == "response_item" }
-        return last?["payload"] as? [String: Any]
+        for o in tail.split(separator: "\n").reversed().lazy.compactMap({ JSON.object(Data($0.utf8)) }) {
+            let payload = o["payload"] as? [String: Any]
+            if o["type"] as? String == "response_item" { return payload }
+            if o["type"] as? String == "event_msg", ["turn_aborted", "task_complete"].contains(payload?["type"] as? String ?? "") { return nil }
+        }
+        return nil
     }
 
     /// The standing call asks to run outside the sandbox, which the app puts to the owner (owner 30.11.2026: «Codex's
