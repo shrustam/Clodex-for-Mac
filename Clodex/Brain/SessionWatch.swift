@@ -66,7 +66,9 @@ final class SessionWatch {
         var out: [String] = []
         let now = Date()
         let live = ClaudeDesktop.live()
-        for s in Executors.quickList() where now.timeIntervalSince(s.updated) < Self.RECENT_S {
+        // the watching session speaks to the owner in its own chat, not through Clodex (owner 30.11.2026)
+        let watcher = Watch.session
+        for s in Executors.quickList() where now.timeIntervalSince(s.updated) < Self.RECENT_S && s.id != watcher {
             let updated = Int64(s.updated.timeIntervalSince1970 * 1000)
             // first seen: from now on, what it did before is not news
             let mark: Int64
