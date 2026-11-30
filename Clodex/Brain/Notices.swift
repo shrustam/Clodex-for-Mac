@@ -20,7 +20,7 @@ final class Notices {
         "parameters": ["type": "object", "additionalProperties": false, "required": ["action"], "properties": [
             "action": ["type": "string", "enum": ["tell", "later", "hold", "away", "count"]],
             "minutes": ["type": "integer", "description": "later only: the wait the owner named, in minutes (1 to 1440); without it 10."],
-            "order": ["type": "string", "enum": ["important", "newest", "oldest"], "description": "tell only: which comes first — important (the most important, then the newest; the default), newest, oldest. Choose it yourself from what the owner wants («the newest first», «in the order they came»); it stays for the following ones until he says no or later, or you pass another."]]]]
+            "order": ["type": "string", "enum": ["important", "newest", "oldest"], "description": "tell only: which comes first — important (the most important, then the newest; the default), newest, oldest. Choose it yourself from what the owner wants («the newest first», «in the order they came»); it stays for the following ones until he says no or later, or you pass another. The one your question named is told first anyway: the owner's yes was to it."]]]]
 
     /// link — the session the dialog's line of its telling opens (SessionLink): its session, or a Codex job's thread.
     struct Notice { let id: Int64; let at: Int64; let cause: String; let text: String; var session = ""; var link = ""; var priority = 1 }
@@ -279,9 +279,9 @@ final class Notices {
         guard !all.isEmpty else { stopReading("none left"); return "No notices wait." }
         // one at a time (owner 29.11.2026: «in a voice dialog it is unclear when you pour them all out at once»)
         // the one the owner was asked about, while it still waits (29.11.2026: a newer one came meanwhile and was told instead)
-        // an order kept from an earlier reading does not pass over it (30.11.2026: «newest» chosen at 17:59 still held at
-        // 18:15, the owner's yes to a morning notice got the newest one marked told, and the model said the asked one)
-        let asked = args["order"] != nil && order != "important" ? [] : all.filter { askedIds.contains($0.id) }
+        // while its question waits no order passes over it (30.11.2026: on the owner's yes the model passed «newest»,
+        // the newest got marked told while the model said the asked one, and the newest went unsaid — twice)
+        let asked = asking || order == "important" ? all.filter { askedIds.contains($0.id) } : []
         let list = asked.isEmpty ? Self.first(all) : asked, now = Int64(Date().timeIntervalSince1970 * 1000)
         for n in list { Database.shared.run("UPDATE notices SET told_at = ? WHERE id = ?", [now, n.id]) }
         toldAts = list.map(\.at)
