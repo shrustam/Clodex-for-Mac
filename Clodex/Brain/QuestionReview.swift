@@ -47,7 +47,11 @@ enum QuestionReview {
         answers a question you do not see, often about another notice, so it shows nothing about this one. A result the \
         user has not heard is not outdated just because the work went on. A notice reporting several things is outdated \
         only when every one of them is: one part done or moved on since leaves the rest to tell (30.11.2026: news of three \
-        crashes fixed was dropped because the transparent background it also mentioned was done since). no — still \
+        crashes fixed was dropped because the transparent background it also mentioned was done since). A notice of Clodex \
+        itself (its own crash or fault) has no session: you get the agents' notices that came after it instead, marked as \
+        such; one reporting that very fault found and fixed makes it outdated — a crash is the same one when its time \
+        falls before the fix and the kind matches (30.11.2026: a crash at 18:33 was offered for a fix at 20:04, while an \
+        executor had reported at 18:54 the cause of three such crashes fixed). no — still \
         current. unclear — anything else.
         """ + SHARED
     static let SHARED = """
@@ -326,13 +330,23 @@ enum QuestionReview {
     /// offering to read them to me»): one reliably outdated is dropped (marked told, its evidence in reason and the
     /// log); unclear or current — offered as before. An unchanged session is not read again.
     static func vet(_ n: Notices.Notice) async {
-        guard let row = Database.shared.query("SELECT checked FROM notices WHERE id = ? AND told_at IS NULL", [n.id]).first,
-              let s = Executors.quickList().first(where: { $0.id == n.session }) ?? Executors.codexThread(n.session),
-              let file = Executors.transcript(s) else { return }
+        guard let row = Database.shared.query("SELECT checked FROM notices WHERE id = ? AND told_at IS NULL", [n.id]).first else { return }
         let said = dialog(after: n.at)
-        let updated = max(Int64(s.updated.timeIntervalSince1970 * 1000), said.last?.at ?? 0)
-        guard updated > row["checked"] as? Int64 ?? 0 else { return }
-        let lines = (read(s, file, after: n.at) + said).sorted { $0.at < $1.at }
+        let updated: Int64, lines: [SessionReader.Line]
+        if n.session.isEmpty {
+            // owner 30.11.2026: «he probably fixed it already?» — a notice of Clodex itself (its own crash) has no session
+            // and was never checked: it is checked against the notices that came after it and the user's words
+            let after = laterNotices(after: n.at)
+            updated = max(after.last?.at ?? 0, said.last?.at ?? 0)
+            guard updated > row["checked"] as? Int64 ?? 0 else { return }
+            lines = (after + said).sorted { $0.at < $1.at }
+        } else {
+            guard let s = Executors.quickList().first(where: { $0.id == n.session }) ?? Executors.codexThread(n.session),
+                  let file = Executors.transcript(s) else { return }
+            updated = max(Int64(s.updated.timeIntervalSince1970 * 1000), said.last?.at ?? 0)
+            guard updated > row["checked"] as? Int64 ?? 0 else { return }
+            lines = (read(s, file, after: n.at) + said).sorted { $0.at < $1.at }
+        }
         let q = Question(id: n.id, at: n.at, session: n.session, title: n.cause, text: n.text, options: "", reason: "", reviewed: 0, until: 0)
         guard !lines.isEmpty else { Database.shared.run("UPDATE notices SET checked = ? WHERE id = ?", [updated, n.id]); return }
         let json: [String: Any]
@@ -349,6 +363,17 @@ enum QuestionReview {
             Log.info("notices", "checked: still told", ["id": n.id, "verdict": v.resolved])
         }
     }
+
+    /// The agents' notices that came after a time, the first DIALOG_MAX: where an executor reports one of Clodex's own
+    /// faults fixed.
+    static func laterNotices(after: Int64) -> [SessionReader.Line] {
+        Database.shared.query("SELECT at, text FROM notices WHERE session != '' AND at > ? ORDER BY at LIMIT ?", [after, Int64(DIALOG_MAX)])
+            .compactMap { r in
+                guard let at = r["at"] as? Int64, let text = r["text"] as? String, !text.isEmpty else { return nil }
+                return SessionReader.Line(user: false, text: LATER + SessionReader.redact(String(text.prefix(LINE_MAX))), at: at)
+            }
+    }
+    static let LATER = "A later notice from an agent: "
 
     /// What the user said to Clodex after a time, his last DIALOG_MAX lines: a notice can be overtaken there, not
     /// in its session (owner 30.11.2026: a notice about the copy button was offered after he had asked to change it).
