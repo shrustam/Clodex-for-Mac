@@ -733,6 +733,19 @@ enum Cli {
             hides.append(pass(true, false)); wait(0.3) { false }
         }
         say("show bubble+dialog ms: \(shows) · hide the dialog ms: \(hides) · lines now: \(DialogFeed.shared.lines.count)")
+        // a page of earlier lines (owner 30.11.2026: paging back was slow): the query, then the stack laid out and drawn
+        _ = pass(true, true)
+        var queries: [Int] = [], draws: [Int] = []
+        for _ in 0..<3 where DialogFeed.shared.more {
+            let t = Date()
+            DialogFeed.shared.loadEarlier()
+            queries.append(Int(Date().timeIntervalSince(t) * 1000))
+            let d = Date()
+            host.layoutSubtreeIfNeeded(); panel.displayIfNeeded(); CATransaction.flush()
+            draws.append(Int(Date().timeIntervalSince(d) * 1000))
+            wait(0.3) { false }
+        }
+        say("earlier page query ms: \(queries) · laid out and drawn ms: \(draws) · lines now: \(DialogFeed.shared.lines.count)")
         if let path = value("--stack-bench"), !path.hasPrefix("--") {   // the shown stack as a picture
             _ = pass(true, true)
             wait(0.5) { false }

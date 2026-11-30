@@ -1317,7 +1317,7 @@ struct HistoryView: View {
 
     /// The top of the list while earlier lines are in the database: a spinner, then the page comes (owner 30.11.2026:
     /// the system's spinner and its words were not seen on a dark desktop — a turning arc in a glass bubble of the
-    /// messages' own style, in the middle of the strip the pin link leaves free; it shows for a moment first).
+    /// messages' own style, in the middle of the strip the pin link leaves free).
     private var earlier: some View {
         PageSpinner()
             .frame(maxWidth: .infinity)
@@ -1560,11 +1560,13 @@ final class DialogFeed: ObservableObject {
 
     private var paging = false
 
-    /// The earlier page after a moment, so the spinner over the list is seen; one at a time.
+    /// The earlier page right after the spinner is drawn; one at a time. Owner 30.11.2026: paging back was slow — a
+    /// page takes about 1 ms to read and 30–65 ms to lay out (`--stack-bench`); the 0.4 s held for the spinner was
+    /// the slowness, so none is held now.
     func loadEarlierSoon() {
         guard more, !paging else { return }
         paging = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [self] in
+        DispatchQueue.main.async { [self] in
             paging = false
             loadEarlier()
         }
