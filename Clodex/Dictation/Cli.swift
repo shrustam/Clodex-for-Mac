@@ -40,6 +40,9 @@ import SwiftUI
 ///                                                                        bubble's bottom corner (out-notice.png, out-question.png)
 ///   Clodex.app/Contents/MacOS/Clodex --stop-tip-test                   the button's cross tip: stop speaking, cancel the request,
 ///                                                                        end the dictation, end the conversation; none when off
+///   Clodex.app/Contents/MacOS/Clodex --receipt-test                    a task's receipt read from made-up transcripts in a
+///                                                                        temporary folder: taken, queued, a line half written,
+///                                                                        another message, a rewritten file (nothing is sent)
 ///   Clodex.app/Contents/MacOS/Clodex --metronome-test                  the metronome silent while the voice speaks, on after
 ///                                                                        it while thinking goes on, off at the turn's end (silent, ~2 s)
 ///   Clodex.app/Contents/MacOS/Clodex --draft-buttons-test out.png      the draft's three buttons: in a row in a low bubble, in a
@@ -361,6 +364,7 @@ enum Cli {
             say(failed.isEmpty ? "button: \(Int(FloatingUI.IDLE_SIZE)) pt idle, \(Int(FloatingUI.SIZE)) pt in a conversation" : "button size: failed")
             exit(failed.isEmpty ? 0 : 1)
         }
+        if args.contains("--receipt-test") { exit(receiptTest()) }
         if args.contains("--stop-tip-test") {   // the button's cross tip: what a click stops in each state
             let cases: [(Bool, Conversation.State, Bool, Bool, String?)] = [
                 (true, .listening, false, false, "Stop speaking"), (false, .speaking, true, false, "Stop speaking"),
@@ -1507,5 +1511,45 @@ enum Cli {
         } catch {
             say("shared: failed: \(error)"); return 1
         }
+    }
+
+    /// --receipt-test: DeliveryReceipt.scan on transcripts made up in a temporary folder, rows as Claude Code writes them
+    /// (seen 26–30.11.2026): no session, socket or real transcript is touched.
+    private static func receiptTest() -> Int32 {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("clodex-receipt-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let file = dir.appendingPathComponent("chat.jsonl"), uuid = UUID().uuidString.lowercased()
+        let text = "A task from your user, passed on by Clodex.\n\nTask: check the \"receipt\" «now»"
+        func row(_ o: [String: Any]) -> String { String(decoding: try! JSONSerialization.data(withJSONObject: o), as: UTF8.self) + "\n" }
+        let other = row(["type": "assistant", "uuid": UUID().uuidString.lowercased(), "message": ["content": "working"]])
+        let enqueue = row(["type": "queue-operation", "operation": "enqueue", "content": text])
+        let taken = row(["type": "user", "uuid": UUID().uuidString.lowercased(),
+                         "origin": ["kind": "peer", "from": "Clodex for Mac", "verifiedPeerPid": 1, "msg_id": uuid]])
+        let attached = row(["type": "attachment", "attachment": ["type": "queued_command", "prompt": text,
+                                                                  "origin": ["kind": "peer", "msg_id": uuid]]])
+        let oldStyle = row(["type": "user", "uuid": uuid])
+        let otherQueue = row(["type": "queue-operation", "operation": "enqueue", "content": "Another message"])
+        var failed: [String] = []
+        func check(_ name: String, _ content: String, from: UInt64 = 0, _ want: DeliveryReceipt.Seen) -> UInt64 {
+            try? Data(content.utf8).write(to: file)
+            let (seen, next) = DeliveryReceipt.scan(file, from: from, uuid: uuid, text: text)
+            if seen != want { failed.append("\(name): \(seen), not \(want)") }
+            return next
+        }
+        _ = check("idle chat", other + enqueue + taken, .taken)
+        _ = check("older Claude Code", other + oldStyle, .taken)
+        let queuedAt = check("busy chat", other + enqueue + other, .queued)
+        _ = check("busy chat, taken at a tool result", other + enqueue + other + attached, from: queuedAt, .taken)
+        _ = check("another message only", other + otherQueue, .nothing)
+        _ = check("receipt before the mark", taken + other, from: UInt64(taken.utf8.count), .nothing)
+        let half = String(taken.dropLast(20))
+        let halfAt = check("receipt half written", other + half, .nothing)
+        if halfAt != UInt64(other.utf8.count) { failed.append("half a line: next \(halfAt), not \(other.utf8.count)") }
+        _ = check("receipt finished", other + taken, from: halfAt, .taken)
+        _ = check("rewritten shorter", taken, from: 1_000_000, .taken)
+        failed.forEach { say("FAIL \($0)") }
+        say(failed.isEmpty ? "receipt: taken, queued, half a line, another message, rewritten" : "receipt: \(failed.count) failed")
+        return failed.isEmpty ? 0 : 1
     }
 }

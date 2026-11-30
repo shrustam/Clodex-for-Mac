@@ -320,8 +320,11 @@ enum Executors {
         if s.kind == .claude { Notices.shared.handed(session: s.id) }   // a Codex task is noted by its job (CodexJobs)
         switch s.kind {
         case .claude:
-            let queued = try ClaudeDesktop.send(cli: s.cli, message: task, from: "Clodex for Mac")
-            Log.info("executor", queued ? "task queued: the chat is busy" : "task sent", ["agent": s.kind.rawValue, "session": s.id, "chars": task.count])
+            let mark = DeliveryReceipt.mark(s)   // where the transcript ends before the write: the receipt is looked for after it
+            let (queued, uuid) = try ClaudeDesktop.send(cli: s.cli, message: task, from: "Clodex for Mac")
+            Log.info("executor", queued ? "task queued: the chat is busy" : "task sent",
+                     ["agent": s.kind.rawValue, "session": s.id, "chars": task.count, "uuid": uuid])
+            DeliveryReceipt.watch(uuid: uuid, text: task, session: s, from: mark)
             return queued
         case .codex:
             guard CodexJobs.binary != nil else { throw Failure(description: "Codex is not installed: install the Codex app (it brings the codex command), then ask again.") }
@@ -451,10 +454,11 @@ enum ClaudeDesktop {
     /// How long writing to and reading from a chat's socket may block.
     static let SOCKET_TIMEOUT_S = 2.0
 
-    /// Writes the message into the chat; true when the chat was busy or waiting for its user: Claude Desktop queues it
-    /// and the chat takes it after its turn (owner 28.11.2026: «can it be sent even when the executor is busy?»).
+    /// Writes the message into the chat; queued when the chat was busy or waiting for its user: Claude Desktop queues it
+    /// and the chat takes it after its turn (owner 28.11.2026: «can it be sent even when the executor is busy?»); uuid —
+    /// the message's id, which the chat's transcript shows once it takes it (DeliveryReceipt).
     @discardableResult
-    static func send(cli: String, message: String, from: String) throws -> Bool {
+    static func send(cli: String, message: String, from: String) throws -> (queued: Bool, uuid: String) {
         let rows = live().filter { $0["sessionId"] as? String == cli }
         guard rows.count == 1, let row = rows.first, let pid = row["pid"] as? Int else {
             throw Executors.Failure(description: "That session is not open in Claude Desktop: open it there (its title in the sidebar), then ask again.")
@@ -522,7 +526,7 @@ enum ClaudeDesktop {
         // the reply is only drained: a read that times out loses nothing
         var sink = [UInt8](repeating: 0, count: 4096)
         while read(fd, &sink, sink.count) > 0 {}
-        return queued
+        return (queued, uuid)
     }
 
     /// The chat's permission mode from Claude Desktop's own record of it.
@@ -580,6 +584,94 @@ enum ClaudeDesktop {
             throw Executors.Failure(description: "The session channel's key does not match its Claude process.")
         }
         return token
+    }
+}
+
+/// A write into a chat's channel is no proof the message arrived (as a delivery worker has it: done only when
+/// its uuid shows in the session's transcript). After each write the transcript is watched off the main thread, from
+/// where it ended before the write. Claude Code records the message as soon as it reads it: a queue row (type
+/// queue-operation, operation enqueue) with its text, at once when idle or busy. It writes our uuid (origin.msg_id; older
+/// versions: the row's own uuid) when the chat takes it: at once when idle; a busy chat takes it at its next tool result
+/// (a queued_command attachment) or after its turn, which can be long. So: the uuid seen — received; only the queue row
+/// — it arrived and waits, never an alarm however long the turn; neither in RECEIPT_S (the worker's RECEIPT_SEC) — a
+/// notice that it may not have arrived. Looks at FIRST_S, then every EVERY_S (the worker's 15 s).
+enum DeliveryReceipt {
+    static let FIRST_S = 5.0, EVERY_S = 15.0, RECEIPT_S = 600.0
+    private static let queue = DispatchQueue(label: "clodex.delivery-receipt", qos: .utility)
+
+    /// What the transcript shows of the message.
+    enum Seen: Comparable { case nothing, queued, taken }
+
+    /// The session's transcript and its size now (a stat; the transcript found later is read from its start).
+    static func mark(_ s: AgentSession) -> (file: URL?, offset: UInt64) {
+        guard let file = Executors.transcript(s) else { return (nil, 0) }
+        let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? NSNumber)?.uint64Value ?? 0
+        return (file, size)
+    }
+
+    private final class Watch {
+        let uuid: String, text: String, session: AgentSession, started = Date()
+        var file: URL?, offset: UInt64, seen = Seen.nothing
+        init(_ uuid: String, _ text: String, _ session: AgentSession, _ mark: (file: URL?, offset: UInt64)) {
+            self.uuid = uuid; self.text = text; self.session = session; file = mark.file; offset = mark.offset
+        }
+    }
+
+    static func watch(uuid: String, text: String, session s: AgentSession, from mark: (file: URL?, offset: UInt64)) {
+        let w = Watch(uuid, text, s, mark)
+        queue.asyncAfter(deadline: .now() + FIRST_S) { look(w) }
+    }
+
+    private static func look(_ w: Watch) {
+        if w.file == nil { w.file = Executors.transcript(w.session); w.offset = 0 }
+        if let file = w.file {
+            let (seen, next) = scan(file, from: w.offset, uuid: w.uuid, text: w.text)
+            w.offset = next
+            if seen == .taken {
+                Log.info("executor", "task received", ["session": w.session.id, "uuid": w.uuid, "s": Int(Date().timeIntervalSince(w.started))])
+                return
+            }
+            if seen == .queued && w.seen == .nothing {
+                w.seen = .queued
+                Log.info("executor", "task in the chat's queue", ["session": w.session.id, "uuid": w.uuid])
+            }
+        }
+        guard Date().timeIntervalSince(w.started) >= RECEIPT_S else {
+            queue.asyncAfter(deadline: .now() + EVERY_S) { look(w) }
+            return
+        }
+        if w.seen == .queued {   // the chat has it and its turn goes on: no alarm
+            Log.info("executor", "task still in the chat's queue", ["session": w.session.id, "uuid": w.uuid])
+            return
+        }
+        Log.warn("executor", "task receipt missing", ["session": w.session.id, "uuid": w.uuid, "transcript": w.file != nil])
+        let title = w.session.title
+        DispatchQueue.main.async {
+            Notices.shared.add("The task sent to «\(title)» may not have arrived: Claude Desktop's channel took it, but that session's transcript has not shown it in \(Int(RECEIPT_S / 60)) minutes. Look in that session and send it again if it is not there.",
+                               cause: "A delivery that failed", session: w.session.id, priority: 2)
+        }
+    }
+
+    /// The transcript from offset on: what its complete lines show of the message, and where the next look starts (the
+    /// line still being written is read again). A shorter file (rewritten) is read from its start.
+    static func scan(_ file: URL, from offset: UInt64, uuid: String, text: String) -> (seen: Seen, next: UInt64) {
+        guard let h = try? FileHandle(forReadingFrom: file) else { return (.nothing, offset) }
+        defer { try? h.close() }
+        let size = (try? h.seekToEnd()) ?? 0
+        let start = size < offset ? 0 : offset
+        guard (try? h.seek(toOffset: start)) != nil, let data = try? h.readToEnd(), let end = data.lastIndex(of: 0x0A) else {
+            return (.nothing, start)
+        }
+        let id = Data(uuid.utf8), head = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(300))
+        var seen = Seen.nothing
+        for line in data[data.startIndex..<end].split(separator: 0x0A, omittingEmptySubsequences: true) {
+            if line.range(of: id) != nil { return (.taken, start + UInt64(end - data.startIndex + 1)) }
+            guard seen == .nothing, !head.isEmpty, line.range(of: Data(#""queue-operation""#.utf8)) != nil,
+                  let row = JSON.object(Data(line)), row["operation"] as? String == "enqueue",
+                  let content = row["content"] as? String, content.contains(head) else { continue }
+            seen = .queued
+        }
+        return (seen, start + UInt64(end - data.startIndex + 1))
     }
 }
 

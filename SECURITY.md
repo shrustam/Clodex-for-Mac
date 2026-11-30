@@ -152,7 +152,9 @@ removes only Clodex's entries.
   no chat (not running or signed out) — and tells you once when it cannot.
 - **Claude Desktop's channel.** To hand a task to an open Claude chat Clodex uses Claude Desktop's local channel: it
   reads that chat's socket address and key from `~/.claude/sessions` (your own files) and refuses chats in Bypass
-  permissions mode.
+  permissions mode. After each write it reads that chat's transcript on this Mac for up to 10 minutes, only to find
+  the message's id (or the chat's queue row with its text) and tell you if the task may not have arrived; nothing of
+  it is kept or sent anywhere.
 - **The executors' hook** (on by default; turn it off in Settings → Executors) adds one SessionStart hook to `~/.claude/settings.json`
   and `~/.codex/hooks.json` that tells new sessions which session leads which folder, and one PostToolUse hook to
   Claude's settings for its file edits (Edit, Write, MultiEdit, NotebookEdit): it keeps only the session's id, the

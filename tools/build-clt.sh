@@ -190,7 +190,7 @@ codesign --verify --strict "$APP"
 # (reads this Mac's real chats, with a time limit). The locale is pinned: --received-test builds its dates with the
 # current calendar, which a non-Gregorian locale changes; git's user and system config are left out of
 # --routing-test's scratch repository (commit signing there would fail its commit).
-TESTS=(--tool-detail-test --escalation-test --received-test --routing-test --corrector-test --stop-tip-test)
+TESTS=(--tool-detail-test --escalation-test --received-test --routing-test --corrector-test --stop-tip-test --receipt-test)
 for t in $TESTS; do
   if ! out=$(GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 "$APP/Contents/MacOS/Clodex" $t -AppleLocale en_US_POSIX 2>&1); then
     print -r -- "$out"
