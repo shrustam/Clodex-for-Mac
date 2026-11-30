@@ -166,8 +166,11 @@ final class QuestionScan {
         guard !after.isEmpty else { return (0, closed, false) }
         until = after.map(\.at).max() ?? until
         // the agent sent its questions to Clodex itself (Clodex --ask) after the user's last message: they are here
-        // already, its question form or closing question would repeat them (28.11.2026: one came twice)
-        let asked = db.query("SELECT COUNT(*) AS n FROM questions WHERE session = ? AND at >= ?", [s.id, ownerAt]).first?["n"] as? Int64 ?? 0
+        // already, its question form or closing question would repeat them (28.11.2026: one came twice). Counted only
+        // within the lines looked at now (30.11.2026: a session whose tasks come from other sessions has no user line,
+        // so its --ask questions of days before hid its closing question «build WebRTC for the simulator?»)
+        let since = max(ownerAt, (after.map(\.at).min() ?? 0) - 60_000)
+        let asked = db.query("SELECT COUNT(*) AS n FROM questions WHERE session = ? AND at >= ?", [s.id, since]).first?["n"] as? Int64 ?? 0
         if asked > 0 { return (0, closed, false) }
         let project = (s.cwd as NSString).lastPathComponent
         var added = 0
