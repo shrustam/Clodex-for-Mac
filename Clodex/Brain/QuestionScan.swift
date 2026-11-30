@@ -205,7 +205,14 @@ final class QuestionScan {
             added += 1
         }
         if added > 0 { return (added, closed, false) }   // the agent's own question form says what it waits for
-        guard let text = Self.forModel(after) else { return (0, closed, false) }
+        guard var text = Self.forModel(after) else { return (0, closed, false) }
+        // its questions already open: not listed again in other words (30.11.2026: «move the daily checks to Clodex's
+        // questions?» came a second time, reworded, as the agent said it again)
+        let known = Questions.open().filter { $0.session == s.id }
+        if !known.isEmpty {
+            text += "\n\nAlready open, asked by this agent before — do not list them again, even reworded; list only a different question:\n"
+                + known.map { "- " + $0.text.prefix(300) }.joined(separator: "\n")
+        }
         do {
             let answer = try await Self.ask(text)
             let json = answer.firstIndex(of: "{").flatMap { i in answer.lastIndex(of: "}").map { String(answer[i...$0]) } } ?? ""
