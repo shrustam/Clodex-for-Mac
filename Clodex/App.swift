@@ -606,7 +606,8 @@ struct UpdatesRow: View {
             ProgressView(value: progress) { Text(updater.step).font(.caption) }
         }
         if let update = updater.available {
-            changes("What's new (\(update.count) \(update.count == 1 ? "change" : "changes") in Clodex's main):", update.changes)
+            // owner 30.11.2026: the date, time and hash of the very version Update installs
+            changes("What's new in Clodex · \(update.shown) (\(update.count) \(update.count == 1 ? "change" : "changes") in its main):", update.changes)
         } else if !updater.brought.isEmpty {
             changes("The last update brought:", updater.brought)
         }
@@ -622,7 +623,7 @@ struct UpdatesRow: View {
 
     private func changes(_ title: String, _ points: [String]) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.caption.weight(.semibold))
+            Text(title).font(.caption.weight(.semibold)).textSelection(.enabled)
             ForEach(Array(points.enumerated()), id: \.offset) { _, point in
                 Text("• " + point).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }

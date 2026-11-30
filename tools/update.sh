@@ -1,6 +1,8 @@
 #!/bin/zsh
 # Clodex's update from GitHub's main (owner 30.11.2026: no releases; Settings → General → Updates → Update runs it):
-# tools/update.sh SOURCE
+# tools/update.sh SOURCE [COMMIT]
+# COMMIT: the commit of main Clodex showed the user with what is new (owner 30.11.2026: its date, time and hash); it is
+# installed, not a main that moved since the check. A main that no longer has it (rewritten) updates nothing (exit 14).
 # Clodex's main, fetched by its URL into refs/remotes/clodex/main, comes into the checkout SOURCE on its branch main
 # (owner 30.11.2026: one branch; users and their agents work in main; a checkout left on another branch — a pull
 # request's — goes back to main, that branch's commits stay in it): fast-forwarded, or — when the user's own
@@ -12,7 +14,7 @@
 # working); a new app that does not start within 30 s is replaced by the previous one (run.sh keeps it in
 # $TMPDIR/Clodex-previous.app). CLODEX_UPSTREAM overrides the URL (tests).
 set -u
-SOURCE=$1
+SOURCE=$1 TARGET=${2:-}
 UPSTREAM=${CLODEX_UPSTREAM:-https://github.com/shrustam/Clodex-for-Mac.git}
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH" GIT_TERMINAL_PROMPT=0
 say() { print -r -- "$(date -u +%Y-%m-%dT%H:%M:%SZ) $*"; }
@@ -27,6 +29,14 @@ say "step fetch: downloading Clodex's main"
 git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=30 fetch --quiet "$UPSTREAM" +main:refs/remotes/clodex/main \
   || { say "fetch failed"; exit 4; }
 NEW=$(git rev-parse refs/remotes/clodex/main)
+if [[ -n $TARGET ]]; then
+  if ! git merge-base --is-ancestor "$TARGET" "$NEW" 2>/dev/null; then
+    say "main ($NEW) no longer has the commit shown ($TARGET): not updating"; exit 14
+  fi
+  TARGET=$(git rev-parse "$TARGET^{commit}")
+  [[ $TARGET == "$NEW" ]] || say "main moved since the check: installing the commit shown, $TARGET"
+  NEW=$TARGET
+fi
 if [[ $BRANCH != main ]]; then
   # owner 30.11.2026: an agent left the checkout on its pull request's branch, and Update refused. Nothing is
   # uncommitted (above), so going back to main loses nothing: the branch keeps its commits.

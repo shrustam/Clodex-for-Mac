@@ -16,10 +16,14 @@ final class Updater: ObservableObject {
     static let MAIN = "refs/remotes/clodex/main"
     static let PENDING = "update_pending", BROUGHT = "update_brought"
 
+    /// main's commit an update installs (owner 30.11.2026: its date, time and hash shown with what is new; Update
+    /// installs this very commit, not a main that moved since: tools/update.sh SOURCE COMMIT), its commit time.
     struct Update: Equatable {
         let commit: String
+        let time: TimeInterval
         let count: Int
         let changes: [String]
+        var shown: String { Updater.stamp(commit, time) }
     }
 
     /// What the last check or update said (grey); `problem`: what went wrong and what to do (shown with a warning
@@ -47,10 +51,15 @@ final class Updater: ObservableObject {
     /// «Clodex · 30 Nov 2026, 14:05 · 1c8ea4b · +3 your own»
     static var shown: String {
         guard let base, let time = (info("ClodexBaseTime") as? NSNumber)?.doubleValue, time > 0 else { return "Clodex \(version)" }
+        return "Clodex · " + stamp(base, time) + (own > 0 ? " · +\(own) your own" : "")
+    }
+    /// «30 Nov 2026, 14:05 · 1c8ea4b»: a commit of main by its commit time (this Mac's clock) and short hash.
+    static func stamp(_ commit: String, _ time: TimeInterval, zone: TimeZone = .current) -> String {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = zone
         f.dateFormat = "d MMM yyyy, HH:mm"
-        return "Clodex · \(f.string(from: Date(timeIntervalSince1970: time))) · \(base.prefix(7))" + (own > 0 ? " · +\(own) your own" : "")
+        return (time > 0 ? f.string(from: Date(timeIntervalSince1970: time)) + " · " : "") + commit.prefix(7)
     }
     static var source: String? {
         guard let path = info("ClodexSource") as? String, !path.isEmpty else { return nil }
@@ -109,7 +118,7 @@ final class Updater: ObservableObject {
             changes = range.log.split(separator: "\n").filter { $0.hasPrefix("* ") }.prefix(5).map { String($0.dropFirst(2).prefix(200)) }
         }
         Log.info("update", "main is newer", ["from": range.from, "to": range.to, "commits": range.count])
-        return (Update(commit: range.to, count: range.count, changes: changes), branchNote(source: source) ?? "", blocker(source: source))
+        return (Update(commit: range.to, time: range.time, count: range.count, changes: changes), branchNote(source: source) ?? "", blocker(source: source))
     }
 
     /// What in the checkout would stop tools/update.sh, in the user's words with what to do; nil: nothing. The same
@@ -133,7 +142,7 @@ final class Updater: ObservableObject {
 
     /// What of the fetched main (refs/remotes/clodex/main) this build lacks: its commits after `base` on main's first
     /// parent (one per merged pull request) and their titles and descriptions; nil and why when none or not comparable.
-    static func newer(source: String, base: String?) -> ((from: String, to: String, count: Int, log: String)?, String) {
+    static func newer(source: String, base: String?) -> ((from: String, to: String, time: TimeInterval, count: Int, log: String)?, String) {
         let new = git(["rev-parse", MAIN], in: source).out.trimmingCharacters(in: .whitespacesAndNewlines)
         // from this build's main commit; a build without one (or not on main's line): where the checkout meets main
         var from = base ?? ""
@@ -145,7 +154,9 @@ final class Updater: ObservableObject {
             .trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
         guard count > 0 else { return (nil, "Clodex is up to date.") }
         let log = String(git(["log", "--first-parent", "--no-color", "--format=* %s%n%b", "\(from)..\(new)"], in: source).out.prefix(40_000))
-        return ((from, new, count, log), "")
+        // the same time build-clt.sh records as the new build's ClodexBaseTime
+        let time = TimeInterval(git(["log", "-1", "--format=%ct", new], in: source).out.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
+        return ((from, new, time, count, log), "")
     }
 
     /// `Clodex --update-check [folder]`: this build's version, and what of the last fetched main the folder's checkout
@@ -156,6 +167,7 @@ final class Updater: ObservableObject {
             let (range, why) = newer(source: dir, base: base)
             if let range {
                 lines.append("main is newer: \(range.count) on its first parent, \(range.from.prefix(7))..\(range.to.prefix(7))")
+                lines.append("Update installs: \(stamp(range.to, range.time)) (\(range.to))")
                 lines += range.log.split(separator: "\n").filter { $0.hasPrefix("* ") }.prefix(10).map { "  " + $0 }
             } else { lines.append(why) }
             lines.append("blocker: " + (blocker(source: dir) ?? "none"))
@@ -164,6 +176,9 @@ final class Updater: ObservableObject {
         let parsed = points("1. New voice\n- Fixed the button\n\n• Faster start\n2) Four\n* Five\nSix")
         let ok = parsed == ["New voice", "Fixed the button", "Faster start", "Four", "Five"]
         lines.append(ok ? "points: parsed right" : "FAIL points: \(parsed)")
+        let utc = TimeZone(identifier: "UTC")!
+        let stamped = [stamp("5bc9c7be295622b5", 1_796_021_272, zone: utc), stamp("5bc9c7be29", 0, zone: utc)]
+        lines.append(stamped == ["30 Nov 2026, 06:47 · 5bc9c7b", "5bc9c7b"] ? "stamp: right" : "FAIL stamp: \(stamped)")
         let sample = ["2026-11-30T10:00:00Z step fetch: downloading Clodex's main", "2026-11-30T10:00:02Z step merge: main into main",
                       "2026-11-30T10:00:03Z step build: ./run.sh", "Clodex: /x/build/clt/Clodex.app (compiled in 150 s, all in 163 s)",
                       "Clodex is busy (speaking): waiting for a quiet moment…", "random line"]
@@ -224,7 +239,8 @@ final class Updater: ObservableObject {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/zsh")
         // a login shell: Homebrew's PATH as in Terminal; the script outlives the app it replaces
-        p.arguments = ["-l", "-c", "\"$0\" \"$1\" >> \"$2\" 2>&1", script, source, Self.log.path]
+        // the commit shown is the one installed: update.sh refuses a main that no longer has it (14)
+        p.arguments = ["-l", "-c", "\"$0\" \"$1\" \"$3\" >> \"$2\" 2>&1", script, source, Self.log.path, update.commit]
         p.terminationHandler = { proc in
             // reached only when the script ended without replacing this app
             DispatchQueue.main.async { self.ended(proc.terminationStatus, source: source) }
@@ -254,6 +270,7 @@ final class Updater: ObservableObject {
                 await MainActor.run { self.fail(why) }
             }
         case 4: fail("GitHub did not answer, so nothing was updated: try again later.")
+        case 14: available = nil; fail("Nothing was updated: Clodex's main changed since the check. Click Check for Updates again.")
         case 13: fail("Nothing was updated: a file in Clodex's source folder that git does not track stands where the update brings one." + see)
         case 11:
             // the user's own changes and main touch the same lines: their agent merges them by hand
@@ -373,7 +390,7 @@ final class Updater: ObservableObject {
     /// `--snapshot … --tab updates`: the row as it looks while the new version builds; `update-problem`: when the
     /// checkout stops the update.
     func preview(problem: Bool = false) {
-        available = Update(commit: "", count: 2, changes: ["Sign in to Claude with Claude Code's own login", "A progress bar while Clodex updates"])
+        available = Update(commit: "1c8ea4b0", time: 1_796_047_500, count: 2, changes: ["Sign in to Claude with Claude Code's own login", "A progress bar while Clodex updates"])
         if problem {
             fail("Clodex cannot update: its source folder ~/Developer/Clodex-for-Mac has changes not committed (Clodex/App.swift, "
                 + "tools/update.sh). Ask the AI agent that made them to commit them (or commit them yourself), then click Update.")
