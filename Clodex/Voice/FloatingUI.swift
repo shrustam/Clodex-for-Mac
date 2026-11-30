@@ -42,7 +42,16 @@ final class FloatingUI {
         // owner 29.11.2026: the pointer on the button shows it, so a right click hides it (hushed) instead of showing
         // it with the menu; not while the button is dragged: the panel of up to 200 lines moved on every step and turned over when the
         // button crossed the screen's middle, and the drag stuttered (owner 29.11.2026) — it is back on the drop
-        return !dragging && !DialogFeed.shared.lines.isEmpty && !hushed && (historyPeek || (talk.active ? showsHistory : historyOpen))
+        return !dragging && !DialogFeed.shared.lines.isEmpty && !hushed
+            && (historyPeek || spoken || (talk.active ? showsHistory : historyOpen))
+    }
+
+    /// Clodex speaks, or spoke less than SPOKEN_S ago: the dialog shows whatever «Keep shown» says (owner 30.11.2026:
+    /// «while Clodex speaks and a few seconds after»).
+    static let SPOKEN_S = 5.0
+    private var spokeAt = Date.distantPast
+    private var spoken: Bool {
+        Conversation.shared.state == .speaking || Date().timeIntervalSince(spokeAt) < Self.SPOKEN_S
     }
 
     /// Shows or hides everything by the setting; called on launch and when the setting changes.
@@ -187,6 +196,10 @@ final class FloatingUI {
         let editing = editingDraft
         // a start, a notice or a new answer ends the quiet after a stop
         if talk.active || talk.notice != nil || (talk.state == .speaking && lastState != .speaking) { quiet = false }
+        if lastState == .speaking && talk.state != .speaking {   // done speaking: the dialog a few seconds more
+            spokeAt = Date()
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.SPOKEN_S + 0.1) { [weak self] in self?.layout() }
+        }
         lastState = talk.state
         idleCheck(talk, editing: editing)
         // owner 30.11.2026: no bubble while Clodex thinks (it showed the request cut short and a Cancel button): the
@@ -203,7 +216,7 @@ final class FloatingUI {
         if !bubbleVisible, menu.isEmpty, !cancelling { tipTimer?.cancel(); tip?.orderOut(nil) }
         // the conversation: during a conversation, or the last one when the menu opens it
         // the dialog's showing and why, in the journal when that changes (29.11.2026: it was gone once, nobody knew why)
-        let dialogWhy = historyVisible ? [historyPeek ? "hover" : "",
+        let dialogWhy = historyVisible ? [historyPeek ? "hover" : "", spoken ? "speaking" : "",
                                           (talk.active ? showsHistory : historyOpen) ? "kept" : ""].filter { !$0.isEmpty }.joined(separator: ",")
             : DialogFeed.shared.lines.isEmpty ? "hidden: no lines" : hushed ? "hidden: right click" : "hidden"
         if dialogWhy != lastDialogWhy { lastDialogWhy = dialogWhy; Log.info("dialog", "shown", ["why": dialogWhy]) }
