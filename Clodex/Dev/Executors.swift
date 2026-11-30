@@ -509,7 +509,9 @@ enum ClaudeDesktop {
                                     "message": ["role": "user", "content": message], "priority": "next"]
         var packet = Data()
         for item in [["type": "auth", "token": token] as [String: Any], frame] {
-            packet.append(try JSONSerialization.data(withJSONObject: item))
+            let line = JSON.data(item, options: [])
+            guard !line.isEmpty else { throw Executors.Failure(description: "The message could not be written as JSON: nothing was sent.") }
+            packet.append(line)
             packet.append(0x0A)
         }
         var sent = 0

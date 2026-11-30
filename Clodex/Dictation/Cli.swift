@@ -1545,7 +1545,7 @@ enum Cli {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let file = dir.appendingPathComponent("chat.jsonl"), uuid = UUID().uuidString.lowercased()
         let text = "A task from your user, passed on by Clodex.\n\nTask: check the \"receipt\" «now»"
-        func row(_ o: [String: Any]) -> String { String(decoding: try! JSONSerialization.data(withJSONObject: o), as: UTF8.self) + "\n" }
+        func row(_ o: [String: Any]) -> String { String(decoding: JSON.data(o, options: []), as: UTF8.self) + "\n" }
         let other = row(["type": "assistant", "uuid": UUID().uuidString.lowercased(), "message": ["content": "working"]])
         let enqueue = row(["type": "queue-operation", "operation": "enqueue", "content": text])
         let taken = row(["type": "user", "uuid": UUID().uuidString.lowercased(),

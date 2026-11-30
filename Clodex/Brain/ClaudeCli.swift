@@ -28,7 +28,7 @@ enum ClaudeCli {
     }
 
     static func sha(_ value: Any) -> String {
-        let data = (try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys])) ?? Data()
+        let data = JSON.data(value)
         return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 

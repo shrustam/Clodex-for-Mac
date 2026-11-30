@@ -352,8 +352,12 @@ final class Inbox {
 
     /// The sender's side (the CLI): the item written into the inbox, the running app told to look; false — not written.
     private static func put(_ item: [String: Any]) -> Bool {
+        let data = JSON.data(item, options: [])
+        guard !data.isEmpty else {
+            FileHandle.standardError.write(Data("Clodex's inbox could not be written: the item is not JSON\n".utf8))
+            return false
+        }
         do {
-            let data = try JSONSerialization.data(withJSONObject: item)
             let name = String(format: "%013lld-", Int64(Date().timeIntervalSince1970 * 1000)) + UUID().uuidString + ".json"
             let part = dir.appendingPathComponent("." + name)
             try data.write(to: part)

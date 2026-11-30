@@ -49,8 +49,7 @@ enum ExecutorMap {
             s["id"] = e.session
             all[e.key] = ["title": e.title, "about": e.about, "paths": e.paths, "session": s]
         }
-        let data = (try? JSONSerialization.data(withJSONObject: ["version": 1, "executors": all],
-                                                options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])) ?? Data()
+        let data = JSON.data(["version": 1, "executors": all], options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
         try? data.write(to: file, options: .atomic)
         HookInstaller.sync()
     }
@@ -132,7 +131,7 @@ enum ExecutorMap {
         let text = context(agent: agent, sessionId: id, cwd: input["cwd"] as? String ?? "", list: load())
         guard !text.isEmpty else { return 0 }
         let out: [String: Any] = ["hookSpecificOutput": ["hookEventName": "SessionStart", "additionalContext": text]]
-        FileHandle.standardOutput.write((try? JSONSerialization.data(withJSONObject: out)) ?? Data())
+        FileHandle.standardOutput.write(JSON.data(out, options: []))
         return 0
     }
 }
@@ -235,7 +234,9 @@ enum HookInstaller {
         if set(&hooks, event: "PostToolUse", flag: AreaClaims.FLAG, group: edits, on: on && agent == "claude") { changed = true }
         guard changed else { return }
         if hooks.isEmpty { root.removeValue(forKey: "hooks") } else { root["hooks"] = hooks }
-        guard let data = try? JSONSerialization.data(withJSONObject: root, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]) else { return }
+        // pretty: the agents' own settings files stay readable (~/.claude/settings.json, ~/.codex/hooks.json)
+        let data = JSON.data(root, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+        guard !data.isEmpty else { return }
         do {
             try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try data.write(to: file, options: .atomic)

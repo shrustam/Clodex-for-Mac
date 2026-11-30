@@ -134,8 +134,7 @@ enum History {
         do {
             let result = try search(args["query"] as? String ?? "", since: Times.ms(args["from_local"]),
                                     until: Times.ms(args["to_local"], end: true), before: before)
-            let data = try JSONSerialization.data(withJSONObject: result, options: [.sortedKeys])
-            return String(decoding: data, as: UTF8.self)
+            return String(decoding: JSON.data(result), as: UTF8.self)
         } catch {
             return "Error: \(error)"
         }
@@ -207,7 +206,7 @@ enum DeleteGate {
     }
 
     static func allow(_ tool: String, _ ids: [String], confirmed: Bool) -> Bool {
-        let key = (try? JSONSerialization.data(withJSONObject: ids.sorted())).map { String(decoding: $0, as: UTF8.self) } ?? ""
+        let key = String(decoding: JSON.data(ids.sorted(), options: []), as: UTF8.self)
         let db = Database.shared
         let now = requestAt
         let row = db.query("SELECT ids, asked_at FROM confirmations WHERE tool = ?", [tool]).first
@@ -256,7 +255,7 @@ enum TranscriptDelete {
             } else {
                 result = DeleteGate.needsConfirmation(["lines": lines, "phrases": phrases, "period": period])
             }
-            return String(decoding: try JSONSerialization.data(withJSONObject: result, options: [.sortedKeys]), as: UTF8.self)
+            return String(decoding: JSON.data(result), as: UTF8.self)
         } catch {
             return "Error: \(error)"
         }

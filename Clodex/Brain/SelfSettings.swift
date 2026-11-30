@@ -141,7 +141,7 @@ enum SelfSettings {
 
     @MainActor static func read() -> String {
         let rows = items.map { ["id": $0.id, "label": $0.label, "value": $0.get(), "needs_yes": $0.confirm] as [String: Any] }
-        return String(decoding: (try? JSONSerialization.data(withJSONObject: rows, options: [.sortedKeys])) ?? Data(), as: UTF8.self)
+        return String(decoding: JSON.data(rows), as: UTF8.self)
     }
 
     /// changes: {id: value}; confirmed: the user said yes to exactly these changes. outside: this turn read web or MCP text.
@@ -161,7 +161,7 @@ enum SelfSettings {
             out["needs_confirmation"] = waiting
             out["note"] = "Ask the user a clear yes for exactly these, then call again with confirmed true."
         }
-        return String(decoding: (try? JSONSerialization.data(withJSONObject: out, options: [.sortedKeys])) ?? Data(), as: UTF8.self)
+        return String(decoding: JSON.data(out), as: UTF8.self)
     }
 }
 

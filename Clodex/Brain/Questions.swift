@@ -60,7 +60,7 @@ enum Questions {
     @discardableResult
     static func add(session: String, title: String, agent: String, project: String, priority: Int = 0, at: Int64? = nil,
                     text: String, options: [String] = [], context: String = "") -> Int64 {
-        let json = (try? JSONSerialization.data(withJSONObject: options)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
+        let json = String(decoding: JSON.data(options, options: []), as: UTF8.self)
         return Database.shared.run("""
             INSERT INTO questions (at, session, title, agent, project, text, options, priority, context) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, [at ?? now(), session, title, agent, project, text, json, Int64(priority), context])

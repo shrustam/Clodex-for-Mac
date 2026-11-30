@@ -9,6 +9,11 @@ any word of the local deny list ~/.config/clodex/public-denylist — one case-in
 line, # for comments (the deny list stays on your Mac: it would publish what it guards) — and Cyrillic letters outside
 the language data (owner 28.11.2026: code, comments, docs and the interface in English; the words a spoken language
 needs live in CYRILLIC_DATA).
+
+Also refused: a raw JSONSerialization.data(withJSONObject:) in a Swift file outside Shared/ (the iPhone app compiles
+Shared/) without an isValidJSONObject guard on its line or the few before it. NSJSONSerialization raises an Objective-C
+exception that try? does not catch for what is not JSON, and the app dies (27.11.2026, 30.11.2026): JSON.data
+(Clodex/Keys.swift) checks first.
 """
 from pathlib import Path
 import re
@@ -34,6 +39,9 @@ CYRILLIC_DATA = [re.compile(p) for p in (
     r"^Resources/shared/[^/]+\.json$",
 )]
 SELF = "tools/check_public.py"
+RAW_JSON = re.compile(r"JSONSerialization\.data\(withJSONObject:")
+JSON_GUARD = re.compile(r"JSONSerialization\.isValidJSONObject\(")
+GUARD_LINES = 5   # how far above the call its guard may stand
 
 
 def git(*args):
@@ -61,6 +69,25 @@ def texts(everything):
         yield path, "\n".join(added)
 
 
+def raw_json(everything):
+    """A raw JSONSerialization.data(withJSONObject:) without its guard, in each Swift file to check (whole: the guard
+    stands before the call, so a staged file is read from the index, not from its added lines alone)."""
+    if everything:
+        paths = git("ls-files", "*.swift").splitlines()
+    else:
+        paths = [p for p in git("diff", "--cached", "--name-only", "--diff-filter=ACMR").splitlines() if p.endswith(".swift")]
+    problems = []
+    for path in paths:
+        if path.startswith("Shared/") or any(b.search(path) for b in BLOCKED_PATHS):
+            continue
+        text = Path(path).read_text(encoding="utf-8", errors="replace") if everything else git("show", f":{path}")
+        lines = text.splitlines()
+        for n, line in enumerate(lines, 1):
+            if RAW_JSON.search(line.split("//")[0]) and not any(JSON_GUARD.search(l) for l in lines[max(0, n - 1 - GUARD_LINES):n]):
+                problems.append(f"{path}:{n}: JSONSerialization.data(withJSONObject:) without an isValidJSONObject guard (use JSON.data)")
+    return problems
+
+
 def main():
     everything = "--all" in sys.argv[1:]
     paths = git("ls-files").splitlines() if everything else git("diff", "--cached", "--name-only").splitlines()
@@ -78,6 +105,7 @@ def main():
                     problems.append(f"{path}:{n}: matches the local deny list")
             if CYRILLIC.search(line) and not any(d.search(path) for d in CYRILLIC_DATA):
                 problems.append(f"{path}:{n}: Cyrillic outside the language data (write it in English, or put the words in Clodex/Voice/Words.swift)")
+    problems += raw_json(everything)
     if problems:
         print("check_public: refused —\n  " + "\n  ".join(problems), file=sys.stderr)
         return 1
