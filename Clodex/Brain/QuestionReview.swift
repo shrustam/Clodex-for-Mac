@@ -45,7 +45,10 @@ enum QuestionReview {
         assistant since: a notice is outdated (superseded) when he has since asked for something that replaces what it \
         reports, or shows he already knows it. Only his words are given, not what Clodex asked: a bare yes, no or «go on» \
         answers a question you do not see, often about another notice, so it shows nothing about this one. A result the \
-        user has not heard is not outdated just because the work went on. no — still current. unclear — anything else.
+        user has not heard is not outdated just because the work went on. A notice reporting several things is outdated \
+        only when every one of them is: one part done or moved on since leaves the rest to tell (30.11.2026: news of three \
+        crashes fixed was dropped because the transparent background it also mentioned was done since). no — still \
+        current. unclear — anything else.
         """ + SHARED
     static let SHARED = """
          For yes give that line's number and an exact quote from it, at most 150 characters, and how: done, answered, \
