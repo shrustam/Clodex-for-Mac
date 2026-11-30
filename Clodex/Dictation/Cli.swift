@@ -33,6 +33,7 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --button-size-test [out.png]     the button half as wide outside a conversation, full in
 ///                                                                        one (out-idle.png, out-active.png)
 ///   Clodex.app/Contents/MacOS/Clodex --tool-detail-test               a tool line's details from arguments of every JSON kind
+///   Clodex.app/Contents/MacOS/Clodex --escalation-test                a Codex call asking to run outside the sandbox: reason, command, question
 ///                                                                        (a Bool or a number must not raise an exception)
 ///   Clodex.app/Contents/MacOS/Clodex --told-bubble-test out.png        a notice and a question told: the icon by the time in the
 ///                                                                        bubble's bottom corner (out-notice.png, out-question.png)
@@ -247,6 +248,18 @@ enum Cli {
             let want = "lines: 3\nlist: [1,2]\nmap: {\"a\":\"b\"}\nnone: <null>\nopen: true\nquery: x\nratio: 0.5"
             say(shown == want ? "tool detail: every kind of argument shown" : "FAIL tool detail:\n\(shown)")
             exit(shown == want ? 0 : 1)
+        }
+        if args.contains("--escalation-test") {   // a Codex call asking to run outside the sandbox: its reason and command
+            var failed: [String] = []
+            let js = "const r = await tools.exec_command({workdir:\"/tmp\",cmd:`make build`,sandbox_permissions:\"require_escalated\",justification:\"Allow the build to read \\\"sysctl\\\"?\",yield_time_ms:1000});"
+            if let e = CodexApp.escalation(in: js), e.reason == "Allow the build to read \"sysctl\"?", e.command == "make build" {} else { failed.append("exec JavaScript: \(String(describing: CodexApp.escalation(in: js)))") }
+            let json = "{\"cmd\":\"git push\",\"sandbox_permissions\":\"require_escalated\",\"justification\":\"Push the fix?\"}"
+            if let e = CodexApp.escalation(in: json), e.reason == "Push the fix?", e.command == "git push" {} else { failed.append("JSON arguments") }
+            if CodexApp.escalation(in: "{\"cmd\":\"ls\"}") != nil { failed.append("a call in the sandbox taken as one") }
+            let q = CodexTurn.approvalQuestion(("Push the fix?", "git push"), job: 7)
+            if q != "Codex (Clodex's task, job 7) asks your permission in the Codex app (Allow or Deny there): Push the fix? Command: git push" { failed.append("question: \(q)") }
+            say(failed.isEmpty ? "escalation: reason and command read from both kinds of call" : "FAIL escalation:\n" + failed.joined(separator: "\n"))
+            exit(failed.isEmpty ? 0 : 1)
         }
         if let path = value("--told-bubble-test") {
             // owner 30.11.2026: a notice's bell and a question's mark by the time it came, in the bubble's bottom corner

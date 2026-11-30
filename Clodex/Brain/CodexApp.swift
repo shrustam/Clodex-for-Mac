@@ -86,15 +86,51 @@ enum CodexApp {
     /// The journal's last model step is a tool call with no output after it: the turn waits on that call — when it
     /// stands still, for the owner's approval in the app.
     static func awaitsApproval(_ rollout: URL) -> Bool {
-        guard let handle = try? FileHandle(forReadingFrom: rollout) else { return false }
+        ((lastStep(rollout)?["type"] as? String) ?? "").hasSuffix("_call")
+    }
+
+    /// The journal's last model step (a response item's payload), read from its end.
+    private static func lastStep(_ rollout: URL) -> [String: Any]? {
+        guard let handle = try? FileHandle(forReadingFrom: rollout) else { return nil }
         defer { try? handle.close() }
         let end = (try? handle.seekToEnd()) ?? 0
         try? handle.seek(toOffset: end > 64_000 ? end - 64_000 : 0)
         let tail = String(decoding: (try? handle.readToEnd()) ?? Data(), as: UTF8.self)
         let last = tail.split(separator: "\n").reversed().compactMap { JSON.object(Data($0.utf8)) }
             .first { $0["type"] as? String == "response_item" }
-        guard let type = (last?["payload"] as? [String: Any])?["type"] as? String else { return false }
-        return type.hasSuffix("_call")
+        return last?["payload"] as? [String: Any]
+    }
+
+    /// The standing call asks to run outside the sandbox, which the app puts to the owner (owner 30.11.2026: «Codex's
+    /// permission request is told as an open question, and I am sent to its session»): the reason Codex gives for it,
+    /// written as a question to the owner in their language, and the command; nil when the last step is no such call.
+    static func escalation(_ rollout: URL) -> (reason: String, command: String)? {
+        guard let step = lastStep(rollout), (step["type"] as? String ?? "").hasSuffix("_call") else { return nil }
+        return escalation(in: step["arguments"] as? String ?? step["input"] as? String ?? "")
+    }
+
+    /// The reason and command of an escalated call: a function call's JSON arguments, or the JavaScript of the exec
+    /// tool calling tools.exec_command({cmd: …, sandbox_permissions: "require_escalated", justification: "…"}).
+    static func escalation(in call: String) -> (reason: String, command: String)? {
+        guard call.contains("require_escalated") else { return nil }
+        if let o = JSON.object(Data(call.utf8)) {
+            let command = (o["cmd"] as? String) ?? (o["command"] as? [String])?.joined(separator: " ") ?? (o["command"] as? String) ?? ""
+            return ((o["justification"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines), short(command))
+        }
+        func field(_ name: String) -> String {
+            let pattern = "\\b\(name)\\s*:\\s*(?:\"((?:[^\"\\\\]|\\\\.)*)\"|'((?:[^'\\\\]|\\\\.)*)'|`([^`]*)`)"
+            guard let re = try? NSRegularExpression(pattern: pattern),
+                  let m = re.firstMatch(in: call, range: NSRange(call.startIndex..., in: call)) else { return "" }
+            for i in 1...3 { if let r = Range(m.range(at: i), in: call) { return String(call[r]) } }
+            return ""
+        }
+        let reason = field("justification").replacingOccurrences(of: "\\\"", with: "\"").replacingOccurrences(of: "\\n", with: " ")
+        return (reason.trimmingCharacters(in: .whitespacesAndNewlines), short(field("cmd")))
+    }
+
+    private static func short(_ command: String) -> String {
+        let one = command.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
+        return one.count > 200 ? String(one.prefix(200)) + "…" : one
     }
 
     struct Thread {

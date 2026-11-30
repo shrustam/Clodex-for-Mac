@@ -104,15 +104,29 @@ enum Questions {
         }
     }
 
+    /// The context of an approval waiting in the Codex app (owner 30.11.2026: «Codex's permission request is told as an
+    /// open question, and I am sent to its session»): only the owner's click there answers it.
+    static let APPROVAL = "An approval waiting in the Codex app: the owner presses Allow or Deny in that session, which Clodex opens in front when it puts the question; an answer cannot be sent to the session. It closes by itself once Codex goes on."
+
     /// An agent's question (`Clodex --ask`): kept, and told as a notice — asked about first, like any other.
-    static func received(session: String, text: String, options: [String], priority: Int = 1) {
+    static func received(session: String, text: String, options: [String], priority: Int = 1, context: String = "") {
         let s = Executors.find(session)
         let title = s?.title ?? session
         let id = add(session: session, title: title, agent: s?.kind.rawValue ?? "", project: ((s?.cwd ?? "") as NSString).lastPathComponent,
-                     priority: priority, text: text, options: options)
+                     priority: priority, text: text, options: options, context: context)
         Log.info("questions", "asked by a session", ["id": id, "known": s != nil, "chars": text.count, "options": options.count])
         Notices.shared.add("«\(title)» asks (question id \(id)): \(text)" + (options.isEmpty ? "" : " Options: " + options.joined(separator: "; ")),
                            cause: "A question from the session «\(title)» (session id \(session))", session: session, priority: priority)
+    }
+
+    /// The Codex turn went on: its approval questions still open are settled (answered in the app).
+    static func approvalSettled(session: String) {
+        let open = Database.shared.query("SELECT id FROM questions WHERE session = ? AND state = 'open' AND context = ?", [session, APPROVAL])
+        for r in open {
+            guard let id = r["id"] as? Int64 else { continue }
+            Database.shared.run("UPDATE questions SET state = 'dropped', answered_at = ? WHERE id = ?", [now(), id])
+            Log.info("questions", "approval settled", ["id": id])
+        }
     }
 
     /// The model's tool; send — the answer into the session (gated by the brain before).
@@ -149,6 +163,10 @@ enum Questions {
             if q.options != "[]", !q.options.isEmpty { text += "\nOptions: \(q.options)" }
             let context = Database.shared.query("SELECT context FROM questions WHERE id = ?", [q.id]).first?["context"] as? String ?? ""
             if !context.isEmpty { text += "\nContext: \(context)" }
+            if context == APPROVAL {
+                CodexApp.show(q.session)
+                Log.info("questions", "approval session shown", ["id": q.id])
+            }
             // owner 29.11.2026: a question whose session is gone stays open, but is told as such
             if q.session != TEST, q.session != OWN, Executors.find(q.session) == nil {
                 text += "\nIts session is no longer on this Mac (gone or archived): it cannot be checked there, and an answer cannot go to it."
@@ -190,8 +208,12 @@ enum Questions {
             let decision = (args["decision"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             guard let id, !words.isEmpty else { return "Give the question's id and the owner's words." }
             let answer = decision.isEmpty ? words : "\(words)\nIn short: \(decision)"
-            guard let q = Database.shared.query("SELECT session, title, text, state FROM questions WHERE id = ?", [id]).first,
+            guard let q = Database.shared.query("SELECT session, title, text, state, context FROM questions WHERE id = ?", [id]).first,
                   q["state"] as? String == "open" else { return "No open question \(id)." }
+            if q["context"] as? String == APPROVAL {
+                CodexApp.show(q["session"] as? String ?? "")
+                return "Not sent: an approval is answered only by the owner's click in the Codex app (its session is open in front now). Say so in a sentence."
+            }
             let session = q["session"] as? String ?? "", title = q["title"] as? String ?? ""
             let message = "The user's answer to your question, passed on by Clodex (their voice secretary).\n\nYour question: \(q["text"] as? String ?? "")\nThe user's words: «\(words)»" + (decision.isEmpty ? "" : "\nIn short: \(decision)")
                 + Corrector.heard(in: words)

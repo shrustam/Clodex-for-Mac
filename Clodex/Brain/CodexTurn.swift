@@ -25,6 +25,8 @@ enum CodexTurn {
     /// A turn whose journal has not grown this long, standing on a command call, likely waits for an approval (or runs
     /// a long command: the notice says «likely»).
     static let APPROVAL_S: TimeInterval = 120
+    /// A call asking to run outside the sandbox, standing still this long: the app's reviewer or a saved rule did not let it by.
+    static let ESCALATION_S: TimeInterval = 20
 
     struct Failure: Error, CustomStringConvertible { let description: String }
 
@@ -101,7 +103,9 @@ enum CodexTurn {
         var turnId = "", seen = 0, woken = Date()
         // a turn standing still on a command call: Codex waits for the owner's approval in the app, which Clodex
         // would not know (29.11.2026: a publication stood 12 minutes at «preparing permission request»)
-        var size: UInt64 = 0, grew = Date(), told = false
+        // owner 30.11.2026: it is told as an open question, settled by itself once the turn goes on
+        var size: UInt64 = 0, grew = Date(), told = false, asked = false
+        defer { if asked { Inbox.approvalSettled(session: thread) } }
         let taken = Date().addingTimeInterval(QUEUE_LIMIT)
         var ends = Date.distantFuture
         while true {
@@ -129,17 +133,32 @@ enum CodexTurn {
             if Date() > ends { return ("failed", "the turn ran over \(Int(TURN_LIMIT / 3600)) h") }
             if let file = Executors.rollouts([thread])[thread] {
                 let now = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? UInt64) ?? 0
-                if now != size { size = now; grew = Date(); told = false }
-                else if !told, Date().timeIntervalSince(grew) > APPROVAL_S, CodexApp.awaitsApproval(file) {
-                    told = true
-                    say("waits for the owner's approval in the Codex app: the thread is opened there")
-                    CodexApp.show(thread)
-                    Inbox.send(from: job.map { "Codex job \($0)" } ?? "Codex",
-                               text: "Codex has stood still for 2 minutes on a command: it likely waits for the owner's approval in the Codex app, where its session is now open in front, unless that command just runs long.",
-                               session: thread)
+                if now != size {
+                    size = now; grew = Date(); told = false
+                    if asked { asked = false; Inbox.approvalSettled(session: thread) }
+                }
+                else if !told {
+                    let still = Date().timeIntervalSince(grew)
+                    // an escalated call says what it asks: told soon; another call standing still, after 2 minutes
+                    let escalation = still > ESCALATION_S ? CodexApp.escalation(file) : nil
+                    if escalation != nil || still > APPROVAL_S && CodexApp.awaitsApproval(file) {
+                        told = true; asked = true
+                        say("waits for the owner's approval in the Codex app: told as an open question")
+                        Inbox.ask(session: thread, text: approvalQuestion(escalation, job: job), options: [], priority: 2, approval: true)
+                    }
                 }
             }
         }
+    }
+
+    /// The open question an approval waiting in the Codex app is told as: Codex's own reason when it gave one.
+    static func approvalQuestion(_ e: (reason: String, command: String)?, job: Int?) -> String {
+        let who = job.map { "Codex (Clodex's task, job \($0))" } ?? "Codex"
+        guard let e else {
+            return "\(who) has stood still for 2 minutes on a command: it likely waits for your approval (Allow or Deny) in the Codex app, unless the command just runs long."
+        }
+        return "\(who) asks your permission in the Codex app (Allow or Deny there)" + (e.reason.isEmpty ? "." : ": \(e.reason)")
+            + (e.command.isEmpty ? "" : " Command: \(e.command)")
     }
 
     static func say(_ text: String) {

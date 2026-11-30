@@ -356,7 +356,10 @@ final class Inbox {
                 guard !session.isEmpty else { continue }
                 let options = item["options"] as? [String] ?? []
                 let priority = min(2, max(0, item["priority"] as? Int ?? 1))
-                Questions.received(session: session, text: text, options: options, priority: priority)
+                Questions.received(session: session, text: text, options: options, priority: priority,
+                                   context: item["approval"] as? Bool == true ? Questions.APPROVAL : "")
+            case "approval settled":
+                Questions.approvalSettled(session: session)
             default:
                 let from = item["from"] as? String ?? "?"
                 Log.info("inbox", "message", ["from": from, "chars": text.count, "session": !session.isEmpty])
@@ -386,8 +389,15 @@ final class Inbox {
         put(["kind": "message", "from": from, "text": text, "session": session])
     }
 
+    /// approval: an approval waiting in the Codex app (CodexTurn), answered there, not by a message to the session.
     @discardableResult
-    static func ask(session: String, text: String, options: [String], priority: Int = 1) -> Bool {
-        put(["kind": "question", "session": session, "text": text, "options": options, "priority": priority])
+    static func ask(session: String, text: String, options: [String], priority: Int = 1, approval: Bool = false) -> Bool {
+        put(["kind": "question", "session": session, "text": text, "options": options, "priority": priority, "approval": approval])
+    }
+
+    /// The Codex turn went on after its approval question: the question is settled.
+    @discardableResult
+    static func approvalSettled(session: String) -> Bool {
+        put(["kind": "approval settled", "session": session, "text": "-"])
     }
 }
