@@ -133,8 +133,53 @@ final class Conversation: ObservableObject {
     /// previous request showed while auto-correct ran, then changed).
     @Published private(set) var asked = ""
     /// Answers the owner can click under the dialog (owner 30.11.2026: «after "Send it?" a button "Yes, send it"; several
-    /// answers may be offered»): set by the model's offer_choices with its question, gone with the owner's next request.
+    /// answers may be offered»): set by the model's offer_choices with its question. They belong to that question
+    /// (owner 30.11.2026: «they go as soon as a new message comes»): kept while Clodex's answer that asks it is the
+    /// dialog's last line — any later line, the owner's next request among them, takes them away — and brought back
+    /// after a restart only while it still is.
     @Published var choices: [String] = []
+    static let CHOICES = "choices_kept"
+    /// The dialog's last line when they were offered, and then the answer that asks the question (0: not written yet).
+    private var choicesAfter: Int64 = 0, choicesQuestion: Int64 = 0
+
+    func offer(_ options: [String]) {
+        choicesAfter = Transcript.lastId()
+        choicesQuestion = 0
+        choices = options
+        keepChoices()
+    }
+
+    /// A line written to the dialog: Clodex's first answer after the offer is the question; any later line ends them.
+    func lineAdded(_ id: Int64, kind: String) {
+        guard !choices.isEmpty, id > choicesAfter else { return }
+        if choicesQuestion == 0 {
+            if kind == "assistant" { choicesQuestion = id; keepChoices() }
+            return
+        }
+        guard id > choicesQuestion else { return }
+        Log.info("bubble", "choices gone: a newer line", ["line": id])
+        dropChoices()
+    }
+
+    private func dropChoices() {
+        choices = []; choicesAfter = 0; choicesQuestion = 0
+        UserDefaults.standard.removeObject(forKey: Self.CHOICES)
+    }
+
+    private func keepChoices() {
+        UserDefaults.standard.set(["options": choices, "after": choicesAfter, "question": choicesQuestion], forKey: Self.CHOICES)
+    }
+
+    /// At launch: the answers kept, if the question they belong to is still the dialog's last line.
+    func restoreChoices() {
+        guard let kept = UserDefaults.standard.dictionary(forKey: Self.CHOICES), let options = kept["options"] as? [String],
+              !options.isEmpty, let question = (kept["question"] as? NSNumber)?.int64Value, question > 0,
+              Transcript.lastId() == question else { UserDefaults.standard.removeObject(forKey: Self.CHOICES); return }
+        choicesAfter = (kept["after"] as? NSNumber)?.int64Value ?? 0
+        choicesQuestion = question
+        choices = options
+        Log.info("bubble", "choices back after the restart", ["count": options.count])
+    }
 
     /// A choice clicked: sent as the owner's own answer, as if typed and sent (no corrector: it is his words already).
     func choose(_ option: String) {
@@ -481,7 +526,8 @@ final class Conversation: ObservableObject {
     }
 
     private func dispatch(_ text: String) {
-        pending = ""; partial = ""; beforeCorrection = nil; selection = nil; choices = []
+        pending = ""; partial = ""; beforeCorrection = nil; selection = nil
+        if !choices.isEmpty { dropChoices() }
         lastRequest = text
         requestAt = Date()
         received = nil

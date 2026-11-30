@@ -225,6 +225,29 @@ enum Cli {
             talk.choices = ["Yes, send it", "Not now"]
             talk.choose("Something else")   // not offered: nothing is sent, the answers stay
             if talk.choices.count != 2 { failed.append("an answer not offered was taken") }
+            // their life: the question is Clodex's first answer after the offer, any later line ends them (no line written)
+            let last = Transcript.lastId()
+            talk.offer(["Yes", "No"])
+            talk.lineAdded(last + 1, kind: "tool")
+            talk.lineAdded(last + 2, kind: "assistant")
+            if talk.choices != ["Yes", "No"] { failed.append("gone before their question was asked") }
+            talk.lineAdded(last + 3, kind: "user")
+            if !talk.choices.isEmpty { failed.append("kept after a newer line") }
+            // after a restart: back only while their question is the last line
+            UserDefaults.standard.set(["options": ["Yes", "No"], "after": last - 1, "question": last], forKey: Conversation.CHOICES)
+            talk.restoreChoices()
+            if talk.choices != ["Yes", "No"] { failed.append("not back while their question is the last line") }
+            talk.choices = []
+            UserDefaults.standard.set(["options": ["Yes", "No"], "after": last - 2, "question": last - 1], forKey: Conversation.CHOICES)
+            talk.restoreChoices()
+            if !talk.choices.isEmpty || UserDefaults.standard.object(forKey: Conversation.CHOICES) != nil { failed.append("back for a question no longer last") }
+            UserDefaults.standard.removeObject(forKey: Conversation.CHOICES)
+            // rows: side by side while they fit, then on to the next row
+            let long = ["Yes, send it to the executor now", "No, change the message first", "Later today", "Never"]
+            let r1 = ChoiceRow.rows(["Yes", "No"], width: 376).count, r2 = ChoiceRow.rows(long, width: 376).count, r3 = ChoiceRow.rows(long, width: 150).count
+            say("rows: 2 short → \(r1), 4 long → \(r2), narrow → \(r3)")
+            if r1 != 1 || r2 < 2 || r3 != 4 { failed.append("rows \(r1) \(r2) \(r3)") }
+            talk.choices = long
             if let path = value("--choices-test"), !path.hasPrefix("--") {
                 _ = stackBench { $0 == "--stack-bench" ? path : nil }
                 say("drawn: \(path)")

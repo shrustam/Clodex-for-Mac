@@ -865,7 +865,7 @@ final class Brain {
         case "offer_choices":
             let options = Self.choices(args["options"])
             guard !options.isEmpty else { return ("No answers to show: give 1 to 4 short ones.", nil) }
-            await MainActor.run { Conversation.shared.choices = options }
+            await MainActor.run { Conversation.shared.offer(options) }
             Log.info("brain", "choices offered", ["count": options.count])
             return ("Shown as buttons under the dialog: ask the question aloud too.", nil)
         case "copy_to_clipboard":

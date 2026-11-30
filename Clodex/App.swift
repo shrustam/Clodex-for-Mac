@@ -180,6 +180,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
         QuestionScan.shared.start()
         SessionWatch.shared.start()
         Updater.shared.start()
+        Conversation.shared.restoreChoices()   // the answers to click, while their question is still the last line
         Uninstall.watchTrash()
         HookInstaller.sync()
         Watch.resume()   // a Codex thread's watching goes on after a restart

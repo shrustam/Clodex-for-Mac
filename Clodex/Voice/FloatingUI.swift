@@ -216,7 +216,7 @@ final class FloatingUI {
     private var movedAt = Date.distantPast, refronted = false
     private func placeStack(_ c: NSRect, bubble showBubble: Bool, dialog showDialog: Bool) {
         // the answers to click stay in view while there are some, the dialog shown or not (owner 30.11.2026)
-        let choicesH = Conversation.shared.choices.isEmpty ? 0 : ChoiceRow.HEIGHT
+        let choicesH = ChoiceRow.height(Conversation.shared.choices, width: ChoiceRow.room(DialogScale.width))
         guard showBubble || showDialog || choicesH > 0 else { hideStack(); return }
         if stack == nil {
             // a key panel: the draft takes the keyboard and the conversation's texts can be selected and copied
@@ -1097,25 +1097,57 @@ struct BubbleView: View {
 /// The answers the model offered (offer_choices) as small buttons: a click sends one as the owner's answer (owner
 /// 30.11.2026; first in the bubble, then «under the dialog, in a footer shown only while there are answers», then
 /// «shown even while the dialog is hidden»: ChoiceBar).
+/// Buttons that do not fit side by side go on to the next row (owner 30.11.2026: «several buttons, or a long text on
+/// one, go on to the next line»), counted here by the labels' widths, so the panel knows the height before drawing.
 struct ChoiceRow: View {
-    static let HEIGHT: CGFloat = 34
+    static let ROW: CGFloat = 28, GAP: CGFloat = 6, PAD: CGFloat = 6
+    static let font = NSFont.systemFont(ofSize: 12.5, weight: .medium)
     @ObservedObject var talk: Conversation
+    let width: CGFloat
+
+    /// The room for the buttons in a bar `bar` wide (its sides' padding off).
+    static func room(_ bar: CGFloat) -> CGFloat { bar - 24 }
+    static func buttonWidth(_ option: String) -> CGFloat {
+        ceil((option as NSString).size(withAttributes: [.font: font]).width) + 20
+    }
+    /// The answers in rows that fit `width`; a button wider than a row has a row of its own (its label cut).
+    static func rows(_ options: [String], width: CGFloat) -> [[String]] {
+        var rows: [[String]] = [], row: [String] = [], used: CGFloat = 0
+        for o in options {
+            let w = min(buttonWidth(o), width)
+            if !row.isEmpty, used + GAP + w > width { rows.append(row); row = []; used = 0 }
+            used += (row.isEmpty ? 0 : GAP) + w
+            row.append(o)
+        }
+        if !row.isEmpty { rows.append(row) }
+        return rows
+    }
+    static func height(_ options: [String], width: CGFloat) -> CGFloat {
+        let n = rows(options, width: width).count
+        return n == 0 ? 0 : CGFloat(n) * ROW + CGFloat(n - 1) * 4 + PAD
+    }
 
     var body: some View {
-        HStack(spacing: 6) {
-            ForEach(talk.choices, id: \.self) { option in
-                Button { talk.choose(option) } label: {
-                    Text(option).font(.system(size: 12.5, weight: .medium)).lineLimit(1)
-                        .padding(.horizontal, 10).padding(.vertical, 4)
-                        .foregroundStyle(option == talk.choices.first ? Color.white : BubbleColor.accent)
-                        .background(Capsule().fill(option == talk.choices.first ? BubbleColor.accent : BubbleColor.cyan.opacity(0.16)))
-                        .contentShape(Capsule())
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(Array(Self.rows(talk.choices, width: width).enumerated()), id: \.offset) { _, row in
+                HStack(spacing: Self.GAP) {
+                    ForEach(row, id: \.self) { option in
+                        Button { talk.choose(option) } label: {
+                            Text(option).font(Font(Self.font)).lineLimit(1).truncationMode(.tail)
+                                .padding(.horizontal, 10).frame(height: Self.ROW - 4)
+                                .foregroundStyle(option == talk.choices.first ? Color.white : BubbleColor.accent)
+                                .background(Capsule().fill(option == talk.choices.first ? BubbleColor.accent : BubbleColor.cyan.opacity(0.16)))
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .frame(maxWidth: width, alignment: .leading)
+                        .fixedSize(horizontal: Self.buttonWidth(option) <= width, vertical: true)
+                        .accessibilityLabel(option)
+                    }
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(option)
+                .frame(height: Self.ROW)
             }
         }
-        .fixedSize()
     }
 }
 
@@ -1126,9 +1158,10 @@ struct ChoiceBar: View {
     @EnvironmentObject var model: StackModel
 
     var body: some View {
-        ChoiceRow(talk: talk)
+        let width = 400 * model.scale
+        ChoiceRow(talk: talk, width: ChoiceRow.room(width))
             .padding(.horizontal, 12)
-            .frame(width: 400 * model.scale, height: ChoiceRow.HEIGHT, alignment: model.right ? .trailing : .leading)
+            .frame(width: width, height: ChoiceRow.height(talk.choices, width: ChoiceRow.room(width)), alignment: model.right ? .trailing : .leading)
             .environment(\.colorScheme, .light)
     }
 }

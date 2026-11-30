@@ -15,6 +15,14 @@ enum Transcript {
     static func line(_ kind: String, _ text: String, name: String = "", session: String = "") {
         Database.shared.run("INSERT INTO dialog (at, kind, name, text, phrase_at, session) VALUES (?, ?, ?, ?, '[]', ?)",
                             [Int64(Date().timeIntervalSince1970 * 1000), kind, name, text, session])
+        // the answers to click belong to the question: a later line ends them (Conversation.lineAdded)
+        let id = lastId()
+        DispatchQueue.main.async { Conversation.shared.lineAdded(id, kind: kind) }
+    }
+
+    /// The dialog's last line's id (0: none).
+    static func lastId() -> Int64 {
+        Database.shared.query("SELECT coalesce(max(id), 0) AS m FROM dialog").first?["m"] as? Int64 ?? 0
     }
 }
 
