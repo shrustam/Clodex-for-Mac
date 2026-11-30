@@ -47,7 +47,7 @@ final class Brain {
         in a few words, not the whole text again (owner 30.11.2026: «no simple rule, think»). After sending, say in a few \
         words that it went.
         A question the owner answers with yes or no or one of a few answers («Send it?», «Tell it now or later?»): also \
-        offer_choices with those answers, so he can click one in the bubble; still ask it aloud.
+        offer_choices with those answers, so he can click one under the dialog; still ask it aloud.
         Notices: tell them one at a time and wait for the owner's answer after each; join repeated messages about one event.
         Open questions (open_questions): say how many there are, then go through them one at a time, the most important \
         first. Before putting one, check in its session (read_session) that it is still open; if it is settled, say so in \
@@ -99,8 +99,8 @@ final class Brain {
         ["type": "function", "name": "read_clipboard", "description": "Read what the owner copied (text or an image).",
          "parameters": ["type": "object", "additionalProperties": false, "properties": [String: Any]()]],
         // owner 30.11.2026: «copy this message to my clipboard, I'll edit it» — Clodex could only read it
-        // owner 30.11.2026: «after your "Send it?" a button in the bubble that sends the answer; several answers may be shown»
-        ["type": "function", "name": "offer_choices", "description": "Show the owner, in the bubble under your answer, buttons with the answers to the question you ask now; a click sends that answer as the owner's own. Use with a yes-or-no or a pick-one question (asked aloud as well); they go away with his next request.",
+        // owner 30.11.2026: «after your "Send it?" a button that sends the answer; several answers may be shown» — under the dialog
+        ["type": "function", "name": "offer_choices", "description": "Show the owner, in a footer under the dialog, buttons with the answers to the question you ask now; a click sends that answer as the owner's own. Use with a yes-or-no or a pick-one question (asked aloud as well); they go away with his next request.",
          "parameters": ["type": "object", "additionalProperties": false, "required": ["options"], "properties": [
             "options": ["type": "array", "minItems": 1, "maxItems": 4, "items": ["type": "string"],
                         "description": "1 to 4 short answers in the owner's language and words, as he would say them, the likely one first («Yes, send it», «Not now»)."]]]],
@@ -867,7 +867,7 @@ final class Brain {
             guard !options.isEmpty else { return ("No answers to show: give 1 to 4 short ones.", nil) }
             await MainActor.run { Conversation.shared.choices = options }
             Log.info("brain", "choices offered", ["count": options.count])
-            return ("Shown as buttons under your answer: ask the question aloud too.", nil)
+            return ("Shown as buttons under the dialog: ask the question aloud too.", nil)
         case "copy_to_clipboard":
             let text = args["text"] as? String ?? ""
             guard turnByOwner else { return ("Only when the owner asks in this turn.", nil) }

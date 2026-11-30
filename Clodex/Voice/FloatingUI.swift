@@ -916,7 +916,7 @@ struct BubbleView: View {
     @EnvironmentObject var stack: StackModel
     @ObservedObject private var settings = Settings.shared
     /// Two lines at the button's height, one more for every 19 pt the bubble is taller.
-    private var lines: Int { 2 + Int(max(0, stack.bubbleExtra - (talk.choices.isEmpty ? 0 : ChoiceRow.HEIGHT)) / 19) }
+    private var lines: Int { 2 + Int(stack.bubbleExtra / 19) }
     @ObservedObject private var speaker = Speaker.shared
 
     var body: some View {
@@ -962,8 +962,7 @@ struct BubbleView: View {
                 case .listening:
                     // an empty draft shows a hint in a paler color (owner 27.11.2026: an empty bubble said nothing)
                     let empty = talk.pending.isEmpty && talk.partial.isEmpty
-                    DraftEditor(talk: talk).frame(width: width(empty ? placeholder : talk.pending + talk.partial),
-                                                  height: 36 + max(0, stack.bubbleExtra - (talk.choices.isEmpty ? 0 : ChoiceRow.HEIGHT)))
+                    DraftEditor(talk: talk).frame(width: width(empty ? placeholder : talk.pending + talk.partial), height: 36 + stack.bubbleExtra)
                         .overlay(alignment: .topLeading) {
                             if empty {
                                 Text(placeholder).font(.system(size: 14)).foregroundStyle(BubbleColor.accent.opacity(0.7))
@@ -991,7 +990,6 @@ struct BubbleView: View {
                             .frame(minWidth: width(line), alignment: stack.right ? .trailing : .leading)
                     }
                 }
-                if !talk.choices.isEmpty && talk.state != .thinking { ChoiceRow(talk: talk) }
             }
             if listening {
                 if !talk.pending.isEmpty || !talk.images.isEmpty {
@@ -1022,9 +1020,7 @@ struct BubbleView: View {
         .fixedSize(horizontal: true, vertical: false)
         .environment(\.colorScheme, .light)
         .onHover { FloatingUI.shared.bubbleHover($0) }
-        .onChange(of: fitted + "\u{1}" + talk.choices.joined(separator: "\u{1}"), initial: true) { _, _ in
-            FloatingUI.shared.fitBubble(Self.extra(fitted, width: width(fitted)) + (talk.choices.isEmpty ? 0 : ChoiceRow.HEIGHT))
-        }
+        .onChange(of: fitted, initial: true) { _, text in FloatingUI.shared.fitBubble(Self.extra(text, width: width(text))) }
     }
 
     /// The text the bubble's height is fitted to: the draft while listening, the request while thinking; while
@@ -1047,10 +1043,11 @@ struct BubbleView: View {
     }
 }
 
-/// The answers the model offered (offer_choices) as small buttons under the bubble's text: a click sends one as the
-/// owner's answer (owner 30.11.2026).
+/// The answers the model offered (offer_choices) as small buttons in the dialog's footer: a click sends one as the
+/// owner's answer (owner 30.11.2026; first in the bubble, then «under the dialog, in a footer shown only while there
+/// are answers to click»).
 struct ChoiceRow: View {
-    static let HEIGHT: CGFloat = 30
+    static let HEIGHT: CGFloat = 34
     @ObservedObject var talk: Conversation
 
     var body: some View {
@@ -1068,7 +1065,6 @@ struct ChoiceRow: View {
             }
         }
         .fixedSize()
-        .padding(.top, 4)
     }
 }
 
@@ -1302,13 +1298,20 @@ struct HistoryView: View {
     @ObservedObject private var pin = HistoryPin.shared
     @State private var hover = false
     @State private var hoverLink = false
+    @State private var linesHeight: CGFloat = 0
+
+    /// The panel gets the lines' height and the footer's.
+    private func report() {
+        FloatingUI.shared.reported(dialogFull: linesHeight + (talk.choices.isEmpty ? 0 : ChoiceRow.HEIGHT))
+    }
 
     var body: some View {
         // its whole height goes to the panel, up to the limit; a longer one scrolls, its end in view (owner 28.11.2026:
         // the earlier messages are scrolled to, not left out)
+        VStack(spacing: 0) {
         ScrollViewReader { reader in
             ScrollView(.vertical) {
-                lines.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { FloatingUI.shared.reported(dialogFull: $0) }
+                lines.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { linesHeight = $0; report() }
             }
             // owner 30.11.2026: no scroll bar at the dialog's right edge. With a mouse connected macOS draws legacy
             // scrollers (a white track and a grey knob, always shown) where a trackpad gets fading overlay ones;
@@ -1327,6 +1330,15 @@ struct HistoryView: View {
             }
             .onChange(of: height) { _, _ in if let last = feed.lines.last?.id { reader.scrollTo(last, anchor: newestFirst ? .top : .bottom) } }
         }
+            // the answers Clodex offers to click, in a footer only while there are some (owner 30.11.2026)
+            if !talk.choices.isEmpty {
+                ChoiceRow(talk: talk)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    .frame(height: ChoiceRow.HEIGHT)
+            }
+        }
+        .onChange(of: talk.choices) { _, _ in report() }
         .frame(width: 400, height: height)
         // owner 28.11.2026: scrolling anywhere on the dialog, not only on a message — macOS gives fully transparent
         // pixels' events to the app below, so the whole area is all but transparent

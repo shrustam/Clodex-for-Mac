@@ -132,7 +132,7 @@ final class Conversation: ObservableObject {
     /// The request being sent: the bubble shows it while Clodex thinks, from the stop word on (owner 28.11.2026: the
     /// previous request showed while auto-correct ran, then changed).
     @Published private(set) var asked = ""
-    /// Answers the owner can click in the bubble (owner 30.11.2026: «after "Send it?" a button "Yes, send it"; several
+    /// Answers the owner can click under the dialog (owner 30.11.2026: «after "Send it?" a button "Yes, send it"; several
     /// answers may be offered»): set by the model's offer_choices with its question, gone with the owner's next request.
     @Published var choices: [String] = []
 
