@@ -39,12 +39,14 @@ if [[ $BRANCH != main ]]; then
   BRANCH=main
 fi
 OLD=$(git rev-parse HEAD)
-if git merge-base --is-ancestor "$NEW" "$OLD"; then say "main ($NEW) is in the checkout already"; exit 7; fi
-
 # git's own words when an untracked file stands where main brings one: nothing was changed
 in_the_way() { [[ $1 == *"untracked working tree files would be overwritten"* ]] }
 say "step merge: main into $BRANCH"
-if git merge-base --is-ancestor "$OLD" "$NEW"; then
+if git merge-base --is-ancestor "$NEW" "$OLD"; then
+  # the app asks only when its build lacks main: main came into the checkout another way (a pull, an agent's merge)
+  # and was not built (30.11.2026: it ended «up to date» on the old build), so it is built now
+  say "main ($NEW) is in the checkout already: building it"
+elif git merge-base --is-ancestor "$OLD" "$NEW"; then
   out=$(git merge --ff-only "$NEW" 2>&1) || {
     print -r -- "$out"
     in_the_way "$out" && { say "an untracked file is in the way: not updated"; exit 13; }
