@@ -350,10 +350,11 @@ final class FloatingUI {
 
     /// The bubble's height follows its text (owner 30.11.2026: «the more text, the bigger the bubble, all of it seen;
     /// and it shrinks back, not staying big» — it was dragged by its edge and kept): what the text needs above the two
-    /// lines at the button's height, at most a third of the screen (a longer draft scrolls). It grows away from the
+    /// line at the button's height, at most the screen's height (a longer draft scrolls). It grows away from the
     /// button's level, the conversation beyond it.
     func fitBubble(_ extra: CGFloat) {
-        let room = ((button?.screen ?? NSScreen.main)?.visibleFrame.height ?? 900) / 3
+        // owner 30.11.2026: «texts in the bubble are not to be cut» — up to the screen's height, not a third of it
+        let room = ((button?.screen ?? NSScreen.main)?.visibleFrame.height ?? 900) - Self.SIZE - 40
         let value = min(max(0, extra.rounded(.up)), room)
         guard abs(value - stackModel.bubbleExtra) >= 1 else { return }
         stackModel.bubbleExtra = value
@@ -1013,27 +1014,30 @@ struct BubbleView: View {
     @ObservedObject private var settings = Settings.shared
     /// The window's scale (DialogScale): the bubble's text grows with it (owner 30.11.2026).
     private var k: CGFloat { stack.scale }
-    /// The lines the request has while Clodex thinks: as many as the text's room holds.
-    private var lines: Int { max(1, Int(Self.textRoom(stack.bubbleExtra, scale: k) / (18 * k))) }
     @ObservedObject private var speaker = Speaker.shared
 
     var body: some View {
         if let notice = talk.notice, !talk.active { noticeBody(notice) } else { talkBody }
     }
 
+    /// A notice whole (owner 30.11.2026: «texts in the bubble are not to be cut»): as wide as its words up to the
+    /// window's room, then taller.
     private func noticeBody(_ text: String) -> some View {
-        HStack(spacing: 7) {
+        let w = Self.width(text, scale: k, room: max(100, DialogScale.width - FloatingUI.SIZE - FloatingUI.SIDE_GAP - 39))
+        return HStack(spacing: 7) {
             Circle().fill(Color.orange).frame(width: 8, height: 8)
-            Text(text).font(.system(size: 13 * k)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            Text(text).font(.system(size: 13 * k)).fixedSize(horizontal: false, vertical: true).frame(width: w, alignment: .leading)
         }
-        .frame(maxWidth: max(120, DialogScale.width - FloatingUI.SIZE - FloatingUI.SIDE_GAP - 39), alignment: .leading)
         .padding(.horizontal, 12)
-        .frame(height: FloatingUI.SIZE)
+        .frame(height: FloatingUI.SIZE + stack.bubbleExtra)
         .foregroundStyle(BubbleColor.text)
         .glassBubble(tint: BubbleColor.clodexTint, bar: .orange)
         .padding(.vertical, 10)
         .fixedSize(horizontal: true, vertical: false)
         .environment(\.colorScheme, .light)
+        .onChange(of: text + " \(k) \(w)", initial: true) { _, _ in
+            FloatingUI.shared.fitBubble(Self.extra(text, width: w, scale: k))
+        }
     }
 
     // owner 28.11.2026: the empty draft says both ways in — typing and talking
@@ -1095,7 +1099,7 @@ struct BubbleView: View {
                         .font(.system(size: 10.5 * k)).foregroundStyle(.secondary).lineLimit(1).fixedSize()
                         .frame(minWidth: width(empty ? placeholder : talk.pending + talk.partial), alignment: .leading)
                 case .thinking:
-                    Text(talk.asked).font(.system(size: 14 * k)).lineLimit(lines).truncationMode(.head)
+                    Text(talk.asked).font(.system(size: 14 * k)).fixedSize(horizontal: false, vertical: true)
                         .frame(width: width(talk.asked), alignment: .leading)
                     Text("thinking…").font(.system(size: 10.5 * k)).foregroundStyle(.secondary)
                 case .speaking:
