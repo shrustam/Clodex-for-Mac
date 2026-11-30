@@ -1347,7 +1347,8 @@ struct HistoryView: View {
         LazyVStack(alignment: .leading, spacing: 6) {
             // the earlier lines come when the far end is scrolled to (owner 28.11.2026: the whole history, not the last 30)
             if feed.more && !newestFirst { earlier }
-            ForEach(newestFirst ? feed.lines.reversed() : feed.lines) { m in DialogLine(m: m) }
+            let recent = Set(feed.lines.suffix(DialogLine.RECENT).map(\.id))
+            ForEach(newestFirst ? feed.lines.reversed() : feed.lines) { m in DialogLine(m: m, recent: recent.contains(m.id)) }
         }
         .padding(8)
         .padding(newestFirst ? .bottom : .top, 20)   // room for the pin link
@@ -1645,10 +1646,14 @@ enum SessionLink {
 
 /// One line of the dialog: its bubble, the right-click Copy, and at its bottom right the small buttons — the session
 /// it is about, and Copy (owner 30.11.2026: «a button that copies this bubble's text, with a quiet "Copied"»). Copy is
-/// on every line and always in the corner, the session button left of it (owner 30.11.2026: Copy jumped — left of the
-/// session button on some lines, alone in the corner on others, and only on hover there).
+/// always in the corner, the session button left of it (owner 30.11.2026: it jumped beside the session button), shown
+/// on the last RECENT lines and on the others while the pointer is on them (owner 30.11.2026: «only the last few, the
+/// others hide — very handy»).
 struct DialogLine: View {
+    static let RECENT = 3
     let m: DialogFeed.Line
+    let recent: Bool
+    @State private var hover = false
 
     var body: some View {
         HStack {
@@ -1670,13 +1675,15 @@ struct DialogLine: View {
                 .overlay(alignment: .bottomTrailing) {
                     HStack(spacing: 4) {
                         if let s = m.session { SessionLinkButton(session: s) }
-                        LineCopyButton(text: m.text)
+                        // hidden, not taken away: the session button keeps its place
+                        LineCopyButton(text: m.text).opacity(recent || hover ? 1 : 0).allowsHitTesting(recent || hover)
                     }
                     .offset(x: 8, y: 8)
                 }
                 .padding(.bottom, 6)
             if m.who != .me { Spacer(minLength: 40) }
         }
+        .onHover { hover = $0 }
     }
 }
 
