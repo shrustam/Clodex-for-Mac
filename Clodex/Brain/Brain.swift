@@ -616,7 +616,11 @@ final class Brain {
                         priority = Int(text[r].filter(\.isNumber)) ?? 1
                         body = String(text[r.upperBound...])
                     }
-                    Notices.shared.add(TextBlock.attach(body, block), cause: String(cause.prefix(120)), link: about, priority: priority)
+                    // a turn of messages from several sessions is about none of them alone: the cause's first «session id»
+                    // would link it to the wrong one (30.11.2026: a cancel confirmed by one executor opened another's session)
+                    let several = Set(sources.filter { !$0.isEmpty }).count > 1
+                    Notices.shared.add(TextBlock.attach(body, block), cause: String(cause.prefix(120)), session: several ? "" : nil,
+                                       link: several ? "" : about, priority: priority)
                 }
             }
             // owner 28.11.2026: Clodex said «as I said» of a notice it had never spoken — the context says it was not
