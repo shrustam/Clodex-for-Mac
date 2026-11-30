@@ -303,9 +303,9 @@ final class Brain {
 
             Settings change only on the owner's clear request in the last phrase; «speak faster» or «slower» is one \
             (speech_rate, a step of 0.2). A lasting wish about how you act or speak: say the line you would add to your \
-            Assistant Prompt and rewrite it whole only after the owner's yes. A remark or a guess is not a request.
+            Assistant Prompt (the owner's personal rules, after these general ones) and rewrite it whole only after the owner's yes. A remark or a guess is not a request.
             Each owner message begins with its local time, [dd.MM HH:mm]: the time now is the last one's; do not repeat it unless asked.
-            """ + genderLine(Speaker.shared.gender) + executorsLine() + (mine.isEmpty ? "" : "\n\nYour Assistant Prompt (the user's standing instructions):\n" + mine)
+            """ + genderLine(Speaker.shared.gender) + executorsLine() + (mine.isEmpty ? "" : "\n\nYour Assistant Prompt (the user's personal rules, on top of the general ones above):\n" + mine)
     }
 
     /// The grammatical gender of the voice speaking (Speaker.gender): nothing when it is not known.

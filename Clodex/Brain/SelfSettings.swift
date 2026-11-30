@@ -151,32 +151,35 @@ enum SelfSettings {
     }
 }
 
-/// The Assistant Prompt: the user's standing instructions to Clodex's model, kept in
-/// Application Support/Clodex/assistant.md, edited in Settings → Prompts or rewritten whole by the model on request.
+/// The Assistant Prompt: the user's own, personal rules to Clodex's model (owner 30.11.2026: «the prompt is two parts,
+/// the general rules and my personal ones; the Prompts tab shows only the personal ones, the general ones are built
+/// into Clodex and hidden»): the general rules are Brain.INSTRUCTIONS, these come after them. Kept in
+/// Application Support/Clodex/assistant.md, edited in Settings → Prompts or rewritten whole by the model on request;
+/// empty until the user has a rule of their own.
 enum AssistantPrompt {
     static let MAX = 8000
     static var url: URL { Paths.root.appendingPathComponent("assistant.md") }
-    /// The prompt every user starts with (owner 28.11.2026), from the app's resources: in force until the user
-    /// changes it, and updated with the app while unchanged.
-    static let DEFAULT: String = Bundle.main.url(forResource: "assistant_default", withExtension: "md", subdirectory: "shared")
-        .flatMap { try? String(contentsOf: $0, encoding: .utf8) }?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-    /// The user's own prompt is saved; none — the default.
-    static var custom: Bool { FileManager.default.fileExists(atPath: url.path) }
-    static var text: String { custom ? (try? String(contentsOf: url, encoding: .utf8)) ?? "" : DEFAULT }
+    /// What every user's prompt began with until 30.11.2026 (a general rule, now in Brain.INSTRUCTIONS): taken out of
+    /// a prompt that still holds it, so it is neither shown as the user's own nor given twice.
+    static let OLD_DEFAULT = "Open questions (open_questions): say how many there are, then go through them one at a time, the most important first. Before putting one, check in its session (read_session) that it is still open; if it is settled, say so in a line, drop it and go on. Put each so it is clear without the session: what it is about, what is proposed, what the owner decides. Name a question by its session and subject, not by its id. When one is answered or put off, go on to the next yourself."
+    static var text: String {
+        let own = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+        return own.replacingOccurrences(of: OLD_DEFAULT, with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 
     static func save(_ text: String) throws {
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard clean.count <= MAX else { throw SelfSettings.Failure(description: "the Assistant Prompt is at most \(MAX) characters: merge and shorten it") }
+        guard clean.count <= MAX else { throw SelfSettings.Failure(description: "your rules are at most \(MAX) characters: merge and shorten them") }
         Log.info("settings", "assistant prompt", ["chars_before": self.text.count, "chars": clean.count])
-        // the default again: no file of the user's, so the app's next default applies
-        if clean == DEFAULT { try? FileManager.default.removeItem(at: url); return }
+        if clean.isEmpty { try? FileManager.default.removeItem(at: url); return }
         try clean.write(to: url, atomically: true, encoding: .utf8)
     }
 }
 
 
 /// Settings → Prompts → Assistant Prompt (owner 28.11.2026: «I don't see the assistant prompt in the settings»): the
-/// user's standing instructions to Clodex, which Clodex also rewrites on request; saved as typed.
+/// user's own rules to Clodex, which Clodex also rewrites on request; saved as typed. Only the personal part: the
+/// general rules are built in and not shown (owner 30.11.2026).
 struct AssistantPromptSection: View {
     @State private var text = AssistantPrompt.text
     @State private var error: String?
@@ -186,14 +189,17 @@ struct AssistantPromptSection: View {
             TextEditor(text: $text)
                 .font(.callout)
                 .frame(minHeight: 90)
+                .overlay(alignment: .topLeading) {
+                    if text.isEmpty {
+                        Text("No rules of your own yet, e.g. «Call me Alex. Answer in two sentences at most.»")
+                            .font(.callout).foregroundStyle(.tertiary).padding(.top, 1).padding(.leading, 5).allowsHitTesting(false)
+                    }
+                }
                 .onChange(of: text) { _, now in
                     do { try AssistantPrompt.save(now); error = nil } catch { self.error = "\(error)" }
                 }
-            Text(error ?? "Your standing instructions to Clodex: how to speak, what to call you, what to remember. Clodex reads them before every answer and rewrites them itself when you ask for a lasting change («answer shorter»). \(text.count) of \(AssistantPrompt.MAX) characters." + (text == AssistantPrompt.DEFAULT ? " This is the default prompt." : ""))
+            Text(error ?? "Your own rules for Clodex: how to speak, what to call you, what to remember. Clodex's general rules are built in and not shown here; yours come after them. Clodex reads them before every answer and adds to them when you ask for a lasting change («answer shorter»), after your yes. \(text.count) of \(AssistantPrompt.MAX) characters.")
                 .font(.caption).foregroundStyle(error == nil ? Color.secondary : Color.red)
-            if text != AssistantPrompt.DEFAULT {
-                Button("Restore the default prompt") { text = AssistantPrompt.DEFAULT }
-            }
         }
         .onAppear { text = AssistantPrompt.text }
     }

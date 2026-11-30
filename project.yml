@@ -41,8 +41,6 @@ targets:
         buildPhase: {copyFiles: {destination: resources, subpath: shared}}
       - path: Resources/shared/metronome.wav
         buildPhase: {copyFiles: {destination: resources, subpath: shared}}
-      - path: Resources/shared/assistant_default.md  # the Assistant Prompt until the user changes it (owner 28.11.2026)
-        buildPhase: {copyFiles: {destination: resources, subpath: shared}}
       - path: Resources/shared/prices.json           # the models' prices for model_usage (ModelUsage)
         buildPhase: {copyFiles: {destination: resources, subpath: shared}}
       # the voices (Piper) and RUAccent's stress files, public sources only (tools/public_catalog.py)

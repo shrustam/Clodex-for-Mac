@@ -28,6 +28,8 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --edit-hook claude                  Claude's PostToolUse hook of file edits (AreaClaims)
 ///   Clodex.app/Contents/MacOS/Clodex --send-to <session id> "task"       a task into that Claude or Codex session
 ///   Clodex.app/Contents/MacOS/Clodex --watch                            new dialog lines, corrector pairs and notable log lines, while the menu's watching lasts
+///   Clodex.app/Contents/MacOS/Clodex --prompt-parts-test               Clodex's prompt: the built-in general rules, then the
+///                                                                        personal ones saved and read back (the user's own put back)
 ///   Clodex.app/Contents/MacOS/Clodex --watch-prompt-test               the Watching Prompt saved, read, in the task, back to
 ///                                                                        the default (the user's own one put back)
 ///   Clodex.app/Contents/MacOS/Clodex --session-find "<name>"            the sessions give_task's session fits and what a task
@@ -206,6 +208,7 @@ enum Cli {
         }
         if args.contains("--sync-hooks") { HookInstaller.sync(force: true); exit(0) }
         if args.contains("--watch-prompt-test") { exit(Watch.promptTest()) }
+        if args.contains("--prompt-parts-test") { exit(MainActor.assumeIsolated { promptPartsTest() }) }
         if args.contains("--watch") { exit(Watch.run()) }   // the floating menu's «Watch Clodex», in a Claude session's Monitor
         if let i = args.firstIndex(of: "--send-to"), i + 2 < args.count {
             // an agent session hands a task to an executor (ExecutorMap): Codex has no SendMessage
@@ -741,6 +744,33 @@ enum Cli {
         say((got != nil ? "ready: " : "failed: ") + (ModelDownloads.shared.progress[ModelDownloads.key(model)]?.text ?? "")
             + " in \(Int(Date().timeIntervalSince(started))) s → \(SpeechStore.dir(model).path)")
         return got != nil ? 0 : 1
+    }
+
+    /// `--prompt-parts-test`: the general rules are in the model's instructions once, whatever the personal ones say;
+    /// a personal rule saved comes back on its own (the tab) and after the general ones in the instructions; the old
+    /// default in a user's file is neither shown nor given twice; empty removes the file. The user's own file is put back.
+    @MainActor private static func promptPartsTest() -> Int32 {
+        let url = AssistantPrompt.url
+        let own = try? String(contentsOf: url, encoding: .utf8)
+        defer { if let own { try? own.write(to: url, atomically: true, encoding: .utf8) } else { try? FileManager.default.removeItem(at: url) } }
+        var fails: [String] = []
+        let general = "Open questions (open_questions): say how many"
+        func count(_ s: String, _ part: String) -> Int { s.components(separatedBy: part).count - 1 }
+        let mine = "Call me Alex. (test \(Int(Date().timeIntervalSince1970)))"
+        do { try AssistantPrompt.save(mine) } catch { fails.append("save: \(error)") }
+        let made = Brain.instructions()
+        if AssistantPrompt.text != mine { fails.append("the tab shows: \(AssistantPrompt.text.prefix(80))") }
+        if count(made, general) != 1 { fails.append("the general rule is there \(count(made, general)) times") }
+        if let g = made.range(of: general), let m = made.range(of: mine), g.lowerBound < m.lowerBound {} else { fails.append("the personal rule is not after the general ones") }
+        try? (AssistantPrompt.OLD_DEFAULT + "\n\n" + mine).write(to: url, atomically: true, encoding: .utf8)
+        if AssistantPrompt.text != mine || count(Brain.instructions(), general) != 1 { fails.append("the old default in a user's file is shown or given twice") }
+        do { try AssistantPrompt.save("  ") } catch { fails.append("clear: \(error)") }
+        if FileManager.default.fileExists(atPath: url.path) || !AssistantPrompt.text.isEmpty || count(Brain.instructions(), general) != 1 {
+            fails.append("cleared rules leave a file, a text or no general rules")
+        }
+        say(fails.isEmpty ? "prompt parts: general rules built in once; personal saved, shown alone, after them; old default dropped; empty clears"
+            : "FAIL " + fails.joined(separator: "; "))
+        return fails.isEmpty ? 0 : 1
     }
 
     /// The Dictation tab in an off-screen window, as a PNG (a look without the owner's screen).
