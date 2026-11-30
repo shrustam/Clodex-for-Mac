@@ -251,6 +251,9 @@ enum Watch {
         func say(_ s: String) { print(s); fflush(stdout) }
         let ended = "watch: the watching ended (an hour passed or the owner stopped it in Clodex's menu)"
         guard on else { say(ended); return 0 }
+        // a local extension may keep the app's log elsewhere and sets AppLog.url when it loads; a command-line run loads
+        // none by itself, so without this the watch would read a log only other command-line runs write to
+        _ = Extensions.all
         var cursor = Cursor()
         while true {
             UserDefaults.standard.synchronize()
