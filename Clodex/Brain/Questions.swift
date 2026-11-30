@@ -13,14 +13,18 @@ enum Questions {
 
     static let TOOL: [String: Any] = [
         "type": "function", "name": "open_questions",
-        "description": "Questions the owner's agent sessions asked and wait for. estimate — what a gather would read and how long it takes (no model). gather — look for new ones in the sessions active in the last days (on the owner's request). summary — how many, in how many sessions. list — every open one in a line (id, who, when, the question's start): to check whether something is among them. review — check every open one in its session (done, answered there, superseded, moot) and close those settled, with evidence: say how many were checked and closed, and which stay open and why. next — the most important one: who asked, when, the question, its options and context. answer — send the owner's answer to the session that asked: their words, and the decision in a line. later — put it off for an hour. drop — settled, no longer needed. message — ask the session that asked something about it; its reply comes as a notice. route — pass an answered question its session cannot take to the executor of the project it concerns: that session's folder's by default, another with executor (only after the owner's yes to that).",
+        "description": "Questions the owner's agent sessions asked and wait for. estimate — what a gather would read and how long it takes (no model). gather — look for new ones in the sessions active in the last days (on the owner's request). summary — how many, in how many sessions. list — every open one in a line (id, who, when, the question's start): to check whether something is among them. review — check every open one in its session (done, answered there, superseded, moot) and close those settled, with evidence: say how many were checked and closed, and which stay open and why. next — the most important one: who asked, when, the question, its options and context. answer — send the owner's answer to the session that asked: their words, and the decision in a line. later — put it off for an hour. drop — settled, no longer needed: only when the owner decided so or its session shows it settled. add — put into the list a question or decision for the owner you found yourself (in a report, a session, a notice): self-contained text, its context, the session it comes from when there is one; the same question already open is not added twice. message — ask the session that asked something about it; its reply comes as a notice. route — pass an answered question its session cannot take to the executor of the project it concerns: that session's folder's by default, another with executor (only after the owner's yes to that).",
         "parameters": ["type": "object", "additionalProperties": false, "required": ["action"], "properties": [
-            "action": ["type": "string", "enum": ["estimate", "gather", "summary", "list", "review", "next", "answer", "later", "drop", "message", "route"]],
+            "action": ["type": "string", "enum": ["estimate", "gather", "summary", "list", "review", "next", "answer", "later", "drop", "message", "route", "add"]],
             "days": ["type": "integer", "description": "For estimate and gather: sessions active in this many last days, 1–30; 3 when the owner names none."],
             "id": ["type": "integer", "description": "The question's id from next or a notice; for answer, later, drop, route."],
             "words": ["type": "string", "description": "For answer: exactly what the owner said in answer, their words, nothing added."],
             "decision": ["type": "string", "description": "For answer: the decision in one short line, for the agent."],
-            "text": ["type": "string", "description": "For message: what the owner asks that session, e.g. whether the question is still open or for more context."],
+            "text": ["type": "string", "description": "For message: what the owner asks that session, e.g. whether the question is still open or for more context. For add: the question, clear without the session (what is asked, what the owner decides), at most 400 characters."],
+            "context": ["type": "string", "description": "For add: what it is about in plain words — what was done or found, what is proposed; at most 600 characters."],
+            "session": ["type": "string", "description": "For add: the id of the session the question comes from (local_… or a Codex thread's), empty when it is your own."],
+            "options": ["type": "array", "items": ["type": "string"], "description": "For add: the answers to choose from, if any."],
+            "priority": ["type": "integer", "description": "For add: 2 — the work waits on it, 1 — normal, 0 — minor."],
             "executor": ["type": "string", "description": "For route: the key of the executor (Settings → Executors) whose project the question concerns, when it is not that session's folder's."],
             "confirmed": ["type": "boolean", "description": Brain.CONFIRMED]]]]
 
@@ -132,10 +136,11 @@ enum Questions {
             let context = Database.shared.query("SELECT context FROM questions WHERE id = ?", [q.id]).first?["context"] as? String ?? ""
             if !context.isEmpty { text += "\nContext: \(context)" }
             // owner 29.11.2026: a question whose session is gone stays open, but is told as such
-            if q.session != TEST, Executors.find(q.session) == nil {
+            if q.session != TEST, q.session != OWN, Executors.find(q.session) == nil {
                 text += "\nIts session is no longer on this Mac (gone or archived): it cannot be checked there, and an answer cannot go to it."
             }
-            return text + "\n\(open().count - 1) more after this one. Check it is still open (read_session of \(q.session)), then put it so it is clear without the session: what it is about, what is proposed, what the owner decides. Too little to explain it — say what is unclear and offer to put it off."
+            let check = q.session == OWN ? "It is one you added yourself" : "Check it is still open (read_session of \(q.session))"
+            return text + "\n\(open().count - 1) more after this one. \(check), then put it so it is clear without the session: what it is about, what is proposed, what the owner decides. Too little to explain it — say what is unclear and offer to put it off."
         case "message":
             // owner 28.11.2026: a request about a question went to a project's executor, not to the session that asked
             guard let id, let text = (args["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty,
@@ -173,6 +178,10 @@ enum Questions {
                 Database.shared.run("UPDATE questions SET state = 'answered' WHERE id = ?", [id])
                 return "A test question: the answer is kept, not sent. \(open().count) open questions left."
             }
+            if session == OWN {   // a question Clodex added itself: nothing to send, the answer is for Clodex to act on
+                Database.shared.run("UPDATE questions SET state = 'answered' WHERE id = ?", [id])
+                return "Your own question: the answer is kept, nothing to send — do what it asks (give_task to the right executor, after the owner's yes). \(open().count) open questions left."
+            }
             // owner 28.11.2026: an answer to a closed chat was lost; now it waits and goes when the chat can take it
             if let failure = deliver(id) {
                 Log.info("questions", "answer waits", ["id": id, "why": failure])
@@ -187,6 +196,22 @@ enum Questions {
                 return "Sent to «\(title)», but its session waits for the owner's click in its own question form in Claude Desktop (opened now): the answer is taken only after that. Say so in a sentence. \(open().count) open questions left."
             }
             return "Sent to «\(title)». \(open().count) open questions left."
+        case "add":
+            // owner 30.11.2026: «what needs my part, put into the open questions yourself»
+            let text = (args["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard text.count >= 10 else { return "Give the question's text, clear without the session." }
+            let session = (args["session"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+            if let same = duplicate(text, session: session) {
+                return "Already open as id \(same.id) (\(same.title)): not added again."
+            }
+            let s = session.isEmpty ? nil : Executors.find(session)
+            let title = s?.title ?? (session.isEmpty ? "Clodex" : session)
+            let priority = min(2, max(0, (args["priority"] as? Int) ?? Int(args["priority"] as? Double ?? 1)))
+            let id = add(session: session.isEmpty ? OWN : session, title: title, agent: s?.kind.rawValue ?? "clodex",
+                         project: ((s?.cwd ?? "") as NSString).lastPathComponent, priority: priority, text: String(text.prefix(400)),
+                         options: args["options"] as? [String] ?? [], context: String((args["context"] as? String ?? "").prefix(600)))
+            Log.info("questions", "added by Clodex", ["id": id, "session": !session.isEmpty, "known": s != nil])
+            return "Added as id \(id). \(open().count) open questions now."
         case "route":
             guard let id, let target = routeTarget(id, to: args["executor"] as? String),
                   let q = Database.shared.query("SELECT title, text, context, answer, answered_at FROM questions WHERE id = ?", [id]).first else {
@@ -228,6 +253,25 @@ enum Questions {
         return " Answers already given that never reached their session — offer to pass each on first; do not ask its question again:\n" + lines.joined(separator: "\n")
     }
 
+    /// The session of a question Clodex adds of its own (not an agent's): nothing to answer into.
+    static let OWN = "clodex"
+
+    /// An open question with the same words from the same session (or of its own), one containing the other or nine
+    /// tenths of their words shared: a question already in the list is not added again.
+    static func duplicate(_ text: String, session: String) -> Question? {
+        func words(_ s: String) -> Set<String> {
+            Set(Words.fold(s.lowercased()).components(separatedBy: CharacterSet.letters.union(.decimalDigits).inverted).filter { $0.count > 2 })
+        }
+        let new = words(text)
+        guard !new.isEmpty else { return nil }
+        return open().first { q in
+            guard q.session == (session.isEmpty ? OWN : session) || session.isEmpty else { return false }
+            let old = words(q.text)
+            let shared = Double(new.intersection(old).count)
+            return old == new || new.isSubset(of: old) || old.isSubset(of: new) || shared >= 0.9 * Double(min(new.count, old.count))
+        }
+    }
+
     /// An answered question its scheduled task's chat cannot take, and the executor it goes to with its session: the
     /// one named (owner 29.11.2026: a daily check in ~/Developer/Assistant asked about another project's page, and it belonged
     /// to Trading), else that chat's folder's (the longest path; not the chat itself); nil — none.
@@ -242,7 +286,7 @@ enum Questions {
         return (executor, s)
     }
 
-    /// `--questions-test add|check|clear|list`: test questions of a made-up session (their answers are never sent).
+    /// `--questions-test add|check|own|clear|list`: test questions of a made-up session (their answers are never sent).
     static func test(_ what: String) -> String {
         switch what {
         case "add":
@@ -256,6 +300,20 @@ enum Questions {
             add(session: TEST, title: "Test: the Android app", agent: "codex", project: "AndroidApp", priority: 0, at: t - 26 * hour,
                 text: "Should the new voice be the default for everyone, or only for new installs?")
             return "added 3 test questions; open now: \(open().count)"
+        case "own":   // open_questions add: added, the same not added twice, a different one added, an own one answered (removed after)
+            var out: [String] = []
+            let q = "Replace the removed executors list path in the five daily prompts with the current one?"
+            out.append(tool(["action": "add", "text": q, "context": "A test.", "session": TEST, "priority": 1]))
+            out.append(tool(["action": "add", "text": "Replace the removed executors list path in five daily prompts with the current one?", "session": TEST]))
+            out.append(tool(["action": "add", "text": "Should the new voice be the default for everyone, or only for new installs?", "session": TEST]))
+            let own = tool(["action": "add", "text": "A test question Clodex found itself: keep the old voice catalog as a fallback?"])
+            out.append(own)
+            if let id = Database.shared.query("SELECT id FROM questions WHERE session = ? ORDER BY id DESC LIMIT 1", [OWN]).first?["id"] as? Int64 {
+                out.append(tool(["action": "answer", "id": id, "words": "Yes, keep it."]))
+                Database.shared.run("DELETE FROM questions WHERE id = ?", [id])
+            }
+            Database.shared.run("DELETE FROM questions WHERE session = ?", [TEST])
+            return out.joined(separator: "\n")
         case "check":   // the tool's steps on two rows of its own above any other (removed after)
             var failed: [String] = []
             let a = add(session: TEST, title: "check A", agent: "claude", project: "check", priority: 100, text: "Check A?")

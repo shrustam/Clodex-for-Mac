@@ -110,7 +110,9 @@ enum QuestionReview {
             ?? Database.shared.query("SELECT \(columns) FROM questions WHERE state = 'open' AND session != ? AND at <= ?",
                                      [Questions.TEST, started - minAge])
         let questions = rows.compactMap { r -> Question? in
-            guard let id = r["id"] as? Int64, let session = r["session"] as? String, only?.contains(session) ?? true else { return nil }
+            // Clodex's own questions (open_questions add) have no session to read: the owner settles them
+            guard let id = r["id"] as? Int64, let session = r["session"] as? String, session != Questions.OWN,
+                  only?.contains(session) ?? true else { return nil }
             return Question(id: id, at: r["at"] as? Int64 ?? 0, session: session, title: r["title"] as? String ?? "", text: r["text"] as? String ?? "",
                             options: r["options"] as? String ?? "", reason: r["reason"] as? String ?? "",
                             reviewed: ids == nil ? r["reviewed"] as? Int64 ?? 0 : 0, until: ids == nil ? r["reviewed_until"] as? Int64 ?? 0 : 0)

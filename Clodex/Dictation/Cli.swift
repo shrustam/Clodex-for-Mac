@@ -42,7 +42,7 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --compact-check                      the saved context compacted (not kept)
 ///   MCP_KEY=… Clodex.app/Contents/MacOS/Clodex --mcp-tools URL [--call NAME JSON]   an MCP server's tools, one call
 ///   Clodex.app/Contents/MacOS/Clodex --mcp-check                          the MCP tools the model gets
-///   Clodex.app/Contents/MacOS/Clodex --questions-test add|check|clear|list   test open questions (answers never sent)
+///   Clodex.app/Contents/MacOS/Clodex --questions-test add|check|own|clear|list   test open questions (answers never sent)
 ///   Clodex.app/Contents/MacOS/Clodex --questions-scan [days]   one look over the changed sessions for open questions (3 days)
 ///   Clodex.app/Contents/MacOS/Clodex --questions-review [--dry] [--ids 1,2]   open questions checked in their sessions
 ///       (--dry: verdicts only, nothing changed; --ids: these questions whatever their state, all their later lines)
