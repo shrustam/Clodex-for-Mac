@@ -1053,7 +1053,7 @@ struct BubbleView: View {
         let pictures = listening ? CGFloat(talk.images.count) * 52 : 0
         let icon: CGFloat = talk.state == .speaking && talk.receivedIcon != nil ? 34 : 0
         let clear: CGFloat = !talk.pending.isEmpty || !talk.images.isEmpty ? 1 : 0, wand: CGFloat = correctable ? 1 : 0
-        let buttons: CGFloat = listening ? (clear + wand + 1) * 38 : 0
+        let buttons: CGFloat = listening ? (clear * 2 + wand) * 38 : 0
         return max(100, DialogScale.width - FloatingUI.SIZE - FloatingUI.SIDE_GAP - 24 - pictures - icon - buttons)
     }
 
@@ -1125,7 +1125,10 @@ struct BubbleView: View {
                         Log.info("bubble", "auto-correct", ["on": settings.autoCorrect])
                     }
                 }
-                IconButton(symbol: "arrow.right", title: "Send  ↩", enabled: !talk.pending.isEmpty || !talk.images.isEmpty, primary: true) { talk.send() }
+                // owner 30.11.2026: like the correction button, Send only with something to send
+                if !talk.pending.isEmpty || !talk.images.isEmpty {
+                    IconButton(symbol: "arrow.right", title: "Send  ↩", enabled: true, primary: true) { talk.send() }
+                }
             }
         }
         .padding(.horizontal, 12)
