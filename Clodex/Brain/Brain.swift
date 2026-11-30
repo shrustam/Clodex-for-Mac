@@ -492,7 +492,9 @@ final class Brain {
 
     private func run(_ tagged: [[String: Any]]) async {
         // a telling marked by an earlier turn that was not spoken never shows its time on this one
-        let g = await MainActor.run { () -> Int in self.turnStart = self.input.count; Notices.shared.dropTold(); return self.generation }
+        let (g, wasActive) = await MainActor.run { () -> (Int, Bool) in
+            self.turnStart = self.input.count; Notices.shared.dropTold(); return (self.generation, Conversation.shared.active)
+        }
         // the turn's source session: the one every item of it came from, none with the owner's own request in it
         let sources = tagged.map { $0[Self.SOURCE] as? String ?? "" }
         let items = tagged.map { var item = $0; item.removeValue(forKey: Self.SOURCE); return item }
@@ -525,7 +527,9 @@ final class Brain {
                 let interrupted = talk.ownerSpeaking || talk.heardAt > began
                 // owner 29.11.2026: «when the dialog ends Clodex is silent: no notices, no questions, nothing at all»: an
                 // answer ready after the dialog was turned off, the owner's own included, waits as a notice
-                let ended = talk.endedByClick > began || !talk.active
+                // ended during the turn: a request typed with the dialog off is answered in the history, unspoken
+                // (30.11.2026: its answer was kept as a notice and Clodex stayed «thinking», the draft hidden)
+                let ended = talk.endedByClick > began || (!talk.active && wasActive)
                 let why = ended ? "the dialog is off" : "the owner began speaking"
                 // the questions counter's turn the owner spoke over is not kept as a notice: the question stays open and
                 // the owner's own turn follows (29.11.2026: it came back later as a notice repeating the question just put)
@@ -537,6 +541,7 @@ final class Brain {
                 }
                 if (clicked || self.turnByOwner) && !asks && ended || clicked && !self.turnByOwner && interrupted {
                     Notices.shared.keepUnsaid(text, why: why, link: about)
+                    if self.turnByOwner { talk.noAnswer() }   // not left «thinking»: the draft comes back
                     self.input.append(["role": "developer", "content": "Your answer above was not said: \(why). It waits as a notice."])
                     return
                 }

@@ -637,6 +637,7 @@ final class Conversation: ObservableObject {
         guard active else {
             if let tool { add(Message(who: .tool, text: tool)) }
             add(Message(who: .clodex, text: text, session: session))
+            if state == .thinking { state = .listening }   // a typed request answered: the draft is back
             Log.info("conversation", "not said: the dialog is off", ["chars": text.count])
             return
         }

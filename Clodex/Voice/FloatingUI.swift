@@ -743,7 +743,8 @@ final class ButtonView: NSView {
     func showCancel(_ on: Bool) {
         guard cancelMark.isHidden == on else { return }
         cancelMark.isHidden = !on
-        emoji.isHidden = on
+        // back only when an emoji plays (30.11.2026: shown back always, its empty grey face covered the icon)
+        emoji.isHidden = on || emoji.showing == nil
     }
 
     override init(frame: NSRect) {
