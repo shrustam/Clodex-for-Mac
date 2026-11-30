@@ -13,11 +13,12 @@ enum Questions {
 
     static let TOOL: [String: Any] = [
         "type": "function", "name": "open_questions",
-        "description": "Questions the owner's agent sessions asked and wait for. estimate — what a gather would read and how long it takes (no model). gather — look for new ones in the sessions active in the last days (on the owner's request). summary — how many, in how many sessions, and the last gathering: running, finished (when, what it found) or cut by a restart. list — every open one in a line (id, who, when, the question's start): to check whether something is among them. review — check every open one in its session (done, answered there, superseded, moot) and close those settled, with evidence: say how many were checked and closed, and which stay open and why. next — the most important one: who asked, when, the question, its options and context. answer — send the owner's answer to the session that asked: their words, and the decision in a line. later — put it off for an hour. drop — settled, no longer needed: only when the owner decided so or its session shows it settled. add — put into the list a question or decision for the owner you found yourself (in a report, a session, a notice): self-contained text, its context, the session it comes from when there is one; the same question already open is not added twice. message — ask the session that asked something about it; its reply comes as a notice. route — pass an answered question its session cannot take to the executor of the project it concerns: that session's folder's by default, another with executor (only after the owner's yes to that).",
+        "description": "Questions the owner's agent sessions asked and wait for. estimate — what a gather would read and how long it takes (no model). gather — look for new ones in the sessions active in the last days (on the owner's request). summary — how many, in how many sessions, and the last gathering: running, finished (when, what it found) or cut by a restart. list — every open one in a line (id, who, when, the question's start): to check whether something is among them. review — check every open one in its session (done, answered there, superseded, moot) and close those settled, with evidence: say how many were checked and closed, and which stay open and why. next — the most important one: who asked, when, the question, its options and context. answer — send the owner's answer to the session that asked: their words, and the decision in a line. later — put it off for an hour, or until a day the owner names (until). drop — settled, no longer needed: only when the owner decided so or its session shows it settled. add — put into the list a question or decision for the owner you found yourself (in a report, a session, a notice): self-contained text, its context, the session it comes from when there is one; the same question already open is not added twice. message — ask the session that asked something about it; its reply comes as a notice. route — pass an answered question its session cannot take to the executor of the project it concerns: that session's folder's by default, another with executor (only after the owner's yes to that).",
         "parameters": ["type": "object", "additionalProperties": false, "required": ["action"], "properties": [
             "action": ["type": "string", "enum": ["estimate", "gather", "summary", "list", "review", "next", "answer", "later", "drop", "message", "route", "add"]],
             "days": ["type": "integer", "description": "For estimate and gather: sessions active in this many last days, 1–30; 3 when the owner names none."],
             "id": ["type": "integer", "description": "The question's id from next or a notice; for answer, later, drop, route."],
+            "until": ["type": "string", "description": "For later: the day the owner names, YYYY-MM-DD: put off until that day begins; empty — an hour."],
             "words": ["type": "string", "description": "For answer: exactly what the owner said in answer, their words, nothing added."],
             "decision": ["type": "string", "description": "For answer: the decision in one short line, for the agent."],
             "text": ["type": "string", "description": "For message: what the owner asks that session, e.g. whether the question is still open or for more context. For add: the question, clear without the session (what is asked, what the owner decides), at most 400 characters."],
@@ -34,12 +35,12 @@ enum Questions {
 
     private static func now() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
 
-    /// The open ones not put off, the most important first, then the newest (owner 28.11.2026).
-    static func open() -> [Question] {
+    /// The open ones not put off (puts-off too with withLater), the most important first, then the newest (owner 28.11.2026).
+    static func open(withLater: Bool = false) -> [Question] {
         Database.shared.query("""
             SELECT id, at, session, title, agent, project, text, options, priority FROM questions
             WHERE state = 'open' AND later_until <= ? ORDER BY priority DESC, at DESC
-            """, [now()]).compactMap { r in
+            """, [withLater ? Int64.max : now()]).compactMap { r in
             guard let id = r["id"] as? Int64, let text = r["text"] as? String else { return nil }
             return Question(id: id, at: r["at"] as? Int64 ?? 0, session: r["session"] as? String ?? "", title: r["title"] as? String ?? "",
                             agent: r["agent"] as? String ?? "", project: r["project"] as? String ?? "", text: text,
@@ -155,13 +156,22 @@ enum Questions {
             return "Sent to «\(s.title)», the session that asked; its reply comes back as a notice."
         case "later", "drop":
             guard let id else { return "Give the question's id." }
+            // owner 30.11.2026: «put it off for a week at least» — an hour was all later could
+            var until = now() + LATER_S * 1000, day = ""
+            if action == "later", let given = (args["until"] as? String)?.trimmingCharacters(in: .whitespaces), !given.isEmpty {
+                let f = DateFormatter()
+                f.dateFormat = "yyyy-MM-dd"
+                guard let d = f.date(from: given), d > Date() else { return "Not put off: until is a future day, YYYY-MM-DD." }
+                until = Int64(Calendar.current.startOfDay(for: d).timeIntervalSince1970 * 1000)
+                day = given
+            }
             if action == "later" {
-                Database.shared.run("UPDATE questions SET later_until = ? WHERE id = ?", [now() + LATER_S * 1000, id])
+                Database.shared.run("UPDATE questions SET later_until = ? WHERE id = ?", [until, id])
             } else {
                 Database.shared.run("UPDATE questions SET state = 'dropped', answered_at = ? WHERE id = ?", [now(), id])
             }
             Log.info("questions", action, ["id": id])
-            return action == "later" ? "Put off for an hour." : "Dropped."
+            return action == "later" ? (day.isEmpty ? "Put off for an hour." : "Put off until \(day): not offered before that day.") : "Dropped."
         case "answer":
             // owner 28.11.2026: the owner's words as said, and the decision in a line — nothing of the model's own
             let words = (args["words"] as? String ?? args["answer"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -265,7 +275,8 @@ enum Questions {
         }
         let new = words(text)
         guard !new.isEmpty else { return nil }
-        return open().first { q in
+        // one put off is still asked (30.11.2026: a question put off for a week)
+        return open(withLater: true).first { q in
             guard q.session == (session.isEmpty ? OWN : session) || session.isEmpty else { return false }
             let old = words(q.text)
             let shared = Double(new.intersection(old).count)
@@ -322,6 +333,13 @@ enum Questions {
             if !tool(["action": "next"]).hasPrefix("id \(a).") { failed.append("next did not give the most important") }
             _ = tool(["action": "later", "id": a])
             if !tool(["action": "next"]).hasPrefix("id \(b).") { failed.append("later did not put it off") }
+            let week = Calendar.current.date(byAdding: .day, value: 7, to: Date())!
+            let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"
+            _ = tool(["action": "later", "id": a, "until": f.string(from: week)])
+            let until = Database.shared.query("SELECT later_until FROM questions WHERE id = ?", [a]).first?["later_until"] as? Int64 ?? 0
+            if until != Int64(Calendar.current.startOfDay(for: week).timeIntervalSince1970 * 1000) { failed.append("later until did not put it off to that day") }
+            if !tool(["action": "later", "id": a, "until": "2020-01-01"]).hasPrefix("Not put off") { failed.append("later until took a past day") }
+            if duplicate("Check A?", session: TEST)?.id != a { failed.append("a put-off question is not seen as a duplicate") }
             if !tool(["action": "answer", "id": b, "words": "Yes", "decision": "Yes"]).hasPrefix("A test question") { failed.append("the test answer was not kept") }
             let state = Database.shared.query("SELECT state, answer FROM questions WHERE id = ?", [b]).first
             if state?["state"] as? String != "answered" || state?["answer"] as? String != "Yes\nIn short: Yes" { failed.append("the answer is not in the row") }
