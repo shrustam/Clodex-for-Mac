@@ -282,7 +282,7 @@ final class Notices {
         let ready = prepared.map { "\nThe telling you made ready (use it if it still fits):\n\($0.text)" } ?? ""
         prepared = nil
         return "Nothing of it has been said to the owner yet: your answer itself must tell it now, briefly (never only " +
-            "that it is told):\n" + Self.lines(list) + ready + (left > 0 ? "\n\(left) more wait: you will be asked about the next later; say how many only when the owner asks. " +
+            "that it is told), naming the project its line names:\n" + Self.lines(list) + ready + (left > 0 ? "\n\(left) more wait: you will be asked about the next later; say how many only when the owner asks. " +
             "If this one's news was already said or is done, say so in a few words and call notices tell again in this turn: " +
             "never promise to go on to the next without telling it." : "")
     }
@@ -293,9 +293,33 @@ final class Notices {
         return list.filter { $0.text == top.text }
     }
 
-    private static func lines(_ list: [Notice]) -> String {
-        list.map { "- \(Times.local($0.at, "HH:mm")), \($0.cause): \($0.text)" }.joined(separator: "\n")
+    /// Each line names its project (owner 30.11.2026: «it is bad that you do not say which project this notice is
+    /// about»): a session's title or a «finished» line did not say it, and the telling dropped it.
+    static func lines(_ list: [Notice]) -> String {
+        list.map { n in
+            let project = Self.project(n.session.isEmpty ? n.link : n.session)
+            return "- \(Times.local(n.at, "HH:mm")), " + (project.isEmpty ? "" : "project «\(project)», ") + "\(n.cause): \(n.text)"
+        }.joined(separator: "\n")
     }
+
+    /// The project a session works on: the executor it is (its title), else the executor of its folder, else the
+    /// folder's name; empty for none (no session, the executor of everything else, the home folder).
+    static func project(_ id: String, executors: [Executor]? = nil) -> String {
+        guard !id.isEmpty else { return "" }
+        if let known = projects[id] { return known }
+        let list = executors ?? ExecutorMap.load()
+        var name = ""
+        if let e = list.first(where: { $0.session == id }), e.key != ExecutorMap.GENERAL {
+            name = e.title
+        } else if let s = Executors.find(id), !s.cwd.isEmpty, ExecutorMap.expand(s.cwd) != NSHomeDirectory() {
+            if let e = ExecutorMap.owner(of: s.cwd, in: list), e.key != ExecutorMap.GENERAL { name = e.title }
+            else { name = (s.cwd as NSString).lastPathComponent }
+        }
+        if executors == nil { projects[id] = name }
+        return name
+    }
+    /// Projects found, by session id: a session's executor and folder do not change while Clodex runs.
+    private static var projects: [String: String] = [:]
 
     /// When the notices being told came, shown in the bubble while their telling is spoken (owner 29.11.2026: «show the
     /// time the notice was received»): set by tell and the quick yes, taken by the next answer, dropped at a turn's start.
@@ -462,7 +486,8 @@ final class Notices {
         Brain.shared.ask(["role": "developer", "content": """
             \(Self.ASK_HEAD); the next one:
             \(Self.lines(one))
-            Ask the owner in one short sentence whether to tell it now, naming from whom and about what; \
+            Ask the owner in one short sentence whether to tell it now, naming its project (when its line has one), \
+            from whom and about what; \
             not how many more wait (\(list.count - one.count)) unless the owner asks. Then a line \(Self.TELL_MARK) \
             and the telling you would give on a yes (not spoken now). Then: yes — notices tell; later — notices later; \
             no — notices hold. A question in it is answered with open_questions (its id). If you were going through \

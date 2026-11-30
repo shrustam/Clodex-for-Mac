@@ -73,7 +73,7 @@ import SwiftUI
 ///       (--dry: verdicts only, nothing changed; --ids: these questions whatever their state, all their later lines)
 ///   Clodex.app/Contents/MacOS/Clodex --questions-review-test [model]   the review's checks on made-up sessions (model: its verdicts too)
 ///   Clodex.app/Contents/MacOS/Clodex --read-session <executor|session id> [words]   what read_session gives the model
-///   Clodex.app/Contents/MacOS/Clodex --notices-test     the notices' queue: kept, waiting, told
+///   Clodex.app/Contents/MacOS/Clodex --notices-test     the notices' queue: kept, waiting, told; each names its project
 ///   Clodex.app/Contents/MacOS/Clodex --first-dialog-test [folder …]   the first dialog's steps on a test key, the
 ///       questions' estimate, the executor that would be offered for each folder, the routes of undelivered answers
 ///       (read only: nothing is saved, sent or started)
@@ -701,6 +701,12 @@ enum Cli {
             }
             // its rows go whatever happened (28.11.2026: a failed check left one, and Clodex told it to the owner)
             Database.shared.run("DELETE FROM notices WHERE cause = 'notices test'")
+            // a notice names its project: the executor's title by its session, none for the executor of everything else
+            let executors = [Executor(key: "app", title: "App", about: "", paths: ["~/Projects/App"], agent: "claude", session: "local_test_app"),
+                             Executor(key: ExecutorMap.GENERAL, title: "Everything else", about: "", paths: ["~"], agent: "claude", session: "local_test_rest")]
+            if Notices.project("local_test_app", executors: executors) != "App" { failed.append("an executor's notice names no project") }
+            if !Notices.project("local_test_rest", executors: executors).isEmpty { failed.append("everything else named as a project") }
+            if !Notices.project("", executors: executors).isEmpty { failed.append("a project for no session") }
             failed.forEach { say("FAIL \($0)") }
             say(failed.isEmpty ? "notices: all checks passed" + (before.isEmpty ? "" : " (tell skipped: \(before.count) real waiting)") : "notices: \(failed.count) failed")
             exit(failed.isEmpty ? 0 : 1)
