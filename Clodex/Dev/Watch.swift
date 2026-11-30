@@ -19,6 +19,9 @@ import AppKit
 enum Watch {
     static let UNTIL = "watch_until"   // seconds since 1970 when the watching ends; absent: off
     static let LAST_DIALOG = "watch_last_dialog", LAST_CORRECTION = "watch_last_correction"
+    /// The time (ms) of the last dialog line given: a line whose id was used before (a test's lines deleted, SQLite
+    /// gives their ids again: 30.11.2026, two of the owner's lines never reached the watcher) still comes, by its time.
+    static let LAST_DIALOG_AT = "watch_last_dialog_at"
     static let HOUR_S = 3600.0
     static let MONITOR_MS = 1_800_000   // the Monitor tool's longest life
     static let CODEX = "watch_codex"   // the Codex session Clodex sends the lines to; absent: a Claude session runs the command
@@ -150,6 +153,7 @@ enum Watch {
             try? "# Watching Clodex: findings\n\n".write(to: NOTES, atomically: true, encoding: .utf8)
         }
         d.set(maxId("dialog"), forKey: LAST_DIALOG)
+        d.set(Int64(Date().timeIntervalSince1970 * 1000), forKey: LAST_DIALOG_AT)
         d.set(maxId("corrections"), forKey: LAST_CORRECTION)
     }
 
@@ -259,7 +263,7 @@ enum Watch {
     /// The new lines since the last look: the conversation's, the corrector's and the log's notable ones; the ids it
     /// reached kept in the defaults, so a new command or a restarted app goes on from there.
     struct Cursor {
-        var dialog: Int64, correction: Int64, offset: UInt64
+        var dialog: Int64, dialogAt: Int64, correction: Int64, offset: UInt64
         var waits = ""   // the last «notices: waits» count given
         let log = AppLog.url.path
         let time: DateFormatter = { let f = DateFormatter(); f.dateFormat = "HH:mm:ss"; return f }()
@@ -267,6 +271,7 @@ enum Watch {
         init() {
             let d = UserDefaults.standard
             dialog = d.object(forKey: LAST_DIALOG) as? Int64 ?? Watch.maxId("dialog")
+            dialogAt = d.object(forKey: LAST_DIALOG_AT) as? Int64 ?? Int64(Date().timeIntervalSince1970 * 1000)
             correction = d.object(forKey: LAST_CORRECTION) as? Int64 ?? Watch.maxId("corrections")
             offset = (try? FileManager.default.attributesOfItem(atPath: AppLog.url.path)[.size] as? UInt64) ?? 0
         }
@@ -275,10 +280,12 @@ enum Watch {
 
         mutating func next() -> [String] {
             var out: [String] = []
-            for r in Database.shared.query("select id, at, kind, text, session from dialog where id > ? order by id", [dialog]) {
+            for r in Database.shared.query("select id, at, kind, text, session from dialog where id > ? or at > ? order by at, id", [dialog, dialogAt]) {
                 guard let id = r["id"] as? Int64 else { continue }
-                dialog = id
-                let at = Date(timeIntervalSince1970: Double(r["at"] as? Int64 ?? 0) / 1000)
+                let ms = r["at"] as? Int64 ?? 0
+                dialog = max(dialog, id)
+                dialogAt = max(dialogAt, ms)
+                let at = Date(timeIntervalSince1970: Double(ms) / 1000)
                 let session = r["session"] as? String ?? ""
                 out.append("D\(id) | \(time.string(from: at)) | \(r["kind"] as? String ?? "") | \(clip(r["text"] as? String ?? "", 600))"
                     + (session.isEmpty ? "" : " [↗ \(session)]"))
@@ -291,6 +298,7 @@ enum Watch {
                     + (error.isEmpty ? "" : " | error: \(error)"))
             }
             UserDefaults.standard.set(dialog, forKey: LAST_DIALOG)
+            UserDefaults.standard.set(dialogAt, forKey: LAST_DIALOG_AT)
             UserDefaults.standard.set(correction, forKey: LAST_CORRECTION)
             // the log's new lines (a shorter file: it was started anew)
             if let h = FileHandle(forReadingAtPath: log) {
