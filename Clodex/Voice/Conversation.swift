@@ -114,7 +114,6 @@ struct TextBlock: Equatable {
 /// microphone at a time is the user's business.
 final class Conversation: ObservableObject {
     static let shared = Conversation()
-    static let UNLOAD_S = 600.0
     static let HISTORY = 30
 
     enum State { case listening, thinking, speaking }
@@ -226,9 +225,9 @@ final class Conversation: ObservableObject {
     private let work = DispatchQueue(label: "clodex.conversation", qos: .userInitiated)
     private var speech: OnnxSpeech?
     private var speechId = ""
+    private var speechTicket = 0   // its hold in SpeechModels
     private var waiting: [Float] = []
     private var muteUntil = 0.0
-    private var unload: DispatchWorkItem?
     private(set) var startedAt = Date()
 
     var model: SpeechModel? { let m = SpeechStore.chosen(); return m.builtIn ? nil : m }
@@ -386,7 +385,6 @@ final class Conversation: ObservableObject {
         let model = recognizer == nil ? self.model : nil
         if recognizer == nil && model == nil { downloadModel(); return }
         notice = nil
-        unload?.cancel()
         // the button answers at once (owner 28.11.2026: «faster start and end»): the state and the model's
         // loading first; the microphone — Voice Processing takes 0.8 s, 1.8 s the first time — on the next turn of the
         // main loop, so the button and the bubble are already shown
@@ -578,7 +576,7 @@ final class Conversation: ObservableObject {
         received = nil
         receivedIcon = nil
         if !quiet { Cues.shared.stopped(); Notices.shared.stopReading("dialog ended") }
-        armUnload()
+        SpeechModels.shared.use("conversation", false)   // the model leaves memory UNLOAD_S after its last user stopped
         Log.info("conversation", "stop", ["reason": reason, "s": Int(Date().timeIntervalSince(startedAt))])
     }
 
@@ -866,22 +864,32 @@ final class Conversation: ObservableObject {
         }
     }
 
+    /// The model into memory (SpeechModels: the dictation's own when it has it already; the samples heard meanwhile wait).
     private func load(_ model: SpeechModel) {
+        SpeechModels.shared.use("conversation", true)
         work.async { [self] in
-            guard speech == nil || speechId != model.id else { return }
+            guard speech == nil || speechId != model.id || !SpeechModels.shared.held("conversation", speechTicket) else { return }
             speech = nil
             let started = Date()
             do {
-                let s = try OnnxSpeech(model)
+                let taken = try SpeechModels.shared.take(model, by: "conversation") { [weak self] ticket in
+                    guard let self else { return }
+                    self.work.sync { if self.speechTicket == ticket { self.speech = nil; self.speechId = ""; self.waiting = [] } }
+                }
+                let s: OnnxSpeech
+                do { s = try OnnxSpeech(model, model: taken.model) } catch { SpeechModels.shared.release("conversation", reason: "failed"); throw error }
                 s.onPhrase = { [weak self] phrase in self?.phrase(phrase.text, start: phrase.start, end: phrase.end) }
                 s.partialEvery = 0.3
                 s.onPartial = { [weak self] text in self?.partialHeard(text) }
                 speech = s
                 speechId = model.id
+                speechTicket = taken.ticket
                 s.feed(waiting)
                 waiting = []
                 let ms = Int(Date().timeIntervalSince(started) * 1000)
-                DispatchQueue.main.async { Log.info("conversation", "model loaded", ["model": model.id, "ms": ms, "rss_mb": Memory.residentMB()]) }
+                DispatchQueue.main.async {
+                    Log.info("conversation", "model loaded", ["model": model.id, "ms": ms, "shared": taken.shared, "rss_mb": Memory.residentMB()])
+                }
             } catch {
                 waiting = []
                 DispatchQueue.main.async {
@@ -891,17 +899,6 @@ final class Conversation: ObservableObject {
                 }
             }
         }
-    }
-
-    private func armUnload() {
-        unload?.cancel()
-        let item = DispatchWorkItem { [weak self] in
-            guard let self, !self.active else { return }
-            self.work.async { self.speech = nil; self.speechId = ""; self.waiting = [] }
-            Log.info("conversation", "model unloaded", ["reason": "unused \(Int(Self.UNLOAD_S / 60)) min"])
-        }
-        unload = item
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.UNLOAD_S, execute: item)
     }
 
     /// Clodex's dictation takes the microphone: what the conversation was hearing goes (owner 28.11.2026: its piece

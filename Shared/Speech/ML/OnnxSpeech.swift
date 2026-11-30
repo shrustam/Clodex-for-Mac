@@ -32,8 +32,14 @@ final class OnnxSpeech {
     var onPhrase: ((Phrase) -> Void)?
     let name: String
 
-    init(_ speech: SpeechModel) throws {
-        model = try Transducer.shared(dir: SpeechStore.dir(speech), names: speech.names)
+    convenience init(_ speech: SpeechModel) throws {
+        try self.init(speech, model: Transducer.shared(dir: SpeechStore.dir(speech), names: speech.names))
+    }
+
+    /// Over a model already in memory (Clodex for the Mac: its SpeechModels cache, one for a conversation and the
+    /// dictation); the VAD and the phrase's state are this instance's own.
+    init(_ speech: SpeechModel, model: Transducer) throws {
+        self.model = model
         guard let url = Bundle.main.url(forResource: "models", withExtension: nil)?.appendingPathComponent("silero_vad.onnx") else {
             throw OrtNet.Failure(description: "no silero_vad.onnx")
         }

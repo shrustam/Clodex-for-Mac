@@ -6,7 +6,7 @@ import SwiftUI
 
 /// Hidden runs of the app's binary for checks without the microphone and the window (the app itself is not touched):
 ///   Clodex.app/Contents/MacOS/Clodex --download gigaam-v3-ru     a catalog model through the app's ModelDownloads
-///   Clodex.app/Contents/MacOS/Clodex --transcribe file.wav [--model id] [--whole]
+///   Clodex.app/Contents/MacOS/Clodex --transcribe file.wav [--model id] [--whole] [--shared]
 ///   Clodex.app/Contents/MacOS/Clodex --plain-errors   what is said of a failed model call (a timeout, no connection, HTTP 500)
 ///   Clodex.app/Contents/MacOS/Clodex --gather-last-test   the last gathering's state (cut by a restart, finished) as summary tells it
 ///   Clodex.app/Contents/MacOS/Clodex --form-questions <session id>   the questions that chat's question form waits on
@@ -105,7 +105,8 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --codex-turn <prefix> --cwd <folder> [--thread id] [--name n]   a Codex job's
 ///       detached helper (CodexTurn; CodexJobs starts it, the task on stdin)
 /// --transcribe prints the phrases Silero VAD + the model hear in the file (OnnxSpeech, as the dictation), the load and recognition
-/// times and the memory; --whole also the model on the whole file at once.
+/// times and the memory; --whole also the model on the whole file at once; --shared also the conversation's and the
+/// dictation's OnnxSpeech over one SpeechModels model, fed the file at once (one instance, the same text from both).
 enum Cli {
     static func run() -> Bool {
         let args = CommandLine.arguments
@@ -915,7 +916,9 @@ enum Cli {
             guard Inbox.ask(session: rest[0], text: rest[1], options: Array(rest.dropFirst(2)), priority: priority) else { exit(1) }
             say("asked: Clodex tells the user (now, or when it starts) and sends the answer back"); exit(0)
         }
-        if let path = value("--transcribe") { exit(transcribe(path, model: value("--model"), whole: args.contains("--whole"))) }
+        if let path = value("--transcribe") {
+            exit(transcribe(path, model: value("--model"), whole: args.contains("--whole"), shared: args.contains("--shared")))
+        }
         // a command this build does not know: said so, never the app started instead (29.11.2026: a copy run so from an
         // agent's sandbox began the whole app there and crashed, and the running Clodex told it as its own crash)
         if let unknown = args.dropFirst().first(where: { $0.hasPrefix("--") }) {
@@ -1437,7 +1440,7 @@ enum Cli {
         } catch { say("failed: \(error)"); return 1 }
     }
 
-    private static func transcribe(_ path: String, model id: String?, whole: Bool) -> Int32 {
+    private static func transcribe(_ path: String, model id: String?, whole: Bool, shared: Bool) -> Int32 {
         let models = SpeechStore.downloaded()
         guard let model = models.first(where: { $0.id == (id ?? "gigaam-v3-ru") }) ?? (id == nil ? models.first : nil) else {
             say("no downloaded model \(id ?? ""): " + models.map(\.id).joined(separator: ", ")); return 2
@@ -1446,12 +1449,12 @@ enum Cli {
             let audio = try samples(path)
             say("audio: \(String(format: "%.2f", Double(audio.count) / 16000)) s · memory before: \(Memory.residentMB()) MB")
             var started = Date()
-            let speech = try OnnxSpeech(model)
+            var speech: OnnxSpeech? = try OnnxSpeech(model)
             say("model \(model.id) loaded in \(Int(Date().timeIntervalSince(started) * 1000)) ms · memory: \(Memory.residentMB()) MB")
             var heard: [String] = [], lastAt = Date()
-            speech.onPhrase = { heard.append($0.text); lastAt = Date(); say("phrase (\(String(format: "%.1f", Double($0.audio.count) / 16000)) s): \($0.text)") }
+            speech?.onPhrase = { heard.append($0.text); lastAt = Date(); say("phrase (\(String(format: "%.1f", Double($0.audio.count) / 16000)) s): \($0.text)") }
             started = Date()
-            speech.feed(audio + [Float](repeating: 0, count: Int(Dictation.TAIL_S * 16000)))
+            speech?.feed(audio + [Float](repeating: 0, count: Int(Dictation.TAIL_S * 16000)))
             lastAt = Date()
             wait(120) { Date().timeIntervalSince(lastAt) > 8 }
             say("VAD + recognition: \(Int((lastAt.timeIntervalSince(started)) * 1000)) ms for \(heard.count) phrases · memory: \(Memory.residentMB()) MB")
@@ -1462,9 +1465,47 @@ enum Cli {
                 let text = try transducer.transcribe(audio)
                 say("whole file: \(Int(Date().timeIntervalSince(started) * 1000)) ms: \(text)")
             }
-            return 0
+            speech = nil   // --shared counts the model's memory from its own users only
+            return shared ? sharedModel(model, audio, expected: heard.joined(separator: " ")) : 0
         } catch {
             say("failed: \(error)"); return 1
+        }
+    }
+
+    /// --transcribe --shared: the conversation and the dictation take one model from SpeechModels and each feeds the
+    /// file to its own OnnxSpeech at once; their decodes take turns on the one instance. Both must hear what the plain
+    /// run heard; after both let go the model leaves memory. The running app's models are not touched (another process).
+    private static func sharedModel(_ model: SpeechModel, _ audio: [Float], expected: String) -> Int32 {
+        let cache = SpeechModels.shared, users = ["conversation", "dictation"]
+        do {
+            var taken: [(model: Transducer, ticket: Int, shared: Bool)] = []
+            for user in users { taken.append(try cache.take(model, by: user) { _ in }) }
+            let one = taken[0].model === taken[1].model
+            weak var instance = taken[0].model
+            say("shared: one instance for both: \(one) (the second found it in memory: \(taken[1].shared)) · memory: \(Memory.residentMB()) MB")
+            var texts: [String: [String]] = [:], lastAt = Date(), speeches: [OnnxSpeech] = []
+            let tail = [Float](repeating: 0, count: Int(Dictation.TAIL_S * 16000))
+            for (user, t) in zip(users, taken) {
+                let speech = try OnnxSpeech(model, model: t.model)
+                speech.onPhrase = { texts[user, default: []].append($0.text); lastAt = Date() }
+                speeches.append(speech)
+            }
+            let started = Date()
+            for speech in speeches { speech.feed(audio + tail) }
+            lastAt = Date()
+            wait(120) { Date().timeIntervalSince(lastAt) > 8 }
+            say("shared: both decoded in \(Int(lastAt.timeIntervalSince(started) * 1000)) ms")
+            let heard = users.map { (texts[$0] ?? []).joined(separator: " ") }
+            for (user, text) in zip(users, heard) { say("shared \(user): \(text)") }
+            speeches = []; taken = []
+            for user in users { cache.release(user, reason: "check") }
+            wait(2) { instance == nil }   // a decode's closure may hold it a moment longer
+            say("shared: both let go, the model left memory: \(instance == nil) · memory: \(Memory.residentMB()) MB")
+            let ok = one && instance == nil && !expected.isEmpty && heard.allSatisfy { $0 == expected }
+            say(ok ? "shared: ok" : "shared: FAILED")
+            return ok ? 0 : 1
+        } catch {
+            say("shared: failed: \(error)"); return 1
         }
     }
 }

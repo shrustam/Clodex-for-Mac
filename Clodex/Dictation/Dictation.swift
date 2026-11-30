@@ -12,11 +12,12 @@ import SwiftUI
 /// and swallowed; a press starts the microphone at once (16 kHz mono) while the model loads, the iPhone's OnnxSpeech
 /// cuts phrases at its pause (END_SILENCE_S, one for all the devices) and each phrase is pasted where the cursor is
 /// (the clipboard and ⌘V, the clipboard given back), a space between phrases. Another press or QUIET_STOP_S without a
-/// phrase stops; the model leaves memory after UNLOAD_S unused. Nothing runs in between: no timers, no polling.
+/// phrase stops; the model leaves memory SpeechModels.UNLOAD_S after its last user (this or a conversation) stopped.
+/// Nothing runs in between: no timers, no polling.
 final class Dictation: ObservableObject {
     static let shared = Dictation()
     static let KEY: Int64 = 176            // 🎤 (F5) of the Apple silicon keyboards
-    static let QUIET_STOP_S = 30.0, UNLOAD_S = 600.0, TAIL_S = 0.7
+    static let QUIET_STOP_S = 30.0, TAIL_S = 0.7
     static let QUIET_STOP_CHOICES = [10, 30, 60, 300, 600, 0]   // 0: never (owner 28.11.2026: Infinite; 10 min in, 20 s and 2 min out)
     static let defaultRecognitionLanguage = "system"
     static var savedRecognitionLanguage: String {
@@ -62,6 +63,7 @@ final class Dictation: ObservableObject {
     private let work = DispatchQueue(label: "clodex.dictation", qos: .userInitiated)
     private var speech: OnnxSpeech?
     private var speechId = ""
+    private var speechTicket = 0   // its hold in SpeechModels
     private var waiting: [Float] = []
     private var muteUntil = 0.0
     // the main thread's
@@ -69,7 +71,6 @@ final class Dictation: ObservableObject {
     private var phrases = 0
     private var startedAt = Date()
     private var quietStop: DispatchWorkItem?
-    private var unload: DispatchWorkItem?
     private let paste = Paste()
     private var system: SystemSpeech?   // macOS's recognizer while it dictates
     private var recordingEngine = ""    // the recognizer the dictation started with
@@ -217,7 +218,6 @@ final class Dictation: ObservableObject {
             Cues.shared.taken()
             return
         }
-        unload?.cancel()
         // the conversation's engine (Speaker): one microphone with Voice Processing, its cleaned channel in mono
         // (28.11.2026: an engine of its own got the processed device's 3 channels and heard nothing)
         let format: AVAudioFormat
@@ -281,7 +281,7 @@ final class Dictation: ObservableObject {
         }
         if !quiet { Cues.shared.stopped() }
         Conversation.shared.dictationStopped()
-        armUnload()
+        SpeechModels.shared.use("dictation", false)   // the model leaves memory UNLOAD_S after its last user stopped
         Log.info("dictation", "stop", ["reason": reason, "s": Int(Date().timeIntervalSince(startedAt)), "phrases": phrases])
     }
 
@@ -305,15 +305,27 @@ final class Dictation: ObservableObject {
         }
     }
 
-    /// The model into memory (once; the samples heard meanwhile wait).
+    /// The model into memory (SpeechModels: once, the conversation's own when it has it already; the samples heard
+    /// meanwhile wait).
     private func load(_ model: SpeechModel) {
+        SpeechModels.shared.use("dictation", true)
         work.async { [self] in
-            guard speech == nil || speechId != model.id else { return }
+            guard speech == nil || speechId != model.id || !SpeechModels.shared.held("dictation", speechTicket) else { return }
             speech = nil
             DispatchQueue.main.async { self.loading = true }
             let started = Date()
             do {
-                let s = try OnnxSpeech(model)
+                // an unload (SpeechModels) takes it from under the dictation that stopped: loaded again at the next start
+                let taken = try SpeechModels.shared.take(model, by: "dictation") { [weak self] ticket in
+                    guard let self else { return }
+                    self.work.sync {
+                        guard self.speechTicket == ticket, self.speech != nil else { return }
+                        self.speech = nil; self.speechId = ""; self.waiting = []
+                        DispatchQueue.main.async { self.loaded = false; self.loadedId = "" }
+                    }
+                }
+                let s: OnnxSpeech
+                do { s = try OnnxSpeech(model, model: taken.model) } catch { SpeechModels.shared.release("dictation", reason: "failed"); throw error }
                 s.onPhrase = { [weak self] phrase in DispatchQueue.main.async { DictationSubtitle.hide() }; self?.phrase(phrase) }
                 // the phrase being said, by the pointer, as macOS's dictation shows it (owner 28.11.2026); the final
                 // phrase is pasted as before
@@ -321,12 +333,13 @@ final class Dictation: ObservableObject {
                 s.onPartial = { [weak self] text in DispatchQueue.main.async { if self?.recording == true { self?.heardAt = Date(); DictationSubtitle.show(text) } } }
                 speech = s
                 speechId = model.id
+                speechTicket = taken.ticket
                 s.feed(waiting)
                 waiting = []
                 let ms = Int(Date().timeIntervalSince(started) * 1000)
                 DispatchQueue.main.async {
                     self.loading = false; self.loaded = true; self.loadedId = model.id
-                    Log.info("dictation", "model loaded", ["model": model.id, "ms": ms, "rss_mb": Memory.residentMB()])
+                    Log.info("dictation", "model loaded", ["model": model.id, "ms": ms, "shared": taken.shared, "rss_mb": Memory.residentMB()])
                 }
             } catch {
                 waiting = []
@@ -340,26 +353,21 @@ final class Dictation: ObservableObject {
         }
     }
 
+    /// The dictation lets go of its model now (another chosen, macOS recognizes, off): it leaves memory unless a
+    /// conversation holds it (SpeechModels).
     private func unloadModel(_ reason: String) {
-        unload?.cancel()
         work.async { [self] in
             waiting = []
             guard speech != nil else { return }
             speech = nil
             speechId = ""
+            SpeechModels.shared.release("dictation", reason: reason)
             DispatchQueue.main.async {
                 self.loaded = false
                 self.loadedId = ""
-                Log.info("dictation", "model unloaded", ["reason": reason])
+                Log.info("dictation", "model released", ["reason": reason])
             }
         }
-    }
-
-    private func armUnload() {
-        unload?.cancel()
-        let item = DispatchWorkItem { [weak self] in if self?.recording == false { self?.unloadModel("unused \(Int(Self.UNLOAD_S / 60)) min") } }
-        unload = item
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.UNLOAD_S, execute: item)
     }
 
     private func armQuietStop() {
