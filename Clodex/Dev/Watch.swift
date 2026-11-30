@@ -122,6 +122,16 @@ enum Watch {
         Log.info("watch", "stopped", ["why": why])
     }
 
+    /// What the watcher does with each event, for a Claude and a Codex session alike (owner 30.11.2026: a watcher
+    /// answered the owner in Clodex's place, opened a page for him and passed small fixes to the busy executor; the day
+    /// before, a watcher fixed small faults itself and proposed fixes for their causes).
+    static let RULES = """
+        Each event is a new line of the owner's conversation with Clodex (D…: time, who, text, ↗ the session it links), a corrector pair (C…: ms, what was heard, what it became) or a notable line of Clodex's log. Look at each for Clodex's own faults: a wrong or odd answer, a misheard word the corrector kept, an error, a crash, and the cause behind a fault that repeats (sessions asking in question forms nobody sees, say).
+        Only watch and fix. Never step into the owner's conversation and never do Clodex's work: do not answer his questions, look things up for him, open pages or pass tasks on in his name. When Clodex cannot do what he asks, that is a fault to fix, not a job to do by hand.
+        Fix small faults yourself, whichever folder they are in: the corrector's instructions, a prompt, a few lines of code (Clodex for Mac: build and install with ./run.sh, commit to main and push). Hand only large work to the executor that leads that folder: it is busy with large tasks of its own. Where the fix of a cause needs the owner's decision, propose it to him.
+        Tell the owner, through Clodex, only what you fixed or what you need from him, in a sentence or two. Never hold your own session with a question form.
+        """
+
     /// What the executor gets: start the Monitor, look at each event, start it again only while the command lasts.
     static func task(_ s: AgentSession) -> String {
         let binary = Bundle.main.executablePath ?? "/Applications/Clodex.app/Contents/MacOS/Clodex"
@@ -131,7 +141,7 @@ enum Watch {
         - command: '\(binary)' --watch
         - description: Clodex activity on this Mac
         - timeout_ms: \(MONITOR_MS)
-        Each event is a new line of the owner's conversation with Clodex (D…: time, who, text, ↗ the session it links), a corrector pair (C…: ms, what was heard, what it became) or a notable line of Clodex's log. Look at each for Clodex's own faults: a wrong or odd answer, a misheard word the corrector kept, an error, a crash. Fix what is clearly Clodex's, as with any task of yours; anything to ask or tell the owner goes through Clodex.
+        \(RULES)
         When the Monitor expires (30 minutes), start it again the same way: the command goes on where it stopped. When the command itself exits (its last line says the watching ended), do not start it again.
 
         """ + Executors.clodexLines(s.id)
@@ -142,7 +152,7 @@ enum Watch {
     static func codexTask(_ id: String?) -> String {
         """
         The owner pressed «Watch Clodex» in Clodex's settings (Developer): for an hour Clodex sends this session what happens in Clodex for Mac on this Mac. You run nothing for it: each later message from Clodex headed «Clodex watch» brings the new events — at once while you are idle; while you work they wait and come together after your turn.
-        Each event is a new line of the owner's conversation with Clodex (D…: time, who, text, ↗ the session it links), a corrector pair (C…: ms, what was heard, what it became) or a notable line of Clodex's log. Look at each for Clodex's own faults: a wrong or odd answer, a misheard word the corrector kept, an error, a crash. Fix what is clearly Clodex's, as with any task of yours; anything to ask or tell the owner goes through Clodex. When nothing needs doing, end the turn with one short line.
+        \(RULES) When nothing needs doing, end the turn with one short line.
 
         """ + Executors.clodexLines(id)
     }
