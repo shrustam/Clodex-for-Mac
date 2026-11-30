@@ -6,7 +6,9 @@ import Foundation
 /// agent is busy now. Only the executors' sessions (Settings → Executors) and those a question or a notice came from.
 /// What it gives counts as text from outside: tasks to agents in that turn wait for the owner's yes (TaskGate).
 enum SessionReader {
-    static let MAX = 6000, LINE_MAX = 1500
+    /// LINE_MAX: one message's text; a whole report fits (30.11.2026: at 1500 an executor's 2.4 KB report lost its end,
+    /// the decisions it listed for the owner, and Clodex missed them three times)
+    static let MAX = 6000, LINE_MAX = 5000
 
     static let TOOL: [String: Any] = [
         "type": "function", "name": "read_session",
