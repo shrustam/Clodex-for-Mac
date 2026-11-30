@@ -111,6 +111,11 @@ final class FloatingUI {
         let view = ButtonView(frame: NSRect(x: 0, y: 0, width: side, height: side))
         // owner 27.11.2026: a click starts or stops the conversation, a right click opens the menu
         view.onLeft = { [weak self] in
+            // every click in the journal with what it found (owner 30.11.2026: «the click only hid the cross» — the
+            // journal showed the stops, not the clicks between them)
+            Log.info("button", "click", ["active": Conversation.shared.active, "state": "\(Conversation.shared.state)",
+                                         "speaking": Speaker.shared.speaking, "dictating": Dictation.shared.recording,
+                                         "tip": Self.stopTip ?? "none"])
             // owner 27.11.2026: a click while the menu is open puts the bubble back at once
             if let self, !self.menu.isEmpty { self.closeMenu(); self.showBubbleAfterMenu() }
             // owner 28.11.2026, 29.11.2026: a click while Clodex speaks only stops his speech, in any mode (the dialog,
@@ -162,6 +167,7 @@ final class FloatingUI {
         }
         view.onMoved = { [weak self] in
             guard let self, let frame = self.button?.frame else { return }
+            Log.info("button", "moved: the press was a drag, not a click")
             UserDefaults.standard.set(NSStringFromPoint(frame.origin), forKey: Self.ORIGIN)
             self.dragging = false
             self.layout()
