@@ -721,8 +721,9 @@ final class Brain {
     /// most important open question, spoken as an answer to the owner; the dialog starts so his answer is heard.
     enum Counter { case notices, questions }
     static let CLICK_HEAD = "The owner asked to hear"
-    /// Owner 30.11.2026: a counter clicked sends his request to talk them over («I'd like to discuss the notices»)
-    /// into the dialog, as if said; the model goes on with its usual tools (notices, open_questions), no reading mode.
+    /// Owner 30.11.2026: a counter clicked sends his request into the dialog, as if said: to hear the notices («What
+    /// notices are there for me? Read them out.» — «I'd like to discuss the notices» made Clodex ask what to change in
+    /// them), or to talk the open questions over; the model goes on with its usual tools (notices, open_questions), no reading mode.
     func clicked(_ counter: Counter) {
         Log.info("brain", "counter clicked", ["counter": "\(counter)"])
         if counter == .notices { Notices.shared.ownerAsked() }
