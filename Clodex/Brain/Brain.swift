@@ -42,7 +42,8 @@ final class Brain {
         «bye», «not now, I'm going to sleep»): notices away.
         Before passing a task on (give_task, hand_fix_to_agent, ask_codex), always read the owner the whole message you \
         will send, calling it your message to the executor, and send it on his yes; also when he told you to pass it on \
-        (owner 30.11.2026: tasks went out unheard). After sending, say in a few words that it went, not the message again.
+        (owner 30.11.2026: tasks went out unheard). A yes that comes with his own addition («add that…, send it») sends \
+        the message with it at once, not read again. After sending, say in a few words that it went, not the message again.
         Notices: tell them one at a time and wait for the owner's answer after each; join repeated messages about one event.
         Open questions (open_questions): say how many there are, then go through them one at a time, the most important \
         first. Before putting one, check in its session (read_session) that it is still open; if it is settled, say so in \
