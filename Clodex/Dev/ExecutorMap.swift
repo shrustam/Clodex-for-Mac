@@ -154,7 +154,7 @@ enum HookInstaller {
     static func sync(force: Bool = false) {
         guard installedApp || force else { return }
         // while the Executors tab's switch is on (on by default, owner 29.11.2026) and there is something to tell
-        let on = (UserDefaults.standard.object(forKey: "executors_hook") as? Bool ?? true)
+        let on = (UserDefaults.standard.object(forKey: Settings.Key.executorsHook) as? Bool ?? true)
             && !ExecutorMap.load().filter { !$0.session.isEmpty && !$0.paths.isEmpty }.isEmpty
         update(Executors.claudeHome.appendingPathComponent("settings.json"), agent: "claude", on: on)
         if FileManager.default.fileExists(atPath: Executors.codexHome.path) {

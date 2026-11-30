@@ -118,6 +118,12 @@ enum MainWindow {
 }
 
 final class Delegate: NSObject, NSApplicationDelegate {
+    /// The UserDefaults keys this keeps.
+    enum Key {
+        static let resumeWindow = "resume_window"
+        static let resumeConversation = "resume_conversation"
+    }
+
     /// A launch shows only the floating button (owner 27.11.2026: «only the menu button, not the settings window»);
     /// the window opens from the menu, or when the running app is opened again.
     static var openOnLaunch = false
@@ -161,14 +167,14 @@ final class Delegate: NSObject, NSApplicationDelegate {
         Welcome.showOnce()
         FloatingUI.watchCopy()   // ⌘C/⌘A in the settings and the bubbles: the app has no Edit menu
         // a conversation that was on before a restart (a build, an update) comes back by itself
-        let window = UserDefaults.standard.double(forKey: "resume_window")
-        UserDefaults.standard.removeObject(forKey: "resume_window")
+        let window = UserDefaults.standard.double(forKey: Key.resumeWindow)
+        UserDefaults.standard.removeObject(forKey: Key.resumeWindow)
         if window > 0, Date().timeIntervalSince1970 - window < 300 {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { AppLog.write("settings window back after the restart"); Self.showMain(quiet: true) }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { Dictation.shared.resumeAfterRestart() }
-        let resume = UserDefaults.standard.double(forKey: "resume_conversation")
-        UserDefaults.standard.removeObject(forKey: "resume_conversation")
+        let resume = UserDefaults.standard.double(forKey: Key.resumeConversation)
+        UserDefaults.standard.removeObject(forKey: Key.resumeConversation)
         if resume > 0, Date().timeIntervalSince1970 - resume < 300 {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
                 AppLog.write("conversation resumed after the restart")
@@ -222,10 +228,10 @@ final class Delegate: NSObject, NSApplicationDelegate {
     static let SHOW = Notification.Name("Clodex.showSettings")
 
     func applicationWillTerminate(_ notification: Notification) {
-        if Conversation.shared.active { UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "resume_conversation") }
+        if Conversation.shared.active { UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Key.resumeConversation) }
         // the settings window open at a restart opens again, on its tab (MainView keeps the tab)
         if NSApp.windows.contains(where: { $0.identifier?.rawValue == "main" && $0.isVisible }) {
-            UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "resume_window")
+            UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Key.resumeWindow)
         }
         Busy.shared.clear()
         Dictation.shared.quit()
@@ -263,8 +269,13 @@ struct MenuView: View {
 
 /// The window: «General» (the AI provider and the Mac), «Dictation» (owner 27.11.2026), then the extensions' tabs.
 struct MainView: View {
+    /// The UserDefaults keys this keeps.
+    enum Key {
+        static let tab = "settings_tab"
+    }
+
     /// The open tab, kept (owner 28.11.2026: after a restart the window comes back as it was, on the same tab).
-    @AppStorage("settings_tab") private var tab = "General"
+    @AppStorage(Key.tab) private var tab = "General"
 
     private struct Page: Identifiable {
         let id: String, symbol: String, view: AnyView

@@ -9,6 +9,17 @@ import Foundation
 /// ANSWER_S — they wait, and Clodex asks again in AGAIN_S or when the screen is unlocked. Several notices — one
 /// question. The dialog shows only what Clodex said: the question and the notices told.
 final class Notices {
+    /// The UserDefaults keys this keeps.
+    enum Key {
+        static let nextAt = "notices_next_at"
+        static let namedUntil = "notices_named_until"
+        static let awayAt = "notices_away_at"
+        static let heldUpTo = "notices_held_up_to"
+        static let latestSession = "notices_latest_session"
+        static let latestJob = "notices_latest_job"
+        static let latestAt = "notices_latest_at"
+    }
+
     static let shared = Notices()
     static let ANSWER_S = 15.0, AGAIN_S = 600.0, GAP_S = 4.0, START_S = 10.0, READ_GAP_S = 5.0, DRAFT_S = 20.0, LONG_DRAFT_S = 300.0, LONG_DRAFT_CHARS = 100
     /// The question's developer message begins so: its turn is spoken, not kept as a notice.
@@ -30,8 +41,8 @@ final class Notices {
     private var locked = false
     /// The earliest time of the next question, kept across restarts (owner 28.11.2026: a «later» was forgotten by a
     /// restart and the notice was asked again at once).
-    private var nextAt = max(Date().addingTimeInterval(5), Date(timeIntervalSince1970: UserDefaults.standard.double(forKey: "notices_next_at"))) {
-        didSet { UserDefaults.standard.set(nextAt.timeIntervalSince1970, forKey: "notices_next_at") }
+    private var nextAt = max(Date().addingTimeInterval(5), Date(timeIntervalSince1970: UserDefaults.standard.double(forKey: Key.nextAt))) {
+        didSet { UserDefaults.standard.set(nextAt.timeIntervalSince1970, forKey: Key.nextAt) }
     }
     private var timer: Timer?
     /// The owner listens to the notices one after another (owner 29.11.2026: «go on reading them instead of keeping
@@ -45,8 +56,8 @@ final class Notices {
     /// first notice the rest waited ten minutes, until the owner asked why).
     /// The wait the owner named himself (later with minutes): until then a new notice does not cut it short, nor
     /// coming back to the screen (owner 30.11.2026: «ask in an hour, not sooner»); his own request still can.
-    private var namedUntil = Date(timeIntervalSince1970: UserDefaults.standard.double(forKey: "notices_named_until")) {
-        didSet { UserDefaults.standard.set(namedUntil.timeIntervalSince1970, forKey: "notices_named_until") }
+    private var namedUntil = Date(timeIntervalSince1970: UserDefaults.standard.double(forKey: Key.namedUntil)) {
+        didSet { UserDefaults.standard.set(namedUntil.timeIntervalSince1970, forKey: Key.namedUntil) }
     }
 
     /// The owner's own request (the counter clicked) ends a hold too: else the reading found «none left» with all of
@@ -63,11 +74,11 @@ final class Notices {
     /// The notices up to this id are not asked about again (owner 29.11.2026: «no, and stop asking me» — it asked about
     /// the same ones every 10 minutes); a newer one is asked about with them, the owner may ask for them any time.
     /// When the owner said goodbye (notices away), 0 — not away; kept across restarts.
-    private var awayAt = UserDefaults.standard.double(forKey: "notices_away_at") {
-        didSet { UserDefaults.standard.set(awayAt, forKey: "notices_away_at") }
+    private var awayAt = UserDefaults.standard.double(forKey: Key.awayAt) {
+        didSet { UserDefaults.standard.set(awayAt, forKey: Key.awayAt) }
     }
-    private var heldUpTo = Int64(UserDefaults.standard.integer(forKey: "notices_held_up_to")) {
-        didSet { UserDefaults.standard.set(Int(heldUpTo), forKey: "notices_held_up_to") }
+    private var heldUpTo = Int64(UserDefaults.standard.integer(forKey: Key.heldUpTo)) {
+        didSet { UserDefaults.standard.set(Int(heldUpTo), forKey: Key.heldUpTo) }
     }
     /// A question was asked: until the conversation is quiet for ANSWER_S.
     private var asking = false
@@ -117,17 +128,17 @@ final class Notices {
     /// Kept across restarts: an agent's install restarts Clodex just before it reports.
     private var latest: (session: String, job: Int, at: Date)? = {
         let d = UserDefaults.standard
-        guard let at = d.object(forKey: "notices_latest_at") as? Date else { return nil }
-        return (d.string(forKey: "notices_latest_session") ?? "", d.integer(forKey: "notices_latest_job"), at)
+        guard let at = d.object(forKey: Key.latestAt) as? Date else { return nil }
+        return (d.string(forKey: Key.latestSession) ?? "", d.integer(forKey: Key.latestJob), at)
     }()
     static let LATEST_S = 3600.0
 
     func handed(session: String = "", job: Int = 0) {
         latest = (session, job, Date())
         let d = UserDefaults.standard
-        d.set(session, forKey: "notices_latest_session")
-        d.set(job, forKey: "notices_latest_job")
-        d.set(Date(), forKey: "notices_latest_at")
+        d.set(session, forKey: Key.latestSession)
+        d.set(job, forKey: Key.latestJob)
+        d.set(Date(), forKey: Key.latestAt)
         Log.info("notices", "latest task", ["session": session, "job": job])
     }
 

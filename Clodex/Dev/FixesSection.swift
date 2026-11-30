@@ -8,7 +8,7 @@ final class Highlight: ObservableObject {
 
     func show(_ section: String, tab: String = "Executors") {
         self.section = section
-        UserDefaults.standard.set(tab, forKey: "settings_tab")   // the agents are on the Executors tab, the provider on AI
+        UserDefaults.standard.set(tab, forKey: MainView.Key.tab)   // the agents are on the Executors tab, the provider on AI
         Delegate.showMain()
         DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in if self?.section == section { self?.section = nil } }
     }

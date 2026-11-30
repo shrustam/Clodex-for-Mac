@@ -65,7 +65,7 @@ struct WelcomeView: View {
             step(1, done: Models.answering != nil, title: "Sign in to Claude or ChatGPT",
                  text: Models.answering != nil ? "Signed in: Clodex can answer." : "Clodex answers through your Claude or ChatGPT subscription, or your own API key.",
                  button: Models.answering != nil ? nil : "Open Settings → AI") {
-                UserDefaults.standard.set("AI", forKey: "settings_tab")
+                UserDefaults.standard.set("AI", forKey: MainView.Key.tab)
                 Delegate.showMain()
             }
             // done once there is a conversation; dictation or a keyboard gesture on (owner 28.11.2026: both stayed open)
@@ -78,7 +78,7 @@ struct WelcomeView: View {
             step(3, done: dictationOrKeys, title: "Optional: dictation and the keyboard",
                  text: "Dictate into any app with your dictation key, switch the layout of mistyped text and fix it with Shift: Settings → Speech and Keyboard. They need macOS's Accessibility access, asked when you turn them on.",
                  button: dictationOrKeys ? nil : "Open Settings") {
-                UserDefaults.standard.set("Speech", forKey: "settings_tab")
+                UserDefaults.standard.set("Speech", forKey: MainView.Key.tab)
                 Delegate.showMain()
             }
             HStack {

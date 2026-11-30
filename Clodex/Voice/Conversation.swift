@@ -113,6 +113,15 @@ struct TextBlock: Equatable {
 /// end of it as subtitles. While the conversation is on, the dictation's key is not needed: it is not stopped, but one
 /// microphone at a time is the user's business.
 final class Conversation: ObservableObject {
+    /// The UserDefaults keys this keeps.
+    enum Key {
+        static let draft = "draft"
+        static let lastSaid = "last_said"
+        static let lastReply = "last_reply"
+        static let spokeAt = "spoke_at"
+        static let requestAt = "request_at"
+    }
+
     static let shared = Conversation()
     static let HISTORY = 30
 
@@ -136,9 +145,9 @@ final class Conversation: ObservableObject {
     /// The draft: said (whole phrases) and typed since the last request. It outlives a conversation and the app (owner
     /// 27.11.2026: speech begun, the conversation closed and opened again — the speech goes on), and the owner may
     /// edit it in the bubble; a new phrase goes in at the cursor when one is set there, else at the end.
-    @Published var pending = UserDefaults.standard.string(forKey: "draft") ?? "" {
+    @Published var pending = UserDefaults.standard.string(forKey: Key.draft) ?? "" {
         didSet {
-            if pending != oldValue { UserDefaults.standard.set(pending, forKey: "draft") }
+            if pending != oldValue { UserDefaults.standard.set(pending, forKey: Key.draft) }
             // owner 28.11.2026: Undo gives back only the last correction as it came; once the draft changed, nothing
             if let c = corrected, pending != c { corrected = nil; beforeCorrection = nil }
         }
@@ -155,11 +164,11 @@ final class Conversation: ObservableObject {
     private var lastRequest = ""
     // what Clodex says now (subtitles while speaking); kept across restarts with spokeAt: whether a question waits
     /// Clodex's last words, kept across starts and restarts (reply is cleared at a start): whether they asked something.
-    private(set) var lastSaid = UserDefaults.standard.string(forKey: "last_said") ?? "" {
-        didSet { UserDefaults.standard.set(lastSaid, forKey: "last_said") }
+    private(set) var lastSaid = UserDefaults.standard.string(forKey: Key.lastSaid) ?? "" {
+        didSet { UserDefaults.standard.set(lastSaid, forKey: Key.lastSaid) }
     }
-    @Published private(set) var reply = UserDefaults.standard.string(forKey: "last_reply") ?? "" {
-        didSet { if reply != oldValue { UserDefaults.standard.set(reply, forKey: "last_reply") } }
+    @Published private(set) var reply = UserDefaults.standard.string(forKey: Key.lastReply) ?? "" {
+        didSet { if reply != oldValue { UserDefaults.standard.set(reply, forKey: Key.lastReply) } }
     }
     @Published private(set) var history: [Message] = Conversation.loadHistory()
     /// When the notices being told came (Notices.received), shown under the subtitles while the telling is spoken, never
@@ -169,7 +178,7 @@ final class Conversation: ObservableObject {
     @Published private(set) var receivedIcon: String?
     /// The bubble as while a told thing is said, nothing spoken (--told-bubble-test's drawings); nil text — back as it was.
     func preview(_ text: String?, received: String? = nil, icon: String? = nil) {
-        if let text { reply = text } else if let kept = UserDefaults.standard.string(forKey: "last_reply") { reply = kept }
+        if let text { reply = text } else if let kept = UserDefaults.standard.string(forKey: Key.lastReply) { reply = kept }
         self.received = received
         receivedIcon = icon
         state = text == nil ? .listening : .speaking
@@ -993,12 +1002,12 @@ final class Conversation: ObservableObject {
 
     /// When Clodex last spoke (an answer's words heard right after it ended are its echo too).
     /// Kept across restarts (28.11.2026: a restart forgot that a question waited for the owner, and a new one came).
-    private(set) var spokeAt = Date(timeIntervalSince1970: UserDefaults.standard.double(forKey: "spoke_at")) {
-        didSet { UserDefaults.standard.set(spokeAt.timeIntervalSince1970, forKey: "spoke_at") }
+    private(set) var spokeAt = Date(timeIntervalSince1970: UserDefaults.standard.double(forKey: Key.spokeAt)) {
+        didSet { UserDefaults.standard.set(spokeAt.timeIntervalSince1970, forKey: Key.spokeAt) }
     }
     /// When the owner's last request was sent.
-    private(set) var requestAt = Date(timeIntervalSince1970: UserDefaults.standard.double(forKey: "request_at")) {
-        didSet { UserDefaults.standard.set(requestAt.timeIntervalSince1970, forKey: "request_at") }
+    private(set) var requestAt = Date(timeIntervalSince1970: UserDefaults.standard.double(forKey: Key.requestAt)) {
+        didSet { UserDefaults.standard.set(requestAt.timeIntervalSince1970, forKey: Key.requestAt) }
     }
     /// When the owner's speech was last heard (a partial result or a phrase).
     private(set) var heardAt = Date.distantPast

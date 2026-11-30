@@ -10,6 +10,12 @@ import Carbon
 /// Keyboard tab. The text is edited through Accessibility and read back (some apps accept a write and ignore it), else
 /// through the clipboard with ⌘C/⌘V, the clipboard put back afterwards. No text goes into the journal, only lengths.
 final class KeyboardSwitch: ObservableObject {
+    /// The UserDefaults keys this keeps, and macOS's Fn key setting it reads (fnUsage, in Layouts.Key.hiToolbox).
+    enum Key {
+        static let fnSystemBefore = "fn_system_before"
+        static let fnUsage = "AppleFnUsageType"
+    }
+
     static let shared = KeyboardSwitch()
 
     @Published private(set) var trusted = AXIsProcessTrusted()
@@ -186,7 +192,7 @@ final class KeyboardSwitch: ObservableObject {
     /// macOS's «Automatically switch to a document's input source» (Keyboard → Text Input → Edit…): each app keeps
     /// its own layout and takes it back.
     static var perDocumentInput: Bool {
-        let props = UserDefaults(suiteName: "com.apple.HIToolbox")?.dictionary(forKey: "AppleGlobalTextInputProperties")
+        let props = UserDefaults(suiteName: Layouts.Key.hiToolbox)?.dictionary(forKey: Layouts.Key.globalInput)
         return (props?["TextInputGlobalPropertyPerContextInput"] as? NSNumber)?.boolValue ?? false
     }
 
@@ -215,7 +221,7 @@ final class KeyboardSwitch: ObservableObject {
     }
 
     /// macOS's own use of the Fn (🌐) key: 0 nothing, 1 the input source, 2 Emoji & Symbols, 3 dictation.
-    static var systemFnUsage: Int { UserDefaults(suiteName: "com.apple.HIToolbox")?.integer(forKey: "AppleFnUsageType") ?? 0 }
+    static var systemFnUsage: Int { UserDefaults(suiteName: Layouts.Key.hiToolbox)?.integer(forKey: Key.fnUsage) ?? 0 }
     /// Clodex's Fn switch on: macOS's own use of Fn goes to Do Nothing (both would switch, back to the same layout),
     /// the old value kept; off: it comes back (owner 27.11.2026: «can Clodex turn it off itself?»).
     /// A switch that needs Accessibility, turned on without it (owner 28.11.2026): it stays off for now, and a short
@@ -244,16 +250,16 @@ final class KeyboardSwitch: ObservableObject {
     }
 
     static func systemFn(off: Bool) {
-        let domain = "com.apple.HIToolbox" as CFString, key = "AppleFnUsageType" as CFString
+        let domain = Layouts.Key.hiToolbox as CFString, key = Key.fnUsage as CFString
         let keep = UserDefaults.standard
         if off {
             let now = systemFnUsage
             guard now != 0 else { return }
-            keep.set(now, forKey: "fn_system_before")
+            keep.set(now, forKey: Key.fnSystemBefore)
             CFPreferencesSetValue(key, 0 as CFNumber, domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
         } else {
-            guard let before = keep.object(forKey: "fn_system_before") as? Int, systemFnUsage == 0 else { return }
-            keep.removeObject(forKey: "fn_system_before")
+            guard let before = keep.object(forKey: Key.fnSystemBefore) as? Int, systemFnUsage == 0 else { return }
+            keep.removeObject(forKey: Key.fnSystemBefore)
             CFPreferencesSetValue(key, before as CFNumber, domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
         }
         CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)

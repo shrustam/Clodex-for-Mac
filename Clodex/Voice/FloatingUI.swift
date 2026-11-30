@@ -17,6 +17,12 @@ import SwiftUI
 /// The bubble and the conversation are one panel (owner 28.11.2026: as two panels sized by their hosting views they
 /// slid apart): SwiftUI stacks them and reports their sizes, placeStack() alone sets the panel's frame from the button.
 final class FloatingUI {
+    /// The UserDefaults keys this keeps.
+    enum Key {
+        static let shownTalking = "dialog_shown_talking"
+        static let shownIdle = "dialog_shown_idle"
+    }
+
     static let shared = FloatingUI()
     static let SIZE: CGFloat = 64
     /// The button outside a conversation: a quarter of its area, half as wide (owner 30.11.2026); a conversation
@@ -34,11 +40,11 @@ final class FloatingUI {
     private var watching: Set<AnyCancellable> = []
     // whether the dialog stays shown — «Keep shown» / «Unpin» — kept across restarts (owner 28.11.2026: an unpinned
     // dialog came back after a restart)
-    private(set) var showsHistory = UserDefaults.standard.object(forKey: "dialog_shown_talking") as? Bool ?? true {   // during a conversation
-        didSet { UserDefaults.standard.set(showsHistory, forKey: "dialog_shown_talking") }
+    private(set) var showsHistory = UserDefaults.standard.object(forKey: Key.shownTalking) as? Bool ?? true {   // during a conversation
+        didSet { UserDefaults.standard.set(showsHistory, forKey: Key.shownTalking) }
     }
-    private var historyOpen = UserDefaults.standard.bool(forKey: "dialog_shown_idle") {   // outside one (owner 27.11.2026)
-        didSet { UserDefaults.standard.set(historyOpen, forKey: "dialog_shown_idle") }
+    private var historyOpen = UserDefaults.standard.bool(forKey: Key.shownIdle) {   // outside one (owner 27.11.2026)
+        didSet { UserDefaults.standard.set(historyOpen, forKey: Key.shownIdle) }
     }
     private var historyVisible: Bool {
         let talk = Conversation.shared

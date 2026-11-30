@@ -31,7 +31,7 @@ final class DevMode: ObservableObject {
         let d = UserDefaults.standard
         if d.object(forKey: Self.ON) == nil {
             // a developer before this tab (built from the source, a fixes session chosen) keeps the fixes and watching
-            on = Updater.source != nil && !(d.string(forKey: "executor_id") ?? "").isEmpty
+            on = Updater.source != nil && !(d.string(forKey: Settings.Key.executorId) ?? "").isEmpty
             d.set(on, forKey: Self.ON)
         } else {
             on = d.bool(forKey: Self.ON)

@@ -12,14 +12,20 @@ import Foundation
 ///   given to the CLI as ANTHROPIC_API_KEY; used only while the subscription is not signed in (no surprise charges).
 /// The former `claude setup-token` token Clodex kept is removed at the first launch.
 final class ClaudeSignIn: ObservableObject {
+    /// The UserDefaults keys this keeps.
+    enum Key {
+        static let loggedIn = "claude_logged_in"
+        static let email = "claude_email"
+    }
+
     static let shared = ClaudeSignIn()
     static let KEY = "anthropic_api_key"
     @Published var running = false
     @Published var failure: String?
     /// The CLI's own sign-in in Clodex's config folder, as `claude auth status` said last (kept between launches, so the
     /// first request does not wait for it).
-    @Published private(set) var loggedIn = UserDefaults.standard.bool(forKey: "claude_logged_in")
-    @Published private(set) var email = UserDefaults.standard.string(forKey: "claude_email") ?? ""
+    @Published private(set) var loggedIn = UserDefaults.standard.bool(forKey: Key.loggedIn)
+    @Published private(set) var email = UserDefaults.standard.string(forKey: Key.email) ?? ""
     /// Set when the CLI cannot get the browser's answer by itself: the sign-in goes on in Terminal.
     @Published var needsTerminal = false
     private var process: Process?
@@ -87,8 +93,8 @@ final class ClaudeSignIn: ObservableObject {
         if signed != loggedIn || mail != email { ClaudeDialogReset.now() }
         loggedIn = signed
         email = mail
-        UserDefaults.standard.set(signed, forKey: "claude_logged_in")
-        UserDefaults.standard.set(mail, forKey: "claude_email")
+        UserDefaults.standard.set(signed, forKey: Key.loggedIn)
+        UserDefaults.standard.set(mail, forKey: Key.email)
     }
 
     /// The CLI's own `claude auth login`: it opens the browser and takes the answer on its own loopback listener.
@@ -200,7 +206,7 @@ final class ClaudeSignIn: ObservableObject {
     func signOutNow() {
         guard let cli = ClaudeCli.binary else { return }
         Shell.run(cli, ["auth", "logout"], environment: environment(), timeout: 30)
-        UserDefaults.standard.set(false, forKey: "claude_logged_in")
+        UserDefaults.standard.set(false, forKey: Key.loggedIn)
     }
 
     /// The user's own Anthropic API key (Claude Console, «sk-ant-api…»); nil when kept, else why not.

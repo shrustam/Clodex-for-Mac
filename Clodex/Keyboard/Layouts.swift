@@ -14,6 +14,12 @@ struct Layout {
 }
 
 enum Layouts {
+    /// macOS's own keyboard settings this reads: the HIToolbox domain and its keys.
+    enum Key {
+        static let hiToolbox = "com.apple.HIToolbox"
+        static let globalInput = "AppleGlobalTextInputProperties"
+    }
+
     /// The enabled, selectable layouts with key data (an input method without its own layout is left out).
     static func enabled() -> [Layout] {
         let filter = [kTISPropertyInputSourceCategory: kTISCategoryKeyboardInputSource as CFString,
@@ -45,7 +51,7 @@ enum Layouts {
 
     /// macOS's «Automatically switch to a document's input source» (the journal: the app in front may undo a switch).
     static var perDocument: Bool {
-        let global = UserDefaults(suiteName: "com.apple.HIToolbox")?.dictionary(forKey: "AppleGlobalTextInputProperties")
+        let global = UserDefaults(suiteName: Key.hiToolbox)?.dictionary(forKey: Key.globalInput)
         return (global?["TextInputGlobalPropertyPerContextInput"] as? Int ?? 0) != 0
     }
 

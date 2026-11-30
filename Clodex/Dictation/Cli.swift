@@ -279,7 +279,7 @@ enum Cli {
             // owner 30.11.2026: a notice's bell and a question's mark by the time it came, in the bubble's bottom corner
             _ = NSApplication.shared
             let talk = Conversation.shared, ui = FloatingUI.shared
-            let kept = UserDefaults.standard.string(forKey: "last_reply")
+            let kept = UserDefaults.standard.string(forKey: Conversation.Key.lastReply)
             let model = ui.stackModel
             let host = NSHostingView(rootView: AnyView(StackView(model: model).environmentObject(talk)))
             host.sizingOptions = []
@@ -304,7 +304,7 @@ enum Cli {
                 }
             }
             talk.preview(nil)
-            if let kept { UserDefaults.standard.set(kept, forKey: "last_reply") }
+            if let kept { UserDefaults.standard.set(kept, forKey: Conversation.Key.lastReply) }
             exit(0)
         }
         if let path = value("--draft-buttons-test") {

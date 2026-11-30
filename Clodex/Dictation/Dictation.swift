@@ -15,35 +15,45 @@ import SwiftUI
 /// phrase stops; the model leaves memory SpeechModels.UNLOAD_S after its last user (this or a conversation) stopped.
 /// Nothing runs in between: no timers, no polling.
 final class Dictation: ObservableObject {
+    /// The UserDefaults keys this keeps.
+    enum Key {
+        static let recognitionLanguage = "recognition_language"
+        static let enabled = "dictation_enabled"
+        static let replaceSystem = "dictation_replace_system"
+        static let quietStopS = "dictation_quiet_stop_s"
+        static let colorPointer = "dictation_color_pointer"
+        static let resume = "resume_dictation"
+    }
+
     static let shared = Dictation()
     static let KEY: Int64 = 176            // 🎤 (F5) of the Apple silicon keyboards
     static let QUIET_STOP_S = 30.0, TAIL_S = 0.7
     static let QUIET_STOP_CHOICES = [10, 30, 60, 300, 600, 0]   // 0: never (owner 28.11.2026: Infinite; 10 min in, 20 s and 2 min out)
     static let defaultRecognitionLanguage = "system"
     static var savedRecognitionLanguage: String {
-        UserDefaults.standard.string(forKey: "recognition_language") ?? defaultRecognitionLanguage
+        UserDefaults.standard.string(forKey: Key.recognitionLanguage) ?? defaultRecognitionLanguage
     }
 
     @Published var enabled: Bool {
-        didSet { UserDefaults.standard.set(enabled, forKey: "dictation_enabled"); Log.info("dictation", enabled ? "on" : "off"); apply() }
+        didSet { UserDefaults.standard.set(enabled, forKey: Key.enabled); Log.info("dictation", enabled ? "on" : "off"); apply() }
     }
     /// Clodex's dictation replaces macOS's (owner 28.11.2026: an explicit setting, with either recognizer): Clodex takes
     /// 🎤 and macOS's dictation shortcut; off — they stay macOS's.
     @Published var replaceSystem: Bool {
-        didSet { UserDefaults.standard.set(replaceSystem, forKey: "dictation_replace_system"); Log.info("dictation", "replace macOS dictation", ["on": replaceSystem]); apply() }
+        didSet { UserDefaults.standard.set(replaceSystem, forKey: Key.replaceSystem); Log.info("dictation", "replace macOS dictation", ["on": replaceSystem]); apply() }
     }
     /// Seconds of silence that end a dictation (owner 28.11.2026: a setting, QUIET_STOP_S by default).
     @Published var quietStopS: Int {
-        didSet { UserDefaults.standard.set(quietStopS, forKey: "dictation_quiet_stop_s"); if recording { armQuietStop() } }
+        didSet { UserDefaults.standard.set(quietStopS, forKey: Key.quietStopS); if recording { armQuietStop() } }
     }
     /// The pointer in Clodex's colors while dictating (owner 28.11.2026), on by default.
     @Published var colorPointer: Bool {
-        didSet { UserDefaults.standard.set(colorPointer, forKey: "dictation_color_pointer"); if recording { colorPointer ? PointerColors.dictating() : PointerColors.giveBack() } }
+        didSet { UserDefaults.standard.set(colorPointer, forKey: Key.colorPointer); if recording { colorPointer ? PointerColors.dictating() : PointerColors.giveBack() } }
     }
     /// "system" follows the primary macOS language, "" follows the keyboard layout, and a language code fixes the language.
     @Published var recognitionLanguage: String {
         didSet {
-            UserDefaults.standard.set(recognitionLanguage, forKey: "recognition_language")
+            UserDefaults.standard.set(recognitionLanguage, forKey: Key.recognitionLanguage)
             Log.info("dictation", "recognition language", ["language": recognitionLanguage.isEmpty ? "layout" : recognitionLanguage])
             if recording { apply() } else { Conversation.shared.recheckRecognizer() }
         }
@@ -77,13 +87,13 @@ final class Dictation: ObservableObject {
     private var speakingWatch: AnyCancellable?
 
     private init() {
-        enabled = UserDefaults.standard.bool(forKey: "dictation_enabled")
-        replaceSystem = UserDefaults.standard.bool(forKey: "dictation_replace_system")
-        let saved = UserDefaults.standard.object(forKey: "dictation_quiet_stop_s") as? Int ?? Int(Self.QUIET_STOP_S)
+        enabled = UserDefaults.standard.bool(forKey: Key.enabled)
+        replaceSystem = UserDefaults.standard.bool(forKey: Key.replaceSystem)
+        let saved = UserDefaults.standard.object(forKey: Key.quietStopS) as? Int ?? Int(Self.QUIET_STOP_S)
         // a choice since taken out becomes the next longer one
         quietStopS = Self.QUIET_STOP_CHOICES.contains(saved) ? saved
             : Self.QUIET_STOP_CHOICES.first { $0 > saved } ?? 0
-        colorPointer = UserDefaults.standard.object(forKey: "dictation_color_pointer") as? Bool ?? true
+        colorPointer = UserDefaults.standard.object(forKey: Key.colorPointer) as? Bool ?? true
         recognitionLanguage = Self.savedRecognitionLanguage
         // Accessibility given or taken (System Settings posts it): the key's tap again, no polling
         DistributedNotificationCenter.default().addObserver(forName: .init("com.apple.accessibility.api"), object: nil,
@@ -172,8 +182,8 @@ final class Dictation: ObservableObject {
 
     /// After a restart (a build, an update) within 5 minutes: the dictation that was on goes on.
     func resumeAfterRestart() {
-        let at = UserDefaults.standard.double(forKey: "resume_dictation")
-        UserDefaults.standard.removeObject(forKey: "resume_dictation")
+        let at = UserDefaults.standard.double(forKey: Key.resume)
+        UserDefaults.standard.removeObject(forKey: Key.resume)
         guard at > 0, Date().timeIntervalSince1970 - at < 300, !recording, replaceSystem || enabled else { return }
         Log.info("dictation", "resumed after the restart")
         start()
@@ -183,7 +193,7 @@ final class Dictation: ObservableObject {
     /// a restart (owner 28.11.2026), the pointer colored again with it.
     func quit() {
         if recording {
-            UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "resume_dictation")
+            UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Key.resume)
             stop("quit")
         }
         PointerColors.giveBack()

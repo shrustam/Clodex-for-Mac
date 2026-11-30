@@ -7,6 +7,11 @@ import Foundation
 /// then sends a few seconds later; tried again every 2 minutes, never opening a chat from there. A
 /// Codex thread always takes one (its task runs as «codex exec resume»).
 enum Outbox {
+    /// The UserDefaults keys this keeps.
+    enum Key {
+        static let failuresTold = "delivery_failures_told"
+    }
+
     private static var opened: [String: Date] = [:]
     /// Each chat is opened once for each task or answer the owner gives it: a chat that does not take it then is left to
     /// the owner (owner 28.11.2026: with Claude Desktop signed out Clodex opened one chat every 2 minutes, 128 times a day;
@@ -80,10 +85,10 @@ enum Outbox {
     /// told once per item and reason, never passed off as sent. A chat being opened is not such a reason.
     static func failed(_ key: String, title: String, what: String, why: String) {
         guard !why.hasPrefix("its session was closed") else { return }
-        var told = Set(UserDefaults.standard.stringArray(forKey: "delivery_failures_told") ?? [])
+        var told = Set(UserDefaults.standard.stringArray(forKey: Key.failuresTold) ?? [])
         let mark = key + "|" + String(why.prefix(80))
         guard told.insert(mark).inserted else { return }
-        UserDefaults.standard.set(Array(told.suffix(200)), forKey: "delivery_failures_told")
+        UserDefaults.standard.set(Array(told.suffix(200)), forKey: Key.failuresTold)
         Log.info("outbox", "failure told", ["key": key, "why": why.prefix(120).description])
         Notices.shared.add("\(what) for «\(title)» was not delivered and waits: \(why)", cause: "A delivery that failed", priority: 2)
     }

@@ -1109,7 +1109,7 @@ final class Brain {
         case "show_settings":
             let tab = args["tab"] as? String ?? "General", section = args["section"] as? String ?? ""
             if section.isEmpty {
-                UserDefaults.standard.set(tab, forKey: "settings_tab")
+                UserDefaults.standard.set(tab, forKey: MainView.Key.tab)
                 Delegate.showMain()
             } else {
                 Highlight.shared.show(section, tab: tab)
