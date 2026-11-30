@@ -19,6 +19,9 @@ import SwiftUI
 final class FloatingUI {
     static let shared = FloatingUI()
     static let SIZE: CGFloat = 64
+    /// The button outside a conversation: a quarter of its area, half as wide (owner 30.11.2026); a conversation
+    /// grows it back to SIZE around the same center.
+    static let IDLE_SIZE: CGFloat = 32
     static let ORIGIN = "floating_button_origin"
 
     private var button: NSPanel?
@@ -792,6 +795,13 @@ final class ButtonView: NSView {
     private var visibilityObserver: AnyCancellable?
     private var downAt: NSPoint?
     private var moved = false
+    private var tracking: NSTrackingArea?
+    /// The circle's width now: SIZE in a conversation, IDLE_SIZE outside it.
+    private(set) var diameter = FloatingUI.IDLE_SIZE
+    /// The drawn circle, at the view's center.
+    var circleRect: NSRect {
+        NSRect(x: bounds.midX - diameter / 2, y: bounds.midY - diameter / 2, width: diameter, height: diameter)
+    }
     /// The situation's animated emoji over the icon (ButtonEmoji.swift)
     let emoji = EmojiLayerView(frame: NSRect(x: 8, y: 8, width: FloatingUI.SIZE, height: FloatingUI.SIZE))
     /// ✕ over the emoji while Clodex thinks or speaks and the pointer is on the button: a click cancels the request or
@@ -826,8 +836,35 @@ final class ButtonView: NSView {
         ).sink { [weak self] _ in self?.refreshHalo() }
         addSubview(emoji)
         addSubview(cancelMark)
-        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
-                                       owner: self, userInfo: nil))
+        emoji.frame = circleRect
+        updateTrackingAreas()
+    }
+
+    /// The pointer counts on the circle only (with a few points around it): the idle button is small in its panel.
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let t = NSTrackingArea(rect: circleRect.insetBy(dx: -4, dy: -4), options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways],
+                               owner: self, userInfo: nil)
+        addTrackingArea(t)
+        tracking = t
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let p = convert(point, from: superview)
+        let r = circleRect.insetBy(dx: -4, dy: -4)
+        return hypot(p.x - r.midX, p.y - r.midY) <= r.width / 2 ? super.hitTest(point) : nil
+    }
+
+    /// The circle's size for a conversation on or off; the emoji and the halo follow, the center stays.
+    private func resize() {
+        let d = active ? FloatingUI.SIZE : FloatingUI.IDLE_SIZE
+        guard d != diameter else { return }
+        diameter = d
+        emoji.frame = circleRect
+        updateTrackingAreas()
+        needsDisplay = true
+        Log.info("button", "size", ["to": Double(d), "active": active])
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -843,6 +880,7 @@ final class ButtonView: NSView {
         guard self.active != active || conversationState != state else { return }
         self.active = active
         conversationState = state
+        resize()
         refreshHalo()
     }
 
@@ -874,7 +912,7 @@ final class ButtonView: NSView {
         case .speaking: color = cyan
         }
         let center = CGPoint(x: bounds.midX, y: bounds.midY)
-        let radius = FloatingUI.SIZE / 2 + 2
+        let radius = diameter / 2 + 2
 
         func stroke(_ path: CGPath, width: CGFloat, opacity: Float, in tint: NSColor? = nil) -> CAShapeLayer {
             let color = tint ?? color
@@ -975,7 +1013,7 @@ final class ButtonView: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func draw(_ dirtyRect: NSRect) {
-        let r = NSRect(x: 8, y: 8, width: FloatingUI.SIZE, height: FloatingUI.SIZE)
+        let r = circleRect
         NSGraphicsContext.saveGraphicsState()
         let shadow = NSShadow()
         shadow.shadowBlurRadius = 6
@@ -987,7 +1025,7 @@ final class ButtonView: NSView {
         NSGraphicsContext.restoreGraphicsState()
         NSGraphicsContext.saveGraphicsState()
         NSBezierPath(ovalIn: r).addClip()
-        NSApp.applicationIconImage?.draw(in: r.insetBy(dx: -4, dy: -4))
+        NSApp.applicationIconImage?.draw(in: r.insetBy(dx: -r.width / 16, dy: -r.width / 16))
         NSGraphicsContext.restoreGraphicsState()
     }
 

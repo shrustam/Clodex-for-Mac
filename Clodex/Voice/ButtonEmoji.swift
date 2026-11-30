@@ -131,6 +131,16 @@ final class EmojiLayerView: NSView {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    /// The button's circle grows in a conversation and shrinks outside it (FloatingUI.IDLE_SIZE): the face follows.
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer?.cornerRadius = newSize.width / 2
+        face.frame = bounds.insetBy(dx: newSize.width * 6 / 64, dy: newSize.width * 6 / 64)
+        CATransaction.commit()
+    }
+
     override func hitTest(_ point: NSPoint) -> NSView? { nil }   // clicks go to the button under it
 
     /// Plays the emoji's animation (fetched first when needed), or shows the icon again with nil.

@@ -30,6 +30,8 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --watch                            new dialog lines, corrector pairs and notable log lines, while the menu's watching lasts
 ///   Clodex.app/Contents/MacOS/Clodex --choices-suggest "answer"        the answers the quick model gives to the question an
 ///                                                                        answer ends with (the check when offer_choices was forgotten)
+///   Clodex.app/Contents/MacOS/Clodex --button-size-test [out.png]     the button half as wide outside a conversation, full in
+///                                                                        one (out-idle.png, out-active.png)
 ///   Clodex.app/Contents/MacOS/Clodex --stop-tip-test                   the button's cross tip: stop speaking, cancel the request,
 ///                                                                        end the dictation, end the conversation; none when off
 ///   Clodex.app/Contents/MacOS/Clodex --metronome-test                  the metronome silent while the voice speaks, on after
@@ -271,6 +273,26 @@ enum Cli {
             talk.pending = kept
             failed.forEach { say("FAIL \($0)") }
             say(failed.isEmpty ? "draft buttons: a row when low, a column when tall" : "draft buttons: \(failed.count) failed")
+            exit(failed.isEmpty ? 0 : 1)
+        }
+        if let i = args.firstIndex(of: "--button-size-test") {   // the button small outside a conversation, big in one
+            let path = i + 1 < args.count ? args[i + 1] : NSTemporaryDirectory() + "button.png"
+            let side = FloatingUI.SIZE + 16
+            let view = ButtonView(frame: NSRect(x: 0, y: 0, width: side, height: side))
+            var failed: [String] = []
+            for (name, active) in [("idle", false), ("active", true)] {
+                view.updateConversation(active: active, state: .listening)
+                let want = active ? FloatingUI.SIZE : FloatingUI.IDLE_SIZE
+                if view.diameter != want || view.emoji.frame != view.circleRect { failed.append("\(name): \(view.diameter) pt") }
+                let out = path.replacingOccurrences(of: ".png", with: "-\(name).png")
+                if let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+                    view.cacheDisplay(in: view.bounds, to: bitmap)
+                    try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out))
+                    say("drawn: \(out) (\(Int(view.diameter)) pt)")
+                }
+            }
+            failed.forEach { say("FAIL \($0)") }
+            say(failed.isEmpty ? "button: \(Int(FloatingUI.IDLE_SIZE)) pt idle, \(Int(FloatingUI.SIZE)) pt in a conversation" : "button size: failed")
             exit(failed.isEmpty ? 0 : 1)
         }
         if args.contains("--stop-tip-test") {   // the button's cross tip: what a click stops in each state
