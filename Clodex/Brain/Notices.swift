@@ -266,7 +266,9 @@ final class Notices {
         let ready = prepared.map { "\nThe telling you made ready (use it if it still fits):\n\($0.text)" } ?? ""
         prepared = nil
         return "Nothing of it has been said to the owner yet: your answer itself must tell it now, briefly (never only " +
-            "that it is told):\n" + Self.lines(list) + ready + (left > 0 ? "\n\(left) more wait: you will be asked about the next later; say how many only when the owner asks." : "")
+            "that it is told):\n" + Self.lines(list) + ready + (left > 0 ? "\n\(left) more wait: you will be asked about the next later; say how many only when the owner asks. " +
+            "If this one's news was already said or is done, say so in a few words and call notices tell again in this turn: " +
+            "never promise to go on to the next without telling it." : "")
     }
 
     /// The notice told next: the most important, with its repeats (the same text).
@@ -505,7 +507,8 @@ final class Notices {
         still open: the owner is discussing something and may go on after a pause; a decision, an answer or a \
         confirmation is pending from him; Clodex asked or proposed something he has not answered; his last request is \
         not done yet. It is finished when the topic was closed (thanks, fine, enough, done), the owner's request was \
-        answered with nothing left pending, or he moved away from it. When unsure, it is open. \
+        answered with nothing left pending, or he moved away from it. Clodex's own words that it goes on to the next \
+        notice, or the owner's «next», keep nothing open: telling that notice is what this check lets through. When unsure, it is open. \
         JSON: open — true or false; reason — a few words why.
         """
     private var topic: (lastId: Int64, open: Bool, reason: String)?
