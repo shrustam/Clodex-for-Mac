@@ -638,7 +638,11 @@ final class Notices {
         confirmation is pending from him; Clodex asked or proposed something he has not answered; his last request is \
         not done yet. It is finished when the topic was closed (thanks, fine, enough, done), the owner's request was \
         answered with nothing left pending, or he moved away from it. Clodex's own words that it goes on to the next \
-        notice, or the owner's «next», keep nothing open: telling that notice is what this check lets through. When unsure, it is open. \
+        notice, or the owner's «next», keep nothing open: telling that notice is what this check lets through. A notice \
+        Clodex told or an open question it put with no line of the owner's after it keeps the topic open, a notice with \
+        no question in it too: he comments on each before the next («next», «go on», «what else» are such a word) \
+        (owner 30.11.2026: «don't go on to the next notice by yourself while I have not commented on the previous one; \
+        the same for open questions»). When unsure, it is open. \
         JSON: open — true or false; reason — a few words why.
         """
     private var topic: (lastId: Int64, open: Bool, reason: String)?
