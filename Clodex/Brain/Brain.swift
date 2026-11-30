@@ -50,6 +50,10 @@ final class Brain {
         something else (a notice, the questions, another request), say in a line that it still waits for his yes \
         (30.11.2026: a task read out at 18:23 was passed over by a notice and the questions; at 18:35 the owner \
         thought it long sent).
+        When an executor's notice asked the owner to check something and he answers it to you («yes, it works», «no, \
+        still on the left»), pass his answer to that session yourself at once (give_task with its session), without \
+        reading it out first, and say in a few words that you passed it (owner 30.11.2026: he confirmed the scrolling \
+        works, Clodex only said «great», and the executor never learned it).
         Every answer of yours that ends with a question the owner answers with yes or no or one of a few answers («Send \
         it?», «Tell it now or later?»), reading a message to an executor before sending it among them: call \
         offer_choices with those answers first, so he can click one; still ask it aloud.
