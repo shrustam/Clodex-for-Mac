@@ -6,6 +6,10 @@ import Foundation
 /// with the model's own items (reasoning kept encrypted, store=false). Replies are short: they are said and shown in the
 /// bubble; executors (Codex, Claude sessions) do the work. A request said while a turn runs waits and joins the next.
 /// Events (a Codex job finished, a message from another session) come in as developer messages and start a turn too.
+/// The turn's state (input, waiting, blocks, the turn's flags, generation) lives on the main actor: the turn, its tools,
+/// Cancel and New conversation run there, and a model call only suspends it; a tool's blocking work (processes, files,
+/// SQLite) goes to a detached task (30.11.2026: the turn ran on the cooperative pool while Cancel changed the same
+/// state on the main thread). The class itself stays nonisolated: the CLI's checks call its statics synchronously.
 final class Brain {
     static let shared = Brain()
     static let ROUNDS = 8
@@ -167,7 +171,7 @@ final class Brain {
     }
 
     /// The model's context to disk after every turn (owner 27.11.2026: «the cache must stay»).
-    private func keep() {
+    @MainActor private func keep() {
         let copy = input
         DispatchQueue.global(qos: .utility).async {
             if copy.isEmpty { try? FileManager.default.removeItem(at: Self.contextFile); return }
@@ -179,7 +183,8 @@ final class Brain {
     /// The older part of the context into a summary at its start, the last KEEP items kept (cut where a user's message
     /// begins, so no tool call loses its answer); pictures older than the kept part go too. A failed summary keeps the
     /// old items' text short instead.
-    private func compact() async {
+    @MainActor private func compact() async {
+        let g = generation
         var cut = max(0, input.count - Self.KEEP)
         while cut < input.count, !(input[cut]["role"] as? String == "user" && input[cut]["type"] == nil) { cut += 1 }
         guard cut > 0, cut < input.count else { return }
@@ -203,13 +208,15 @@ final class Brain {
             Log.warn("brain", "summary failed", ["error": "\(error)"])
             summary = String(text.suffix(1500))
         }
+        // cancelled or a new conversation meanwhile: the context is no longer the one summarized
+        guard g == generation else { return }
         input = [["role": "developer", "content": Self.SUMMARY + "\n" + String(summary.prefix(2000))]] + kept
         Log.info("brain", "context compacted", ["items_before": old.count + kept.count, "items": input.count,
                                                 "summary_chars": summary.count, "ms": Int(Date().timeIntervalSince(started) * 1000)])
     }
 
     /// The check run (Clodex --compact-check): these items compacted as at LIMIT, nothing kept on disk.
-    func compacted(_ items: [[String: Any]]) async -> [[String: Any]] {
+    @MainActor func compacted(_ items: [[String: Any]]) async -> [[String: Any]] {
         input = items
         await compact()
         return input
@@ -329,7 +336,7 @@ final class Brain {
 
     /// show_text: the block kept for the turn's answer (a tool runs mid-turn; a line written now would come before the
     /// answer, or show while the answer waits as a notice).
-    func showText(_ args: [String: Any]) -> String {
+    @MainActor func showText(_ args: [String: Any]) -> String {
         let title = (args["title"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let text = (args["text"] as? String ?? "").trimmingCharacters(in: .newlines)
         guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { return "Nothing shown: the text is empty." }
@@ -339,7 +346,7 @@ final class Brain {
     }
 
     /// The running turn's blocks as one, taken (nil: none).
-    func takeBlock() -> TextBlock? {
+    @MainActor func takeBlock() -> TextBlock? {
         defer { blocks = [] }
         return TextBlock.joined(blocks)
     }
@@ -479,14 +486,15 @@ final class Brain {
         }.joined(separator: "\n")
     }
 
-    /// A Codex job's end (ask_codex, a new Codex executor, a task to a Codex thread), told to the model.
+    /// A Codex job's end (ask_codex, a new Codex executor, a task to a Codex thread), told to the model. Any thread:
+    /// CodexJobs calls it from the starting thread when a job does not start; ask() takes it to the main actor.
     func codexEnded(_ job: Int, _ ok: Bool, _ last: String) {
         ask(["role": "developer", "content": "Codex job \(job)\(CodexJobs.about(job)) \(ok ? "finished" : "failed"). Its last message:\n\(last)"],
             session: CodexJobs.thread(job) ?? (try? Data(contentsOf: CodexJobs.file(job, "json"))).flatMap(JSON.object)?["thread"] as? String ?? "")
     }
 
     /// Wires the brain to the conversation (the app's launch).
-    func attach() {
+    @MainActor func attach() {
         ModelApi.app = "clodex"
         // Codex jobs a previous run left, the ones other processes start and the follow-ups to Codex threads: their
         // end is told as any job's
@@ -535,7 +543,7 @@ final class Brain {
         }
     }
 
-    /// A user or developer message: a turn now, or after the running one. session — the agent session an event comes
+    /// A user or developer message: a turn now, or after the running one; any thread (it goes on on the main one). session — the agent session an event comes
     /// from (a session's message, a Codex job's thread, a notice asked about): the turn's answer is about it, and its
     /// line in the dialog gets the button that opens it (owner 29.11.2026). Kept under SOURCE, never sent to the model.
     func ask(_ item: [String: Any], session: String = "") {
@@ -543,13 +551,21 @@ final class Brain {
         if let s = SessionLink.valid(session) { item[Self.SOURCE] = s }
         DispatchQueue.main.async {
             if self.busy { self.waiting.append(item); return }
-            self.busy = true
-            self.task = Task { await self.run([item]) }
+            MainActor.assumeIsolated { self.begin([item]) }
         }
     }
 
+    /// A turn set going: busy, where its items begin in the input and its generation are taken now, on the main actor,
+    /// so a Cancel before run() begins drops the whole turn and never cuts the input at an earlier turn's start.
+    @MainActor private func begin(_ items: [[String: Any]]) {
+        busy = true
+        turnStart = input.count
+        let g = generation
+        task = Task { await self.run(items, g) }
+    }
+
     /// Stops the running turn (the bubble's Cancel): its items leave the input, its answer is dropped.
-    func cancel() {
+    @MainActor func cancel() {
         guard busy else { return }
         generation += 1
         task?.cancel()
@@ -563,7 +579,7 @@ final class Brain {
 
     /// A new conversation (the menu's «New conversation», owner 27.11.2026: the trash only cleared the bubbles and
     /// Clodex still remembered): the running turn stops and the model's context empties.
-    func newConversation() {
+    @MainActor func newConversation() {
         cancel()
         input = []
         keep()
@@ -574,11 +590,11 @@ final class Brain {
     /// The item key of an event's session (ask): taken off before the item goes into the model's input.
     static let SOURCE = "clodex_source_session"
 
-    private func run(_ tagged: [[String: Any]]) async {
+    @MainActor private func run(_ tagged: [[String: Any]], _ g: Int) async {
+        guard g == generation else { return }   // cancelled before it began
         // a telling marked by an earlier turn that was not spoken never shows its time on this one
-        let (g, wasActive) = await MainActor.run { () -> (Int, Bool) in
-            self.turnStart = self.input.count; Notices.shared.dropTold(); return (self.generation, Conversation.shared.active)
-        }
+        Notices.shared.dropTold()
+        let wasActive = Conversation.shared.active
         // the turn's source session: the one every item of it came from, none with the owner's own request in it
         let sources = tagged.map { $0[Self.SOURCE] as? String ?? "" }
         let items = tagged.map { var item = $0; item.removeValue(forKey: Self.SOURCE); return item }
@@ -594,6 +610,7 @@ final class Brain {
         let spoken = turnByOwner || asks || clicked
         // the first dialog's next step goes with the owner's request (FirstDialog)
         let first = turnByOwner && !asks && !clicked ? await FirstDialog.shared.message(signedIn: Models.answering != nil) : nil
+        guard g == generation else { return }   // cancelled meanwhile: its items never join the input
         input += items
         if let first { input.append(["role": "developer", "content": first.text]) }
         let cause = items.compactMap { ($0["content"] as? String)?.split(separator: "\n").first.map(String.init) }
@@ -700,16 +717,16 @@ final class Brain {
         }
         guard g == generation else { return }
         if input.count > Self.LIMIT { await compact() }
+        // cancelled while the summary was made: a turn started since owns busy and waiting now
+        guard g == generation else { return }
         keep()
-        await MainActor.run {
-            if self.waiting.isEmpty { self.busy = false; return }
-            let next = self.waiting
-            self.waiting = []
-            Task { await self.run(next) }
-        }
+        if waiting.isEmpty { busy = false; return }
+        let next = waiting
+        waiting = []
+        begin(next)   // kept as the running task, so Cancel stops this turn too
     }
 
-    private func turn() async throws -> String {
+    @MainActor private func turn() async throws -> String {
         readOutside = turnOutside
         if Models.usesClaude { return try await claudeTurn() }
         await ClaudeDialog.shared.stop()
@@ -748,6 +765,7 @@ final class Brain {
                 let name = (call["name"] as? String ?? "").replacingOccurrences(of: "clodex.", with: "")
                 let args = (call["arguments"] as? String).flatMap { JSON.object(Data($0.utf8)) } ?? [:]
                 let (result, attachment) = await self.call(name, args)
+                if Task.isCancelled { return "" }   // cancelled while the tool ran: nothing of it goes into the input
                 input.append(["type": "function_call_output", "call_id": call["call_id"] as? String ?? "", "output": result])
                 if let attachment { attachments.append(attachment) }
             }
@@ -852,7 +870,7 @@ final class Brain {
     }
 
     /// A turn through the Claude subscription (ClaudeCli): the same loop, the answer JSON with what to say and the calls.
-    private func claudeTurn() async throws -> String {
+    @MainActor private func claudeTurn() async throws -> String {
         if Settings.shared.metronome && turnByOwner { Cues.shared.thinkStart() }   // owner 28.11.2026: not for events and notices
         defer { Cues.shared.thinkStop() }
         let (_, names, system) = await Self.claudeSetup()
@@ -874,6 +892,7 @@ final class Brain {
                 let result: String
                 if let args = call.args {
                     let (text, attachment) = await self.call(call.name, args)
+                    if Task.isCancelled { return "" }   // cancelled while the tool ran: nothing of it goes into the input
                     result = text
                     if let attachment { attachments.append(attachment) }
                 } else {
@@ -914,7 +933,7 @@ final class Brain {
     }
 
     /// A failure of Clodex's own (a download, an update, a Codex job): the brain offers the owner a fix, once per kind
-    /// in a run.
+    /// in a run. Any thread: it goes on on the main one.
     private var reported = Set<String>()
     func problem(_ kind: String, _ text: String) {
         DispatchQueue.main.async {
@@ -924,60 +943,71 @@ final class Brain {
         }
     }
 
-    private func call(_ name: String, _ args: [String: Any]) async -> (String, [String: Any]?) {
+    @MainActor private func call(_ name: String, _ args: [String: Any]) async -> (String, [String: Any]?) {
         Log.info("brain", "tool", ["name": name])
-        if TaskGate.TOOLS.contains(name) || TaskGate.OWNER_ONLY.contains(name),
-           let held = TaskGate.check(name, byOwner: turnByOwner, outside: TaskGate.TOOLS.contains(name) && readOutside,
-                                     confirmed: args["confirmed"] as? Bool == true) {
-            await MainActor.run { Conversation.shared.note("⏸ \(name) · waits for your yes", detail: Self.shown(args)) }
-            return (held, nil)
+        if TaskGate.TOOLS.contains(name) || TaskGate.OWNER_ONLY.contains(name) {
+            let byOwner = turnByOwner, outside = TaskGate.TOOLS.contains(name) && readOutside, confirmed = args["confirmed"] as? Bool == true
+            // the confirmations' table off the main thread
+            let held = await Task.detached(priority: .userInitiated) {
+                TaskGate.check(name, byOwner: byOwner, outside: outside, confirmed: confirmed)
+            }.value
+            if let held {
+                Conversation.shared.note("⏸ \(name) · waits for your yes", detail: Self.shown(args))
+                return (held, nil)
+            }
         }
         switch name {
         case "ask_codex":
             let task = args["task"] as? String ?? "", folder = args["folder"] as? String ?? "~/Developer/Clodex-for-Mac"
             guard !task.isEmpty else { return ("No task given.", nil) }
-            let probe = RoutingShadow.Probe.now()   // the sessions' states before this task changes them
-            let ended: (Int, Bool, String) -> Void = { [weak self] job, ok, last in self?.codexEnded(job, ok, last) }
-            // the folder's thread goes on (owner 29.11.2026: a suitable session, not a new one each time)
-            if args["new"] as? Bool != true, CodexJobs.project(folder) != nil, let t = CodexApp.thread(for: folder),
-               let job = try? codex.follow(task: task, thread: t.id, folder: t.cwd, title: t.title, done: ended) {
-                await MainActor.run { Conversation.shared.note("→ Codex · \(t.title) · job \(job)", session: t.id, detail: Self.detail(task)) }
+            let fresh = args["new"] as? Bool == true
+            // off the main thread: the sessions' states (ps, files, SQLite), the folder's thread (SQLite) and the job's
+            // start (a process spawned, the task written to it)
+            let (probe, followed, job) = await Task.detached(priority: .userInitiated) { () -> (RoutingShadow.Probe, CodexApp.Thread?, Int) in
+                let probe = RoutingShadow.Probe.now()   // the sessions' states before this task changes them
+                let codex = CodexJobs.shared
+                // a job that does not start ends at once, on this thread: codexEnded goes on on the main one (ask)
+                let ended: (Int, Bool, String) -> Void = { job, ok, last in Brain.shared.codexEnded(job, ok, last) }
+                // the folder's thread goes on (owner 29.11.2026: a suitable session, not a new one each time)
+                if !fresh, CodexJobs.project(folder) != nil, let t = CodexApp.thread(for: folder),
+                   let job = try? codex.follow(task: task, thread: t.id, folder: t.cwd, title: t.title, done: ended) {
+                    return (probe, t, job)
+                }
+                return (probe, nil, codex.start(task: task, folder: folder, done: ended))
+            }.value
+            if let t = followed {
+                Conversation.shared.note("→ Codex · \(t.title) · job \(job)", session: t.id, detail: Self.detail(task))
                 let result = "Sent to the Codex session «\(t.title)» in \(folder) (job \(job)); it goes on there."
                 RoutingShadow.record(tool: name, task: task, folder: folder, routed: .init(id: t.id, title: t.title), result: result, probe: probe)
                 return (result, nil)
             }
-            let job = codex.start(task: task, folder: folder, done: ended)
-            await MainActor.run { Conversation.shared.note("→ Codex · \((folder as NSString).lastPathComponent) · job \(job)", detail: Self.detail(folder, task)) }
+            Conversation.shared.note("→ Codex · \((folder as NSString).lastPathComponent) · job \(job)", detail: Self.detail(folder, task))
             let result = "Started Codex job \(job) in a new session in \(folder)."
             RoutingShadow.record(tool: name, task: task, folder: folder, routed: .init(id: "codex-job-\(job)", title: "a new Codex session"), result: result, probe: probe)
             return (result, nil)
         case "hand_fix_to_agent":
             let problem = args["problem"] as? String ?? "", given = args["details"] as? String ?? ""
             let attach = args["pictures"] as? Bool == true
-            let probe = RoutingShadow.Probe.now()
-            let (result, routed) = await MainActor.run { () -> (String, RoutingShadow.Routed?) in
-                RoutingShadow.routed = nil
-                let details = given + (attach ? OwnerPictures.line() : "")
-                return (Self.handFix(problem: problem, details: details), RoutingShadow.routed)
-            }
-            RoutingShadow.record(tool: name, task: problem + " " + given, folder: "", routed: routed, result: result, probe: probe)
+            let probe = await Task.detached(priority: .userInitiated) { RoutingShadow.Probe.now() }.value
+            RoutingShadow.routed = nil
+            let result = Self.handFix(problem: problem, details: given + (attach ? OwnerPictures.line() : ""))
+            RoutingShadow.record(tool: name, task: problem + " " + given, folder: "", routed: RoutingShadow.routed, result: result, probe: probe)
             return (result, nil)
         case "give_task":
             let key = args["executor"] as? String ?? ExecutorMap.GENERAL
             let task = args["task"] as? String ?? "", given = args["details"] as? String ?? ""
             let attach = args["pictures"] as? Bool == true
-            let details = given + Corrector.heard(in: task + "\n" + given)
             let folder = args["folder"] as? String ?? "", choice = args["new_executor"] as? String ?? ""
             let named = (args["session"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines), openChat = args["open_chat"] as? Bool == true
-            let probe = RoutingShadow.Probe.now()
-            let (result, routed) = await MainActor.run { () -> (String, RoutingShadow.Routed?) in
-                RoutingShadow.routed = nil
-                let sent = details + (attach ? OwnerPictures.line() : "")
-                if !named.isEmpty {
-                    return (Self.giveTask(toSession: named, task: task, details: sent, probe: probe, open: openChat), RoutingShadow.routed)
-                }
-                return (Self.giveTask(key: key, task: task, details: sent, folder: folder, choice: choice), RoutingShadow.routed)
-            }
+            // off the main thread: the corrections' table and the sessions' states (ps, files, SQLite)
+            let (details, probe) = await Task.detached(priority: .userInitiated) {
+                (given + Corrector.heard(in: task + "\n" + given), RoutingShadow.Probe.now())
+            }.value
+            RoutingShadow.routed = nil
+            let sent = details + (attach ? OwnerPictures.line() : "")
+            let result = named.isEmpty ? Self.giveTask(key: key, task: task, details: sent, folder: folder, choice: choice)
+                : Self.giveTask(toSession: named, task: task, details: sent, probe: probe, open: openChat)
+            let routed = RoutingShadow.routed
             // an offer of an executor waits for the owner's choice: nothing was routed yet
             if routed != nil || !result.hasPrefix("Not sent yet") {
                 RoutingShadow.record(tool: name, task: task + " " + details, folder: folder, routed: routed, result: result, probe: probe)
@@ -989,27 +1019,23 @@ final class Brain {
             }
             return (result, nil)
         case "compact_session":
-            let result = await MainActor.run {
-                CodexCompact.tool(args) { [weak self] text in self?.ask(["role": "developer", "content": text]) }
-            }
-            return (result, nil)
+            return (CodexCompact.tool(args) { [weak self] text in self?.ask(["role": "developer", "content": text]) }, nil)
         case "read_settings":
-            return (await MainActor.run { SelfSettings.read() }, nil)
+            return (SelfSettings.read(), nil)
         case "change_settings":
             let changes = args["changes"] as? [String: Any] ?? [:], confirmed = args["confirmed"] as? Bool ?? false
-            let outside = readOutside
-            let result = await MainActor.run { SelfSettings.change(changes, confirmed: confirmed, outside: outside) }
-            await MainActor.run { Conversation.shared.note("⚙︎ " + changes.keys.sorted().joined(separator: ", "), detail: Self.detail(Self.shown(changes), result)) }
+            let result = SelfSettings.change(changes, confirmed: confirmed, outside: readOutside)
+            Conversation.shared.note("⚙︎ " + changes.keys.sorted().joined(separator: ", "), detail: Self.detail(Self.shown(changes), result))
             return (result, nil)
         case "read_clipboard":
             readOutside = true   // copied text may come from anywhere
             let board = NSPasteboard.general
             if let text = board.string(forType: .string), !text.isEmpty {
-                await MainActor.run { Conversation.shared.note("📋 clipboard · text, \(text.count) characters", detail: Self.detail(text)) }
+                Conversation.shared.note("📋 clipboard · text, \(text.count) characters", detail: Self.detail(text))
                 return (String(text.prefix(20_000)), nil)
             }
             if let image = NSImage(pasteboard: board), let png = Clipboard.png(image, maxSide: 1600) {
-                await MainActor.run { Conversation.shared.note("📋 clipboard · picture \(Int(image.size.width))×\(Int(image.size.height))") }
+                Conversation.shared.note("📋 clipboard · picture \(Int(image.size.width))×\(Int(image.size.height))")
                 let url = "data:image/png;base64," + png.base64EncodedString()
                 return ("The clipboard holds an image; it is attached below.",
                         ["role": "user", "content": [["type": "input_image", "image_url": url]]])
@@ -1019,7 +1045,7 @@ final class Brain {
             let options = Self.choices(args["options"])
             guard !options.isEmpty else { return ("No answers to show: give 1 to 4 short ones.", nil) }
             offeredThisTurn = true
-            await MainActor.run { Conversation.shared.offer(options) }
+            Conversation.shared.offer(options)
             Log.info("brain", "choices offered", ["count": options.count])
             return ("Shown as buttons under the dialog: ask the question aloud too.", nil)
         case "show_text":
@@ -1028,11 +1054,9 @@ final class Brain {
             let text = args["text"] as? String ?? ""
             guard turnByOwner else { return ("Only when the owner asks in this turn.", nil) }
             guard !text.isEmpty else { return ("Nothing to copy: the text is empty.", nil) }
-            await MainActor.run {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(text, forType: .string)
-                Conversation.shared.note("📋 copied · text, \(text.count) characters", detail: Self.detail(text))
-            }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+            Conversation.shared.note("📋 copied · text, \(text.count) characters", detail: Self.detail(text))
             return ("Copied (\(text.count) characters): the owner can paste it now.", nil)
         case "guide":
             return (Guide.TEXT, nil)
@@ -1040,23 +1064,22 @@ final class Brain {
             return (await Self.openPage(args["url"] as? String ?? "", byOwner: turnByOwner, outside: readOutside), nil)
         case "mac_status":
             let status = await Task.detached(priority: .userInitiated) { MacStatus.tool(args) }.value
-            await MainActor.run { Conversation.shared.note("📊 Mac status", detail: Self.detail(Self.shown(args), status)) }
+            Conversation.shared.note("📊 Mac status", detail: Self.detail(Self.shown(args), status))
             return (status, nil)
         case "code_history":
             readOutside = true   // the repositories' text: tasks in this turn wait for the owner's yes
             let what = [args["repo"] as? String, args["rev"] as? String, args["query"] as? String].compactMap { $0 }.filter { !$0.isEmpty }
             let history = await Task.detached(priority: .userInitiated) { await CodeHistory.tool(args) }.value
-            await MainActor.run { Conversation.shared.note("📜 code history" + (what.isEmpty ? "" : " · " + what.joined(separator: " · ")), detail: Self.detail(history)) }
+            Conversation.shared.note("📜 code history" + (what.isEmpty ? "" : " · " + what.joined(separator: " · ")), detail: Self.detail(history))
             return (history, nil)
         case "usage":
-            return (Usage.tool(args), nil)
+            return (await Task.detached(priority: .userInitiated) { Usage.tool(args) }.value, nil)
         case "notices":
-            return (await MainActor.run { Notices.shared.tool(args) }, nil)
+            return (Notices.shared.tool(args), nil)
         case "read_session":
             readOutside = true   // an agent's text: tasks in this turn wait for the owner's yes
-            let byOwner = turnByOwner
-            let (title, text, read, from) = await MainActor.run { SessionReader.tool(args, byName: byOwner) }
-            if !title.isEmpty { await MainActor.run { Conversation.shared.note("📖 " + title, session: read, detail: Self.detail(Self.shown(args, leaving: ["session"]), text)) } }
+            let (title, text, read, from) = SessionReader.tool(args, byName: turnByOwner)
+            if !title.isEmpty { Conversation.shared.note("📖 " + title, session: read, detail: Self.detail(Self.shown(args, leaving: ["session"]), text)) }
             // read at the owner's request: what that session sent is in front of the model now and is told from it, not
             // offered again as a notice (29.11.2026: twice «Claude sent the answer I just told — tell it again?»)
             if turnByOwner, !title.isEmpty, (args["query"] as? String ?? "").isEmpty {
@@ -1065,10 +1088,15 @@ final class Brain {
             return (text, nil)
         case "open_questions":
             // the answer goes into an agent's session: as a task, only by the owner's own will (TaskGate)
-            if ["answer", "message", "route"].contains(args["action"] as? String ?? ""),
-               let held = TaskGate.check(name, byOwner: turnByOwner, outside: readOutside, confirmed: args["confirmed"] as? Bool == true) {
-                await MainActor.run { Conversation.shared.note("⏸ answer · waits for your yes", detail: Self.shown(args)) }
-                return (held, nil)
+            if ["answer", "message", "route"].contains(args["action"] as? String ?? "") {
+                let byOwner = turnByOwner, outside = readOutside, confirmed = args["confirmed"] as? Bool == true
+                let held = await Task.detached(priority: .userInitiated) {
+                    TaskGate.check(name, byOwner: byOwner, outside: outside, confirmed: confirmed)
+                }.value
+                if let held {
+                    Conversation.shared.note("⏸ answer · waits for your yes", detail: Self.shown(args))
+                    return (held, nil)
+                }
             }
             let days = (args["days"] as? Int) ?? (args["days"] as? Double).map { Int($0) } ?? QuestionScan.DAYS
             if args["action"] as? String == "estimate" {
@@ -1078,55 +1106,55 @@ final class Brain {
             if args["action"] as? String == "gather" {
                 // it reads the sessions and sends their text to the model: only at the owner's own request
                 guard turnByOwner else { return ("Not gathered: only at the owner's own request.", nil) }
-                await MainActor.run { Conversation.shared.note("🔎 open questions · \(days) days") }
+                Conversation.shared.note("🔎 open questions · \(days) days")
                 // after an estimate the owner said yes to, the conversation goes on meanwhile (the first dialog)
                 return (await QuestionScan.shared.gather(days: days, background: QuestionScan.shared.estimatedRecently), nil)
             }
             if args["action"] as? String == "review" {
                 let told = await QuestionReview.told()
-                await MainActor.run { Conversation.shared.note("🔎 open questions · review", detail: Self.detail(told)) }
+                Conversation.shared.note("🔎 open questions · review", detail: Self.detail(told))
                 return (told, nil)
             }
             // owner 29.11.2026: an old question is checked in its session before it is put (only changed sessions read)
             if args["action"] as? String == "next" {
                 await QuestionReview.soon(Set(Questions.open().prefix(3).map(\.session)))
             }
-            let result = await MainActor.run { Questions.tool(args) }
+            let result = Questions.tool(args)
             if ["answer", "message", "route"].contains(args["action"] as? String ?? ""), result.hasPrefix("Sent") || result.hasPrefix("A test") {
                 let id = (args["id"] as? Int64) ?? (args["id"] as? Int).map(Int64.init) ?? (args["id"] as? Double).map { Int64($0) }
                 let asked = Database.shared.query("SELECT session FROM questions WHERE id = ?", [id]).first?["session"] as? String
-                let detail = Self.detail(Self.questionDetail(id), result)
-                await MainActor.run { Conversation.shared.note("→ answer · question \(args["id"] ?? "")", session: asked, detail: detail) }
+                Conversation.shared.note("→ answer · question \(args["id"] ?? "")", session: asked, detail: Self.detail(Self.questionDetail(id), result))
             }
             return (result, nil)
         case "show_settings":
             let tab = args["tab"] as? String ?? "General", section = args["section"] as? String ?? ""
-            await MainActor.run {
-                if section.isEmpty {
-                    UserDefaults.standard.set(tab, forKey: "settings_tab")
-                    Delegate.showMain()
-                } else {
-                    Highlight.shared.show(section, tab: tab)
-                }
-                Conversation.shared.note("⚙︎ " + tab + (section.isEmpty ? "" : " → " + section))
+            if section.isEmpty {
+                UserDefaults.standard.set(tab, forKey: "settings_tab")
+                Delegate.showMain()
+            } else {
+                Highlight.shared.show(section, tab: tab)
             }
+            Conversation.shared.note("⚙︎ " + tab + (section.isEmpty ? "" : " → " + section))
             return ("Shown: the \(tab) tab" + (section.isEmpty ? "." : ", its «\(section)» section blinks."), nil)
         case "transcript_delete":
-            let result = TranscriptDelete.tool(args)
-            if result.contains("\"deleted\":true") { await MainActor.run { Conversation.shared.note("🗑 history") } }
+            let result = await Task.detached(priority: .userInitiated) { TranscriptDelete.tool(args) }.value
+            if result.contains("\"deleted\":true") { Conversation.shared.note("🗑 history") }
             return (result, nil)
         case "transcript_search":
-            let asked = DeleteGate.requestAt
             let query = args["query"] as? String ?? ""
-            let found = History.tool(args, before: asked > 0 ? asked : nil)
-            await MainActor.run { Conversation.shared.note("🔎 history" + (query.isEmpty ? "" : " · " + query), detail: Self.detail(Self.shown(args, leaving: ["query"]), found)) }
+            // the dialog's table searched off the main thread
+            let found = await Task.detached(priority: .userInitiated) { () -> String in
+                let asked = DeleteGate.requestAt
+                return History.tool(args, before: asked > 0 ? asked : nil)
+            }.value
+            Conversation.shared.note("🔎 history" + (query.isEmpty ? "" : " · " + query), detail: Self.detail(Self.shown(args, leaving: ["query"]), found))
             return (found, nil)
         default:
             guard McpTools.shared.handles(name) else { return ("Unknown tool \(name).", nil) }
             readOutside = true
             let shown = name == "call_tool" ? (args["name"] as? String ?? name) : name
             let answered = await McpTools.shared.call(name, args)
-            await MainActor.run { Conversation.shared.note("🔧 \(shown)", detail: Self.detail(Self.shown(args), answered)) }
+            Conversation.shared.note("🔧 \(shown)", detail: Self.detail(Self.shown(args), answered))
             return (answered, nil)
         }
     }

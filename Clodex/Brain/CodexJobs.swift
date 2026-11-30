@@ -111,11 +111,13 @@ final class CodexJobs {
             return "Codex did not start: \(error)"
         }
         Self.kept[String(job)] = Int(pid)
-        if !Self.quiet.contains(job) { Notices.shared.handed(session: thread ?? "", job: job) }
+        let latest = !Self.quiet.contains(job)
         Log.info("codex", thread == nil ? "job started" : "follow-up started",
                  ["job": job, "folder": cwd, "task_chars": task.count, "log": prefix.path + ".log", "thread": thread ?? ""])
-        // watched as this run's child first, then told: the running app (when this is a CLI run) watches it too
+        // the owner's latest task, then watched as this run's child, then told: the running app (when this is a CLI run)
+        // watches it too. On the main thread: the brain starts a job from a detached task
         onMain {
+            if latest { Notices.shared.handed(session: thread ?? "", job: job) }
             self.watch(job, Watched(pid: pid, child: true, done: done))
             DistributedNotificationCenter.default().postNotificationName(Self.STARTED, object: nil,
                                                                          userInfo: ["job": String(job), "pid": String(pid)], deliverImmediately: true)

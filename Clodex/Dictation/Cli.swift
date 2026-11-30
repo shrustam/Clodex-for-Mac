@@ -459,7 +459,10 @@ enum Cli {
             say(failed.isEmpty ? "choices: cleaned, at most 4 of 40 characters, only offered ones taken" : "choices: \(failed.count) failed")
             exit(failed.isEmpty ? 0 : 1)
         }
-        if args.contains("--text-block-test") { exit(textBlockTest(value("--text-block-test").flatMap { $0.hasPrefix("--") ? nil : $0 })) }
+        if args.contains("--text-block-test") {
+            let out = value("--text-block-test").flatMap { $0.hasPrefix("--") ? nil : $0 }
+            exit(MainActor.assumeIsolated { textBlockTest(out) })
+        }
         if args.contains("--dialog-scale-test") {
             // the user's own size put back before exit() (a defer does not run then)
             let own = UserDefaults.standard.object(forKey: DialogScale.KEY), ownHeight = UserDefaults.standard.object(forKey: DialogScale.HEIGHT_KEY)
@@ -1127,7 +1130,7 @@ enum Cli {
 
     /// Text blocks (TextBlock, show_text): the lines go to Conversation.sink, not to the dialog's database or
     /// history.json; the conversation is off in this process, so nothing is said.
-    private static func textBlockTest(_ path: String?) -> Int32 {
+    @MainActor private static func textBlockTest(_ path: String?) -> Int32 {
         var failed: [String] = []
         let talk = Conversation.shared, brain = Brain.shared
         guard !talk.active else { say("FAIL a conversation is on"); return 1 }
@@ -1176,7 +1179,7 @@ enum Cli {
         // show_text and no answer: a note of its own
         lines = []
         _ = brain.showText(["title": "Plan", "text": prompt])
-        MainActor.assumeIsolated { Brain.flush(brain.takeBlock()) }
+        Brain.flush(brain.takeBlock())
         if lines.count != 1 || lines.first?.who != .tool || lines.first?.detail != prompt { failed.append("no answer: \(lines)") }
         say("no answer: note «\(lines.first?.text ?? "")» \(lines.first?.detail?.count ?? 0) chars")
 
