@@ -27,7 +27,14 @@ enum Questions {
             "options": ["type": "array", "items": ["type": "string"], "description": "For add: the answers to choose from, if any."],
             "priority": ["type": "integer", "description": "For add: 2 — the work waits on it, 1 — normal, 0 — minor."],
             "executor": ["type": "string", "description": "For route: the key of the executor (Settings → Executors) whose project the question concerns, when it is not that session's folder's."],
+            "order": ["type": "string", "enum": ["important", "newest", "oldest"], "description": Self.ORDER],
             "confirmed": ["type": "boolean", "description": Brain.CONFIRMED]]]]
+
+    /// The model picks the order (owner 30.11.2026: «let Clodex choose the order of the questions and notices itself»).
+    static let ORDER = "For next: which comes first — important (the most important, then the newest; the default), newest, oldest. " +
+        "Choose it yourself from what the owner wants («the newest first», «in the order they came»); it stays for the following ones " +
+        "for half an hour, until you pass another."
+    private static var order = (name: "important", at: Date.distantPast)
 
     struct Question {
         let id: Int64, at: Int64, session: String, title: String, agent: String, project: String, text: String, options: String, priority: Int64
@@ -130,8 +137,12 @@ enum Questions {
         case "next":
             // an answer given before and never delivered comes first: the owner is not asked the same again
             if !stuck().isEmpty { return stuck().trimmingCharacters(in: .whitespaces) }
-            guard let q = open().first else { return "No open questions." }
-            Log.info("questions", "next", ["id": q.id, "left": open().count])
+            if let o = args["order"] as? String { order = (o, Date()) }
+            let by = Date().timeIntervalSince(order.at) < 1800 ? order.name : "important"
+            let all = open()
+            guard let q = by == "newest" ? all.max(by: { $0.at < $1.at }) : by == "oldest" ? all.min(by: { $0.at < $1.at }) : all.first
+            else { return "No open questions." }
+            Log.info("questions", "next", ["id": q.id, "left": all.count, "order": by])
             Notices.shared.showReceived(q.at, session: q.session)
             var text = "id \(q.id). \(q.title) (\(q.agent), \(q.project)) asked at \(Times.local(q.at, "yyyy-MM-dd HH:mm")):\n\(q.text)"
             if q.options != "[]", !q.options.isEmpty { text += "\nOptions: \(q.options)" }
