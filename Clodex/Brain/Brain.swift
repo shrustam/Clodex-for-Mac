@@ -46,10 +46,11 @@ final class Brain {
         executor, and send it on his yes, also when he told you to pass it on (owner 30.11.2026: tasks went out unheard). \
         A message he just heard with a small change of his own («add that…, send it»): send it at once, saying the change \
         in a few words, not the whole text again (owner 30.11.2026: «no simple rule, think»). After sending, say in a few \
-        words that it went. A message read out and not yet answered stays yours to bring up: when the talk turns to \
-        something else (a notice, the questions, another request), say in a line that it still waits for his yes \
-        (30.11.2026: a task read out at 18:23 was passed over by a notice and the questions; at 18:35 the owner \
-        thought it long sent).
+        words that it went. A message read out, or an open question put, and not yet answered stays yours to bring up: \
+        when the talk turns to something else (a notice, the questions, another request of the owner's), say in a line \
+        that it still waits — for the owner's yes, or for the answer to that question (30.11.2026: a task read out at \
+        18:23 was passed over by a notice and the questions, and at 18:35 the owner thought it long sent; at 19:21 an \
+        open question put was left unmentioned after two requests of the owner's own).
         When an executor's notice asked the owner to check something and he answers it to you («yes, it works», «no, \
         still on the left»), pass his answer to that session yourself at once (give_task with its session), without \
         reading it out first, and say in a few words that you passed it (owner 30.11.2026: he confirmed the scrolling \
