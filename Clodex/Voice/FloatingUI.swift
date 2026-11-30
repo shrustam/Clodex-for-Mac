@@ -141,6 +141,7 @@ final class FloatingUI {
                     if !Conversation.shared.active { Dictation.shared.stop("button: the dialog", quiet: true) }   // it asked or downloads first
                 }
                 Log.info("conversation", "dictation to dialog by the button", ["was_on": was])
+                self?.cancelTip(false)
                 return
             }
             Conversation.shared.toggle()
@@ -636,9 +637,9 @@ final class FloatingUI {
         cancelTip(inside && Self.stoppable)
     }
 
-    /// A click on the button now stops Clodex's speech, cancels the request it thinks over, or ends the conversation
-    /// it listens in (owner 30.11.2026: «a click while it listens is a cancel too — the same cross and a tip»); not
-    /// during the dictation, where a click turns it into the conversation.
+    /// A click on the button now stops Clodex's speech, cancels the request it thinks over, ends the dictation (and
+    /// starts the conversation), or ends the conversation it listens in (owner 30.11.2026: «wherever a click cancels
+    /// something, the cross with a tip» — every state of onLeft but the start of a conversation).
     static var stoppable: Bool { stopTip != nil }
     /// The button's cross tip for what a click stops now, nil — nothing (onLeft's order: the speech first).
     static var stopTip: String? {
@@ -648,11 +649,11 @@ final class FloatingUI {
     static func stopTip(speaking: Bool, state: Conversation.State, active: Bool, dictating: Bool) -> String? {
         if speaking || state == .speaking { return "Stop speaking" }
         if state == .thinking { return "Cancel the request" }
-        return active && !dictating ? "End the conversation" : nil
+        if dictating { return "End the dictation, start the conversation" }
+        return active ? "End the conversation" : nil
     }
 
-    /// «Stop speaking», «Cancel the request» or «End the conversation» by the button while the pointer is on it, as
-    /// its click does (onLeft's order: the speech first; owner 30.11.2026).
+    /// What the button's click stops, by it while the pointer is on it (stopTip; owner 30.11.2026).
     func cancelTip(_ on: Bool) {
         tipTimer?.cancel()
         guard on, let b = button else { tip?.orderOut(nil); return }
