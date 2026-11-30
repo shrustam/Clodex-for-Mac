@@ -32,6 +32,8 @@ import SwiftUI
 ///                                                                        answer ends with (the check when offer_choices was forgotten)
 ///   Clodex.app/Contents/MacOS/Clodex --button-size-test [out.png]     the button half as wide outside a conversation, full in
 ///                                                                        one (out-idle.png, out-active.png)
+///   Clodex.app/Contents/MacOS/Clodex --tool-detail-test               a tool line's details from arguments of every JSON kind
+///                                                                        (a Bool or a number must not raise an exception)
 ///   Clodex.app/Contents/MacOS/Clodex --told-bubble-test out.png        a notice and a question told: the icon by the time in the
 ///                                                                        bubble's bottom corner (out-notice.png, out-question.png)
 ///   Clodex.app/Contents/MacOS/Clodex --stop-tip-test                   the button's cross tip: stop speaking, cancel the request,
@@ -239,6 +241,12 @@ enum Cli {
             }
             while done.wait(timeout: .now() + 0.05) == .timedOut { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
             exit(0)
+        }
+        if args.contains("--tool-detail-test") {   // a tool line's details from arguments of every JSON kind
+            let shown = Brain.shown(["open": true, "lines": 3, "ratio": 0.5, "list": [1, 2], "map": ["a": "b"], "query": "x", "none": NSNull()])
+            let want = "lines: 3\nlist: [1,2]\nmap: {\"a\":\"b\"}\nnone: <null>\nopen: true\nquery: x\nratio: 0.5"
+            say(shown == want ? "tool detail: every kind of argument shown" : "FAIL tool detail:\n\(shown)")
+            exit(shown == want ? 0 : 1)
         }
         if let path = value("--told-bubble-test") {
             // owner 30.11.2026: a notice's bell and a question's mark by the time it came, in the bubble's bottom corner

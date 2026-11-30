@@ -404,7 +404,11 @@ final class Brain {
         args.keys.sorted().filter { !leaving.contains($0) }.compactMap { key in
             let value = args[key].map { v -> String in
                 if let s = v as? String { return s }
-                if let d = try? JSONSerialization.data(withJSONObject: v, options: [.sortedKeys]), let s = String(data: d, encoding: .utf8) { return s }
+                // only an array or a dictionary: JSONSerialization raises an Objective-C exception on a Bool or a
+                // number, which try? does not catch (30.11.2026: read_session's «open: true» crashed Clodex — the
+                // exception left the main actor's job half done, and SwiftUI's next hover check read freed memory)
+                if JSONSerialization.isValidJSONObject(v), let d = try? JSONSerialization.data(withJSONObject: v, options: [.sortedKeys]),
+                   let s = String(data: d, encoding: .utf8) { return s }
                 return "\(v)"
             } ?? ""
             return value.isEmpty ? nil : key + ": " + value
