@@ -75,7 +75,7 @@ enum Questions {
             if let why = Outbox.cannotOpen(s.id) { return why }
             guard open else { return Outbox.CLOSED }
             Outbox.open(s.id)
-            return "its session was closed: Clodex opens it and sends the answer in a few seconds"
+            return "its session was closed: you open it and send the answer in a few seconds"
         }
         do { _ = try Executors.send(message, to: s, strongOnly: false) } catch { return "\(error)" }
         Database.shared.run("UPDATE questions SET state = 'answered' WHERE id = ?", [id])

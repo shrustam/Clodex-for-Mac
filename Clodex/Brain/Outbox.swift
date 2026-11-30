@@ -73,7 +73,7 @@ enum Outbox {
         }
         Conversation.shared.note("→ \(s.title) · opening its session", session: s.id)
         open(s.id)
-        return "«\(s.title)»'s session was closed: Clodex opens it in Claude Desktop and sends the task in a few seconds. Say so in a few words."
+        return "«\(s.title)»'s session was closed: you open it in Claude Desktop and send the task in a few seconds. Say so in a few words, of yourself (I)."
     }
 
     /// A delivery that cannot go for a reason the owner has to act on (owner 28.11.2026: «a notice with the reason»):
