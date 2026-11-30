@@ -126,7 +126,7 @@ extension RoutingShadow {
         }
         r.reach = state(c.id)
         let theirs = c.general || AreaClaims.tooWide(ExecutorMap.expand(c.cwd)) ? [] : AreaClaims.holders(of: [ExecutorMap.expand(c.cwd)], jobs: probe.jobs)
-        if let stays = keeps(c, holders: theirs) {
+        if let stays = keeps(c, task: task, holders: theirs) {
             r.reason = "model: \(why); stays in «Your tasks»: \(stays)"
         } else {
             r.applied = true
@@ -163,10 +163,14 @@ extension RoutingShadow {
 
     /// Why the task stays in the general chat although the model chose `c`; nil: it goes to `c`. `holders`: those of
     /// its folder.
-    static func keeps(_ c: Candidate, holders: [AreaClaims.Holder]) -> String? {
+    static func keeps(_ c: Candidate, task: String, holders: [AreaClaims.Holder]) -> String? {
         if c.general { return "the model kept it there" }
         if c.kind != .claude { return "not a Claude chat" }
         if c.fit <= 0 { return "its title and requests share no word with the task" }
+        // one writer per folder holds for a chat that works there; a chat made for this kind of request by its title
+        // (a daily report, «what did we do») joins wherever it sits (owner 01.12.2026: every such chat sat in the
+        // projects' folder, held by an executor's edits, and no task ever reached it)
+        if madeFor(fit(task: task, title: c.title, requests: [])) { return nil }
         if let h = holders.first(where: { $0.session != c.id }) { return "\(h.session) holds its folder (\(h.why))" }
         return nil
     }
@@ -253,11 +257,15 @@ extension RoutingShadow {
         let t = Int64(now.timeIntervalSince1970 * 1000)
         let other = AreaClaims.Holder(session: "z", agent: "claude", last: t, files: [], dirty: true, job: nil)
         let itself = AreaClaims.Holder(session: "a", agent: "claude", last: t, files: [], dirty: true, job: nil)
-        check(keeps(c("a"), holders: []) == nil, "a fitting chat takes it")
-        check(keeps(c("a", fit: 0), holders: []) != nil, "fit 0 stays in the general chat")
-        check(keeps(g, holders: []) != nil, "the general chat chosen: no change")
-        check(keeps(c("a", .codex), holders: []) != nil, "a Codex thread is never routed to")
-        check(keeps(c("a"), holders: [other]) != nil && keeps(c("a"), holders: [itself]) == nil, "another session holds its folder; its own hold")
+        check(keeps(c("a"), task: "x", holders: []) == nil, "a fitting chat takes it")
+        check(keeps(c("a", fit: 0), task: "x", holders: []) != nil, "fit 0 stays in the general chat")
+        check(keeps(g, task: "x", holders: []) != nil, "the general chat chosen: no change")
+        check(keeps(c("a", .codex), task: "x", holders: []) != nil, "a Codex thread is never routed to")
+        check(keeps(c("a"), task: "x", holders: [other]) != nil && keeps(c("a"), task: "x", holders: [itself]) == nil, "another session holds its folder; its own hold")
+        var daily = c("daily")
+        daily = Candidate(kind: .claude, id: "d", cli: "d", title: "Daily report", cwd: daily.cwd, model: "", updated: now, live: false)
+        daily.fit = 1
+        check(keeps(daily, task: "the daily report for today", holders: [other]) == nil, "a chat made for the request takes it though another session holds its folder")
 
         // the time limit: a slow decision gives way to the general chat
         final class Box: @unchecked Sendable { var late: Int? = 0; var fast: Int? }
