@@ -243,7 +243,9 @@ final class FloatingUI {
         // the answers to click stay in view while there are some, the dialog shown or not (owner 30.11.2026)
         // the size the screen holds by the button's place now (DialogScale.top), the text drawn at it
         if abs(stackModel.scale - DialogScale.shown) > 0.001 { stackModel.scale = DialogScale.shown }
-        let choicesH = ChoiceRow.height(Conversation.shared.choices, width: ChoiceRow.room(DialogScale.width))
+        let talk = Conversation.shared
+        let choicesH = talk.choices.isEmpty ? 0 : ChoiceRow.height(talk.choices, width: ChoiceRow.room(DialogScale.width))
+            + (DialogFeed.shared.line(talk.choicesQuestion) != nil ? stackModel.questionHeight : 0)
         guard showBubble || showDialog || choicesH > 0 else { hideStack(); return }
         if stack == nil {
             // a key panel: the draft takes the keyboard and the conversation's texts can be selected and copied
@@ -362,8 +364,9 @@ final class FloatingUI {
     }
 
     /// The sizes SwiftUI gives the bubble and the whole conversation; a change places the panel again.
-    func reported(bubbleWidth: CGFloat? = nil, dialogFull: CGFloat? = nil) {
+    func reported(bubbleWidth: CGFloat? = nil, dialogFull: CGFloat? = nil, question: CGFloat? = nil) {
         var changed = false
+        if let h = question, abs(h - stackModel.questionHeight) > 0.5 { stackModel.questionHeight = h; changed = true }
         if let w = bubbleWidth, abs(w - stackModel.bubbleWidth) > 0.5 { stackModel.bubbleWidth = w; changed = true }
         if let h = dialogFull, abs(h - stackModel.dialogFull) > 0.5 { stackModel.dialogFull = h; changed = true }
         if changed { DispatchQueue.main.async { self.layout() } }
@@ -1243,12 +1246,25 @@ struct ChoiceBar: View {
     @EnvironmentObject var talk: Conversation
     @EnvironmentObject var model: StackModel
 
+    @ObservedObject private var feed = DialogFeed.shared
+
+    /// Owner 30.11.2026: «the last message with quick answers goes into the footer, not hidden on scrolling: the answers
+    /// right under the question» — the question's line here, over its answers, the dialog shown or not.
     var body: some View {
         let width = 400 * model.scale
-        ChoiceRow(talk: talk, width: ChoiceRow.room(width))
-            .padding(.horizontal, 12)
-            .frame(width: width, height: ChoiceRow.height(talk.choices, width: ChoiceRow.room(width)), alignment: model.right ? .trailing : .leading)
-            .environment(\.colorScheme, .light)
+        VStack(alignment: model.right ? .trailing : .leading, spacing: 0) {
+            if let question = feed.line(talk.choicesQuestion) {
+                DialogLine(m: question)
+                    .padding(.horizontal, 8).padding(.top, 6)
+                    .frame(width: width, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { FloatingUI.shared.reported(question: $0) }
+            }
+            ChoiceRow(talk: talk, width: ChoiceRow.room(width))
+                .padding(.horizontal, 12)
+                .frame(width: width, height: ChoiceRow.height(talk.choices, width: ChoiceRow.room(width)), alignment: model.right ? .trailing : .leading)
+        }
+        .environment(\.colorScheme, .light)
     }
 }
 
@@ -1579,7 +1595,9 @@ struct HistoryView: View {
         LazyVStack(alignment: .leading, spacing: 6) {
             // the earlier lines come when the far end is scrolled to (owner 28.11.2026: the whole history, not the last 30)
             if feed.more && !newestFirst { earlier }
-            ForEach(newestFirst ? feed.lines.reversed() : feed.lines) { m in DialogLine(m: m) }
+            // the question with answers to click stands under the dialog, over them (ChoiceBar), not here
+            let footer = talk.choices.isEmpty ? 0 : talk.choicesQuestion
+            ForEach((newestFirst ? feed.lines.reversed() : feed.lines).filter { $0.id != footer }) { m in DialogLine(m: m) }
         }
         .padding(8)
         .padding(newestFirst ? .bottom : .top, 20)   // room for the pin link
@@ -1692,6 +1710,8 @@ final class StackModel: ObservableObject {
     /// The bubble's height above the button's: what its text needs (FloatingUI.fitBubble).
     @Published var bubbleExtra: CGFloat = 0
     var bubbleWidth: CGFloat = 0
+    /// The height of the question drawn over its answers (ChoiceBar).
+    var questionHeight: CGFloat = 0
     var dialogFull: CGFloat = 0
 
     func set(right: Bool, top: Bool, bubble: Bool, dialog: Bool, dialogHeight: CGFloat, choices: Bool) {
@@ -1776,6 +1796,8 @@ final class DialogFeed: ObservableObject {
     /// title — the text block's (TextBlock), on Clodex's lines with a detail.
     struct Line: Identifiable, Equatable { let id: Int64; let who: Message.Who; let text: String; var session: String? = nil; var detail = ""; var title = "" }
     @Published private(set) var lines: [Line] = []
+    /// A shown line by its id (the question with answers to click, mostly the last one).
+    func line(_ id: Int64) -> Line? { id > 0 ? lines.last { $0.id == id } : nil }
     /// Whether earlier lines are in the database.
     @Published private(set) var more = false
 

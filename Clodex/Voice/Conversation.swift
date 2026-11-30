@@ -237,7 +237,9 @@ final class Conversation: ObservableObject {
     private var offered: [String] = []
     static let CHOICES = "choices_kept"
     /// The dialog's last line when they were offered, and then the answer that asks the question (0: not written yet).
-    private var choicesAfter: Int64 = 0, choicesQuestion: Int64 = 0
+    private var choicesAfter: Int64 = 0
+    /// The question's line: shown with its answers under the dialog, not in the list (owner 30.11.2026).
+    @Published private(set) var choicesQuestion: Int64 = 0
 
     /// question: the answer that asks it when it is written already (the check after the answer), else the next one.
     func offer(_ options: [String], question: Int64 = 0) {

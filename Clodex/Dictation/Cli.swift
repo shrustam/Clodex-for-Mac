@@ -289,6 +289,9 @@ enum Cli {
             if r1 != 1 || r2 < 2 || r3 != 4 { failed.append("rows \(r1) \(r2) \(r3)") }
             talk.choices = long
             if let path = value("--choices-test"), !path.hasPrefix("--") {
+                // the dialog's last line as their question: drawn over them, under the dialog (owner 30.11.2026)
+                talk.offer(long, question: Transcript.lastId())
+                UserDefaults.standard.removeObject(forKey: Conversation.CHOICES)   // not brought back in the app
                 _ = stackBench { $0 == "--stack-bench" ? path : nil }
                 say("drawn: \(path)")
                 // the dialog hidden: the bubble and the answers' bar alone (owner 30.11.2026)
