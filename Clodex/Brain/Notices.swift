@@ -16,9 +16,9 @@ final class Notices {
 
     static let TOOL: [String: Any] = [
         "type": "function", "name": "notices",
-        "description": "The notices waiting for the owner (sessions' messages, agents' results, failures). tell — their texts, marked told: tell them briefly, in order (also when the owner asks what is new). later — asked about again in 10 minutes. hold — the owner said no: not asked about again until a new one comes. count — how many wait and from whom (nothing marked).",
+        "description": "The notices waiting for the owner (sessions' messages, agents' results, failures). tell — their texts, marked told: tell them briefly, in order (also when the owner asks what is new). later — asked about again in 10 minutes. hold — the owner said no: not asked about again until a new one comes. away — the owner leaves or says not now to everything (good night, bye): nothing is asked or told, the latest task's news too, until the owner speaks to you again. A notice whose news you already said is passed over in silence. count — how many wait and from whom (nothing marked).",
         "parameters": ["type": "object", "additionalProperties": false, "required": ["action"], "properties": [
-            "action": ["type": "string", "enum": ["tell", "later", "hold", "count"]]]]]
+            "action": ["type": "string", "enum": ["tell", "later", "hold", "away", "count"]]]]]
 
     /// link — the session the dialog's line of its telling opens (SessionLink): its session, or a Codex job's thread.
     struct Notice { let id: Int64; let at: Int64; let cause: String; let text: String; var session = ""; var link = ""; var priority = 1 }
@@ -44,6 +44,10 @@ final class Notices {
     }
     /// The notices up to this id are not asked about again (owner 29.11.2026: «no, and stop asking me» — it asked about
     /// the same ones every 10 minutes); a newer one is asked about with them, the owner may ask for them any time.
+    /// When the owner said goodbye (notices away), 0 — not away; kept across restarts.
+    private var awayAt = UserDefaults.standard.double(forKey: "notices_away_at") {
+        didSet { UserDefaults.standard.set(awayAt, forKey: "notices_away_at") }
+    }
     private var heldUpTo = Int64(UserDefaults.standard.integer(forKey: "notices_held_up_to")) {
         didSet { UserDefaults.standard.set(Int(heldUpTo), forKey: "notices_held_up_to") }
     }
@@ -230,7 +234,13 @@ final class Notices {
             let from = Dictionary(grouping: list, by: { $0.cause }).map { "\($0.value.count) — \($0.key)" }.joined(separator: "; ")
             return list.isEmpty ? "No notices wait." : "\(list.count) notices wait: \(from)."
         }
-        if args["action"] as? String == "hold" || args["action"] as? String == "later" { stopReading(args["action"] as? String ?? "") }
+        if ["hold", "later", "away"].contains(args["action"] as? String ?? "") { stopReading(args["action"] as? String ?? "") }
+        if args["action"] as? String == "away" {
+            awayAt = Date().timeIntervalSince1970
+            Log.info("notices", "away", ["waiting": waiting().count])
+            return "They wait, nothing is asked or told until the owner speaks to you again. Say good night or goodbye in a few words."
+        }
+        if args["action"] as? String == "tell" { awayAt = 0 }   // the owner asked: back
         if args["action"] as? String == "hold" {
             heldUpTo = max(heldUpTo, waiting().map(\.id).max() ?? 0)
             Log.info("notices", "held", ["waiting": waiting().count])
@@ -364,6 +374,12 @@ final class Notices {
     private func tick() {
         if asking { watchAnswer(); return }
         guard !locked, Date() >= nextAt else { return }
+        // the owner said goodbye (30.11.2026: «bye, I'm going to sleep», and four notices came within ten minutes):
+        // nothing until the owner's next request
+        if awayAt > 0 {
+            guard Conversation.shared.requestAt.timeIntervalSince1970 > awayAt else { return held("the owner said goodbye") }
+            awayAt = 0
+        }
         let list = waiting()
         guard list.contains(where: { $0.id > heldUpTo }) else { held(""); stopReading("none left"); return }
         if Brain.shared.isBusy { return held("thinking") }

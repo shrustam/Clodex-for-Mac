@@ -37,6 +37,9 @@ final class Brain {
         The owner telling you to pass something on («tell him», «ask Claude») is the yes: do it at once; so is a request \
         put as a question («can you…?»): do it, do not answer that you can.
         When something of Clodex itself fails, say so and ask whether to hand the fix to the owner's AI agent.
+        An answer to your question that you cannot make out (a cut word, one that means neither yes nor no) is not a \
+        no and not «later»: ask again in a few words. The owner leaving or saying not now to everything («good night», \
+        «bye», «not now, I'm going to sleep»): notices away.
         Developer messages are events: an agent's message, a finished job. Your answer to one is not spoken: it waits \
         as a notice — what the sender said, faithfully, without conclusions of your own. Begin it with its priority: [p2] — the owner must decide or act soon, [p1] — normal, [p0] — minor.
         Questions about Clodex itself: guide. Fresh facts: web_search; a page: web_fetch. How and when code changed (commits, \
@@ -544,8 +547,10 @@ final class Brain {
             // connect timeouts in four minutes, the turn lost)
             let response: [String: Any]
             do { response = try await ModelApi.responses(payload, profile: profile, source: "clodex", timeout: 60) }
-            catch let e as URLError where [.timedOut, .networkConnectionLost, .cannotConnectToHost].contains(e.code) {
-                Log.warn("brain", "model call failed, tried again", ["error": "\(e.code.rawValue)"])
+            // ModelApi wraps the URLError in its ServiceError (30.11.2026: this catch saw a bare URLError only, and a
+            // timeout and a dropped connection reached the owner untried)
+            catch let e as ModelApi.ServiceError where e.network.map({ [.timedOut, .networkConnectionLost, .cannotConnectToHost].contains($0) }) == true {
+                Log.warn("brain", "model call failed, tried again", ["error": "\(e.network?.rawValue ?? 0)"])
                 try await Task.sleep(nanoseconds: 1_000_000_000)
                 response = try await ModelApi.responses(payload, profile: profile, source: "clodex", timeout: 60)
             }
