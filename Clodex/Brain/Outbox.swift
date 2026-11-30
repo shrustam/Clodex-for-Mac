@@ -42,6 +42,18 @@ enum Outbox {
         return nil
     }
 
+    /// Why a new task kept for this closed chat would only wait, or nil when keep opens it now: open's own checks, its
+    /// earlier opens aside (keep counts them again from nothing). The routing sends the task to the general chat instead.
+    static func wouldNotOpen(_ id: String) -> String? {
+        guard id.range(of: #"^local_[A-Za-z0-9-]{1,64}$"#, options: .regularExpression) != nil else { return "not a Claude Desktop chat" }
+        if let why = SessionState.Blocked.of(claude: id)?.why { return why }
+        if ClaudeDesktop.live().isEmpty { return "Claude Desktop is not running or not signed in" }
+        if Date().timeIntervalSince(opened[id] ?? .distantPast) <= 60 || Date().timeIntervalSince(opened.values.max() ?? .distantPast) <= 12 {
+            return "another chat was opened a moment ago"
+        }
+        return nil
+    }
+
     /// Opens the chat in Claude Desktop, OPENS times for each task or answer; true when opened.
     @discardableResult
     static func open(_ id: String) -> Bool {

@@ -23,6 +23,8 @@ import Foundation
 /// Each row also keeps whether the chosen session (and the one the task went to) could take a message right then
 /// (owner 29.11.2026: «check at once whether the chosen session is closed, whether a message can be written into it
 /// directly»): read-only checks taken just before the real routing, nothing sent, opened or woken (Reach below).
+/// Since 30.11.2026 the general executor's tasks are routed for real (SessionRouter.swift, variant D): their rows are
+/// that decision, marked `applied` yes or no; the other rows stay the shadow's (`applied` empty), in Developer Mode only.
 enum RoutingShadow {
     static let DAYS = 3.0
     static let MAX = 5
@@ -33,16 +35,17 @@ enum RoutingShadow {
             actual TEXT NOT NULL DEFAULT '', chosen TEXT NOT NULL DEFAULT '', reason TEXT NOT NULL DEFAULT '',
             candidates TEXT NOT NULL DEFAULT '[]', conflict TEXT NOT NULL DEFAULT '', reachable TEXT NOT NULL DEFAULT '',
             reach_state TEXT NOT NULL DEFAULT '', reach_why TEXT NOT NULL DEFAULT '', actual_reach TEXT NOT NULL DEFAULT '',
-            verdict TEXT NOT NULL DEFAULT '', verdict_why TEXT NOT NULL DEFAULT '');
+            verdict TEXT NOT NULL DEFAULT '', verdict_why TEXT NOT NULL DEFAULT '', applied TEXT NOT NULL DEFAULT '');
         CREATE INDEX IF NOT EXISTS routing_shadow_at ON routing_shadow(at);
         """
-    /// Columns added after the table was made: the chosen session's reach and the actual one's (Database adds them).
-    static let COLUMNS = ["reachable", "reach_state", "reach_why", "actual_reach", "verdict", "verdict_why"]
+    /// Columns added after the table was made: the chosen session's reach and the actual one's, the verdict, and
+    /// whether the row is a real routing's decision that moved the task (yes), one that left it in the general chat (no),
+    /// or the shadow's (empty). Database adds them.
+    static let COLUMNS = ["reachable", "reach_state", "reach_why", "actual_reach", "verdict", "verdict_why", "applied"]
     static let PROMPT = "Choose the agent session that should take this task: the one whose work it continues. A task that changes code or files in the folder goes to the session that holds the folder or is busy in it (one writer per folder); a question, a report or a summary goes to the session made for that kind of request, by its title and the user's requests in it, even a closed one. When two fit equally, prefer the one already working in this folder. Answer in one line: the session's number, then a short reason."
 
-    /// Where the real routing sent the task: set by giveTask and handFix on the main thread, read right after.
+    /// Where the real routing sent the task: returned by giveTask and handFix to Brain, which passes it to record.
     struct Routed { let id: String; let title: String; var paths: [String] = [] }
-    nonisolated(unsafe) static var routed: Routed?
 
     struct Candidate {
         let kind: AgentSession.Kind
@@ -270,7 +273,7 @@ enum RoutingShadow {
     /// let dozens of old chats in, «Daily check: …» for any task that checks something).
     static func madeFor(_ f: (title: Int, total: Int, share: Double)) -> Bool { f.title >= 1 && f.share >= 0.5 }
 
-    private static func claude(area: [String], also: Set<String>, task: String, now: Date) -> [Candidate] {
+    static func claude(area: [String], also: Set<String>, task: String, now: Date) -> [Candidate] {
         let fm = FileManager.default
         let live = Set(ClaudeDesktop.live().compactMap { $0["hostSessionId"] as? String })
         let since = now.addingTimeInterval(-DAYS * 86400)
@@ -507,7 +510,7 @@ enum RoutingShadow {
         let rows = Database.shared.query("SELECT * FROM routing_shadow WHERE at >= ? ORDER BY at", [since])
         let f = DateFormatter()
         f.dateFormat = "MM-dd HH:mm"
-        var out: [String] = [], compared = 0, agree = 0, conflicts = 0
+        var out: [String] = [], compared = 0, agree = 0, conflicts = 0, real = 0, applied = 0
         var reach: [String: Int] = [:], verdicts: [String: Int] = [:]
         func id(_ s: String) -> String { s.split(separator: " ").first.map(String.init) ?? "" }
         for r in rows {
@@ -518,11 +521,15 @@ enum RoutingShadow {
                 if same(id(chosen), id(actual)) { agree += 1 }
             }
             if !conflict.isEmpty { conflicts += 1 }
+            let mark = r["applied"] as? String ?? ""
+            if !mark.isEmpty { real += 1 }
+            if mark == "yes" { applied += 1 }
+            let kind = mark == "yes" ? "  [ROUTED]" : mark == "no" ? "  [route: stayed general]" : ""
             let reachable = r["reachable"] as? String ?? "", state = r["reach_state"] as? String ?? ""
             let actualReach = r["actual_reach"] as? String ?? "", verdict = r["verdict"] as? String ?? ""
             if !chosen.isEmpty { reach[reachable.isEmpty ? "not checked" : reachable, default: 0] += 1 }
             verdicts[verdict.isEmpty ? "not judged" : verdict, default: 0] += 1
-            out.append("\(f.string(from: at))  \(r["tool"] ?? "")  \(r["area"] as? String ?? "")  \(actual) → \(chosen.isEmpty ? "none" : chosen)"
+            out.append("\(f.string(from: at))  \(r["tool"] ?? "")\(kind)  \(r["area"] as? String ?? "")  \(actual) → \(chosen.isEmpty ? "none" : chosen)"
                        + "  (\(r["reason"] as? String ?? ""))" + (conflict.isEmpty ? "" : "  CONFLICT: " + conflict)
                        + (reachable.isEmpty ? "" : "\n    chosen reach: \(reachable) · \(state): \(r["reach_why"] as? String ?? "")")
                        + (actualReach.isEmpty ? "" : "\n    actual reach: " + actualReach)
@@ -531,6 +538,7 @@ enum RoutingShadow {
         let rate = compared == 0 ? "-" : "\(agree * 100 / compared)%"
         let reached = reach.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", ")
         out.append("\(rows.count) rows in \(Int(hours)) h; compared \(compared), agree \(agree) (\(rate)); conflicts \(conflicts)"
+                   + "; real routing \(real), applied \(applied)"
                    + (reached.isEmpty ? "" : "; chosen reachable: " + reached)
                    + "; verdicts: " + verdicts.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", "))
         return out
@@ -1041,6 +1049,6 @@ extension RoutingShadow {
         } else {
             failed.append("git init failed: the commit check not run")
         }
-        return failed
+        return failed + routeSelfTest()
     }
 }

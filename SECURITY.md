@@ -105,8 +105,22 @@ removes only Clodex's entries.
   worked there most lately (their transcripts, on this Mac, no model) and offers that session, or a new Codex session
   started in that folder (Codex's `workspace-write` sandbox, as Codex jobs); it changes `executors.json` or starts
   Codex only after your yes in a later request, checked in code.
-- **Shadow routing (a trial):** after each task Clodex passes on, it works out which of your existing sessions it
-  would have chosen and keeps that on this Mac (`routing_shadow`) beside where the task went; it changes no routing.
+- **Routing of your general tasks (on for everyone):** a task you agreed to pass on that would go to your general chat
+  («Your tasks»: no project executor leads it and you named no session) may go instead to one of your Claude Desktop
+  chats made for that kind of request. Before sending, Clodex reads on this Mac the records of your Claude Desktop
+  chats (those used in the last 3 days, and older ones whose title shares words with the task), your requests in them
+  from their local transcripts, and whether each can take a message now (read-only, as the shadow routing below).
+  Only when a chat besides the general one shares a word with the task does anything leave the Mac: the task's first
+  600 characters and, for at most 5 chats (the general one among them), the title, folder, model, your first request
+  and your last three (one line each, at most 200 characters, keys and tokens cut out) go to the quick model of the AI
+  provider you set up in Clodex (OpenAI, or Anthropic through `claude -p`, as above), once per such task, with a
+  9-second limit. Tasks for a project's executor, for a session you name, fixes and Codex jobs send nothing for this.
+  The task moves only to a Claude chat that shares words with it and whose folder no other session is editing; on a
+  timeout, an error or any doubt it stays in «Your tasks». The dialog line and Clodex's answer say where it went and
+  why, so you can name another session. Each decision, applied or not, is kept on this Mac in `routing_shadow`.
+- **Shadow routing (a trial, Developer Mode only):** after each other task Clodex passes on, it works out which of your
+  existing sessions it would have chosen and keeps that on this Mac (`routing_shadow`) beside where the task went; it
+  changes no routing.
   When several sessions fit, their titles, folders, models, your first and last three requests in each (one line each, at
   most 200 characters, keys and tokens cut out) and the task's first 600 characters go to your AI subscription's quick
   model, once per task. Each row also notes whether the chosen session (and the one the task went to) could take a

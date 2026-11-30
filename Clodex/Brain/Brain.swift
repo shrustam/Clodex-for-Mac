@@ -101,7 +101,7 @@ final class Brain {
             "pictures": ["type": "boolean", "description": "True when the user wants the pictures he gave in this conversation (screenshots) attached: they go as files the session opens."],
             "confirmed": ["type": "boolean", "description": Brain.CONFIRMED]]]],
         ["type": "function", "name": "give_task",
-         "description": "Pass a task of the user's on to an executor (an agent session that leads that work, listed in your instructions): a project's task to its executor, anything else to «general»; or into a session the user names (session). Only after the user agreed. Not for fixes of Clodex itself (hand_fix_to_agent).",
+         "description": "Pass a task of the user's on to an executor (an agent session that leads that work, listed in your instructions): a project's task to its executor, anything else to «general» (Clodex may send that one to a chat made for it instead: the result says so); or into a session the user names (session). Only after the user agreed. Not for fixes of Clodex itself (hand_fix_to_agent).",
          "parameters": ["type": "object", "additionalProperties": false, "required": ["executor", "task", "details"], "properties": [
             "executor": ["type": "string", "description": "The executor's key from the list; «general» for anything else and with session."],
             "session": ["type": "string", "description": "Only when the user names a session to write into (a Claude or Codex session): its name as he said it, or its id from a list this tool gave. Several that fit or none: nothing is sent, ask him."],
@@ -232,60 +232,107 @@ final class Brain {
         }
     }
 
-    /// A task to an executor (give_task): its session (Claude or Codex) gets it now, or in its queue while busy.
-    @MainActor static func giveTask(key: String, task: String, details: String, folder: String = "", choice: String = "") -> String {
+    /// What give_task did: the text for the model, the session the task went to (nil: none), and the real routing's
+    /// decision when the task's route led to the general chat (Brain records it).
+    struct Handed {
+        let result: String
+        var routed: RoutingShadow.Routed? = nil
+        var route: RoutingShadow.Route? = nil
+    }
+
+    /// A task to an executor (give_task): its session (Claude or Codex) gets it now, or in its queue while busy. `route`:
+    /// the routing's decision, taken before (off the main thread); it is used only where the task would go to the
+    /// general chat («Your tasks»), variant D (owner 30.11.2026).
+    @MainActor static func giveTask(key: String, task: String, details: String, folder: String = "", choice: String = "",
+                                    route given: RoutingShadow.Route? = nil) -> Handed {
         let list = ExecutorMap.load()
         // a task for a folder no executor leads: its executor is offered first, once (ExecutorProposal)
         if !folder.isEmpty, key == ExecutorMap.GENERAL || !list.contains(where: { $0.key == key }) {
             switch ExecutorProposal.decide(folder: folder, choice: choice, list: list) {
             case .none: break
-            case .ask(let text): return text
+            case .ask(let text): return Handed(result: text)
             case .executor(let e): return giveTask(key: e.key, task: task, details: details)
             case .codex(let path):
-                RoutingShadow.routed = .init(id: "codex-new", title: "a new Codex session", paths: [path])
-                return ExecutorProposal.startCodex(task: Executors.userTask(task: task, details: details), folder: path, name: CodexJobs.name(task))
+                let result = ExecutorProposal.startCodex(task: Executors.userTask(task: task, details: details), folder: path, name: CodexJobs.name(task))
+                return Handed(result: result, routed: .init(id: "codex-new", title: "a new Codex session", paths: [path]))
             }
         }
         guard let e = list.first(where: { $0.key == key }) ?? list.first(where: { $0.key == ExecutorMap.GENERAL }) else {
             Highlight.shared.show("tasks")
-            return "No session for the user's tasks: Settings are open at Executors → «Your tasks»; ask him to choose one there."
+            return Handed(result: "No session for the user's tasks: Settings are open at Executors → «Your tasks»; ask him to choose one there.")
         }
         guard let session = Executors.find(e.session) else {
-            return "\(e.title)'s session (\(e.agent)) is not among this Mac's sessions of the last 30 days: if it is archived, unarchive it in Claude Desktop or the Codex app; else choose another in Settings → Executors."
+            return Handed(result: "\(e.title)'s session (\(e.agent)) is not among this Mac's sessions of the last 30 days: if it is archived, unarchive it in Claude Desktop or the Codex app; else choose another in Settings → Executors.")
+        }
+        var route = e.key == ExecutorMap.GENERAL ? given : nil
+        if var r = route {
+            if let moved = sendRouted(&r, task: task, details: details) { return moved }
+            route = r
         }
         let text = Executors.userTask(task: task, details: details, session: session)
         let routed = RoutingShadow.Routed(id: session.id, title: session.title, paths: e.paths)
         // a closed chat cannot take it now: it waits and goes once the chat is open (owner 28.11.2026)
-        if session.kind == .claude && !session.open { RoutingShadow.routed = routed; return Outbox.keep(text, to: session, detail: Self.sent(task, details)) }
+        if session.kind == .claude && !session.open {
+            return Handed(result: Outbox.keep(text, to: session, detail: Self.sent(task, details)), routed: routed, route: route)
+        }
         do {
             let queued = try Executors.send(text, to: session, strongOnly: false)
-            RoutingShadow.routed = routed
             Conversation.shared.note("→ \(e.title) · task" + (queued ? " · queued" : ""), session: session.id, detail: Self.sent(task, details))
-            return queued ? Self.queuedText(e.title, session) : "Sent to \(e.title)."
+            return Handed(result: queued ? Self.queuedText(e.title, session) : "Sent to \(e.title).", routed: routed, route: route)
         } catch {
-            return "Not sent: \(error)"
+            return Handed(result: "Not sent: \(error)", route: route)
+        }
+    }
+
+    /// The task sent to the chat the routing chose instead of the general one, or nil when it stays in the general chat
+    /// (`r` then says why). Checked again here, on the main thread, just before sending: a chat blocked now, a closed
+    /// one the outbox cannot open now, or a send that fails leaves the task to the general chat at once.
+    @MainActor private static func sendRouted(_ r: inout RoutingShadow.Route, task: String, details: String) -> Handed? {
+        guard r.applied, let c = r.chosen else { return nil }
+        func stay(_ why: String) -> Handed? {
+            r.applied = false
+            r.reason += "; at sending, stays in «Your tasks»: " + why
+            Log.info("routing", "route not applied", ["why": why.prefix(80).description])
+            return nil
+        }
+        if let why = RoutingShadow.blockedNow(c.id) { return stay(why) }
+        guard let s = Executors.find(c.id), s.kind == .claude else { return stay("the chat is gone") }
+        if !s.open, let why = Outbox.wouldNotOpen(s.id) { return stay("closed, and Clodex does not open it now: " + why) }
+        let text = Executors.userTask(task: task, details: details, session: s)
+        let to = RoutingShadow.Routed(id: s.id, title: s.title, paths: s.cwd.isEmpty ? [] : [s.cwd])
+        let line = "→ \(s.title) instead of «Your tasks»: \(r.why)"
+        let redirect = " Clodex's routing sent it to «\(s.title)» instead of the general chat «Your tasks» (\(r.why)). Tell the owner in a few words; if he wants it elsewhere, pass it again with give_task's session naming that session."
+        if !s.open {
+            Conversation.shared.note(line, session: s.id, detail: Self.sent(task, details))
+            return Handed(result: Outbox.keep(text, to: s, detail: Self.sent(task, details)) + redirect, routed: to, route: r)
+        }
+        do {
+            let queued = try Executors.send(text, to: s, strongOnly: false)
+            Conversation.shared.note(line + (queued ? " · queued" : ""), session: s.id, detail: Self.sent(task, details))
+            return Handed(result: (queued ? Self.queuedText(s.title, s) : "Sent to \(s.title).") + redirect, routed: to, route: r)
+        } catch {
+            return stay("not sent there: \(error)")
         }
     }
 
     /// A task into the session the owner named (give_task's session; owner 29.11.2026): found by its title among this
     /// Mac's Claude chats and Codex threads (Executors.named) and sent as an executor's task is. Several that fit or none:
     /// nothing goes and the model asks the owner (never a new session in its place).
-    @MainActor static func giveTask(toSession name: String, task: String, details: String, probe: SessionState.Probe, open: Bool = false) -> String {
+    @MainActor static func giveTask(toSession name: String, task: String, details: String, probe: SessionState.Probe, open: Bool = false) -> Handed {
         let found = Executors.named(name)
         if let held = namedHeld(name, found, open: open, why: { SessionState.refusal($0, probe) },
-                                  show: { Executors.show($0); Conversation.shared.note("↗ \($0.title)", session: $0.id) }) { return held }
+                                  show: { Executors.show($0); Conversation.shared.note("↗ \($0.title)", session: $0.id) }) { return Handed(result: held) }
         let s = found[0]
         let text = Executors.userTask(task: task, details: details, session: s)
         let routed = RoutingShadow.Routed(id: s.id, title: s.title, paths: s.cwd.isEmpty ? [] : [s.cwd])
         // a closed chat: it waits and goes once the chat is open (owner: «closed sessions can be written to»)
-        if s.kind == .claude && !s.open { RoutingShadow.routed = routed; return Outbox.keep(text, to: s, detail: Self.sent(task, details)) }
+        if s.kind == .claude && !s.open { return Handed(result: Outbox.keep(text, to: s, detail: Self.sent(task, details)), routed: routed) }
         do {
             let queued = try Executors.send(text, to: s, strongOnly: false)
-            RoutingShadow.routed = routed
             Conversation.shared.note("→ \(s.title) · task" + (queued ? " · queued" : ""), session: s.id, detail: Self.sent(task, details))
-            return queued ? Self.queuedText(s.title, s) : "Sent to \(s.title)."
+            return Handed(result: queued ? Self.queuedText(s.title, s) : "Sent to \(s.title).", routed: routed)
         } catch {
-            return "Not sent: \(error)"
+            return Handed(result: "Not sent: \(error)")
         }
     }
 
@@ -887,28 +934,27 @@ final class Brain {
 
     /// Sends the fix to the developer session, in Developer Mode only (owner 29.11.2026); without it, or without a usable
     /// session, the settings open at that section, blinking.
-    @MainActor static func handFix(problem: String, details: String) -> String {
+    @MainActor static func handFix(problem: String, details: String) -> (String, RoutingShadow.Routed?) {
         guard DevMode.shared.enabled else {
             Highlight.shared.show("Developer Mode", tab: "Developer")
-            return "Not sent: Clodex changes its own code only in Developer Mode, and it is off. Settings are open at Developer: the owner finishes its steps there and turns it on."
+            return ("Not sent: Clodex changes its own code only in Developer Mode, and it is off. Settings are open at Developer: the owner finishes its steps there and turns it on.", nil)
         }
         guard Settings.shared.executorEnabled, let session = Executors.chosen else {
             Highlight.shared.show("fixes", tab: "Developer")
-            return "No developer session is chosen: Settings are open at Developer → «Clodex Developer Session». Ask the owner to choose one there."
+            return ("No developer session is chosen: Settings are open at Developer → «Clodex Developer Session». Ask the owner to choose one there.", nil)
         }
         // owner 28.11.2026: the chosen session stays, but only a strong model changes Clodex's code — the owner raises it
         guard session.strong else {
             Log.info("brain", "fix held: weak model", ["session": session.id, "model": session.model])
-            return "Not sent: «\(session.title)» runs \(Executors.short(session.model)), and changing Clodex's code needs Opus or a stronger model. Ask the owner to switch that session's model to Opus or stronger (Claude: the session's model menu; Codex: /model), then hand the fix again."
+            return ("Not sent: «\(session.title)» runs \(Executors.short(session.model)), and changing Clodex's code needs Opus or a stronger model. Ask the owner to switch that session's model to Opus or stronger (Claude: the session's model menu; Codex: /model), then hand the fix again.", nil)
         }
         do {
             let queued = try Executors.send(Executors.fixTask(problem: problem, details: details, session: session), to: session)
-            RoutingShadow.routed = .init(id: session.id, title: session.title)
             Conversation.shared.note("→ \(session.title) · fix" + (queued ? " · queued" : ""), session: session.id, detail: Self.sent(problem, details))
-            return queued ? Self.queuedText(session.title, session) : "Sent to \(session.title)."
+            return (queued ? Self.queuedText(session.title, session) : "Sent to \(session.title).", .init(id: session.id, title: session.title))
         } catch {
             if !session.open && session.kind == .claude { Highlight.shared.show("fixes", tab: "Developer") }
-            return "Not sent: \(error)"
+            return ("Not sent: \(error)", nil)
         }
     }
 
@@ -969,9 +1015,8 @@ final class Brain {
             let problem = args["problem"] as? String ?? "", given = args["details"] as? String ?? ""
             let attach = args["pictures"] as? Bool == true
             let probe = await Task.detached(priority: .userInitiated) { SessionState.Probe.now() }.value
-            RoutingShadow.routed = nil
-            let result = Self.handFix(problem: problem, details: given + (attach ? OwnerPictures.line() : ""))
-            RoutingShadow.record(tool: name, task: problem + " " + given, folder: "", routed: RoutingShadow.routed, result: result, probe: probe)
+            let (result, routed) = Self.handFix(problem: problem, details: given + (attach ? OwnerPictures.line() : ""))
+            RoutingShadow.record(tool: name, task: problem + " " + given, folder: "", routed: routed, result: result, probe: probe)
             return (result, nil)
         case "give_task":
             let key = args["executor"] as? String ?? ExecutorMap.GENERAL
@@ -979,17 +1024,22 @@ final class Brain {
             let attach = args["pictures"] as? Bool == true
             let folder = args["folder"] as? String ?? "", choice = args["new_executor"] as? String ?? ""
             let named = (args["session"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines), openChat = args["open_chat"] as? Bool == true
-            // off the main thread: the corrections' table and the sessions' states (ps, files, SQLite)
-            let (details, probe) = await Task.detached(priority: .userInitiated) {
-                (given + Corrector.heard(in: task + "\n" + given), SessionState.Probe.now())
+            // off the main thread: the corrections' table, the sessions' states (ps, files, SQLite) and, for a task whose
+            // route leads to the general chat, the routing's decision (variant D, owner 30.11.2026; at most ROUTE_S)
+            let (details, probe, route) = await Task.detached(priority: .userInitiated) { () -> (String, SessionState.Probe, RoutingShadow.Route?) in
+                let details = given + Corrector.heard(in: task + "\n" + given), probe = SessionState.Probe.now()
+                guard RoutingShadow.mayRoute(key: key, folder: folder, choice: choice, named: named, list: ExecutorMap.load()) else { return (details, probe, nil) }
+                return (details, probe, await RoutingShadow.route(task: task + " " + details, folder: folder, probe: probe))
             }.value
-            RoutingShadow.routed = nil
             let sent = details + (attach ? OwnerPictures.line() : "")
-            let result = named.isEmpty ? Self.giveTask(key: key, task: task, details: sent, folder: folder, choice: choice)
+            let handed = named.isEmpty ? Self.giveTask(key: key, task: task, details: sent, folder: folder, choice: choice, route: route)
                 : Self.giveTask(toSession: named, task: task, details: sent, probe: probe, open: openChat)
-            let routed = RoutingShadow.routed
-            // an offer of an executor waits for the owner's choice: nothing was routed yet
-            if routed != nil || !result.hasPrefix("Not sent yet") {
+            let result = handed.result, routed = handed.routed
+            if let r = handed.route {
+                // the real routing's decision, applied or not: for every user
+                RoutingShadow.record(route: r, task: task + " " + details, routed: routed, result: result, probe: probe)
+            } else if routed != nil || !result.hasPrefix("Not sent yet") {
+                // an offer of an executor waits for the owner's choice: nothing was routed yet
                 RoutingShadow.record(tool: name, task: task + " " + details, folder: folder, routed: routed, result: result, probe: probe)
             }
             // 30.11.2026: an own question stayed open after the owner's answer went out as a task, and was asked again

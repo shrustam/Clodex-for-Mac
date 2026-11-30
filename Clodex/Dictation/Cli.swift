@@ -73,8 +73,10 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --routing-try <folder> "task" [tool] [--no-holders]   that row (ask_codex, give_task,
 ///                                                                        hand_fix_to_agent; as if nobody held the area), not kept;
 ///                                                                        with --actual <id> --at <ms>: its verdict against where it went
+///                                                                        give_task also shows the real routing's decision for
+///                                                                        the general chat (shown only: nothing kept or sent)
 ///   Clodex.app/Contents/MacOS/Clodex --routing-judge [hours]             the shadow rows' verdicts, judged again (24 h)
-///   Clodex.app/Contents/MacOS/Clodex --routing-test                      the shadow routing's rules without a model
+///   Clodex.app/Contents/MacOS/Clodex --routing-test                      the routing's rules (shadow and real) without a model
 ///   Clodex.app/Contents/MacOS/Clodex --update-check [folder]             the version and what of the fetched main the
 ///                                                                        checkout lacks (no model, no fetch)
 ///   Clodex.app/Contents/MacOS/Clodex --correct "text"                    the corrector's answer (or its error)
@@ -164,6 +166,13 @@ enum Cli {
                                                    holders: !args.contains("--no-holders"))
                 say("tool: \(tool)\narea: \(r.area)\ncandidates: \(r.candidates)\nwould choose: \(r.chosen.isEmpty ? "none" : r.chosen) (\(r.reason))")
                 say("reach: " + (r.reach?.line ?? "none chosen"))
+                if tool == "give_task" {
+                    // the real routing's decision for a task whose route leads to the general chat: shown, not applied
+                    // or kept, nothing sent
+                    let real = await RoutingShadow.route(task: args[i + 2], folder: args[i + 1], probe: .now())
+                    say("real route (general key): " + (real.applied ? "→ " : "stays in «Your tasks»; pick ")
+                        + (real.chosen.map { "\($0.id) «\($0.title)»" } ?? "none") + " (\(real.reason)) in \(real.ms) ms\nroute candidates: \(real.candidates)")
+                }
                 if let actual = value("--actual"), let at = value("--at").flatMap(Int64.init) {
                     let area = r.area.components(separatedBy: ", ").filter { !$0.isEmpty }.map(ExecutorMap.expand)
                     let v = RoutingShadow.judge(at: at, area: area, chosen: r.chosen, actual: actual, chosenReach: r.reach?.line ?? "",
