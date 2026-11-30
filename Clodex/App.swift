@@ -553,11 +553,17 @@ struct GeneralView: View {
 enum AppLog {
     static var url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Clodex/app.log")
 
+    /// Called from the main thread and from Log's queue at once: the line is appended in one write to a file opened
+    /// with O_APPEND, so two writers cannot land on the same offset (30.11.2026: a seek to the end, then a write, let
+    /// the dictation's line overwrite «launched» written at the same moment).
     static func write(_ text: String) {
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let line = ISO8601DateFormatter().string(from: Date()) + " " + text + "\n"
-        if let h = try? FileHandle(forWritingTo: url) { h.seekToEndOfFile(); h.write(Data(line.utf8)); try? h.close() }
-        else { try? line.write(to: url, atomically: true, encoding: .utf8) }
+        let fd = open(url.path, O_WRONLY | O_APPEND | O_CREAT, 0o644)
+        guard fd >= 0 else { return }
+        defer { close(fd) }
+        let bytes = Array(line.utf8)
+        _ = bytes.withUnsafeBytes { Darwin.write(fd, $0.baseAddress, bytes.count) }
     }
 }
 
