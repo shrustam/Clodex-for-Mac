@@ -43,7 +43,9 @@ final class Notices {
         didSet { UserDefaults.standard.set(namedUntil.timeIntervalSince1970, forKey: "notices_named_until") }
     }
 
-    func startReading() { reading = true; namedUntil = .distantPast; nextAt = Date(); Log.info("notices", "reading started") }
+    /// The owner's own request (the counter clicked) ends a hold too: else the reading found «none left» with all of
+    /// them held (30.11.2026: 36 waiting, held by «put them off until I ask», then his click read nothing).
+    func startReading() { reading = true; namedUntil = .distantPast; heldUpTo = 0; nextAt = Date(); Log.info("notices", "reading started") }
     func stopReading(_ why: String) {
         guard reading else { return }
         reading = false
