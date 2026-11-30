@@ -43,7 +43,8 @@ enum Questions {
     private static func now() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
 
     /// The open ones not put off (puts-off too with withLater), the most important first, then the newest (owner 28.11.2026).
-    static func open(withLater: Bool = false) -> [Question] {
+    /// withMuted: a muted project's too (Muted), for list.
+    static func open(withLater: Bool = false, withMuted: Bool = false) -> [Question] {
         Database.shared.query("""
             SELECT id, at, session, title, agent, project, text, options, priority FROM questions
             WHERE state = 'open' AND later_until <= ? ORDER BY priority DESC, at DESC
@@ -52,7 +53,7 @@ enum Questions {
             return Question(id: id, at: r["at"] as? Int64 ?? 0, session: r["session"] as? String ?? "", title: r["title"] as? String ?? "",
                             agent: r["agent"] as? String ?? "", project: r["project"] as? String ?? "", text: text,
                             options: r["options"] as? String ?? "", priority: r["priority"] as? Int64 ?? 0)
-        }
+        }.filter { withMuted || !Muted.of(session: $0.session) }
     }
 
     @discardableResult
@@ -138,16 +139,19 @@ enum Questions {
         case "summary":
             let list = open()
             let last = QuestionScan.shared.lastGathering()
-            guard !list.isEmpty else { return "No open questions." + stuck() + last }
+            let muted = Muted.projects.isEmpty ? "" : Muted.line(notices: Notices.shared.waiting(withMuted: true).count - Notices.shared.waiting().count,
+                                                                 questions: open(withMuted: true).count - list.count)
+            guard !list.isEmpty else { return "No open questions." + muted + stuck() + last }
             let sessions = Set(list.map(\.session)).count
-            return "\(list.count) open questions in \(sessions) sessions. Offer to go through them one at a time, the most important first." + stuck() + last
+            return "\(list.count) open questions in \(sessions) sessions. Offer to go through them one at a time, the most important first." + muted + stuck() + last
         case "list":
             // owner 29.11.2026: «are these problems among the open questions?» — Clodex had only the count
-            let list = open()
+            let list = open(withMuted: true)
             guard !list.isEmpty else { return "No open questions." + stuck() }
             return stuck().trimmingCharacters(in: .whitespaces) + (stuck().isEmpty ? "" : "\n") + list.map { q in
                 let start = q.text.replacingOccurrences(of: "\n", with: " ")
-                return "id \(q.id) · \(q.title) · \(Times.local(q.at, "dd.MM HH:mm")) · " + (start.count > 160 ? String(start.prefix(160)) + "…" : start)
+                let muted = Muted.of(session: q.session) ? " (muted: \(Notices.project(q.session)))" : ""
+                return "id \(q.id) · \(q.title)\(muted) · \(Times.local(q.at, "dd.MM HH:mm")) · " + (start.count > 160 ? String(start.prefix(160)) + "…" : start)
             }.joined(separator: "\n")
         case "next":
             // an answer given before and never delivered comes first: the owner is not asked the same again

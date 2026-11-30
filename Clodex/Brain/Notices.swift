@@ -16,9 +16,10 @@ final class Notices {
 
     static let TOOL: [String: Any] = [
         "type": "function", "name": "notices",
-        "description": "The notices waiting for the owner (sessions' messages, agents' results, failures). tell — their texts, marked told: tell them briefly, in order (also when the owner asks what is new, or to discuss or go through the notices — the menu's notices counter says «What notices are there for me? Read them out.»: he wants to hear them, not to change how they work). later — asked about again in 10 minutes, or in the minutes the owner names («in an hour» — 60). hold — the owner said no: not asked about again until a new one comes. away — the owner leaves or says not now to everything (good night, bye): nothing is asked or told, the latest task's news too, until the owner speaks to you again. A notice whose news you already said is passed over in silence. Which comes first is your choice (order); by default the most important, so the one told need not be the newest: never call it the newest unless you chose newest. count — how many wait and from whom (nothing marked). list — each waiting one with its id, when it came and its project (nothing marked), to pick the ones to close. drop — close the ones named in ids without telling them, when the owner says they no longer matter («close the old ones about X»): list first, drop those that fit, then say how many you closed.",
+        "description": "The notices waiting for the owner (sessions' messages, agents' results, failures). tell — their texts, marked told: tell them briefly, in order (also when the owner asks what is new, or to discuss or go through the notices — the menu's notices counter says «What notices are there for me? Read them out.»: he wants to hear them, not to change how they work). later — asked about again in 10 minutes, or in the minutes the owner names («in an hour» — 60). hold — the owner said no: not asked about again until a new one comes. away — the owner leaves or says not now to everything (good night, bye): nothing is asked or told, the latest task's news too, until the owner speaks to you again. A notice whose news you already said is passed over in silence. Which comes first is your choice (order); by default the most important, so the one told need not be the newest: never call it the newest unless you chose newest. count — how many wait and from whom (nothing marked). mute — the owner says not to bring up a project's notices and open questions until he asks (it lasts, in later conversations too; project as list names it); unmute — he asks for them again: call it first when he asks about a muted project's notices or questions. list — each waiting one with its id, when it came and its project (nothing marked), to pick the ones to close. drop — close the ones named in ids without telling them, when the owner says they no longer matter («close the old ones about X»): list first, drop those that fit, then say how many you closed.",
         "parameters": ["type": "object", "additionalProperties": false, "required": ["action"], "properties": [
-            "action": ["type": "string", "enum": ["tell", "later", "hold", "away", "count", "list", "drop"]],
+            "action": ["type": "string", "enum": ["tell", "later", "hold", "away", "count", "list", "drop", "mute", "unmute"]],
+            "project": ["type": "string", "description": "mute and unmute only: the project's name as list shows it."],
             "ids": ["type": "array", "items": ["type": "integer"], "description": "drop only: the ids (from list) to close."],
             "minutes": ["type": "integer", "description": "later only: the wait the owner named, in minutes (1 to 1440); without it 10."],
             "order": ["type": "string", "enum": ["important", "newest", "oldest"], "description": "tell only: which comes first — important (the most important, then the newest; the default), newest, oldest. Choose it yourself from what the owner wants («the newest first», «in the order they came»); it stays for the following ones until he says no or later, or you pass another. The one your question named is told first anyway: the owner's yes was to it."]]]]
@@ -154,7 +155,8 @@ final class Notices {
                                       "floor_db": Int(Conversation.shared.roomFloor)])
     }
 
-    func waiting() -> [Notice] {
+    /// withMuted: a muted project's too (Muted), for list and drop.
+    func waiting(withMuted: Bool = false) -> [Notice] {
         let list = Database.shared.query("SELECT id, at, cause, text, session, link, priority FROM notices WHERE told_at IS NULL ORDER BY priority DESC, id DESC").compactMap { row -> Notice? in
             guard let id = row["id"] as? Int64, let text = row["text"] as? String else { return nil }
             return Notice(id: id, at: row["at"] as? Int64 ?? 0, cause: row["cause"] as? String ?? "", text: text,
@@ -173,7 +175,9 @@ final class Notices {
             for n in stale { Database.shared.run("UPDATE notices SET told_at = ? WHERE id = ?", [Int64(Date().timeIntervalSince1970 * 1000), n.id]) }
             Log.info("notices", "dropped: their questions are closed", ["count": stale.count])
         }
-        return list.filter { n in !stale.contains { $0.id == n.id } }
+        return list.filter { n in
+            !stale.contains { $0.id == n.id } && (withMuted || !Muted.of(session: n.session.isEmpty ? n.link : n.session))
+        }
     }
 
     /// The telling made ready with the question (owner 28.11.2026: «prepare it first, then on my yes speak at once»).
@@ -249,21 +253,26 @@ final class Notices {
         if args["action"] as? String == "count" {
             let list = waiting()
             let from = Dictionary(grouping: list, by: { $0.cause }).map { "\($0.value.count) — \($0.key)" }.joined(separator: "; ")
-            return list.isEmpty ? "No notices wait." : "\(list.count) notices wait: \(from)."
+            let muted = Muted.projects.isEmpty ? "" : Muted.line(notices: waiting(withMuted: true).count - list.count,
+                                                                 questions: Questions.open(withMuted: true).count - Questions.open().count)
+            return (list.isEmpty ? "No notices wait." : "\(list.count) notices wait: \(from).") + muted
+        }
+        if let action = args["action"] as? String, action == "mute" || action == "unmute" {
+            return Muted.tool(action, project: args["project"] as? String ?? "")
         }
         // owner 30.11.2026: «close the old notices about those two projects» — Clodex could only tell them or put them off
         if args["action"] as? String == "list" {
-            let list = waiting()
+            let list = waiting(withMuted: true)
             guard !list.isEmpty else { return "No notices wait." }
             return list.map { n in
                 let project = Self.project(n.session.isEmpty ? n.link : n.session)
                 let text = n.text.count > 160 ? String(n.text.prefix(160)) + "…" : n.text
-                return "id \(n.id) · came \(Self.came(n.at)) · " + (project.isEmpty ? "" : "project «\(project)» · ") + "\(n.cause): \(text)"
+                return "id \(n.id) · came \(Self.came(n.at)) · " + (project.isEmpty ? "" : "project «\(project)»" + (Muted.has(project) ? " (muted)" : "") + " · ") + "\(n.cause): \(text)"
             }.joined(separator: "\n")
         }
         if args["action"] as? String == "drop" {
             let ids = (args["ids"] as? [Any] ?? []).compactMap { ($0 as? NSNumber)?.int64Value }
-            let open = Set(waiting().map(\.id))
+            let open = Set(waiting(withMuted: true).map(\.id))
             let closing = ids.filter { open.contains($0) }
             guard !closing.isEmpty else { return "None of these ids waits: nothing closed. Call notices list for the ids." }
             let now = Int64(Date().timeIntervalSince1970 * 1000)
