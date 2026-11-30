@@ -716,15 +716,12 @@ final class Brain {
     /// most important open question, spoken as an answer to the owner; the dialog starts so his answer is heard.
     enum Counter { case notices, questions }
     static let CLICK_HEAD = "The owner asked to hear"
+    /// Owner 30.11.2026: a counter clicked sends his request to talk them over («I'd like to discuss the notices»)
+    /// into the dialog, as if said; the model goes on with its usual tools (notices, open_questions), no reading mode.
     func clicked(_ counter: Counter) {
-        Conversation.shared.intro(Greeting.counter(notices: counter == .notices))   // starts the conversation when off
-        if counter == .notices { Notices.shared.startReading() }
         Log.info("brain", "counter clicked", ["counter": "\(counter)"])
-        let item: [String: Any] = ["role": "developer", "content": counter == .notices
-            ? "\(Self.CLICK_HEAD) the notices one after another, the most important first (the notices counter): tell the first now (notices tell)."
-            : "\(Self.CLICK_HEAD) the open questions one after another, the most important first (the questions counter): put the first now (open_questions next)."]
-        guard counter == .notices else { ask(item); return }
-        Task { await Notices.shared.vetFirst(); self.ask(item) }
+        if counter == .notices { Notices.shared.ownerAsked() }
+        Conversation.shared.request(Greeting.counter(notices: counter == .notices))
     }
 
     /// The owner listens to the notices one after another (Notices.reading): the next one is told, spoken.

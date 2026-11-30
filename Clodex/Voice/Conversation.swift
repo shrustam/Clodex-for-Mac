@@ -694,6 +694,17 @@ final class Conversation: ObservableObject {
     private var introducing = false
     private var afterIntro: (() -> Void)?
 
+    /// A request in the owner's words from a click (the menu's counters, owner 30.11.2026): sent as if said, what
+    /// Clodex says cut short; the conversation is started first when it is off.
+    func request(_ text: String) {
+        let send = { [weak self] in
+            guard let self else { return }
+            self.hush("a menu request")
+            self.dispatch(text)
+        }
+        if active { send() } else { start(quiet: true, listening: send) }
+    }
+
     func intro(_ text: String) {
         introducing = true
         let say = { [weak self] in

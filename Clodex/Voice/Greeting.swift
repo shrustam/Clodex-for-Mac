@@ -45,25 +45,25 @@ enum Greeting {
 
     static var stopWord: String { STOP_WORDS[String(Defaults.language.prefix(2)).lowercased()] ?? "over" }
 
-    /// Said at once when a counter of the button's menu is clicked, before the model's answer (owner 29.11.2026: «I click
-    /// the button, the request goes to the model, for a long time nothing happens, and it is unclear what it does»).
+    /// The owner's request a counter of the button's menu sends into the dialog (owner 30.11.2026: «a click only sends
+    /// that I want to discuss the notices or the open questions»), in his language.
     static func counter(notices: Bool) -> String {
         let pair = COUNTER[String(Defaults.language.prefix(2)).lowercased()] ?? COUNTER["en"]!
         return notices ? pair.0 : pair.1
     }
 
     static let COUNTER: [String: (String, String)] = [
-        "en": ("Let's go through the notices.", "Let's go through the questions."),
-        "ru": ("Давай обсудим уведомления.", "Давай обсудим вопросы."),
-        "uk": ("Давай обговоримо сповіщення.", "Давай обговоримо питання."),
-        "de": ("Gehen wir die Mitteilungen durch.", "Gehen wir die Fragen durch."),
-        "fr": ("Passons en revue les notifications.", "Passons en revue les questions."),
-        "es": ("Repasemos los avisos.", "Repasemos las preguntas."),
-        "it": ("Vediamo le notifiche.", "Vediamo le domande."),
-        "pt": ("Vamos ver os avisos.", "Vamos ver as perguntas."),
-        "pl": ("Przejdźmy przez powiadomienia.", "Przejdźmy przez pytania."),
-        "zh": ("我们来看看通知。", "我们来看看问题。"),
-        "ja": ("通知を見ていきましょう。", "質問を見ていきましょう。"),
+        "en": ("I'd like to discuss the notices.", "I'd like to discuss the open questions."),
+        "ru": ("Хочу обсудить уведомления.", "Хочу обсудить открытые вопросы."),
+        "uk": ("Хочу обговорити сповіщення.", "Хочу обговорити відкриті питання."),
+        "de": ("Ich möchte die Mitteilungen besprechen.", "Ich möchte die offenen Fragen besprechen."),
+        "fr": ("Je voudrais parler des notifications.", "Je voudrais parler des questions ouvertes."),
+        "es": ("Quiero hablar de los avisos.", "Quiero hablar de las preguntas abiertas."),
+        "it": ("Vorrei parlare delle notifiche.", "Vorrei parlare delle domande aperte."),
+        "pt": ("Quero falar sobre os avisos.", "Quero falar sobre as perguntas em aberto."),
+        "pl": ("Chcę omówić powiadomienia.", "Chcę omówić otwarte pytania."),
+        "zh": ("我想讨论一下通知。", "我想讨论一下未解决的问题。"),
+        "ja": ("通知について話したいです。", "未解決の質問について話したいです。"),
     ]
 
     static let TEXTS: [String: String] = [
