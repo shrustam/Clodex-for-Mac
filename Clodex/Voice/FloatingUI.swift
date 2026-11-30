@@ -1497,6 +1497,8 @@ struct HistoryView: View {
     @State private var hover = false
     @State private var hoverLink = false
     @State private var linesHeight: CGFloat = 0
+    /// Scrolled away from the newest end: the round arrow to it is shown (owner 30.11.2026).
+    @State private var awayFromEnd = false
 
     private func report() { FloatingUI.shared.reported(dialogFull: linesHeight) }
 
@@ -1524,6 +1526,12 @@ struct HistoryView: View {
                 DispatchQueue.main.async { reader.scrollTo(old, anchor: .top) }
             }
             .onChange(of: height) { _, _ in if let last = feed.lines.last?.id { reader.scrollTo(last, anchor: newestFirst ? .top : .bottom) } }
+            .onScrollGeometryChange(for: Bool.self) { g in
+                newestFirst ? g.contentOffset.y > 40 : g.contentSize.height - g.contentOffset.y - g.containerSize.height > 40
+            } action: { _, away in withAnimation(.easeInOut(duration: 0.15)) { awayFromEnd = away } }
+            .overlay(alignment: newestFirst ? .top : .bottom) {
+                if awayFromEnd { toEnd(reader) }
+            }
         }
         }
         .frame(width: 400 * stack.scale, height: height)
@@ -1541,6 +1549,27 @@ struct HistoryView: View {
             FloatingUI.shared.dialogHover(h)
         }
         .environment(\.colorScheme, .light)
+    }
+
+    /// Owner 30.11.2026: «the dialog scrolled not to its very end — a half transparent round button with an arrow down at
+    /// the bottom; its click scrolls the dialog to the end» (with the newest at the top: at the top, an arrow up).
+    private func toEnd(_ reader: ScrollViewProxy) -> some View {
+        let k = stack.scale
+        return Button {
+            Log.info("dialog", "scrolled to the end by its button")
+            if let last = feed.lines.last?.id { withAnimation(.easeInOut(duration: 0.25)) { reader.scrollTo(last, anchor: newestFirst ? .top : .bottom) } }
+        } label: {
+            Image(systemName: newestFirst ? "arrow.up" : "arrow.down")
+                .font(.system(size: 14 * k, weight: .semibold)).foregroundStyle(Color.white)
+                .frame(width: 32 * k, height: 32 * k)
+                .background(Circle().fill(Color.black.opacity(0.4)))
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.35), lineWidth: 0.5))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help("To the newest message")
+        .padding(newestFirst ? .top : .bottom, 10)
+        .transition(.opacity)
     }
 
     /// Lazy: only the messages in view are made (29.11.2026: a plain stack made all of them, each with its own frosted
