@@ -346,6 +346,15 @@ enum Cli {
         }
         if let id = value("--download") { exit(download(id)) }
         if args.contains("--catalogs") { exit(catalogs()) }
+        if args.contains("--topic-check") {   // the notices' judge on the dialog's last lines: open or finished
+            guard let (_, text) = Notices.topicLines() else { say("no dialog"); exit(1) }
+            say(text)
+            var verdict: (open: Bool, reason: String)?
+            Task { verdict = await Notices.judgeTopic(text) }
+            wait(90) { verdict != nil }
+            say(verdict.map { "open=\($0.open): \($0.reason)" } ?? "no verdict")
+            exit(0)
+        }
         if args.contains("--open-page-check") {   // the tool open_page's checks, nothing opened
             let cases: [(String, Bool, Bool)] = [("https://example.com", true, false), ("file:///etc/hosts", true, false),
                                                  ("https://example.com", false, false), ("https://example.com", true, true)]

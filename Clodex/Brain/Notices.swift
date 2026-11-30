@@ -21,7 +21,7 @@ final class Notices {
             "action": ["type": "string", "enum": ["tell", "later", "hold", "count"]]]]]
 
     /// link — the session the dialog's line of its telling opens (SessionLink): its session, or a Codex job's thread.
-    struct Notice { let id: Int64; let at: Int64; let cause: String; let text: String; var session = ""; var link = "" }
+    struct Notice { let id: Int64; let at: Int64; let cause: String; let text: String; var session = ""; var link = ""; var priority = 1 }
 
     private var locked = false
     /// The earliest time of the next question, kept across restarts (owner 28.11.2026: a «later» was forgotten by a
@@ -134,10 +134,11 @@ final class Notices {
     }
 
     func waiting() -> [Notice] {
-        let list = Database.shared.query("SELECT id, at, cause, text, session, link FROM notices WHERE told_at IS NULL ORDER BY priority DESC, id DESC").compactMap { row -> Notice? in
+        let list = Database.shared.query("SELECT id, at, cause, text, session, link, priority FROM notices WHERE told_at IS NULL ORDER BY priority DESC, id DESC").compactMap { row -> Notice? in
             guard let id = row["id"] as? Int64, let text = row["text"] as? String else { return nil }
             return Notice(id: id, at: row["at"] as? Int64 ?? 0, cause: row["cause"] as? String ?? "", text: text,
-                          session: row["session"] as? String ?? "", link: row["link"] as? String ?? "")
+                          session: row["session"] as? String ?? "", link: row["link"] as? String ?? "",
+                          priority: Int(row["priority"] as? Int64 ?? 1))
         }
         // a notice of questions no longer open (answered, dropped, or settled in their session) is not news
         let stale = list.filter { n in
@@ -395,6 +396,9 @@ final class Notices {
             return
         }
         if let why = vet(Self.first(list)) { return held(why) }
+        // nor over a discussion not finished: the model judges it, not a timer (owner 30.11.2026: a notice came 25 s
+        // into a quiet pause of a serious talk, two more while a decision waited) — except one the owner has to act on
+        if !reading, !Self.first(list).contains(where: { $0.priority >= 2 }), let why = topicHolds() { return held(why) }
         if reading {
             // a pause after the last one for the owner to react, then the next — no question first
             guard Date().timeIntervalSince(talk.spokeAt) > Self.READ_GAP_S else { return }
@@ -463,6 +467,67 @@ final class Notices {
             }
         }
         return "checking it is still worth telling"
+    }
+
+    /// Whether the conversation's topic is still open, judged by the quick model on the dialog's last lines; judged
+    /// again when a new line comes (the owner closed it, changed the subject, or Clodex answered). nil — it is
+    /// finished, the notices may be offered; a failed model call counts as finished (as before this check).
+    static let TOPIC_LINES = 12
+    static let TOPIC_SOURCE = "notices-topic"
+    static let TOPIC_SCHEMA: [String: Any] = ["type": "object", "additionalProperties": false, "required": ["open", "reason"], "properties": [
+        "open": ["type": "boolean"], "reason": ["type": "string"]]]
+    static let TOPIC_PROMPT = """
+        You see the end of a voice conversation between the owner and Clodex, his voice secretary (newest last, each \
+        line with its time). Clodex holds notices that are not urgent (other sessions' messages, results) and wants to \
+        ask whether to tell them; that would interrupt a discussion still going on. Say whether the current topic is \
+        still open: the owner is discussing something and may go on after a pause; a decision, an answer or a \
+        confirmation is pending from him; Clodex asked or proposed something he has not answered; his last request is \
+        not done yet. It is finished when the topic was closed (thanks, fine, enough, done), the owner's request was \
+        answered with nothing left pending, or he moved away from it. When unsure, it is open. \
+        JSON: open — true or false; reason — a few words why.
+        """
+    private var topic: (lastId: Int64, open: Bool, reason: String)?
+    private var topicChecking = false
+
+    /// The dialog's last lines for the judge, newest last: the last line's id and the text.
+    static func topicLines(now: Date = Date()) -> (lastId: Int64, text: String)? {
+        let rows = Database.shared.query("SELECT id, at, kind, text FROM dialog WHERE kind IN ('user', 'assistant') ORDER BY id DESC LIMIT ?",
+                                         [Int64(TOPIC_LINES)])
+        guard let lastId = rows.first?["id"] as? Int64 else { return nil }
+        let text = rows.reversed().map { r -> String in
+            let at = r["at"] as? Int64 ?? 0
+            let ago = Int(now.timeIntervalSince1970 - Double(at) / 1000)
+            let who = r["kind"] as? String == "user" ? "owner" : "clodex"
+            return "[\(Times.local(at, "HH:mm:ss")), \(ago / 60) min \(ago % 60) s ago] \(who): \(r["text"] as? String ?? "")"
+        }.joined(separator: "\n") + "\nNow: \(Times.local(Int64(now.timeIntervalSince1970 * 1000), "HH:mm:ss"))"
+        return (lastId, text)
+    }
+
+    /// The quick model's verdict on those lines: open and why; a failure — finished.
+    static func judgeTopic(_ text: String) async -> (open: Bool, reason: String) {
+        do {
+            let json = try await QuestionReview.ask(text, system: TOPIC_PROMPT, schema: TOPIC_SCHEMA, name: "topic", source: TOPIC_SOURCE)
+            return (json["open"] as? Bool ?? false, json["reason"] as? String ?? "")
+        } catch {
+            Log.warn("notices", "topic check failed", ["error": "\(error)".prefix(200).description])
+            return (false, "the check failed")
+        }
+    }
+
+    private func topicHolds() -> String? {
+        guard let (lastId, text) = Self.topicLines() else { return nil }
+        if let t = topic, t.lastId == lastId { return t.open ? "the discussion goes on: " + t.reason : nil }
+        if topicChecking { return "judging whether the discussion is finished" }
+        topicChecking = true
+        Task.detached(priority: .userInitiated) {
+            let verdict = await Self.judgeTopic(text)
+            DispatchQueue.main.async {
+                self.topic = (lastId, verdict.0, verdict.1)
+                self.topicChecking = false
+                Log.info("notices", "topic judged", ["open": verdict.0, "reason": verdict.1.prefix(120).description, "line": lastId])
+            }
+        }
+        return "judging whether the discussion is finished"
     }
 
     /// The question's conversation: quiet for ANSWER_S (Clodex neither thinks nor speaks, nothing said or added to the
