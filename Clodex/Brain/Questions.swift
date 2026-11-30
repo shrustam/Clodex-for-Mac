@@ -110,18 +110,20 @@ enum Questions {
         switch action {
         case "summary":
             let list = open()
-            guard !list.isEmpty else { return "No open questions." }
+            guard !list.isEmpty else { return "No open questions." + stuck() }
             let sessions = Set(list.map(\.session)).count
-            return "\(list.count) open questions in \(sessions) sessions. Offer to go through them one at a time, the most important first."
+            return "\(list.count) open questions in \(sessions) sessions. Offer to go through them one at a time, the most important first." + stuck()
         case "list":
             // owner 29.11.2026: «are these problems among the open questions?» — Clodex had only the count
             let list = open()
-            guard !list.isEmpty else { return "No open questions." }
-            return list.map { q in
+            guard !list.isEmpty else { return "No open questions." + stuck() }
+            return stuck().trimmingCharacters(in: .whitespaces) + (stuck().isEmpty ? "" : "\n") + list.map { q in
                 let start = q.text.replacingOccurrences(of: "\n", with: " ")
                 return "id \(q.id) · \(q.title) · \(Times.local(q.at, "dd.MM HH:mm")) · " + (start.count > 160 ? String(start.prefix(160)) + "…" : start)
             }.joined(separator: "\n")
         case "next":
+            // an answer given before and never delivered comes first: the owner is not asked the same again
+            if !stuck().isEmpty { return stuck().trimmingCharacters(in: .whitespaces) }
             guard let q = open().first else { return "No open questions." }
             Log.info("questions", "next", ["id": q.id, "left": open().count])
             Notices.shared.showReceived(q.at, session: q.session)
@@ -210,6 +212,20 @@ enum Questions {
         default:
             return "Unknown action."
         }
+    }
+
+    /// The owner's answers that never reached their session (a scheduled task's chat takes no messages), for the model
+    /// to offer routing before anything else (30.11.2026: two answers of 28.11 waited a day, and the owner was asked the
+    /// same questions again); "" — none.
+    static func stuck() -> String {
+        let rows = Database.shared.query("SELECT id, title, text, answer, answered_at FROM questions WHERE state = 'undelivered' ORDER BY id")
+        guard !rows.isEmpty else { return "" }
+        let lines = rows.compactMap { r -> String? in
+            guard let id = r["id"] as? Int64 else { return nil }
+            let to = routeTarget(id).map { " It can go to «\($0.executor.title)» (route, id \(id))." } ?? " No executor to route it to: the owner types it into that session, or drops it (drop, id \(id))."
+            return "id \(id) · \(r["title"] as? String ?? "") · answered \(Times.local(r["answered_at"] as? Int64 ?? 0, "dd.MM HH:mm")): «\((r["answer"] as? String ?? "").prefix(200))» to «\((r["text"] as? String ?? "").prefix(160))»." + to
+        }
+        return " Answers already given that never reached their session — offer to pass each on first; do not ask its question again:\n" + lines.joined(separator: "\n")
     }
 
     /// An answered question its scheduled task's chat cannot take, and the executor it goes to with its session: the
