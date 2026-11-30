@@ -226,6 +226,21 @@ enum Cli {
             if let path = value("--choices-test"), !path.hasPrefix("--") {
                 _ = stackBench { $0 == "--stack-bench" ? path : nil }
                 say("drawn: \(path)")
+                // the dialog hidden: the bubble and the answers' bar alone (owner 30.11.2026)
+                let model = StackModel()
+                model.set(right: true, top: false, bubble: true, dialog: false, dialogHeight: 0, choices: true)
+                let host = NSHostingView(rootView: AnyView(StackView(model: model).environmentObject(talk)))
+                host.frame = NSRect(x: 0, y: 0, width: 640, height: 160)
+                let window = NSWindow(contentRect: NSRect(x: -10000, y: -10000, width: 640, height: 160), styleMask: [.borderless], backing: .buffered, defer: false)
+                window.contentView = host
+                window.orderFrontRegardless()
+                wait(1) { false }
+                let hidden = path.replacingOccurrences(of: ".png", with: "-dialog-hidden.png")
+                if let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+                    host.cacheDisplay(in: host.bounds, to: bitmap)
+                    try? bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: hidden))
+                    say("drawn: \(hidden)")
+                }
             }
             talk.choices = []
             failed.forEach { say("FAIL \($0)") }
@@ -854,7 +869,7 @@ enum Cli {
         say("dialog lines: \(DialogFeed.shared.lines.count)")
         func pass(_ bubble: Bool, _ dialog: Bool) -> Int {
             let t = Date()
-            model.set(right: true, top: false, bubble: bubble, dialog: dialog, dialogHeight: 480)
+            model.set(right: true, top: false, bubble: bubble, dialog: dialog, dialogHeight: 480, choices: !Conversation.shared.choices.isEmpty)
             host.layoutSubtreeIfNeeded()
             panel.displayIfNeeded()
             CATransaction.flush()

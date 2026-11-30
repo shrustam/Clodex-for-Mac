@@ -202,7 +202,9 @@ final class FloatingUI {
     /// than the room up to the screen's top (a longer one scrolls, its last lines in view).
     private var movedAt = Date.distantPast, refronted = false
     private func placeStack(_ c: NSRect, bubble showBubble: Bool, dialog showDialog: Bool) {
-        guard showBubble || showDialog else { hideStack(); return }
+        // the answers to click stay in view while there are some, the dialog shown or not (owner 30.11.2026)
+        let choicesH = Conversation.shared.choices.isEmpty ? 0 : ChoiceRow.HEIGHT
+        guard showBubble || showDialog || choicesH > 0 else { hideStack(); return }
         if stack == nil {
             // a key panel: the draft takes the keyboard and the conversation's texts can be selected and copied
             let p = KeyPanel(contentRect: NSRect(x: 0, y: 0, width: 400, height: 200),
@@ -221,20 +223,21 @@ final class FloatingUI {
         // the bubble's row level with the button; the conversation beyond it, or beyond the button without the bubble
         let near = down ? (showBubble ? c.maxY + 10 : c.minY - 8) : (showBubble ? c.minY - 10 : c.maxY + 8)
         let dialogNear = showBubble ? (down ? near - row + StackView.OVERLAP : near + row - StackView.OVERLAP) : near
-        let room = down ? dialogNear - area.minY - 4 : area.maxY - 4 - dialogNear
+        let room = (down ? dialogNear - area.minY - 4 : area.maxY - 4 - dialogNear) - choicesH
         // up to 40% of the screen's height (owner 29.11.2026; 2/3 before); a longer conversation scrolls
         let limit = max(80, min(area.height * 0.4, room))
         let full = stackModel.dialogFull > 0 ? stackModel.dialogFull : 200
         let dialogHeight = showDialog ? min(limit, full) : 0
         let bubbleWidth = min(780, max(140, stackModel.bubbleWidth > 0 ? stackModel.bubbleWidth : 400))
-        let width = max(showDialog ? 400 : 0, showBubble ? bubbleWidth + Self.SIZE + Self.SIDE_GAP : 0)
-        let height = (showBubble ? row : 0) + (showDialog ? dialogHeight - (showBubble ? StackView.OVERLAP : 0) : 0)
+        let width = max(showDialog || choicesH > 0 ? 400 : 0, showBubble ? bubbleWidth + Self.SIZE + Self.SIDE_GAP : 0)
+        let beyond = (showDialog ? dialogHeight : 0) + choicesH   // the answers and the dialog beyond the bubble
+        let height = (showBubble ? row : 0) + (beyond > 0 ? beyond - (showBubble ? StackView.OVERLAP : 0) : 0)
         let x = onRightHalf ? c.maxX - width : c.minX
         if fading != nil {   // shown again while it faded out
             fading = nil
             NSAnimationContext.runAnimationGroup { $0.duration = 0.1; stack.animator().alphaValue = 1 }
         }
-        stackModel.set(right: onRightHalf, top: down, bubble: showBubble, dialog: showDialog, dialogHeight: dialogHeight)
+        stackModel.set(right: onRightHalf, top: down, bubble: showBubble, dialog: showDialog, dialogHeight: dialogHeight, choices: choicesH > 0)
         let frame = NSRect(x: x, y: down ? near - height : near, width: width, height: height)
         if stack.frame != frame { stack.setFrame(frame, display: false); movedAt = Date() }
         // the bubble and the dialog laid out and drawn now, in the same frame as the panel's place (owner 29.11.2026:
@@ -273,7 +276,7 @@ final class FloatingUI {
         guard let stack, stack.isVisible, !dragging else {
             stack?.orderOut(nil)
             fading = nil
-            stackModel.set(right: onRightHalf, top: onTopHalf, bubble: false, dialog: false, dialogHeight: 0)
+            stackModel.set(right: onRightHalf, top: onTopHalf, bubble: false, dialog: false, dialogHeight: 0, choices: false)
             return
         }
         guard fading == nil else { return }
@@ -284,7 +287,7 @@ final class FloatingUI {
             self.fading = nil
             stack.orderOut(nil)
             stack.alphaValue = 1
-            self.stackModel.set(right: self.onRightHalf, top: self.onTopHalf, bubble: false, dialog: false, dialogHeight: 0)
+            self.stackModel.set(right: self.onRightHalf, top: self.onTopHalf, bubble: false, dialog: false, dialogHeight: 0, choices: false)
         })
     }
 
@@ -1043,9 +1046,9 @@ struct BubbleView: View {
     }
 }
 
-/// The answers the model offered (offer_choices) as small buttons in the dialog's footer: a click sends one as the
-/// owner's answer (owner 30.11.2026; first in the bubble, then «under the dialog, in a footer shown only while there
-/// are answers to click»).
+/// The answers the model offered (offer_choices) as small buttons: a click sends one as the owner's answer (owner
+/// 30.11.2026; first in the bubble, then «under the dialog, in a footer shown only while there are answers», then
+/// «shown even while the dialog is hidden»: ChoiceBar).
 struct ChoiceRow: View {
     static let HEIGHT: CGFloat = 34
     @ObservedObject var talk: Conversation
@@ -1065,6 +1068,20 @@ struct ChoiceRow: View {
             }
         }
         .fixedSize()
+    }
+}
+
+/// The answers' footer: under the dialog (beyond the bubble with the button at the top), shown alone while the dialog
+/// is hidden; 400 pt wide like the dialog.
+struct ChoiceBar: View {
+    @EnvironmentObject var talk: Conversation
+    @EnvironmentObject var model: StackModel
+
+    var body: some View {
+        ChoiceRow(talk: talk)
+            .padding(.horizontal, 12)
+            .frame(width: 400, height: ChoiceRow.HEIGHT, alignment: model.right ? .trailing : .leading)
+            .environment(\.colorScheme, .light)
     }
 }
 
@@ -1300,10 +1317,7 @@ struct HistoryView: View {
     @State private var hoverLink = false
     @State private var linesHeight: CGFloat = 0
 
-    /// The panel gets the lines' height and the footer's.
-    private func report() {
-        FloatingUI.shared.reported(dialogFull: linesHeight + (talk.choices.isEmpty ? 0 : ChoiceRow.HEIGHT))
-    }
+    private func report() { FloatingUI.shared.reported(dialogFull: linesHeight) }
 
     var body: some View {
         // its whole height goes to the panel, up to the limit; a longer one scrolls, its end in view (owner 28.11.2026:
@@ -1330,15 +1344,7 @@ struct HistoryView: View {
             }
             .onChange(of: height) { _, _ in if let last = feed.lines.last?.id { reader.scrollTo(last, anchor: newestFirst ? .top : .bottom) } }
         }
-            // the answers Clodex offers to click, in a footer only while there are some (owner 30.11.2026)
-            if !talk.choices.isEmpty {
-                ChoiceRow(talk: talk)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 12)
-                    .frame(height: ChoiceRow.HEIGHT)
-            }
         }
-        .onChange(of: talk.choices) { _, _ in report() }
         .frame(width: 400, height: height)
         // owner 28.11.2026: scrolling anywhere on the dialog, not only on a message — macOS gives fully transparent
         // pixels' events to the app below, so the whole area is all but transparent
@@ -1467,13 +1473,15 @@ final class StackModel: ObservableObject {
     @Published private(set) var showBubble = false
     @Published private(set) var showDialog = false
     @Published private(set) var dialogHeight: CGFloat = 200
+    @Published private(set) var showChoices = false
     /// The bubble's height above the button's: what its text needs (FloatingUI.fitBubble).
     @Published var bubbleExtra: CGFloat = 0
     var bubbleWidth: CGFloat = 0
     var dialogFull: CGFloat = 0
 
-    func set(right: Bool, top: Bool, bubble: Bool, dialog: Bool, dialogHeight: CGFloat) {
+    func set(right: Bool, top: Bool, bubble: Bool, dialog: Bool, dialogHeight: CGFloat, choices: Bool) {
         if self.right != right { self.right = right }
+        if showChoices != choices { showChoices = choices }
         if self.top != top { self.top = top }
         if showBubble != bubble { showBubble = bubble }
         if showDialog != dialog {
@@ -1493,7 +1501,12 @@ struct StackView: View {
 
     var body: some View {
         VStack(alignment: model.right ? .trailing : .leading, spacing: -Self.OVERLAP) {
-            if model.showDialog && !model.top { HistoryView(height: model.dialogHeight, newestFirst: false) }
+            if !model.top && (model.showDialog || model.showChoices) {
+                VStack(alignment: model.right ? .trailing : .leading, spacing: 0) {
+                    if model.showDialog { HistoryView(height: model.dialogHeight, newestFirst: false) }
+                    if model.showChoices { ChoiceBar() }
+                }
+            }
             if model.showBubble {
                 BubbleView()
                     .frame(minWidth: 140, alignment: model.right ? .trailing : .leading)
@@ -1502,7 +1515,12 @@ struct StackView: View {
                     .frame(height: FloatingUI.SIZE + 20 + model.bubbleExtra, alignment: model.top ? .top : .bottom)
                     .padding(model.right ? .trailing : .leading, FloatingUI.SIZE + FloatingUI.SIDE_GAP)
             }
-            if model.showDialog && model.top { HistoryView(height: model.dialogHeight, newestFirst: true) }
+            if model.top && (model.showDialog || model.showChoices) {
+                VStack(alignment: model.right ? .trailing : .leading, spacing: 0) {
+                    if model.showChoices { ChoiceBar() }
+                    if model.showDialog { HistoryView(height: model.dialogHeight, newestFirst: true) }
+                }
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity,
                alignment: model.top ? (model.right ? .topTrailing : .topLeading) : (model.right ? .bottomTrailing : .bottomLeading))
