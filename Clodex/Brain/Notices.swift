@@ -240,11 +240,13 @@ final class Notices {
     }
 
     /// The session's waiting notices, its conversation read at the owner's request: told.
-    func readIn(_ session: String) {
-        guard !session.isEmpty else { return }
-        let n = Database.shared.query("SELECT COUNT(*) AS n FROM notices WHERE told_at IS NULL AND session = ?", [session]).first?["n"] as? Int64 ?? 0
+    /// since: the earliest line read — only notices that came after it were in what was read (owner 30.11.2026: reading
+    /// the end of a session marked its notices from the morning told too, unheard).
+    func readIn(_ session: String, since: Int64) {
+        guard !session.isEmpty, since < .max else { return }
+        let n = Database.shared.query("SELECT COUNT(*) AS n FROM notices WHERE told_at IS NULL AND session = ? AND at >= ?", [session, since]).first?["n"] as? Int64 ?? 0
         guard n > 0 else { return }
-        Database.shared.run("UPDATE notices SET told_at = ? WHERE told_at IS NULL AND session = ?", [Int64(Date().timeIntervalSince1970 * 1000), session])
+        Database.shared.run("UPDATE notices SET told_at = ? WHERE told_at IS NULL AND session = ? AND at >= ?", [Int64(Date().timeIntervalSince1970 * 1000), session, since])
         Log.info("notices", "told by reading their session", ["count": n])
     }
 

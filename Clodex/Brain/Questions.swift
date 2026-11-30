@@ -147,18 +147,18 @@ enum Questions {
             let last = QuestionScan.shared.lastGathering()
             let muted = Muted.projects.isEmpty ? "" : Muted.line(notices: Notices.shared.waiting(withMuted: true).count - Notices.shared.waiting().count,
                                                                  questions: open(withMuted: true).count - list.count)
-            guard !list.isEmpty else { return "No open questions." + muted + stuck() + last }
+            guard !list.isEmpty else { return "No open questions." + muted + stuck() + postponed() + last }
             let sessions = Set(list.map(\.session)).count
-            return "\(list.count) open questions in \(sessions) sessions. Offer to go through them one at a time, the most important first." + muted + stuck() + last
+            return "\(list.count) open questions in \(sessions) sessions. Offer to go through them one at a time, the most important first." + muted + stuck() + postponed() + last
         case "list":
             // owner 29.11.2026: «are these problems among the open questions?» — Clodex had only the count
             let list = open(withMuted: true)
-            guard !list.isEmpty else { return "No open questions." + stuck() }
+            guard !list.isEmpty else { return "No open questions." + stuck() + postponed() }
             return stuck().trimmingCharacters(in: .whitespaces) + (stuck().isEmpty ? "" : "\n") + list.map { q in
                 let start = q.text.replacingOccurrences(of: "\n", with: " ")
                 let muted = Muted.of(session: q.session) ? " (muted: \(Notices.project(q.session)))" : ""
                 return "id \(q.id) · \(q.title)\(muted) · \(Times.local(q.at, "dd.MM HH:mm")) · " + (start.count > 160 ? String(start.prefix(160)) + "…" : start)
-            }.joined(separator: "\n")
+            }.joined(separator: "\n") + postponed()
         case "next":
             // an answer given before and never delivered comes first: the owner is not asked the same again
             if !stuck().isEmpty { return stuck().trimmingCharacters(in: .whitespaces) }
@@ -166,7 +166,7 @@ enum Questions {
             let by = Date().timeIntervalSince(order.at) < 1800 ? order.name : "important"
             let all = open()
             guard let q = by == "newest" ? all.max(by: { $0.at < $1.at }) : by == "oldest" ? all.min(by: { $0.at < $1.at }) : all.first
-            else { return "No open questions." }
+            else { return "No open questions." + postponed() }
             Log.info("questions", "next", ["id": q.id, "left": all.count, "order": by])
             Notices.shared.showReceived(q.at, session: q.session)
             // owner 30.11.2026: a question says when it came, as a notice does («just now», «20 minutes ago», «today at 14:20», «yesterday morning»)
@@ -313,6 +313,16 @@ enum Questions {
         return " Answers already given that never reached their session — offer to pass each on first; do not ask its question again:\n" + lines.joined(separator: "\n")
     }
 
+    /// Questions put off (later): how many and until when, so «no open questions» does not hide them (owner 30.11.2026:
+    /// «let it mention there are postponed questions» — one put off until 07.12 went unsaid); "" — none.
+    static func postponed() -> String {
+        let rows = Database.shared.query("SELECT id, title, text, later_until FROM questions WHERE state = 'open' AND later_until > ? ORDER BY later_until", [now()])
+        guard !rows.isEmpty else { return "" }
+        return " Put off (say there are \(rows.count) and until when; read one out only if the owner asks): " + rows.map { r in
+            "id \(r["id"] as? Int64 ?? 0) · \(r["title"] as? String ?? "") · until \(Times.local(r["later_until"] as? Int64 ?? 0, "dd.MM HH:mm")) · \((r["text"] as? String ?? "").replacingOccurrences(of: "\n", with: " ").prefix(100))"
+        }.joined(separator: "; ")
+    }
+
     /// The session of a question Clodex adds of its own (not an agent's): nothing to answer into.
     static let OWN = "clodex"
 
@@ -398,6 +408,10 @@ enum Questions {
             if until != Int64(Calendar.current.startOfDay(for: week).timeIntervalSince1970 * 1000) { failed.append("later until did not put it off to that day") }
             if !tool(["action": "later", "id": a, "until": "2020-01-01"]).hasPrefix("Not put off") { failed.append("later until took a past day") }
             if duplicate("Check A?", session: TEST)?.id != a { failed.append("a put-off question is not seen as a duplicate") }
+            // a put-off question named where the open ones are counted, listed or asked for (owner 30.11.2026)
+            for action in ["summary", "list"] where !tool(["action": action]).contains("id \(a) · check A · until") {
+                failed.append("\(action) does not name the put-off question")
+            }
             if !tool(["action": "answer", "id": b, "words": "Yes", "decision": "Yes"]).hasPrefix("A test question") { failed.append("the test answer was not kept") }
             let state = Database.shared.query("SELECT state, answer FROM questions WHERE id = ?", [b]).first
             if state?["state"] as? String != "answered" || state?["answer"] as? String != "Yes\nIn short: Yes" { failed.append("the answer is not in the row") }

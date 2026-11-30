@@ -37,12 +37,14 @@ enum SessionReader {
 
     /// byName: a session's title is looked up too (only in a turn the owner began: an event cannot point it anywhere).
     /// id — the session read (its line's button in the dialog), empty when none was.
-    static func tool(_ args: [String: Any], byName: Bool = true) -> (title: String, text: String, id: String) {
+    /// from: the time of the earliest line read, by its end (no query) — what the owner's notices of that session before it
+    /// were not in (Int64.max: nothing of the conversation read, or found by a query).
+    static func tool(_ args: [String: Any], byName: Bool = true) -> (title: String, text: String, id: String, from: Int64) {
         let asked = (args["session"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let id = resolve(asked)
         let session: AgentSession
         if !id.isEmpty, allowed().contains(id) {
-            guard let s = Executors.find(id) else { return ("", "That session is not among this Mac's sessions of the last 30 days.", "") }
+            guard let s = Executors.find(id) else { return ("", "That session is not among this Mac's sessions of the last 30 days.", "", .max) }
             session = s
         } else {
             // a session the owner names (29.11.2026: «open the session <name>» opened another chat): by its title, as
@@ -50,17 +52,17 @@ enum SessionReader {
             let named = asked.isEmpty || !byName ? [] : Executors.named(asked)
             guard named.count == 1, let s = named.first else {
                 if named.count > 1 {
-                    return ("", "Not read: \(named.count) sessions fit «\(asked)»:\n" + Executors.listed(named) + "\nAsk the owner which one, then call read_session again with its id.", "")
+                    return ("", "Not read: \(named.count) sessions fit «\(asked)»:\n" + Executors.listed(named) + "\nAsk the owner which one, then call read_session again with its id.", "", .max)
                 }
-                return ("", "Not readable: «\(asked)» is neither an executor, nor a session a question or notice came from, nor a title of this Mac's Claude and Codex sessions of the last 30 days.", "")
+                return ("", "Not readable: «\(asked)» is neither an executor, nor a session a question or notice came from, nor a title of this Mac's Claude and Codex sessions of the last 30 days.", "", .max)
             }
             session = s
         }
         // owner 29.11.2026: «open such chats at once» — on the owner's request the session is put in front
         if args["open"] as? Bool == true { Executors.show(session) }
-        guard let file = Executors.transcript(session) else { return (session.title, "Its conversation file was not found.", session.id) }
+        guard let file = Executors.transcript(session) else { return (session.title, "Its conversation file was not found.", session.id, .max) }
         let lines = parse(Executors.tail(file, bytes: 3_000_000), kind: session.kind)
-        guard !lines.isEmpty else { return (session.title, "No messages in it.", session.id) }
+        guard !lines.isEmpty else { return (session.title, "No messages in it.", session.id, .max) }
         let query = (args["query"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let picked = query.isEmpty ? end(lines) : found(lines, query)
         Log.info("brain", "session read", ["agent": session.kind.rawValue, "lines": picked.count, "query": !query.isEmpty])
@@ -71,7 +73,7 @@ enum SessionReader {
             let options = line.options.isEmpty ? "" : " [\(line.options.joined(separator: " / "))]"
             return timestamp + role + line.text + options
         }.joined(separator: "\n\n")
-        return (session.title, text, session.id)
+        return (session.title, text, session.id, query.isEmpty ? (picked.first(where: { $0.at > 0 })?.at ?? .max) : .max)
     }
 
     /// The end: back from the last line until MAX, the user's last message in it.
