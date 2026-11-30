@@ -317,8 +317,12 @@ enum Cli {
             var failed: [String] = []
             func check(_ name: String, _ got: CGFloat, _ want: CGFloat) { if abs(got - want) > 0.001 { failed.append("\(name): \(got), not \(want)") } }
             check("normal", DialogScale.set(1, why: "test"), 1)
-            check("too big", DialogScale.set(3, why: "test"), 1.6)
-            check("too small", DialogScale.set(0.1, why: "test"), 0.8)
+            // any width up to the screen's (owner 30.11.2026), the text with it
+            let widest = (DialogScale.top * 20).rounded(.down) / 20
+            check("too big: the screen's width", DialogScale.set(9, why: "test"), widest)
+            check("wide window", DialogScale.width, 400 * widest)
+            if widest < 2 { failed.append("the widest window only \(400 * widest) pt") }
+            check("too small", DialogScale.set(0.1, why: "test"), 0.5)
             check("rounded", DialogScale.set(1.234, why: "test"), 1.25)
             DialogScale.set(1, why: "test"); DialogScale.step(DialogScale.STEP, why: "test")
             check("⌘+", DialogScale.value, 1.1)
@@ -350,7 +354,7 @@ enum Cli {
             }
             failed.forEach { say("FAIL \($0)") }
             putBack()
-            say(failed.isEmpty ? "dialog scale: 80–160 %, 5 % steps, ⌘± and the voice setting move it; the height is kept; the bubble fits the window" : "dialog scale: \(failed.count) failed")
+            say(failed.isEmpty ? "dialog scale: 50 % to the screen's width, 5 % steps, ⌘± and the voice setting move it; the height is kept; the bubble fits the window" : "dialog scale: \(failed.count) failed")
             exit(failed.isEmpty ? 0 : 1)
         }
         if args.contains("--bubble-fit-test") {

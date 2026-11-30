@@ -173,6 +173,12 @@ final class FloatingUI {
         return NSRect(x: f.minX + 8, y: f.minY + 8, width: Self.SIZE, height: Self.SIZE)
     }
 
+    /// The room from the button's outer edge to the screen's other side: the widest the window can be.
+    var sideRoom: CGFloat? {
+        guard let c = circle, let area = (button?.screen ?? NSScreen.main)?.visibleFrame else { return nil }
+        return onRightHalf ? c.maxX - area.minX : area.maxX - c.minX
+    }
+
     private var onRightHalf: Bool {
         guard let c = circle, let screen = button?.screen ?? NSScreen.main else { return false }
         return c.midX > screen.visibleFrame.midX
@@ -231,6 +237,8 @@ final class FloatingUI {
     private(set) var windowHeight: CGFloat = 400
     private func placeStack(_ c: NSRect, bubble showBubble: Bool, dialog showDialog: Bool) {
         // the answers to click stay in view while there are some, the dialog shown or not (owner 30.11.2026)
+        // the size the screen holds by the button's place now (DialogScale.top), the text drawn at it
+        if abs(stackModel.scale - DialogScale.shown) > 0.001 { stackModel.scale = DialogScale.shown }
         let choicesH = ChoiceRow.height(Conversation.shared.choices, width: ChoiceRow.room(DialogScale.width))
         guard showBubble || showDialog || choicesH > 0 else { hideStack(); return }
         if stack == nil {
@@ -1911,14 +1919,25 @@ struct DialogLine: View {
 /// corner: the bubble no wider than the window, the dialogs no taller than it»). Its width and the text go together
 /// (one factor, so lines break as before); its height is the owner's own, or 40 % of the screen beyond the button's row.
 enum DialogScale {
-    static let KEY = "dialog_scale", RANGE: ClosedRange<CGFloat> = 0.8...1.6, STEP: CGFloat = 0.1
+    /// Owner 30.11.2026: «the window is limited sideways — no limit is needed, any size the user wants» (0.8–1.6
+    /// before): from half the normal size to four times it, no wider than the screen.
+    static let KEY = "dialog_scale", RANGE: ClosedRange<CGFloat> = 0.5...4, STEP: CGFloat = 0.1
+    /// The biggest size the screen holds: the window, which grows from the button toward the screen's other side, no
+    /// wider than the room there.
+    static var top: CGFloat {
+        let room = FloatingUI.shared.sideRoom ?? ((NSScreen.main ?? NSScreen.screens.first)?.visibleFrame.width ?? 1440)
+        return max(1, min(RANGE.upperBound, (room - 4) / 400))
+    }
     static let HEIGHT_KEY = "dialog_height", HEIGHT_MIN: CGFloat = 200
     static var value: CGFloat {
         let v = UserDefaults.standard.double(forKey: KEY)
         return v == 0 ? 1 : min(max(CGFloat(v), RANGE.lowerBound), RANGE.upperBound)
     }
+    /// The size drawn: the one set, no bigger than the room beside the button now holds. Not in `value`: that is read
+    /// while FloatingUI.shared is being made (its StackModel), and `top` reads FloatingUI.shared.
+    static var shown: CGFloat { min(value, top) }
     /// The window's width: the dialog's, and the bubble's with the button beside it at most.
-    static var width: CGFloat { 400 * value }
+    static var width: CGFloat { 400 * shown }
     /// The window's height set by the owner (0: none, the default).
     static var height: CGFloat { CGFloat(UserDefaults.standard.double(forKey: HEIGHT_KEY)) }
     /// The corner is being dragged: the dialog takes the window's whole height, so the corner stays under the pointer.
@@ -1930,20 +1949,19 @@ enum DialogScale {
         return min(h > 0 ? h : screen * 0.4 + FloatingUI.SIZE + 20, room)
     }
 
-    /// The new size, rounded to 5 %, within RANGE; the dialog laid out again.
+    /// The new size, rounded to 5 % (down at the screen's edge), within RANGE and the screen; the dialog laid out again.
     @discardableResult
     static func set(_ v: CGFloat, why: String) -> CGFloat {
-        let x = (min(max(v, RANGE.lowerBound), RANGE.upperBound) * 20).rounded() / 20
+        let x = min((max(v, RANGE.lowerBound) * 20).rounded() / 20, (top * 20).rounded(.down) / 20)
         guard x != value || UserDefaults.standard.object(forKey: KEY) == nil else { return x }
         UserDefaults.standard.set(Double(x), forKey: KEY)
         DispatchQueue.main.async {
-            FloatingUI.shared.stackModel.scale = x
-            FloatingUI.shared.layout()
+            FloatingUI.shared.layout()   // the scale drawn set there (DialogScale.shown)
         }
         if why != "corner" { Log.info("dialog", "scale", ["to": Double(x), "why": why]) }
         return x
     }
-    static func step(_ d: CGFloat, why: String) { set(value + d, why: why) }
+    static func step(_ d: CGFloat, why: String) { set(shown + d, why: why) }
 
     /// The window's height in points, at least HEIGHT_MIN; 0 — back to the default.
     @discardableResult
