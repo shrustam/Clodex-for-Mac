@@ -288,13 +288,15 @@ final class FloatingUI {
         })
     }
 
-    /// The bubble's outer edge dragged (owner 28.11.2026): it grows away from the button's level, the conversation beyond it.
-    func bubbleResized(_ extra: CGFloat) {
+    /// The bubble's height follows its text (owner 30.11.2026: «the more text, the bigger the bubble, all of it seen;
+    /// and it shrinks back, not staying big» — it was dragged by its edge and kept): what the text needs above the two
+    /// lines at the button's height, at most a third of the screen (a longer draft scrolls). It grows away from the
+    /// button's level, the conversation beyond it.
+    func fitBubble(_ extra: CGFloat) {
         let room = ((button?.screen ?? NSScreen.main)?.visibleFrame.height ?? 900) / 3
-        let value = min(max(0, extra.rounded()), room)
-        guard value != stackModel.bubbleExtra else { return }
+        let value = min(max(0, extra.rounded(.up)), room)
+        guard abs(value - stackModel.bubbleExtra) >= 1 else { return }
         stackModel.bubbleExtra = value
-        UserDefaults.standard.set(Double(value), forKey: StackModel.EXTRA_KEY)
         layout()
     }
 
@@ -912,6 +914,7 @@ extension View {
 struct BubbleView: View {
     @EnvironmentObject var talk: Conversation
     @EnvironmentObject var stack: StackModel
+    @ObservedObject private var settings = Settings.shared
     /// Two lines at the button's height, one more for every 19 pt the bubble is taller.
     private var lines: Int { 2 + Int(stack.bubbleExtra / 19) }
     @ObservedObject private var speaker = Speaker.shared
@@ -992,12 +995,17 @@ struct BubbleView: View {
                 if !talk.pending.isEmpty || !talk.images.isEmpty {
                     IconButton(symbol: "xmark", title: "Clear the draft", enabled: true, primary: false) { talk.clearDraft() }
                 }
-                // owner 27.11.2026: a spinner while the corrector works (pressed — cancels),
-                // then the button gives the draft back
+                // owner 30.11.2026: a click turns auto-correct on or off (lit while on); a right click (and ⇧↩) is what
+                // the click was — correct now (27.11.2026: a spinner while the corrector works, pressed — cancels; then
+                // it gives the draft back)
                 IconButton(symbol: talk.beforeCorrection == nil ? "wand.and.stars" : "arrow.uturn.backward",
-                           title: (talk.correcting ? "Cancel the correction" : talk.beforeCorrection == nil ? "Correct" : "Undo the correction") + "  ⇧↩",
-                           enabled: talk.correcting || talk.canCorrect || talk.beforeCorrection != nil, primary: false,
-                           busy: talk.correcting) { talk.correct() }
+                           title: "Auto-correct " + (settings.autoCorrect ? "on" : "off") + ": click to turn it " + (settings.autoCorrect ? "off" : "on")
+                               + " · right click — " + (talk.correcting ? "cancel the correction" : talk.beforeCorrection == nil ? "correct now" : "undo the correction") + "  ⇧↩",
+                           enabled: true, primary: false, busy: talk.correcting, lit: settings.autoCorrect,
+                           secondary: talk.correcting || talk.canCorrect || talk.beforeCorrection != nil ? { talk.correct() } : nil) {
+                    settings.autoCorrect.toggle()
+                    Log.info("bubble", "auto-correct", ["on": settings.autoCorrect])
+                }
                 IconButton(symbol: "arrow.right", title: "Send  ↩", enabled: !talk.pending.isEmpty || !talk.images.isEmpty, primary: true) { talk.send() }
             } else if talk.state == .thinking {
                 // owner 27.11.2026: Cancel instead of the metronome's button (the metronome is a setting now)
@@ -1008,11 +1016,30 @@ struct BubbleView: View {
         .frame(height: FloatingUI.SIZE + stack.bubbleExtra)
         .foregroundStyle(BubbleColor.text)
         .glassBubble(tint: talk.state == .speaking ? BubbleColor.speakingTint : BubbleColor.clodexTint, bar: BubbleColor.cyan)
-        .overlay(alignment: stack.top ? .bottom : .top) { BubbleTopEdge().offset(y: stack.top ? 4 : -4) }
         .padding(.vertical, 10)
         .fixedSize(horizontal: true, vertical: false)
         .environment(\.colorScheme, .light)
         .onHover { FloatingUI.shared.bubbleHover($0) }
+        .onChange(of: fitted, initial: true) { _, text in FloatingUI.shared.fitBubble(Self.extra(text, width: width(text))) }
+    }
+
+    /// The text the bubble's height is fitted to: the draft while listening, the request while thinking; while
+    /// speaking none (two lines of subtitles at a time, the bubble does not jump with each piece).
+    private var fitted: String {
+        switch talk.state {
+        case .listening: talk.pending + talk.partial
+        case .thinking: talk.asked
+        default: ""
+        }
+    }
+
+    /// The height a text needs above the two lines the bubble always has, at the width it is shown with.
+    static func extra(_ text: String, width: CGFloat) -> CGFloat {
+        guard !text.isEmpty else { return 0 }
+        let box = (text as NSString).boundingRect(with: NSSize(width: width, height: .greatestFiniteMagnitude),
+                                                  options: [.usesLineFragmentOrigin, .usesFontLeading],
+                                                  attributes: [.font: NSFont.systemFont(ofSize: 14)])
+        return max(0, ceil(box.height) + 2 - 36)
     }
 }
 
@@ -1197,6 +1224,10 @@ struct IconButton: View {
     let enabled: Bool
     let primary: Bool
     var busy = false
+    /// A switch's state: lit while on (Correct's auto-correct).
+    var lit: Bool? = nil
+    /// The right click's action, if any.
+    var secondary: (() -> Void)? = nil
     let action: () -> Void
     @State private var hover = false
 
@@ -1211,10 +1242,11 @@ struct IconButton: View {
                 }
             }
             .frame(width: 30, height: 26)
-            .foregroundStyle(primary ? .white : BubbleColor.accent)
-            .background(Capsule().fill(primary ? BubbleColor.user : BubbleColor.cyan.opacity(0.16)))
+            .foregroundStyle(primary || lit == true ? .white : BubbleColor.accent)
+            .background(Capsule().fill(primary ? BubbleColor.user : lit == true ? BubbleColor.accent : BubbleColor.cyan.opacity(0.16)))
         }
         .buttonStyle(.plain)
+        .overlay { if let secondary { RightClick { FloatingUI.shared.buttonTip(false, title: title); secondary() } } }
         .disabled(!enabled)
         .opacity(enabled || busy ? 1 : 0.45)
         .onHover { h in hover = h; FloatingUI.shared.buttonTip(h, title: title) }
@@ -1393,9 +1425,8 @@ final class StackModel: ObservableObject {
     @Published private(set) var showBubble = false
     @Published private(set) var showDialog = false
     @Published private(set) var dialogHeight: CGFloat = 200
-    /// The bubble's height above the button's, dragged by its top edge and kept.
-    static let EXTRA_KEY = "bubble_extra_height"
-    @Published var bubbleExtra = CGFloat(UserDefaults.standard.double(forKey: EXTRA_KEY))
+    /// The bubble's height above the button's: what its text needs (FloatingUI.fitBubble).
+    @Published var bubbleExtra: CGFloat = 0
     var bubbleWidth: CGFloat = 0
     var dialogFull: CGFloat = 0
 
@@ -1437,27 +1468,20 @@ struct StackView: View {
     }
 }
 
-/// The bubble's outer edge (its top; its bottom with the button at the top): dragged it changes the bubble's height
-/// (owner 28.11.2026). By the pointer's place on the screen: the panel grows while it is dragged, and the view's own
-/// coordinates move with it.
-struct BubbleTopEdge: View {
-    @EnvironmentObject var stack: StackModel
-    @State private var start: (y: CGFloat, extra: CGFloat)?
-
-    var body: some View {
-        Color.clear
-            .frame(height: 8)
-            .contentShape(Rectangle())
-            .pointerStyle(.frameResize(position: stack.top ? .bottom : .top))
-            .gesture(DragGesture(minimumDistance: 1)
-                .onChanged { _ in
-                    let y = NSEvent.mouseLocation.y
-                    if start == nil { start = (y, stack.bubbleExtra) }
-                    if let start { FloatingUI.shared.bubbleResized(start.extra + (stack.top ? start.y - y : y - start.y)) }
-                }
-                .onEnded { _ in start = nil })
-            .help("Drag to change the height")
+/// A right click on a view, the left click left to the view under it (a SwiftUI button): only a right mouse
+/// down hits this view.
+struct RightClick: NSViewRepresentable {
+    let action: () -> Void
+    final class View: NSView {
+        var action: () -> Void = {}
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            guard let type = NSApp.currentEvent?.type, type == .rightMouseDown || type == .rightMouseUp else { return nil }
+            return super.hitTest(point)
+        }
+        override func rightMouseDown(with event: NSEvent) { action() }
     }
+    func makeNSView(context: Context) -> View { let v = View(); v.action = action; return v }
+    func updateNSView(_ v: View, context: Context) { v.action = action }
 }
 
 /// The dialog's lines from the database (owner 28.11.2026: the whole history, scrolled back): the last PAGE at first,

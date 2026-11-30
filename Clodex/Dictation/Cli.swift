@@ -28,6 +28,7 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --edit-hook claude                  Claude's PostToolUse hook of file edits (AreaClaims)
 ///   Clodex.app/Contents/MacOS/Clodex --send-to <session id> "task"       a task into that Claude or Codex session
 ///   Clodex.app/Contents/MacOS/Clodex --watch                            new dialog lines, corrector pairs and notable log lines, while the menu's watching lasts
+///   Clodex.app/Contents/MacOS/Clodex --bubble-fit-test                 the bubble's height for short, long and cleared drafts
 ///   Clodex.app/Contents/MacOS/Clodex --prompt-parts-test               Clodex's prompt: the built-in general rules, then the
 ///                                                                        personal ones saved and read back (the user's own put back)
 ///   Clodex.app/Contents/MacOS/Clodex --watch-prompt-test               the Watching Prompt saved, read, in the task, back to
@@ -208,6 +209,18 @@ enum Cli {
         }
         if args.contains("--sync-hooks") { HookInstaller.sync(force: true); exit(0) }
         if args.contains("--watch-prompt-test") { exit(Watch.promptTest()) }
+        if args.contains("--bubble-fit-test") {
+            // the bubble's text width as BubbleView gives it: one line's width, 160…560
+            func width(_ t: String) -> CGFloat { min(560, max(160, (t as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 14)]).width + 24)) }
+            let short = "Send it", two = String(repeating: "word ", count: 30), long = String(repeating: "a longer sentence of the draft ", count: 40)
+            let sizes = [("", BubbleView.extra("", width: width(""))), ("short", BubbleView.extra(short, width: width(short))),
+                         ("two lines", BubbleView.extra(two, width: width(two))), ("long", BubbleView.extra(long, width: width(long))),
+                         ("lines typed", BubbleView.extra("a\nb\nc\nd\ne", width: width("a")))]
+            sizes.forEach { say("\($0.0): +\(Int($0.1)) pt") }
+            let ok = sizes[0].1 == 0 && sizes[1].1 == 0 && sizes[2].1 == 0 && sizes[3].1 > 100 && sizes[4].1 > 40
+            say(ok ? "bubble fit: short and cleared drafts take two lines, longer ones grow" : "FAIL bubble fit")
+            exit(ok ? 0 : 1)
+        }
         if args.contains("--prompt-parts-test") { exit(MainActor.assumeIsolated { promptPartsTest() }) }
         if args.contains("--watch") { exit(Watch.run()) }   // the floating menu's «Watch Clodex», in a Claude session's Monitor
         if let i = args.firstIndex(of: "--send-to"), i + 2 < args.count {
