@@ -10,7 +10,7 @@ import Foundation
 /// question. The dialog shows only what Clodex said: the question and the notices told.
 final class Notices {
     static let shared = Notices()
-    static let ANSWER_S = 15.0, AGAIN_S = 600.0, GAP_S = 4.0, START_S = 10.0, READ_GAP_S = 5.0, DRAFT_S = 20.0
+    static let ANSWER_S = 15.0, AGAIN_S = 600.0, GAP_S = 4.0, START_S = 10.0, READ_GAP_S = 5.0, DRAFT_S = 20.0, LONG_DRAFT_S = 300.0, LONG_DRAFT_CHARS = 100
     /// The question's developer message begins so: its turn is spoken, not kept as a notice.
     static let ASK_HEAD = "Notices wait for the owner"
 
@@ -404,8 +404,13 @@ final class Notices {
         // except an update on his latest task, which he waits for (owner 29.11.2026)
         // a draft holds them while it is being said, not after: words left in it (said to someone else, 29.11.2026)
         // held the notices for minutes in a silent room
-        if talk.active, !talk.pending.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-           Date().timeIntervalSince(talk.heardAt) < Self.DRAFT_S { return held("draft being said") }
+        // a long draft is a request being written: the owner reads and fixes it in silence (30.11.2026: a notice came
+        // 20 s after a corrected 1 000-character task, while he was reading it), so it holds them for minutes
+        let draft = talk.pending.trimmingCharacters(in: .whitespacesAndNewlines)
+        if talk.active, !draft.isEmpty,
+           Date().timeIntervalSince(talk.heardAt) < (draft.count >= Self.LONG_DRAFT_CHARS ? Self.LONG_DRAFT_S : Self.DRAFT_S) {
+            return held("draft being said")
+        }
         guard !talk.ownerSpeaking else { return held("owner speaking") }
         // (29.11.2026: a dialog started again cleared reply, and a notice came over Clodex's unanswered question)
         if !latest, talk.lastSaid.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("?"), talk.requestAt < talk.spokeAt {
