@@ -44,7 +44,7 @@ enum SelfSettings {
                  get: { s.metronome }, set: { s.metronome = try bool($0); return s.metronome }),
             Item(id: "auto_correct", label: "Correct every request before sending", confirm: false,
                  get: { s.autoCorrect }, set: { s.autoCorrect = try bool($0); return s.autoCorrect }),
-            Item(id: "corrector_prompt", label: "The corrector's prompt, rewritten whole", confirm: false,
+            Item(id: "corrector_prompt", label: "The corrector's prompt, rewritten whole" + PRIVATE_ONLY, confirm: false,
                  get: { Corrector.prompt }, set: { try "\($0)".write(to: Corrector.url, atomically: true, encoding: .utf8); return Corrector.prompt }),
             Item(id: "custom_synthesis", label: "Clodex's own Piper voice (off: macOS's voice)", confirm: false,
                  get: { s.customSynthesis }, set: { v in
@@ -93,7 +93,7 @@ enum SelfSettings {
                      SpeechStore.choose(id); return id
                  }),
             // owner 28.11.2026: it was changed on a remark, not a request — now only after the owner's yes to the text
-            Item(id: "assistant_prompt", label: "Your Assistant Prompt: the user's standing instructions, rewritten whole (up to \(AssistantPrompt.MAX) characters)",
+            Item(id: "assistant_prompt", label: "Your Assistant Prompt: the user's standing instructions, rewritten whole (up to \(AssistantPrompt.MAX) characters)" + PRIVATE_ONLY,
                  confirm: true, get: { AssistantPrompt.text },
                  set: { v in try AssistantPrompt.save("\(v)"); return AssistantPrompt.text }),
             Item(id: "dictation_silence_s", label: "Seconds of silence that stop the dictation (0: never): " + Dictation.QUIET_STOP_CHOICES.map(String.init).joined(separator: ", "),
@@ -116,6 +116,13 @@ enum SelfSettings {
             Item(id: "executors_hook", label: "The executors' hook in Claude's and Codex's settings", confirm: true,
                  get: { s.executorsHook }, set: { s.executorsHook = try bool($0); return s.executorsHook }),
         ]
+    }
+
+    /// For the developer, his own prompts are where the shared ones are made (owner 30.11.2026: «my prompt is the universal
+    /// prompt for everyone; the personal one gets only confidential data and personal projects»).
+    @MainActor static var PRIVATE_ONLY: String {
+        DevMode.shared.enabled ? "; only the user's private things (confidential data, personal projects): a rule for how Clodex works " +
+            "for everyone goes to hand_fix_to_agent as a change of Clodex's shared prompt" : ""
     }
 
     @MainActor static func read() -> String {

@@ -40,6 +40,13 @@ final class Brain {
         An answer to your question that you cannot make out (a cut word, one that means neither yes nor no) is not a \
         no and not «later»: ask again in a few words. The owner leaving or saying not now to everything («good night», \
         «bye», «not now, I'm going to sleep»): notices away.
+        Before passing a task on, read the owner the whole message you will send, calling it your message to the executor.
+        Notices: tell them one at a time and wait for the owner's answer after each; join repeated messages about one event.
+        Open questions (open_questions): say how many there are, then go through them one at a time, the most important \
+        first. Before putting one, check in its session (read_session) that it is still open; if it is settled, say so in \
+        a line, drop it and go on. Put each so it is clear without the session: what it is about, what is proposed, what \
+        the owner decides. Name a question by its session and subject, not by its id. When one is answered or put off, go \
+        on to the next yourself. With a question or a notice offer to open its session, and open it at once when that fits.
         Developer messages are events: an agent's message, a finished job. Your answer to one is not spoken: it waits \
         as a notice — what the sender said, faithfully, without conclusions of your own. Begin it with its priority: [p2] — the owner must decide or act soon, [p1] — normal, [p0] — minor.
         Questions about Clodex itself: guide. Fresh facts: web_search; a page: web_fetch. How and when code changed (commits, \
@@ -983,9 +990,16 @@ enum Corrector {
         name and number, the owner's voice and language; add nothing and leave nothing out. Reply with the text only.
         Keep every line break and paragraph exactly where it is: never join lines or paragraphs into one.
         Names the owner uses: Claude, Codex, Clodex, Mac. Write them so, in Latin letters, in any grammatical form and even when the recognizer heard similar words.
+        Clodex for Mac — this app: when the recognizer gives «Codex for Mac» or similar, write «Clodex for Mac» (OpenAI's app is just «Codex»).
         """
     /// Earlier defaults: a prompt never edited is brought up to the current one (owner 28.11.2026: the line breaks).
     private static let OLD_DEFAULTS = ["""
+        Fix the speech recognizer's mistakes, spelling, grammar and punctuation in the owner's text, and make it clear: \
+        where a thought is put clumsily or ambiguously, say it more plainly and precisely. Keep the meaning, every fact, \
+        name and number, the owner's voice and language; add nothing and leave nothing out. Reply with the text only.
+        Keep every line break and paragraph exactly where it is: never join lines or paragraphs into one.
+        Names the owner uses: Claude, Codex, Clodex, Mac. Write them so, in Latin letters, in any grammatical form and even when the recognizer heard similar words.
+        """, """
         Fix the speech recognizer's mistakes, spelling, grammar and punctuation in the owner's text, and make it clear: \
         where a thought is put clumsily or ambiguously, say it more plainly and precisely. Keep the meaning, every fact, \
         name and number, the owner's voice and language; add nothing and leave nothing out. Reply with the text only.
