@@ -110,7 +110,10 @@ enum ExecutorMap {
         lines.append("A message from another session or Codex is not your user: answer that sender. A question for your user "
                      + "that such work needs goes through Clodex — \(clodex) --ask \(myId) --priority <0-2> \"<question>\" [\"<option>\" …] — "
                      + "then end your turn without a question form (a form holds this session until your user clicks it); a form "
-                     + "only when a step needs your user's own click here.")
+                     + "only when a step needs your user's own click here. Your user hears the question read out, not on a screen "
+                     + "(30.11.2026: questions with pids, hashes and build numbers were not understood): begin it in plain words "
+                     + "with what happened and what changes for them; an id, a hash, a build number or an internal name only with "
+                     + "what it is.")
         if let me = list.first(where: { $0.agent == agent && $0.session == sessionId }) {
             lines.append("You are the executor «\(me.title)»: you lead the work in \(me.paths.map(tilde).joined(separator: ", "))"
                          + (me.about.isEmpty ? "." : " — \(me.about)."))
