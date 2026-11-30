@@ -144,7 +144,8 @@ enum Questions {
             else { return "No open questions." }
             Log.info("questions", "next", ["id": q.id, "left": all.count, "order": by])
             Notices.shared.showReceived(q.at, session: q.session)
-            var text = "id \(q.id). \(q.title) (\(q.agent), \(q.project)) asked at \(Times.local(q.at, "yyyy-MM-dd HH:mm")):\n\(q.text)"
+            // owner 30.11.2026: a question says when it came, as a notice does («just now», «today at 14:20», «yesterday morning»)
+            var text = "id \(q.id). \(q.title) (\(q.agent), \(q.project)) asked \(Notices.came(q.at)):\n\(q.text)"
             if q.options != "[]", !q.options.isEmpty { text += "\nOptions: \(q.options)" }
             let context = Database.shared.query("SELECT context FROM questions WHERE id = ?", [q.id]).first?["context"] as? String ?? ""
             if !context.isEmpty { text += "\nContext: \(context)" }
@@ -153,7 +154,7 @@ enum Questions {
                 text += "\nIts session is no longer on this Mac (gone or archived): it cannot be checked there, and an answer cannot go to it."
             }
             let check = q.session == OWN ? "It is one you added yourself" : "Check it is still open (read_session of \(q.session))"
-            return text + "\n\(open().count - 1) more after this one. \(check), then put it so it is clear without the session: what it is about, what is proposed, what the owner decides. Too little to explain it — say what is unclear and offer to put it off."
+            return text + "\n\(open().count - 1) more after this one. \(check), then put it so it is clear without the session, saying when it was asked (as above): what it is about, what is proposed, what the owner decides. Too little to explain it — say what is unclear and offer to put it off."
         case "message":
             // owner 28.11.2026: a request about a question went to a project's executor, not to the session that asked
             guard let id, let text = (args["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty,

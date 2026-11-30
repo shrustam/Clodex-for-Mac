@@ -65,7 +65,8 @@ final class Brain {
         a sender's role alone («the executor») does not say the project.
         Open questions (open_questions): say how many there are, then go through them one at a time, the most important \
         first. Before putting one, check in its session (read_session) that it is still open; if it is settled, say so in \
-        a line, drop it and go on. Put each so it is clear without the session: what it is about, what is proposed, what \
+        a line, drop it and go on. Put each so it is clear without the session, saying when it was asked as a notice says \
+        when it came: what it is about, what is proposed, what \
         the owner decides. Name a question by its session and subject, not by its id. When one is answered or put off, go \
         on to the next yourself. With a question or a notice offer to open its session, and open it at once when that fits.
         Developer messages are events: an agent's message, a finished job. Your answer to one is not spoken: it waits \
