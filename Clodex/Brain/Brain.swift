@@ -527,9 +527,11 @@ final class Brain {
     /// A user or developer message: a turn now, or after the running one; any thread (it goes on on the main one). session — the agent session an event comes
     /// from (a session's message, a Codex job's thread, a notice asked about): the turn's answer is about it, and its
     /// line in the dialog gets the button that opens it (owner 29.11.2026). Kept under SOURCE, never sent to the model.
-    func ask(_ item: [String: Any], session: String = "") {
+    /// kind — what the turn is for, when it is one of Clodex's own (TurnKind): kept under KIND, never sent either.
+    func ask(_ item: [String: Any], session: String = "", kind: TurnKind? = nil) {
         var item = item
         if let s = SessionLink.valid(session) { item[Self.SOURCE] = s }
+        if let kind { item[Self.KIND] = kind.rawValue }
         DispatchQueue.main.async {
             if self.busy { self.waiting.append(item); return }
             MainActor.assumeIsolated { self.begin([item]) }
@@ -570,6 +572,12 @@ final class Brain {
 
     /// The item key of an event's session (ask): taken off before the item goes into the model's input.
     static let SOURCE = "clodex_source_session"
+    /// The item key of a turn's kind (ask), beside SOURCE and taken off with it: the turn's handling is chosen by it,
+    /// not by the text the model reads.
+    static let KIND = "clodex_turn_kind"
+    /// Clodex's own turns that are handled apart: the notices' question (Notices.ASK_HEAD), the next notice told while
+    /// the owner listens to them (CLICK_HEAD), an update on the owner's latest task (LATEST_HEAD).
+    enum TurnKind: String { case ask, tellNext, latest }
 
     @MainActor private func run(_ tagged: [[String: Any]], _ g: Int) async {
         guard g == generation else { return }   // cancelled before it began
@@ -578,7 +586,8 @@ final class Brain {
         let wasActive = Conversation.shared.active
         // the turn's source session: the one every item of it came from, none with the owner's own request in it
         let sources = tagged.map { $0[Self.SOURCE] as? String ?? "" }
-        let items = tagged.map { var item = $0; item.removeValue(forKey: Self.SOURCE); return item }
+        let kinds = Set(tagged.compactMap { ($0[Self.KIND] as? String).flatMap(TurnKind.init(rawValue:)) })
+        let items = tagged.map { var item = $0; item.removeValue(forKey: Self.SOURCE); item.removeValue(forKey: Self.KIND); return item }
         turnByOwner = items.contains { $0["role"] as? String == "user" }
         offeredThisTurn = false
         blocks = []
@@ -586,8 +595,8 @@ final class Brain {
         turnOutside = items.contains { $0["role"] as? String == "developer" }
         // owner 28.11.2026: what a turn without the owner's request has to say waits as a notice and is asked about
         // first; the owner's turns and the notices' question are spoken
-        let asks = items.contains { ($0["content"] as? String)?.hasPrefix(Notices.ASK_HEAD) == true }
-        let clicked = items.contains { ($0["content"] as? String).map { $0.hasPrefix(Self.CLICK_HEAD) || $0.hasPrefix(Self.LATEST_HEAD) } == true }
+        let asks = kinds.contains(.ask)
+        let clicked = kinds.contains(.tellNext) || kinds.contains(.latest)
         let spoken = turnByOwner || asks || clicked
         // the first dialog's next step goes with the owner's request (FirstDialog)
         let first = turnByOwner && !asks && !clicked ? await FirstDialog.shared.message(signedIn: Models.answering != nil) : nil
@@ -681,7 +690,7 @@ final class Brain {
                 // the owner's next request that hears why (owner 29.11.2026: «sign in» said five times unasked)
                 // nor does the notices' question or an update on the latest task (30.11.2026: a question's turn failed and
                 // said its error aloud): the notice waits and is offered again; a click or the owner's request hears it
-                let latest = items.contains { ($0["content"] as? String)?.hasPrefix(Self.LATEST_HEAD) == true }
+                let latest = kinds.contains(.latest)
                 if asks { Notices.shared.notAsked() }
                 if latest { Notices.shared.latestFailed() }
                 if !spoken || (!turnByOwner && (asks || latest)) { return }
@@ -765,12 +774,12 @@ final class Brain {
     static let LATEST_HEAD = "An update on the owner's latest task"
     func tellLatest() {
         Log.info("brain", "latest task's update told")
-        ask(["role": "developer", "content": "\(Self.LATEST_HEAD) waits: tell it now, briefly (notices tell)."])
+        ask(["role": "developer", "content": "\(Self.LATEST_HEAD) waits: tell it now, briefly (notices tell)."], kind: .latest)
     }
 
     func tellNext() {
         Log.info("brain", "next notice told")
-        ask(["role": "developer", "content": "\(Self.CLICK_HEAD) the notices one after another until they stop you: tell the next one now (notices tell)."])
+        ask(["role": "developer", "content": "\(Self.CLICK_HEAD) the notices one after another until they stop you: tell the next one now (notices tell)."], kind: .tellNext)
     }
 
     /// A task queued in a chat: busy, or held by its own question form, which only the owner's click there clears

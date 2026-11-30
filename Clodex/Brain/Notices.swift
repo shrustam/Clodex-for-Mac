@@ -579,7 +579,7 @@ final class Notices {
             a check (what to try) or nothing. Then: yes — notices tell; later — notices later; \
             no — notices hold. A question in it is answered with open_questions (its id). If you were going through \
             open questions, go back to the one you were on.
-            """], session: Set(one.map(\.link)).count == 1 ? one[0].link : "")
+            """], session: Set(one.map(\.link)).count == 1 ? one[0].link : "", kind: .ask)
         // the answer is heard: the conversation listens, and ends when quiet again if it was started for this
 
     }
