@@ -2220,6 +2220,9 @@ struct ScaleGrip: View {
     /// The corner the mark stands in: away from the button's side, at the dialog's end away from the bubble.
     private var leading: Bool { stack.right }
     private var topEdge: Bool { !stack.top }
+    private var resizeCursor: NSCursor {
+        .frameResize(position: topEdge ? (leading ? .topLeft : .topRight) : (leading ? .bottomLeft : .bottomRight), directions: .all)
+    }
 
     var body: some View {
         CornerMark(leading: leading, top: topEdge)
@@ -2244,6 +2247,11 @@ struct ScaleGrip: View {
                     let dy = stack.top ? start.y - p.y : p.y - start.y
                     DialogScale.set(start.scale + dx / 400, why: "corner")
                     DialogScale.setHeight(start.height + dy, why: "corner")
+                    // the window grows under the pointer and the corner leaves it, so its pointer style no longer
+                    // holds: the resize pointer is set again after each layout until the drag ends (owner 30.11.2026:
+                    // it turned into the arrow while the corner was dragged)
+                    let cursor = resizeCursor
+                    DispatchQueue.main.async { cursor.set() }
                 }
                 .onEnded { _ in
                     start = nil
