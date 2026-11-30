@@ -12,7 +12,9 @@ enum Guide {
         conversation above it, whose «Keep shown» link keeps it shown (a line about an agent session — a task sent there, \
         a session read, an answer telling its message, notice or question — has a small arrow at its bottom right that \
         opens that Claude chat or Codex thread); right click — the menu (Settings, the counters, «Watch Clodex» for an hour: a window asks which agent session \
-        watches each line and fixes Clodex's faults; anyone can start it), the conversation \
+        watches each line and fixes Clodex's faults; anyone can start it: a Claude session follows the lines itself with \
+        its Monitor tool; Codex has none, so Clodex sends a Codex session each line as a message while it is idle, and \
+        while it works keeps them and sends them together after its turn), the conversation \
         (its outer corner, away from the button, dragged makes it and its text bigger or smaller; ⌘+ ⌘− ⌘0 in the draft too; \
         the setting dialog_scale by voice) \
         hidden while it is open; drag — move it. The bubble next to it holds the draft: editable, \
