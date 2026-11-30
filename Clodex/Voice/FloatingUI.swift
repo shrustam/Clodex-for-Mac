@@ -1208,7 +1208,11 @@ struct ChoiceRow: View {
                             Text(option).font(Font(Self.font)).lineLimit(1).truncationMode(.tail)
                                 .padding(.horizontal, 10).frame(height: Self.ROW - 4)
                                 .foregroundStyle(option == talk.choices.first ? Color.white : BubbleColor.accent)
-                                .background(Capsule().fill(option == talk.choices.first ? BubbleColor.accent : BubbleColor.cyan.opacity(0.16)))
+                                // owner 30.11.2026: an opaque face (the light one was see-through, lost on the screen behind),
+                                // an edge and a shadow, as the bubbles have
+                                .background(Capsule().fill(option == talk.choices.first ? BubbleColor.accent : Color.white))
+                                .overlay(Capsule().strokeBorder(BubbleColor.cyan, lineWidth: option == talk.choices.first ? 0 : 1.2))
+                                .shadow(color: .black.opacity(0.3), radius: 3, y: 1)
                                 .contentShape(Capsule())
                         }
                         .buttonStyle(.plain)
