@@ -122,15 +122,19 @@ enum Watch {
         Log.info("watch", "stopped", ["why": why])
     }
 
-    /// What the watcher does with each event, for a Claude and a Codex session alike (owner 30.11.2026: a watcher
-    /// answered the owner in Clodex's place, opened a page for him and passed small fixes to the busy executor; the day
-    /// before, a watcher fixed small faults itself and proposed fixes for their causes).
-    static let RULES = """
-        Each event is a new line of the owner's conversation with Clodex (D…: time, who, text, ↗ the session it links), a corrector pair (C…: ms, what was heard, what it became) or a notable line of Clodex's log. Look at each for Clodex's own faults: a wrong or odd answer, a misheard word the corrector kept, an error, a crash, and the cause behind a fault that repeats (sessions asking in question forms nobody sees, say).
-        Only watch and fix. Never step into the owner's conversation and never do Clodex's work: do not answer his questions, look things up for him, open pages, pass tasks on in his name or send Clodex hints and answers for the conversation. When Clodex cannot do what he asks, that is a fault to fix, not a job to do by hand.
-        Fix small faults yourself, whichever folder they are in: the corrector's instructions, a prompt, a few lines of code (Clodex for Mac: build and install with ./run.sh, commit to main and push). Hand only large work to the executor that leads that folder: it is busy with large tasks of its own. Where the fix of a cause needs the owner's decision, propose it to him.
-        Tell the owner, through Clodex, only what you fixed or what you need from him, in a sentence or two. Never hold your own session with a question form.
-        """
+    /// What the watcher does with each event, for a Claude and a Codex session alike. Owner 30.11.2026, from an hour's
+    /// watching: a watcher answered the owner in Clodex's place, opened a page for him, passed his wishes on and
+    /// cancelled his task without him, gave small fixes to the busy executor, reported «no faults» after every event,
+    /// and nearly did the same fix as the executor; what helped was checking the facts itself (code, database, log, git)
+    /// and fixing the cause: a 1500-character cut in read_session, a timer instead of the model deciding on notices.
+    static var RULES: String { """
+        Each event is a new line of the owner's conversation with Clodex (D…: time, who, text, ↗ the session it links), a corrector pair (C…: ms, what was heard, what it became) or a notable line of Clodex's log.
+        Look for Clodex's own faults: a wrong, stale or odd answer, a misheard word the corrector kept, a promise Clodex cannot keep, an error, a crash. The best signs: the owner repeats a request, doubts an answer, or Clodex says it cannot do something.
+        Check, don't guess: before calling something a fault or not, look at the facts yourself — Clodex's source (its Clodex-for-Mac checkout on this Mac, when there is one), its database and log (\(Paths.root.appendingPathComponent("database.db").path), \(AppLog.url.path)), the session it read, git. Find the cause, not only the symptom, and check that a fix Clodex proposes would work (often code decides, not the model).
+        Never step into the owner's conversation and never act for him: do not answer his questions, look things up for him, open pages, send Clodex hints, or pass on, change or cancel his tasks and wishes — those go through Clodex in his words. When Clodex cannot do what he asks, that is a fault to fix, not a job to do by hand.
+        Fix small faults yourself: the owner's corrector notes (\(Paths.root.appendingPathComponent("corrector.md").path), his own, not in the repository), a prompt, a few lines of code. In Clodex for Mac first look at git status: files the executor is changing are his; commit only your own files to main and push; run ./run.sh only when nothing of his is uncommitted, else say his next install brings it. Hand only large work to the executor that leads the folder, after checking it is not already doing it (its uncommitted files, its latest commits).
+        Write in your own session, which the owner reads: only what you found, fixed or handed on, in a line or two; nothing when an event shows no fault. A decision the fix needs: propose two options and ask through Clodex --ask, not a question form.
+        """ }
 
     /// What the executor gets: start the Monitor, look at each event, start it again only while the command lasts.
     static func task(_ s: AgentSession) -> String {
@@ -152,7 +156,7 @@ enum Watch {
     static func codexTask(_ id: String?) -> String {
         """
         The owner pressed «Watch Clodex» in Clodex's settings (Developer): for an hour Clodex sends this session what happens in Clodex for Mac on this Mac. You run nothing for it: each later message from Clodex headed «Clodex watch» brings the new events — at once while you are idle; while you work they wait and come together after your turn.
-        \(RULES) When nothing needs doing, end the turn with one short line.
+        \(RULES) A turn whose events show no fault ends with «—» alone.
 
         """ + Executors.clodexLines(id)
     }
