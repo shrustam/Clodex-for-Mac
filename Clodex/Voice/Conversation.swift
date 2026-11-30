@@ -231,6 +231,11 @@ final class Conversation: ObservableObject {
     /// The request being sent: the bubble shows it while Clodex thinks, from the stop word on (owner 28.11.2026: the
     /// previous request showed while auto-correct ran, then changed).
     @Published private(set) var asked = ""
+    /// The request is in the dialog (sent, past the corrector): while Clodex thinks the bubble would only repeat it
+    /// (owner 30.11.2026), so it hides.
+    @Published private(set) var requestInDialog = false
+    /// Posted when a request goes into the dialog: the dialog scrolls to its end (owner 30.11.2026).
+    static let sent = Notification.Name("Conversation.sent")
     /// Answers the owner can click under the dialog (owner 30.11.2026: «after "Send it?" a button "Yes, send it"; several
     /// answers may be offered»): set by the model's offer_choices with its question. They belong to that question,
     /// shown under it while it is the dialog's last line (FloatingUI.choicesLine): the owner's next line, or the answer to his next request, takes
@@ -629,6 +634,7 @@ final class Conversation: ObservableObject {
         let short = text.split(whereSeparator: { $0 == " " || $0 == "\n" }).count <= 3
         if Settings.shared.autoCorrect, beforeCorrection == nil, !short, let corrector {
             asked = text
+            requestInDialog = false
             state = .thinking
             reply = ""
             corrector(text) { [weak self] fixed in
@@ -651,6 +657,8 @@ final class Conversation: ObservableObject {
         images = []
         if !pictures.isEmpty { add(Message(who: .tool, text: "🖼 " + (pictures.count == 1 ? "a picture" : "\(pictures.count) pictures"))) }
         if !text.isEmpty { add(Message(who: .me, text: text)) }
+        requestInDialog = true
+        NotificationCenter.default.post(name: Self.sent, object: nil)
         Log.info("conversation", "request", ["chars": text.count, "pictures": pictures.count])
         if let onRequest {
             state = .thinking

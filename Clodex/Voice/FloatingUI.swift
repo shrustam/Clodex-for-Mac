@@ -235,12 +235,16 @@ final class FloatingUI {
         // owner 30.11.2026: while Clodex thinks the bubble shows the request whole, as the corrector left it («it is
         // handy to see how the corrector changed my request»), without a Cancel button: the round button cancels, its
         // pointer shows an ✕
+        // owner 30.11.2026: once the request is in the dialog (past the corrector) the bubble hides while Clodex thinks —
+        // it only repeated the dialog's last line
+        let repeats = talk.state == .thinking && talk.requestInDialog
         let bubbleVisible = ((talk.active && !idle) || talk.state == .speaking || talk.state == .thinking || talk.notice != nil
-                             || peek || editing) && menu.isEmpty && !quiet
+                             || peek || editing) && menu.isEmpty && !quiet && !repeats
         // why it shows, in the journal when that changes (owner 28.11.2026: it stayed and nobody knew why)
         let why = bubbleVisible ? [talk.active && !idle ? "talk" : "", talk.state != .listening ? "\(talk.state)" : "",
                                    talk.notice != nil ? "notice" : "", peek ? "peek" : "", editing ? "editing" : "",
-                                   hoverButton ? "hover-button" : "", hoverBubble ? "hover-bubble" : ""].filter { !$0.isEmpty }.joined(separator: ",") : "hidden"
+                                   hoverButton ? "hover-button" : "", hoverBubble ? "hover-bubble" : ""].filter { !$0.isEmpty }.joined(separator: ",")
+            : repeats ? "hidden: the request is in the dialog" : "hidden"
         if why != lastWhy { lastWhy = why; Log.info("bubble", "shown", ["why": why]) }
         // owner 30.11.2026: one ✕ for both — stopping the speech and cancelling the request
         let cancelling = Self.stoppable && hoverButton
@@ -1016,7 +1020,9 @@ final class ButtonView: NSView {
         guard let start = downAt, let window else { return }
         let now = NSEvent.mouseLocation
         let dx = now.x - start.x, dy = now.y - start.y
-        if !moved && abs(dx) + abs(dy) < 4 { return }
+        // owner 30.11.2026: a press on the trackpad moves the pointer a few points — at 4 pt (by x plus y) clicks on the
+        // cross were taken for drags; a drag goes further than 10 pt
+        if !moved && hypot(dx, dy) < 10 { return }
         let first = !moved
         moved = true
         // the drag begins before the first step: the dialog hides first, not after the button moved under it (owner
@@ -1614,6 +1620,15 @@ struct HistoryView: View {
                 DispatchQueue.main.async { reader.scrollTo(old, anchor: .top) }
             }
             .onChange(of: height) { _, _ in if let last = feed.lines.last?.id { reader.scrollTo(last, anchor: newestFirst ? .top : .bottom) } }
+            // owner 30.11.2026: a request sent scrolls the dialog to its end, as its arrow does — again once its line is
+            // in the list and laid out (the lazy list may not have it at once)
+            .onReceive(NotificationCenter.default.publisher(for: Conversation.sent)) { _ in
+                for delay in [0.0, 0.25, 0.7] {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                        if let last = feed.lines.last?.id { withAnimation(.easeInOut(duration: 0.2)) { reader.scrollTo(last, anchor: newestFirst ? .top : .bottom) } }
+                    }
+                }
+            }
             .onScrollGeometryChange(for: Bool.self) { g in
                 newestFirst ? g.contentOffset.y > 40 : g.contentSize.height - g.contentOffset.y - g.containerSize.height > 40
             } action: { _, away in withAnimation(.easeInOut(duration: 0.15)) { awayFromEnd = away } }
