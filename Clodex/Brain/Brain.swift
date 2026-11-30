@@ -494,8 +494,12 @@ final class Brain {
                 Notices.shared.dropTold()   // a failure's words are not the notice told
                 // a turn the owner did not start (a notice's question, an agent's message) says nothing of it: it is
                 // the owner's next request that hears why (owner 29.11.2026: «sign in» said five times unasked)
-                if !spoken { if asks { Notices.shared.notAsked() }; return }
+                // nor does the notices' question or an update on the latest task (30.11.2026: a question's turn failed and
+                // said its error aloud): the notice waits and is offered again; a click or the owner's request hears it
+                let latest = items.contains { ($0["content"] as? String)?.hasPrefix(Self.LATEST_HEAD) == true }
                 if asks { Notices.shared.notAsked() }
+                if latest { Notices.shared.latestFailed() }
+                if !spoken || (!turnByOwner && (asks || latest)) { return }
                 if signIn {
                     Highlight.shared.show("provider", tab: "AI")
                     // owner 29.11.2026: he had signed in, Clodex kept saying «sign in first» — Claude had answered 401

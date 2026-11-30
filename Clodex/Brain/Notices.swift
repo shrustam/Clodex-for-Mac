@@ -173,6 +173,12 @@ final class Notices {
     }
 
     /// The question's turn asked nothing or failed: nothing said, asked again in AGAIN_S.
+    /// The update on the latest task was not told (its turn failed): tried again in a minute, not every few seconds.
+    func latestFailed() {
+        nextAt = max(nextAt, Date().addingTimeInterval(60))
+        Log.info("notices", "latest task's update not told: the turn failed")
+    }
+
     func notAsked() {
         guard asking else { return }
         asking = false
