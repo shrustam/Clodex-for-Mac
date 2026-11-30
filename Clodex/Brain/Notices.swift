@@ -282,7 +282,7 @@ final class Notices {
         let ready = prepared.map { "\nThe telling you made ready (use it if it still fits):\n\($0.text)" } ?? ""
         prepared = nil
         return "Nothing of it has been said to the owner yet: your answer itself must tell it now, briefly (never only " +
-            "that it is told), naming the project its line names:\n" + Self.lines(list) + ready + (left > 0 ? "\n\(left) more wait: you will be asked about the next later; say how many only when the owner asks. " +
+            "that it is told), naming when it came and the project, as its line says:\n" + Self.lines(list) + ready + (left > 0 ? "\n\(left) more wait: you will be asked about the next later; say how many only when the owner asks. " +
             "If this one's news was already said or is done, say so in a few words and call notices tell again in this turn: " +
             "never promise to go on to the next without telling it." : "")
     }
@@ -298,7 +298,7 @@ final class Notices {
     static func lines(_ list: [Notice]) -> String {
         list.map { n in
             let project = Self.project(n.session.isEmpty ? n.link : n.session)
-            return "- \(Times.local(n.at, "HH:mm")), " + (project.isEmpty ? "" : "project «\(project)», ") + "\(n.cause): \(n.text)"
+            return "- came \(Self.came(n.at)), " + (project.isEmpty ? "" : "project «\(project)», ") + "\(n.cause): \(n.text)"
         }.joined(separator: "\n")
     }
 
@@ -372,7 +372,30 @@ final class Notices {
         return "\(from)…"
     }
 
-    /// Checks (--received-test) of the bubble's line, on fixed clocks around midnight.
+    /// When a notice came, as it is said (owner 30.11.2026: «today — the exact time; older — how long ago, yesterday
+    /// morning, a week ago»): «today at 14:20», «yesterday morning», «3 days ago, on Friday afternoon», «a week ago»,
+    /// «3 weeks ago», «2 months ago».
+    static func came(_ at: Int64, now: Date = Date()) -> String {
+        let calendar = Calendar.current
+        let d = Date(timeIntervalSince1970: Double(at) / 1000)
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: d), to: calendar.startOfDay(for: now)).day ?? 0
+        if days <= 0 { return "today at " + Times.local(at, "HH:mm") }
+        let hour = calendar.component(.hour, from: d)
+        let part = hour < 5 || hour >= 23 ? "at night" : hour < 12 ? "morning" : hour < 17 ? "afternoon" : "evening"
+        if days == 1 { return "yesterday " + part }
+        if days < 7 {
+            let f = DateFormatter()
+            f.locale = Locale(identifier: "en_US_POSIX")
+            f.dateFormat = "EEEE"
+            return "\(days) days ago, on \(f.string(from: d)) " + part
+        }
+        if days < 14 { return "a week ago" }
+        if days < 30 { return "\(days / 7) weeks ago" }
+        if days < 60 { return "a month ago" }
+        return "\(days / 30) months ago"
+    }
+
+    /// Checks (--received-test) of the bubble's line, on fixed clocks around midnight, and of when a notice came.
     static func selfTest() -> [String] {
         var failed: [String] = []
         let calendar = Calendar.current
@@ -402,6 +425,17 @@ final class Notices {
         for (dates, now, want) in cases {
             let got = received(dates.map(ms), now: now)
             if got != want { failed.append("\(dates.map { Times.local(ms($0)) }) at \(Times.local(ms(now))): «\(got ?? "nil")», wanted «\(want ?? "nil")»") }
+        }
+        let now = at(2026, 11, 30, 17, 40)   // a Monday
+        let said: [(Date, String)] = [
+            (at(2026, 11, 30, 14, 20), "today at 14:20"), (at(2026, 11, 30, 0, 5), "today at 00:05"),
+            (at(2026, 11, 29, 9, 0), "yesterday morning"), (at(2026, 11, 29, 13, 0), "yesterday afternoon"),
+            (at(2026, 11, 29, 20, 0), "yesterday evening"), (at(2026, 11, 29, 23, 30), "yesterday at night"),
+            (at(2026, 11, 27, 15, 0), "3 days ago, on Friday afternoon"), (at(2026, 11, 23, 9, 0), "a week ago"),
+            (at(2026, 11, 9, 9, 0), "3 weeks ago"), (at(2026, 10, 25, 9, 0), "a month ago"), (at(2026, 8, 30, 9, 0), "3 months ago"),
+        ]
+        for (d, want) in said where came(ms(d), now: now) != want {
+            failed.append("came \(Times.local(ms(d))): «\(came(ms(d), now: now))», wanted «\(want)»")
         }
         return failed
     }
@@ -486,7 +520,7 @@ final class Notices {
         Brain.shared.ask(["role": "developer", "content": """
             \(Self.ASK_HEAD); the next one:
             \(Self.lines(one))
-            Ask the owner in one short sentence whether to tell it now, naming its project (when its line has one), \
+            Ask the owner in one short sentence whether to tell it now, naming when it came (as its line says; today with its time), its project (when its line has one), \
             from whom and about what; \
             not how many more wait (\(list.count - one.count)) unless the owner asks. Then a line \(Self.TELL_MARK) \
             and the telling you would give on a yes (not spoken now). Then: yes — notices tell; later — notices later; \

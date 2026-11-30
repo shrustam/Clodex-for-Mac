@@ -80,7 +80,7 @@ import SwiftUI
 ///       questions' estimate, the executor that would be offered for each folder, the routes of undelivered answers
 ///       (read only: nothing is saved, sent or started)
 ///   Clodex.app/Contents/MacOS/Clodex --corrector-test    the corrector's guard against letters of another script
-///   Clodex.app/Contents/MacOS/Clodex --received-test     the bubble's «Received …» line of a notice told (today, yesterday, older)
+///   Clodex.app/Contents/MacOS/Clodex --received-test     the bubble's «Received …» line of a notice told (today, yesterday, older); when a notice came, as said
 ///   Clodex.app/Contents/MacOS/Clodex --session-link-test [stack.png]   the dialog lines' session ids (kept, refused, in the
 ///       database and the history file); with a path, the stack drawn with two lines about a session (taken out after)
 ///   Clodex.app/Contents/MacOS/Clodex --voice-gender      the speaking voice's gender and the line the dialog gets about it
