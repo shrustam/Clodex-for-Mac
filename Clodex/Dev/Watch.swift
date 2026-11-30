@@ -127,7 +127,7 @@ enum Watch {
     /// before, a watcher fixed small faults itself and proposed fixes for their causes).
     static let RULES = """
         Each event is a new line of the owner's conversation with Clodex (D…: time, who, text, ↗ the session it links), a corrector pair (C…: ms, what was heard, what it became) or a notable line of Clodex's log. Look at each for Clodex's own faults: a wrong or odd answer, a misheard word the corrector kept, an error, a crash, and the cause behind a fault that repeats (sessions asking in question forms nobody sees, say).
-        Only watch and fix. Never step into the owner's conversation and never do Clodex's work: do not answer his questions, look things up for him, open pages or pass tasks on in his name. When Clodex cannot do what he asks, that is a fault to fix, not a job to do by hand.
+        Only watch and fix. Never step into the owner's conversation and never do Clodex's work: do not answer his questions, look things up for him, open pages, pass tasks on in his name or send Clodex hints and answers for the conversation. When Clodex cannot do what he asks, that is a fault to fix, not a job to do by hand.
         Fix small faults yourself, whichever folder they are in: the corrector's instructions, a prompt, a few lines of code (Clodex for Mac: build and install with ./run.sh, commit to main and push). Hand only large work to the executor that leads that folder: it is busy with large tasks of its own. Where the fix of a cause needs the owner's decision, propose it to him.
         Tell the owner, through Clodex, only what you fixed or what you need from him, in a sentence or two. Never hold your own session with a question form.
         """
