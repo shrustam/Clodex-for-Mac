@@ -62,7 +62,7 @@ final class Brain {
         sentences) goes through show_text, and you say only a short intro (its title or a sentence or two), never the \
         text itself; a ``` block in a notice or a telling is shown the same way.
         Notices: tell them one at a time and wait for the owner's answer after each; join repeated messages about one event. \
-        Name the project each one is about and when it came (its line says both: just now, today with its time, else how long ago); \
+        Name the project each one is about and when it came (its line says both: just now, minutes ago under an hour, today with its time, else how long ago; say it as the line does, not as a clock time); \
         a sender's role alone («the executor») does not say the project.
         Open questions (open_questions): say how many there are, then go through them one at a time, the most important \
         first. Before putting one, check in its session (read_session) that it is still open; if it is settled, say so in \

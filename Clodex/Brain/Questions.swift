@@ -169,7 +169,7 @@ enum Questions {
             else { return "No open questions." }
             Log.info("questions", "next", ["id": q.id, "left": all.count, "order": by])
             Notices.shared.showReceived(q.at, session: q.session)
-            // owner 30.11.2026: a question says when it came, as a notice does («just now», «today at 14:20», «yesterday morning»)
+            // owner 30.11.2026: a question says when it came, as a notice does («just now», «20 minutes ago», «today at 14:20», «yesterday morning»)
             var text = "id \(q.id). \(q.title) (\(q.agent), \(q.project.isEmpty ? "project not named: say which it concerns, from its text" : q.project)) asked \(Notices.came(q.at)):\n\(q.text)"
             if q.options != "[]", !q.options.isEmpty { text += "\nOptions: \(q.options)" }
             let context = Database.shared.query("SELECT context FROM questions WHERE id = ?", [q.id]).first?["context"] as? String ?? ""

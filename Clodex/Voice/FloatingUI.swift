@@ -489,8 +489,10 @@ final class FloatingUI {
         let notices = Notices.shared.waiting().count, questions = Questions.open().count
         // Settings the nearest to the button (owner 29.11.2026), the counters after it
         var items: [(String, String, String?, () -> Void)] = [("gearshape.fill", "Settings", nil, { Delegate.showMain() })]
-        if notices > 0 { items.append(("bell.fill", "Notices: read them out", "\(notices)", { Brain.shared.clicked(.notices) })) }
-        if questions > 0 { items.append(("questionmark", "Open questions: read them out", "\(questions)", { Brain.shared.clicked(.questions) })) }
+        // shown with none too, the request sent all the same (owner 30.11.2026: «show them even when there are none:
+        // I want to hear how Clodex answers»)
+        items.append(("bell.fill", "Notices: read them out", "\(notices)", { Brain.shared.clicked(.notices) }))
+        items.append(("questionmark", "Open questions: read them out", "\(questions)", { Brain.shared.clicked(.questions) }))
         // owner 30.11.2026: watching back in this menu, for everyone (it was in Developer Mode only since 29.11)
         items.append(Watch.on ? ("eye.slash", "Stop watching Clodex (\(Watch.minutesLeft) min left)", nil, { Watch.stop("menu") })
                               : ("eye", "Watch Clodex for an hour: a session you choose sees each line and fixes Clodex's faults", nil, { WatchWindow.show() }))
@@ -2306,7 +2308,18 @@ struct ScaleGrip: View {
             .padding(2)
             .frame(width: 26, height: 26, alignment: Alignment(horizontal: leading ? .leading : .trailing, vertical: topEdge ? .top : .bottom))
             .contentShape(Rectangle())
-            .onHover { hover = $0 }
+            .onHover { h in
+                hover = h
+                guard h else { return }
+                // owner 30.11.2026: «the resize pointer still does not show» — macOS shows an inactive app's pointer
+                // only when allowed; whether it is shown is logged once per visit
+                BackgroundPointer.allow()
+                let cursor = resizeCursor
+                cursor.set()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                    Log.info("dialog", "corner pointer", ["shown": BackgroundPointer.shown(cursor), "active": NSApp.isActive])
+                }
+            }
             // owner 30.11.2026: «the pointer does not always change on the corner» — the pointer style holds only
             // while Clodex is the active app, and its panels never activate it: the resize pointer is set on every move
             // over the corner, the arrow back when the pointer leaves it (not while the corner is dragged)
