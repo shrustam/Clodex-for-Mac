@@ -91,6 +91,10 @@ final class Brain {
             "changes": ["type": "object"], "confirmed": ["type": "boolean"]]]],
         ["type": "function", "name": "read_clipboard", "description": "Read what the owner copied (text or an image).",
          "parameters": ["type": "object", "additionalProperties": false, "properties": [String: Any]()]],
+        // owner 30.11.2026: «copy this message to my clipboard, I'll edit it» — Clodex could only read it
+        ["type": "function", "name": "copy_to_clipboard", "description": "Put a text on the owner's clipboard, when the owner asks (to paste or edit it elsewhere); it replaces what was copied.",
+         "parameters": ["type": "object", "additionalProperties": false, "required": ["text"], "properties": [
+            "text": ["type": "string", "description": "The whole text, exactly as the owner should get it."]]]],
         History.TOOL,
         TranscriptDelete.TOOL,
         ["type": "function", "name": "show_settings",
@@ -837,6 +841,16 @@ final class Brain {
                         ["role": "user", "content": [["type": "input_image", "image_url": url]]])
             }
             return ("The clipboard is empty.", nil)
+        case "copy_to_clipboard":
+            let text = args["text"] as? String ?? ""
+            guard turnByOwner else { return ("Only when the owner asks in this turn.", nil) }
+            guard !text.isEmpty else { return ("Nothing to copy: the text is empty.", nil) }
+            await MainActor.run {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(text, forType: .string)
+                Conversation.shared.note("📋 copied · text, \(text.count) characters")
+            }
+            return ("Copied (\(text.count) characters): the owner can paste it now.", nil)
         case "guide":
             return (Guide.TEXT, nil)
         case "open_page":
