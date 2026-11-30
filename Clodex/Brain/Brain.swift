@@ -618,15 +618,6 @@ final class Brain {
                 // (30.11.2026: its answer was kept as a notice and Clodex stayed «thinking», the draft hidden)
                 let ended = talk.endedByClick > began || (!talk.active && wasActive)
                 let why = ended ? "the dialog is off" : "the owner began speaking"
-                // the questions counter's turn the owner spoke over is not kept as a notice: the question stays open and
-                // the owner's own turn follows (29.11.2026: it came back later as a notice repeating the question just put)
-                let questionsTurn = items.contains { ($0["content"] as? String)?.contains("(the questions counter)") == true }
-                if questionsTurn && !self.turnByOwner && interrupted && !ended {
-                    if block != nil { Log.info("brain", "text block dropped: its answer not said") }
-                    Notices.shared.dropTold()
-                    self.input.append(["role": "developer", "content": "Your answer above was not said: the owner began speaking and has not heard it. Answer what the owner says; going on with the questions, put the question again in full, with who asked and what it is about."])
-                    return
-                }
                 if (clicked || self.turnByOwner) && !asks && ended || clicked && !self.turnByOwner && interrupted {
                     Notices.shared.keepUnsaid(TextBlock.attach(text, block), why: why, link: about)
                     if self.turnByOwner { talk.noAnswer() }   // not left «thinking»: the draft comes back

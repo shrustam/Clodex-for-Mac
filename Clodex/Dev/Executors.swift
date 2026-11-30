@@ -448,6 +448,9 @@ enum ClaudeDesktop {
         }
     }
 
+    /// How long writing to and reading from a chat's socket may block.
+    static let SOCKET_TIMEOUT_S = 2.0
+
     /// Writes the message into the chat; true when the chat was busy or waiting for its user: Claude Desktop queues it
     /// and the chat takes it after its turn (owner 28.11.2026: «can it be sent even when the executor is busy?»).
     @discardableResult
@@ -472,6 +475,14 @@ enum ClaudeDesktop {
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { throw Executors.Failure(description: "No socket.") }
         defer { close(fd) }
+        // this runs on the main thread: a channel that stops reading must not hang the app (a local socket's buffer
+        // is 8 KB, a task can be half of that), so writing and reading give up after SOCKET_TIMEOUT_S
+        var limit = timeval(tv_sec: Int(Self.SOCKET_TIMEOUT_S), tv_usec: 0)
+        for option in [SO_SNDTIMEO, SO_RCVTIMEO] {
+            guard setsockopt(fd, SOL_SOCKET, option, &limit, socklen_t(MemoryLayout<timeval>.size)) == 0 else {
+                throw Executors.Failure(description: "No socket timeout.")
+            }
+        }
         var address = sockaddr_un()
         address.sun_family = sa_family_t(AF_UNIX)
         let bytes = Array(path.utf8)
@@ -497,9 +508,18 @@ enum ClaudeDesktop {
             packet.append(try JSONSerialization.data(withJSONObject: item))
             packet.append(0x0A)
         }
-        let written = packet.withUnsafeBytes { write(fd, $0.baseAddress, packet.count) }
-        guard written == packet.count else { throw Executors.Failure(description: "The message was not written.") }
+        var sent = 0
+        while sent < packet.count {
+            let n = packet.withUnsafeBytes { write(fd, $0.baseAddress! + sent, packet.count - sent) }
+            if n > 0 { sent += n; continue }
+            if n < 0 && errno == EINTR { continue }
+            let stalled = n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)
+            throw Executors.Failure(description: stalled
+                ? "That session's channel did not take the message within \(Int(Self.SOCKET_TIMEOUT_S)) s: it may not have arrived whole; check that session, then ask again."
+                : "The message was not written.")
+        }
         shutdown(fd, SHUT_WR)
+        // the reply is only drained: a read that times out loses nothing
         var sink = [UInt8](repeating: 0, count: 4096)
         while read(fd, &sink, sink.count) > 0 {}
         return queued

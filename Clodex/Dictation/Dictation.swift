@@ -244,7 +244,7 @@ final class Dictation: ObservableObject {
             let listener = SystemSpeech(recognizer)
             listener.muteUntil = quiet
             listener.onPartial = { [weak self] text in if self?.recording == true { self?.heardAt = Date(); DictationSubtitle.show(text) } }
-            listener.onPhrase = { [weak self] text in DictationSubtitle.hide(); self?.pasted(text, audio: 0, end: Date().timeIntervalSince1970) }
+            listener.onPhrase = { [weak self] text, _, _ in DictationSubtitle.hide(); self?.pasted(text, audio: 0, end: Date().timeIntervalSince1970) }
             listener.begin()
             system = listener
         } else if let model {
@@ -880,21 +880,24 @@ enum DictationSubtitle {
     }
 }
 
-/// macOS's own on-device recognizer for the dictation (owner 28.11.2026), as the conversation's: one growing
-/// transcription per request; a pause of PAUSE_S ends a phrase and a fresh request starts. append is called on the
-/// audio thread.
+/// macOS's own on-device recognizer for the dictation (owner 28.11.2026) and the conversation: one growing
+/// transcription per request; a pause of PAUSE_S ends a phrase and a fresh request starts. append may be called from
+/// any thread (the request is under the lock); everything else runs on the main thread.
 final class SystemSpeech {
     static let PAUSE_S = 1.0
     var onPartial: ((String) -> Void)?
-    var onPhrase: ((String) -> Void)?
+    /// The phrase with when it began and when it last grew (unix s).
+    var onPhrase: ((String, Double, Double) -> Void)?
     var muteUntil = 0.0   // the start cue is not heard
     private let recognizer: SFSpeechRecognizer
     private let lock = NSLock()
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
     private var text = ""
+    private var started = 0.0, grew = 0.0
     private var pause: DispatchWorkItem?
-    private var running = false
+    /// Listening: between begin() and finish() or cancel().
+    private(set) var running = false
 
     init(_ recognizer: SFSpeechRecognizer) { self.recognizer = recognizer }
 
@@ -913,6 +916,15 @@ final class SystemSpeech {
         lock.withLock { request?.endAudio(); request = nil }
     }
 
+    /// Nothing more is heard, and the phrase being said is dropped.
+    func cancel() {
+        running = false
+        pause?.cancel()
+        text = ""
+        task?.cancel(); task = nil
+        lock.withLock { request?.endAudio(); request = nil }
+    }
+
     private func next() {
         task?.cancel()
         let old = lock.withLock { request }
@@ -928,7 +940,10 @@ final class SystemSpeech {
             DispatchQueue.main.async {
                 guard let self, self.lock.withLock({ self.request }) === fresh else { return }
                 if let result {
+                    let now = Date().timeIntervalSince1970
+                    if self.text.isEmpty { self.started = now }
                     self.text = result.bestTranscription.formattedString
+                    self.grew = now
                     self.onPartial?(self.text)
                     self.armPause()
                     if result.isFinal { self.endPhrase(); self.next() }
@@ -950,6 +965,6 @@ final class SystemSpeech {
         pause?.cancel()
         let said = text.trimmingCharacters(in: .whitespaces)
         text = ""
-        if !said.isEmpty { onPhrase?(said) }
+        if !said.isEmpty { onPhrase?(said, started, grew) }
     }
 }

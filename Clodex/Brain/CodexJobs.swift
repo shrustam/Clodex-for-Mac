@@ -301,40 +301,20 @@ final class CodexJobs {
 /// «asked»). The brain passes a message on to the owner or acts on it; a question is kept and told as a notice.
 final class Inbox {
     static let shared = Inbox()
-    static let NAME = Notification.Name("com.robrogurus.clodex.message")
-    private var observer: NSObjectProtocol?
-
-    static let QUESTION = Notification.Name("com.robrogurus.clodex.question")
-    private var questions: NSObjectProtocol?
-
+    /// Only a nudge to read the inbox: a message or a question comes as a file, never in a notification (any local
+    /// process can post one).
     static let LOOK = Notification.Name("com.robrogurus.clodex.inbox")
     private var look: NSObjectProtocol?
     private var received: ((String, String, String) -> Void)?
     static var dir: URL { Paths.folder("inbox") }
 
     func start(_ received: @escaping (String, String, String) -> Void) {
-        guard observer == nil else { return }
+        guard look == nil else { return }
         self.received = received
         look = DistributedNotificationCenter.default().addObserver(forName: Self.LOOK, object: nil, queue: .main) { [weak self] _ in
             self?.drain()
         }
         drain()   // what came while Clodex was not running
-        observer = DistributedNotificationCenter.default().addObserver(forName: Self.NAME, object: nil, queue: .main) { note in
-            let from = note.userInfo?["from"] as? String ?? "?"
-            let text = note.userInfo?["text"] as? String ?? ""
-            let session = note.userInfo?["session"] as? String ?? ""
-            guard !text.isEmpty else { return }
-            Log.info("inbox", "message", ["from": from, "chars": text.count, "session": !session.isEmpty])
-            received(from, text, session)
-        }
-        // an agent's question (Clodex --ask): kept with its session, and told as a notice
-        questions = DistributedNotificationCenter.default().addObserver(forName: Self.QUESTION, object: nil, queue: .main) { note in
-            let session = note.userInfo?["session"] as? String ?? "", text = note.userInfo?["text"] as? String ?? ""
-            let options = (note.userInfo?["options"] as? String).flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String] } ?? []
-            guard !session.isEmpty, !text.isEmpty else { return }
-            let priority = min(2, max(0, Int(note.userInfo?["priority"] as? String ?? "") ?? 1))
-            Questions.received(session: session, text: text, options: options, priority: priority)
-        }
     }
 
     /// The inbox's files, oldest first, each taken once (renamed before it is read: a second look skips it).

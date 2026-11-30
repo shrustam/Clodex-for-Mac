@@ -398,15 +398,10 @@ final class Conversation: ObservableObject {
         problem = nil
         partial = ""; reply = ""
         startedAt = began
-        if let recognizer {
-            system = recognizer
-            // macOS's recognizer takes one request at a time: while the dictation still has it, dictationStopped()
-            // starts the conversation's
-            if !Dictation.shared.recording { newSystemRequest() }
-        } else if let model {
-            system = nil
-            load(model)
-        }
+        // macOS's recognizer takes one request at a time: while the dictation still has it, dictationStopped()
+        // starts the conversation's
+        useSystem(recognizer)
+        if recognizer == nil, let model { load(model) }
         DispatchQueue.main.async { [weak self] in
             guard let self, self.active, self.startedAt == began else { return }
             // the microphone on the speaking engine with macOS's echo cancellation (owner 27.11.2026): Clodex's voice
@@ -455,10 +450,8 @@ final class Conversation: ObservableObject {
         // the other language takes over the running microphone, without a sound
         if recognizerKey.hasPrefix("macOS "), wanted.hasPrefix("macOS "), let r = Self.systemRecognizer {
             Log.info("conversation", "recognizer changed: swapped", ["from": recognizerKey, "to": wanted])
-            system = r
             recognizerKey = wanted
-            phraseEnd?.cancel()
-            if !Dictation.shared.recording { newSystemRequest() }
+            useSystem(r)
             return
         }
         Log.info("conversation", "recognizer changed: restarted", ["from": recognizerKey, "to": wanted])
@@ -507,56 +500,20 @@ final class Conversation: ObservableObject {
     var canListenNow: Bool {
         (Dictation.shared.enabled && model != nil) || Self.systemRecognizer != nil || model != nil
     }
-    private var system: SFSpeechRecognizer?
-    private var systemRequest: SFSpeechAudioBufferRecognitionRequest?
-    private var systemTask: SFSpeechRecognitionTask?
-    private var systemText = ""
-    private var phraseEnd: DispatchWorkItem?
-    static let SYSTEM_PAUSE_S = 1.0   // a pause this long ends a phrase (macOS gives one growing transcription)
+    /// macOS's recognizer while the conversation uses it (nil with a downloaded model). Set on the main thread, read
+    /// on the audio thread too, so it lives under a lock; it stays through a dictation, listening again after it.
+    private let systemBox = OSAllocatedUnfairLock<SystemSpeech?>(uncheckedState: nil)
+    private var system: SystemSpeech? { systemBox.withLockUnchecked { $0 } }
 
-    private func newSystemRequest() {
-        systemTask?.cancel()
-        systemRequest?.endAudio()
-        guard let system else { return }
-        let request = SFSpeechAudioBufferRecognitionRequest()
-        request.shouldReportPartialResults = true
-        request.requiresOnDeviceRecognition = true
-        request.addsPunctuation = true
-        systemRequest = request
-        systemText = ""
-        systemTask = system.recognitionTask(with: request) { [weak self] result, error in
-            DispatchQueue.main.async {
-                guard let self, self.systemRequest === request else { return }
-                if let result {
-                    if self.systemText.isEmpty { self.systemStart = Date().timeIntervalSince1970 }
-                    self.systemText = result.bestTranscription.formattedString
-                    self.systemLast = Date().timeIntervalSince1970
-                    self.partialHeard(self.systemText)
-                    self.armPhraseEnd()
-                    if result.isFinal { self.endSystemPhrase() }
-                } else if error != nil, self.active {
-                    self.newSystemRequest()   // the recognizer gave up (a long silence): a fresh request
-                }
-            }
-        }
-    }
-
-    /// when the macOS recognizer's current phrase began and last grew (unix s): the phrase's times in `phrases`
-    private var systemStart = 0.0, systemLast = 0.0
-
-    private func armPhraseEnd() {
-        phraseEnd?.cancel()
-        let item = DispatchWorkItem { [weak self] in self?.endSystemPhrase() }
-        phraseEnd = item
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.SYSTEM_PAUSE_S, execute: item)
-    }
-
-    private func endSystemPhrase() {
-        phraseEnd?.cancel()
-        let text = systemText.trimmingCharacters(in: .whitespaces)
-        let start = systemStart, end = systemLast
-        newSystemRequest()
-        if !text.isEmpty { phrase(text, start: start, end: end) }
+    /// macOS's recognizer takes over: the previous one's phrase being said is dropped; it listens at once unless
+    /// the dictation has the recognizer now (dictationStopped() starts it then).
+    private func useSystem(_ recognizer: SFSpeechRecognizer?) {
+        let listener = recognizer.map { SystemSpeech($0) }
+        listener?.onPartial = { [weak self] text in self?.partialHeard(text) }
+        listener?.onPhrase = { [weak self] text, start, end in self?.phrase(text, start: start, end: end) }
+        let old = systemBox.withLockUnchecked { box in defer { box = listener }; return box }
+        old?.cancel()
+        if let listener, !Dictation.shared.recording { listener.begin() }
     }
 
     private func deniedSpeech() {
@@ -616,10 +573,7 @@ final class Conversation: ObservableObject {
         Speaker.shared.stopListening()
         active = false
         partial = ""
-        phraseEnd?.cancel()
-        systemTask?.cancel(); systemTask = nil
-        systemRequest?.endAudio(); systemRequest = nil
-        system = nil
+        useSystem(nil)
         Speaker.shared.stop()
         received = nil
         receivedIcon = nil
@@ -889,10 +843,10 @@ final class Conversation: ObservableObject {
             // the room's floor: down at once, up slowly (about 1 dB a second at 10 buffers a second)
             floor.withLock { $0 = $0 <= -119 || db < $0 ? db : $0 + min(0.1, (db - $0) * 0.02) }
         }
-        if system != nil {
+        if let system {
             // macOS's recognizer takes the microphone's own buffers; nothing while Clodex speaks or its cue plays
             let now = Date().timeIntervalSince1970
-            work.async { [self] in if now >= muteUntil { systemRequest?.append(buffer) } }
+            work.async { [self] in if now >= muteUntil { system.append(buffer) } }
             return
         }
         if converter == nil || converter?.inputFormat != buffer.format { converter = AVAudioConverter(from: buffer.format, to: target) }
@@ -958,18 +912,13 @@ final class Conversation: ObservableObject {
         work.async { [self] in speech?.drop(); waiting = [] }
         // macOS's recognizer takes one request at a time (owner 28.11.2026: the dictation heard nothing during a
         // conversation): the conversation's goes until the dictation ends
-        if system != nil {
-            phraseEnd?.cancel()
-            systemTask?.cancel(); systemTask = nil
-            systemRequest?.endAudio(); systemRequest = nil
-            systemText = ""
-        }
+        system?.cancel()
     }
 
     /// The dictation ended: the conversation listens with macOS's recognizer again.
     func dictationStopped() {
-        guard active, system != nil, systemRequest == nil else { return }
-        newSystemRequest()
+        guard active, let system, !system.running else { return }
+        system.begin()
     }
 
     private func partialHeard(_ text: String) {

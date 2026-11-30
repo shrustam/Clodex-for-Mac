@@ -64,8 +64,10 @@ enum RoutingShadow {
     // MARK: recording
 
     /// The shadow choice for a routed task, in the background; failures go only to the log. `probe`: the sessions'
-    /// states taken before the real routing (its own task would show the session it went to as busy).
+    /// states taken before the real routing (its own task would show the session it went to as busy). Only in
+    /// Developer Mode: the choice is a model call of several seconds per task, of use only to Clodex's own development.
     static func record(tool: String, task: String, folder: String, routed: Routed?, result: String, probe: Probe? = nil) {
+        guard DevMode.shared.enabled else { return }
         Task.detached(priority: .utility) {
             let started = Date()
             let row = await shadow(tool: tool, task: task, folder: folder, routed: routed, result: result, probe: probe)
