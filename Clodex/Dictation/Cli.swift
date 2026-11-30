@@ -8,6 +8,7 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --download gigaam-v3-ru     a catalog model through the app's ModelDownloads
 ///   Clodex.app/Contents/MacOS/Clodex --transcribe file.wav [--model id] [--whole]
 ///   Clodex.app/Contents/MacOS/Clodex --plain-errors   what is said of a failed model call (a timeout, no connection, HTTP 500)
+///   Clodex.app/Contents/MacOS/Clodex --open-page-check   the tool open_page's checks (owner's turn, outside text, scheme), nothing opened
 ///   Clodex.app/Contents/MacOS/Clodex --catalogs   the speech catalogs fetched from the repository now, then listed
 ///   Clodex.app/Contents/MacOS/Clodex --snapshot out.png [--tab dictation|ai|updates|update-problem|developer|executors|sessions|watch]
 ///                                                                 that tab (the session list, the watch window) drawn off screen
@@ -345,6 +346,17 @@ enum Cli {
         }
         if let id = value("--download") { exit(download(id)) }
         if args.contains("--catalogs") { exit(catalogs()) }
+        if args.contains("--open-page-check") {   // the tool open_page's checks, nothing opened
+            let cases: [(String, Bool, Bool)] = [("https://example.com", true, false), ("file:///etc/hosts", true, false),
+                                                 ("https://example.com", false, false), ("https://example.com", true, true)]
+            var lines: [String] = []
+            for (url, owner, outside) in cases {
+                Task { lines.append("\(url) owner=\(owner) outside=\(outside): " + (await Brain.openPage(url, byOwner: owner, outside: outside, dryRun: true))) }
+            }
+            wait(5) { lines.count == cases.count }
+            lines.forEach(say)
+            exit(0)
+        }
         if args.contains("--plain-errors") {   // what the owner hears of failed model calls
             let timeout = NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut, userInfo: [NSLocalizedDescriptionKey: "The request timed out."])
             let samples: [Error] = [timeout, ModelApi.ServiceError(description: "\(timeout)", body: "", code: 0, network: (timeout as Error as? URLError)?.code),
