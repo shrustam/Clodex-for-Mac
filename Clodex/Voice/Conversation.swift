@@ -196,6 +196,7 @@ final class Conversation: ObservableObject {
     func choose(_ option: String) {
         guard choices.contains(option) else { return }
         Log.info("bubble", "choice clicked", ["of": choices.count])
+        hush("an answer clicked")   // the rest of what he says is answered already
         dispatch(option)
     }
     private var correction = 0      // a cancelled correction's answer is dropped
@@ -671,8 +672,9 @@ final class Conversation: ObservableObject {
         Log.info("conversation", "turn ended without an answer")
     }
 
-    /// A click on the button while he speaks: his speech stops, the conversation goes on (owner 28.11.2026).
-    func hush() {
+    /// A click on the button while he speaks: his speech stops, the conversation goes on (owner 28.11.2026); and an
+    /// answer clicked while he speaks (owner 30.11.2026: «I have answered already, no need to say the rest»).
+    func hush(_ why: String = "the button") {
         guard state == .speaking || Speaker.shared.speaking else { return }
         introducing = false
         afterIntro = nil
@@ -681,7 +683,7 @@ final class Conversation: ObservableObject {
         receivedIcon = nil
         if state == .speaking { state = .listening }
         Notices.shared.stopReading("hushed")
-        Log.info("conversation", "hushed by the button")
+        Log.info("conversation", "hushed", ["by": why])
     }
 
     /// The menu's «New conversation»: the history and the brain's context go (the draft stays).
