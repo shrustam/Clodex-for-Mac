@@ -218,7 +218,7 @@ final class Notices {
     /// The owner's short yes to the question, the telling ready and its notices still the waiting ones: the telling to
     /// say at once (the notices marked told); else nil, and the request goes to the model as usual.
     func quickYes(_ request: String) -> String? {
-        guard asking, order == "important", let ready = prepared, Date().timeIntervalSince(ready.at) < 120 else { return nil }
+        guard asking, let ready = prepared, Date().timeIntervalSince(ready.at) < 120 else { return nil }
         let words = request.lowercased().components(separatedBy: CharacterSet.letters.inverted).filter { !$0.isEmpty }
         // one misheard word among two yes words still counts (owner 28.11.2026: a yes with one misheard word went to the model)
         let yes = words.filter { Self.YES.contains($0) }.count
@@ -279,7 +279,9 @@ final class Notices {
         guard !all.isEmpty else { stopReading("none left"); return "No notices wait." }
         // one at a time (owner 29.11.2026: «in a voice dialog it is unclear when you pour them all out at once»)
         // the one the owner was asked about, while it still waits (29.11.2026: a newer one came meanwhile and was told instead)
-        let asked = order != "important" ? [] : all.filter { askedIds.contains($0.id) }
+        // an order kept from an earlier reading does not pass over it (30.11.2026: «newest» chosen at 17:59 still held at
+        // 18:15, the owner's yes to a morning notice got the newest one marked told, and the model said the asked one)
+        let asked = args["order"] != nil && order != "important" ? [] : all.filter { askedIds.contains($0.id) }
         let list = asked.isEmpty ? Self.first(all) : asked, now = Int64(Date().timeIntervalSince1970 * 1000)
         for n in list { Database.shared.run("UPDATE notices SET told_at = ? WHERE id = ?", [now, n.id]) }
         toldAts = list.map(\.at)
