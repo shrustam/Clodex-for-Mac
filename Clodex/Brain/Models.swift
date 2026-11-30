@@ -1,0 +1,48 @@
+import AppKit
+import Foundation
+
+/// The models Clodex takes by the provider: Clodex's own short replies and the corrector take the light end
+/// (owner 27.11.2026).
+enum Models {
+    /// No AI subscription Clodex can answer through is signed in.
+    struct NotSignedIn: Error, CustomStringConvertible {
+        var description: String { "no AI subscription is signed in: sign in to one in Settings → AI" }
+    }
+
+    /// The provider that answers (owner 28.11.2026: Claude too): the chosen one when it is signed in or has an API key,
+    /// else the other; nil — none. The ids keep their old names: «claude_subscription» and «chatgpt_subscription» stand
+    /// for Claude and ChatGPT by either way (owner 30.11.2026: a subscription or an API key).
+    static var answering: String? {
+        let claude = ClaudeSignIn.shared.signedIn, chatgpt = ChatGptSignIn.shared.signedIn
+        if Settings.shared.provider == "chatgpt_subscription" { return chatgpt ? "chatgpt_subscription" : claude ? "claude_subscription" : nil }
+        return claude ? "claude_subscription" : chatgpt ? "chatgpt_subscription" : nil
+    }
+
+    static var usesClaude: Bool { answering == "claude_subscription" }
+
+    /// Who answers, in words (the menu, Settings → AI).
+    static var answeringLabel: String {
+        switch answering {
+        case "claude_subscription": return ClaudeSignIn.shared.usesKey ? "Claude (API key)" : "Claude (subscription)"
+        case "chatgpt_subscription": return ChatGptSignIn.shared.usesKey ? "OpenAI (API key)" : "ChatGPT (subscription)"
+        default: return ""
+        }
+    }
+
+    /// The ChatGPT profile (Claude's calls go through ClaudeCli, see usesClaude).
+    static func profile() async throws -> AiProfile {
+        switch answering {
+        case "chatgpt_subscription":
+            if await ChatGptSignIn.shared.usesKey {
+                // the user's own OpenAI API key, only while not signed in to ChatGPT
+                return AiProfile(provider: .chatgpt_key, model: "gpt-6.1-terra", effort: "low", base: ChatGptSignIn.RESOURCE,
+                                 key: await ChatGptSignIn.shared.apiKey)
+            }
+            let token = try await ChatGptSignIn.shared.token()
+            // the light end for the voice: fast and enough for short replies and routing
+            return AiProfile(provider: .chatgpt_subscription, model: "gpt-6.1-terra", effort: "low", base: ChatGptSignIn.RESOURCE, key: token)
+        default:
+            throw NotSignedIn()
+        }
+    }
+}
