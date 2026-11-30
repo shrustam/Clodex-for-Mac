@@ -178,6 +178,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
         Brain.shared.attach()
         Notices.shared.start()
         QuestionScan.shared.start()
+        SessionWatch.shared.start()
         Updater.shared.start()
         Uninstall.watchTrash()
         HookInstaller.sync()

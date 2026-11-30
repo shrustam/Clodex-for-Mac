@@ -11,6 +11,7 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --gather-last-test   the last gathering's state (cut by a restart, finished) as summary tells it
 ///   Clodex.app/Contents/MacOS/Clodex --form-questions <session id>   the questions that chat's question form waits on
 ///   Clodex.app/Contents/MacOS/Clodex --topic-check   the notices' judge on the dialog's last lines: is the discussion still open
+///   Clodex.app/Contents/MacOS/Clodex --session-watch [minutes]   the sessions' turns of the last minutes judged as the watch does, nothing told
 ///   Clodex.app/Contents/MacOS/Clodex --mac-status [cpu memory disk network power]   the tool mac_status (all without sections)
 ///   Clodex.app/Contents/MacOS/Clodex --code-history '{"action":"log","repo":"…"}'   the tool code_history with these arguments
 ///   Clodex.app/Contents/MacOS/Clodex --open-page-check   the tool open_page's checks (owner's turn, outside text, scheme), nothing opened
@@ -351,6 +352,15 @@ enum Cli {
         }
         if let id = value("--download") { exit(download(id)) }
         if args.contains("--catalogs") { exit(catalogs()) }
+        if let i = args.firstIndex(of: "--session-watch") {   // the sessions' turns of the last minutes judged, nothing told
+            let minutes = i + 1 < args.count ? Int(args[i + 1]) ?? 30 : 30
+            var out: [String]?
+            Task { out = await SessionWatch.shared.pass(dry: true, minutes: minutes) }
+            wait(300) { out != nil }
+            (out ?? ["no answer"]).forEach(say)
+            if out?.isEmpty == true { say("no session's turn ended in the last \(minutes) minutes") }
+            exit(0)
+        }
         if args.contains("--mac-status") {   // the tool mac_status: [sections…] after it, e.g. --mac-status cpu memory
             let i = args.firstIndex(of: "--mac-status")!
             say(MacStatus.tool(["sections": Array(args[(i + 1)...]).filter(MacStatus.SECTIONS.contains)]))
