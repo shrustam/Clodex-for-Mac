@@ -144,6 +144,8 @@ final class FloatingUI {
                 return
             }
             Conversation.shared.toggle()
+            self?.cancelTip(false)
+            if was { Log.info("conversation", "ended by the button") }
             // owner 27.11.2026: the end of a conversation hides the bubble at once (the pointer is still on the button)
             if let self, was, !Conversation.shared.active { self.hideAfterStop() }
         }
@@ -633,19 +635,28 @@ final class FloatingUI {
         cancelTip(inside && Self.stoppable)
     }
 
-    /// A click on the button now stops Clodex's speech or cancels the request it thinks over.
-    static var stoppable: Bool {
+    /// A click on the button now stops Clodex's speech, cancels the request it thinks over, or ends the conversation
+    /// it listens in (owner 30.11.2026: «a click while it listens is a cancel too — the same cross and a tip»); not
+    /// during the dictation, where a click turns it into the conversation.
+    static var stoppable: Bool { stopTip != nil }
+    /// The button's cross tip for what a click stops now, nil — nothing (onLeft's order: the speech first).
+    static var stopTip: String? {
         let talk = Conversation.shared
-        return talk.state == .thinking || talk.state == .speaking || Speaker.shared.speaking
+        return stopTip(speaking: Speaker.shared.speaking, state: talk.state, active: talk.active, dictating: Dictation.shared.recording)
+    }
+    static func stopTip(speaking: Bool, state: Conversation.State, active: Bool, dictating: Bool) -> String? {
+        if speaking || state == .speaking { return "Stop speaking" }
+        if state == .thinking { return "Cancel the request" }
+        return active && !dictating ? "End the conversation" : nil
     }
 
-    /// «Cancel the request» or «Stop speaking» by the button while the pointer is on it (owner 30.11.2026).
+    /// «Stop speaking», «Cancel the request» or «End the conversation» by the button while the pointer is on it, as
+    /// its click does (onLeft's order: the speech first; owner 30.11.2026).
     func cancelTip(_ on: Bool) {
         tipTimer?.cancel()
         guard on, let b = button else { tip?.orderOut(nil); return }
         let item = DispatchWorkItem { [weak self] in
-            guard let self, self.hoverButton, Self.stoppable else { return }
-            let text = Conversation.shared.state == .thinking ? "Cancel the request" : "Stop speaking"
+            guard let self, self.hoverButton, let text = Self.stopTip else { return }
             let f = b.frame
             if self.onTopHalf { self.placeTip(text, centerX: f.midX, top: f.minY + 4, screen: b.screen) }
             else { self.placeTip(text, centerX: f.midX, bottom: f.maxY - 4, screen: b.screen) }

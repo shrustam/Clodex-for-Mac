@@ -30,6 +30,8 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --watch                            new dialog lines, corrector pairs and notable log lines, while the menu's watching lasts
 ///   Clodex.app/Contents/MacOS/Clodex --choices-suggest "answer"        the answers the quick model gives to the question an
 ///                                                                        answer ends with (the check when offer_choices was forgotten)
+///   Clodex.app/Contents/MacOS/Clodex --stop-tip-test                   the button's cross tip: stop speaking, cancel the request,
+///                                                                        end the conversation; none in the dictation or off
 ///   Clodex.app/Contents/MacOS/Clodex --metronome-test                  the metronome silent while the voice speaks, on after
 ///                                                                        it while thinking goes on, off at the turn's end (heard: ~2 s)
 ///   Clodex.app/Contents/MacOS/Clodex --choices-test [out.png]           offer_choices' answers cleaned; with a path, the bubble
@@ -231,6 +233,16 @@ enum Cli {
             }
             while done.wait(timeout: .now() + 0.05) == .timedOut { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
             exit(0)
+        }
+        if args.contains("--stop-tip-test") {   // the button's cross tip: what a click stops in each state
+            let cases: [(Bool, Conversation.State, Bool, Bool, String?)] = [
+                (true, .listening, false, false, "Stop speaking"), (false, .speaking, true, false, "Stop speaking"),
+                (false, .thinking, true, false, "Cancel the request"), (false, .listening, true, false, "End the conversation"),
+                (false, .listening, true, true, nil), (false, .listening, false, false, nil), (false, .listening, false, true, nil)]
+            let failed = cases.filter { FloatingUI.stopTip(speaking: $0.0, state: $0.1, active: $0.2, dictating: $0.3) != $0.4 }
+            failed.forEach { say("FAIL speaking=\($0.0) state=\($0.1) active=\($0.2) dictating=\($0.3)") }
+            say(failed.isEmpty ? "stop tip: speech, request, conversation; none in the dictation or off" : "stop tip: \(failed.count) failed")
+            exit(failed.isEmpty ? 0 : 1)
         }
         if args.contains("--metronome-test") {
             let cues = Cues.shared
