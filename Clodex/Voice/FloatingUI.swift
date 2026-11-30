@@ -1249,7 +1249,8 @@ struct BubbleView: View {
                             Text(received).foregroundStyle(.secondary)
                         }
                         .font(.system(size: 10.5 * k)).lineLimit(1).fixedSize()
-                        .frame(minWidth: width(line), alignment: stack.right ? .trailing : .leading)
+                        // owner 30.11.2026: in the bottom right corner, whichever side the button is on
+                        .frame(minWidth: width(line), alignment: .trailing)
                     }
                 }
             }
