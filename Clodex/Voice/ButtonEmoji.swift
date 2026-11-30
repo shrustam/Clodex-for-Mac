@@ -54,7 +54,9 @@ enum ButtonMood {
         switch state {
         case .listening: return "👂"
         case .thinking: return "🤔"
-        case .speaking: return "😊"
+        // owner 30.11.2026: a talking animation while he speaks, not a smile — Noto's speaking head moves its mouth
+        // with sound waves (a grinning face only opens its mouth once in its loop)
+        case .speaking: return "🗣️"
         }
     }
 }
