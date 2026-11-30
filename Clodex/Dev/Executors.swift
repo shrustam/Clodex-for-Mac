@@ -339,7 +339,7 @@ enum Executors {
         let said = conversation.filter { $0.who != .tool }.suffix(6)
             .map { ($0.who == .me ? "User: " : "Clodex: ") + $0.text.replacingOccurrences(of: "\n", with: " ") }
             .joined(separator: "\n")
-        var text = "A task from your user, passed on by Clodex (his voice secretary).\n\nTask: \(task)"
+        var text = "A task from your user, passed on by Clodex (their voice secretary).\n\nTask: \(task)"
         if !details.isEmpty { text += "\nDetails: \(details)" }
         if !said.isEmpty { text += "\n\nThe conversation's last lines, for context only (other requests in them went elsewhere; do not act on them):\n" + said }
         text += "\n\nDo it as your user would want.\n" + clodexLines(session?.id)
