@@ -125,7 +125,11 @@ final class Conversation: ObservableObject {
             if state == .listening && oldValue != .listening && staleRecognizer { DispatchQueue.main.async { self.recheckRecognizer() } }
             // owner 30.11.2026: the metronome at once on the stop word, so it is clear Clodex took the request — not
             // seconds later, when the model's turn begins after the corrector (the turn keeps it going and ends it)
-            if state == .thinking && oldValue != .thinking && Settings.shared.metronome { Cues.shared.thinkStart() }
+            // a request sent: said with the stop word, ↩ or the Send button, an answer clicked — all come here
+            if state == .thinking && oldValue != .thinking && Settings.shared.metronome {
+                Cues.shared.thinkStart()
+                Log.info("conversation", "metronome on: a request sent")
+            }
             if state == .listening && oldValue == .thinking { Cues.shared.thinkStop() }   // cancelled, or done unsaid
         }
     }
@@ -227,10 +231,9 @@ final class Conversation: ObservableObject {
     /// previous request showed while auto-correct ran, then changed).
     @Published private(set) var asked = ""
     /// Answers the owner can click under the dialog (owner 30.11.2026: «after "Send it?" a button "Yes, send it"; several
-    /// answers may be offered»): set by the model's offer_choices with its question. They belong to that question
-    /// (owner 30.11.2026: «they go as soon as a new message comes»): kept while Clodex's answer that asks it is the
-    /// dialog's last line — any later line, the owner's next request among them, takes them away — and brought back
-    /// after a restart only while it still is.
+    /// answers may be offered»): set by the model's offer_choices with its question. They belong to that question,
+    /// shown with them under the dialog (ChoiceBar): the owner's next line, or the answer to his next request, takes
+    /// them away; a notice told meanwhile does not. Brought back after a restart only while it is the last line.
     /// Shown only once the answer that asks the question is in the dialog (owner 30.11.2026: they came before the
     /// message — a click would answer something not there yet); `offered` holds them until then.
     @Published var choices: [String] = []
@@ -251,7 +254,8 @@ final class Conversation: ObservableObject {
     }
 
     /// A line written to the dialog: Clodex's first answer after the offer is the question; any later line ends them.
-    func lineAdded(_ id: Int64, kind: String) {
+    /// answering: the line answers the owner's request (by default: Clodex thinks over one).
+    func lineAdded(_ id: Int64, kind: String, answering: Bool? = nil) {
         guard !offered.isEmpty, id > choicesAfter else { return }
         // the owner's own line answers them, however it came (typed, said, clicked; owner 30.11.2026: they stayed after
         // an answer said aloud), also before the question's line is written
@@ -260,7 +264,10 @@ final class Conversation: ObservableObject {
             if kind == "assistant" { choicesQuestion = id; choices = offered; keepChoices() }
             return
         }
-        guard id > choicesQuestion else { return }
+        // owner 30.11.2026, with the question under the dialog over its answers: a notice or an update told meanwhile
+        // (unasked, not an answer to him) leaves them — at 17:03 an update told over «Send it?» took its buttons and the
+        // owner had to ask for it again; a line of the answer to his own request still ends them
+        guard id > choicesQuestion, answering ?? (state == .thinking) else { return }
         dropChoices("a newer line", line: id)
     }
 

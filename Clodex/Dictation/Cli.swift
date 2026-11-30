@@ -259,7 +259,8 @@ enum Cli {
             talk.choices = ["Yes, send it", "Not now"]
             talk.choose("Something else")   // not offered: nothing is sent, the answers stay
             if talk.choices.count != 2 { failed.append("an answer not offered was taken") }
-            // their life: the question is Clodex's first answer after the offer, any later line ends them (no line written)
+            // their life: the question is Clodex's first answer after the offer; the owner's line or the answer to his
+            // request ends them, a notice told meanwhile does not (no line written)
             let last = Transcript.lastId()
             talk.offer(["Yes", "No"])
             if !talk.choices.isEmpty { failed.append("shown before their message") }
@@ -271,8 +272,10 @@ enum Cli {
             if !talk.choices.isEmpty { failed.append("kept after the owner's answer") }
             talk.offer(["Yes", "No"])
             talk.lineAdded(last + 2, kind: "assistant")
-            talk.lineAdded(last + 3, kind: "tool")
-            if !talk.choices.isEmpty { failed.append("kept after a newer line") }
+            talk.lineAdded(last + 3, kind: "assistant")
+            if talk.choices != ["Yes", "No"] { failed.append("gone with a notice told over the question") }
+            talk.lineAdded(last + 4, kind: "assistant", answering: true)
+            if !talk.choices.isEmpty { failed.append("kept after the answer to a newer request") }
             // after a restart: back only while their question is the last line
             UserDefaults.standard.set(["options": ["Yes", "No"], "after": last - 1, "question": last], forKey: Conversation.CHOICES)
             talk.restoreChoices()
