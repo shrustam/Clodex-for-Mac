@@ -20,7 +20,7 @@ final class FloatingUI {
     static let shared = FloatingUI()
     static let SIZE: CGFloat = 64
     /// The button outside a conversation: a quarter of its area, half as wide (owner 30.11.2026); a conversation
-    /// grows it back to SIZE around the same center.
+    /// grows it back to SIZE from the same bottom left corner.
     static let IDLE_SIZE: CGFloat = 32
     static let ORIGIN = "floating_button_origin"
 
@@ -798,10 +798,9 @@ final class ButtonView: NSView {
     private var tracking: NSTrackingArea?
     /// The circle's width now: SIZE in a conversation, IDLE_SIZE outside it.
     private(set) var diameter = FloatingUI.IDLE_SIZE
-    /// The drawn circle, at the view's center.
-    var circleRect: NSRect {
-        NSRect(x: bounds.midX - diameter / 2, y: bounds.midY - diameter / 2, width: diameter, height: diameter)
-    }
+    /// The drawn circle, in the panel's bottom left corner (owner 30.11.2026: it shrinks toward that corner, not its
+    /// center), inside the margin for the halo and the shadow.
+    var circleRect: NSRect { NSRect(x: 8, y: 8, width: diameter, height: diameter) }
     /// The situation's animated emoji over the icon (ButtonEmoji.swift)
     let emoji = EmojiLayerView(frame: NSRect(x: 8, y: 8, width: FloatingUI.SIZE, height: FloatingUI.SIZE))
     /// ✕ over the emoji while Clodex thinks or speaks and the pointer is on the button: a click cancels the request or
@@ -856,7 +855,7 @@ final class ButtonView: NSView {
         return hypot(p.x - r.midX, p.y - r.midY) <= r.width / 2 ? super.hitTest(point) : nil
     }
 
-    /// The circle's size for a conversation on or off; the emoji and the halo follow, the center stays.
+    /// The circle's size for a conversation on or off; the emoji and the halo follow, the bottom left corner stays.
     private func resize() {
         let d = active ? FloatingUI.SIZE : FloatingUI.IDLE_SIZE
         guard d != diameter else { return }
@@ -911,7 +910,7 @@ final class ButtonView: NSView {
         case .thinking: color = NSColor(red: 0.72, green: 0.57, blue: 1, alpha: 1)
         case .speaking: color = cyan
         }
-        let center = CGPoint(x: bounds.midX, y: bounds.midY)
+        let center = CGPoint(x: circleRect.midX, y: circleRect.midY)
         let radius = diameter / 2 + 2
 
         func stroke(_ path: CGPath, width: CGFloat, opacity: Float, in tint: NSColor? = nil) -> CAShapeLayer {
@@ -1681,8 +1680,10 @@ struct HistoryView: View {
         }
         .frame(width: 400 * stack.scale, height: height)
         // owner 28.11.2026: scrolling anywhere on the dialog, not only on a message — macOS gives fully transparent
-        // pixels' events to the app below, so the whole area is all but transparent
-        .background(Color.white.opacity(0.012))
+        // pixels' events to the app below, so the whole area is all but transparent. Owner 30.11.2026: «a slight fill
+        // still shows» — the least the window server still counts: black at 1.5 of 255 (white at 3 of 255 lit a dark
+        // desktop), at most 2 levels darker on white, nothing seen on dark
+        .background(Color.black.opacity(0.006))
         // owner 28.11.2026 (variant B): a quiet link over the dialog's far right corner, while the pointer is on the dialog
         // the pin on the button's side, the size grip on the outer corner (owner 30.11.2026)
         .overlay(alignment: newestFirst ? (stack.right ? .bottomTrailing : .bottomLeading) : (stack.right ? .topTrailing : .topLeading)) { pinLink }
