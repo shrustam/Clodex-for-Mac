@@ -99,45 +99,42 @@ final class Database {
             sqlite3_exec(db, "ALTER TABLE routing_shadow ADD COLUMN \(c) TEXT NOT NULL DEFAULT ''", nil, nil, nil)
         }
         // a column added after the table was made (owner 28.11.2026: a notice keeps the session it came from)
-        var columns: [String] = []
+        let notices = addColumns("notices", [("session", "TEXT NOT NULL DEFAULT ''"), ("priority", "INTEGER NOT NULL DEFAULT 1"),
+            // the session the dialog's line of a told notice opens (owner 29.11.2026): a Codex job's thread too, which
+            // `session` leaves empty so the notice is not checked there
+            ("link", "TEXT NOT NULL DEFAULT ''")]
+            // the check that an old notice is still worth telling (owner 29.11.2026, QuestionReview.vet)
+            + QuestionReview.NOTICE_COLUMNS)
+        if notices.contains("link") { sqlite3_exec(db, "UPDATE notices SET link = session", nil, nil, nil) }
+        addColumns("dialog", [
+            // the session a dialog's line is about, opened by its button (owner 29.11.2026); empty for the older lines
+            ("session", "TEXT NOT NULL DEFAULT ''"),
+            // what a tool line shows when clicked: the message sent to an executor (owner 30.11.2026)
+            ("detail", "TEXT NOT NULL DEFAULT ''")])
+        addColumns("questions", [
+            // the answer as it goes to the session, kept while it cannot go (owner 28.11.2026)
+            ("message", "TEXT"),
+            // what a question is about, for the owner who has not read its session (owner 28.11.2026)
+            ("context", "TEXT NOT NULL DEFAULT ''")]
+            // the review's last verdict and how far it read the session (owner 29.11.2026, QuestionReview)
+            + QuestionReview.COLUMNS)
+    }
+
+    /// The columns added to a table after it was made: each one the table lacks is added with its definition (name,
+    /// type and default). Returns the names it added, for a column whose old rows are then filled in.
+    @discardableResult private func addColumns(_ table: String, _ columns: [(String, String)]) -> [String] {
+        var existing: [String] = []
         var statement: OpaquePointer?
-        if sqlite3_prepare_v2(db, "PRAGMA table_info(notices)", -1, &statement, nil) == SQLITE_OK {
-            while sqlite3_step(statement) == SQLITE_ROW { if let name = sqlite3_column_text(statement, 1) { columns.append(String(cString: name)) } }
+        if sqlite3_prepare_v2(db, "PRAGMA table_info(\(table))", -1, &statement, nil) == SQLITE_OK {
+            while sqlite3_step(statement) == SQLITE_ROW { if let name = sqlite3_column_text(statement, 1) { existing.append(String(cString: name)) } }
         }
         sqlite3_finalize(statement)
-        if !columns.contains("session") { sqlite3_exec(db, "ALTER TABLE notices ADD COLUMN session TEXT NOT NULL DEFAULT ''", nil, nil, nil) }
-        if !columns.contains("priority") { sqlite3_exec(db, "ALTER TABLE notices ADD COLUMN priority INTEGER NOT NULL DEFAULT 1", nil, nil, nil) }
-        // the session the dialog's line of a told notice opens (owner 29.11.2026): a Codex job's thread too, which
-        // `session` leaves empty so the notice is not checked there
-        if !columns.contains("link") {
-            sqlite3_exec(db, "ALTER TABLE notices ADD COLUMN link TEXT NOT NULL DEFAULT ''; UPDATE notices SET link = session", nil, nil, nil)
+        var added: [String] = []
+        for (name, type) in columns where !existing.contains(name) {
+            sqlite3_exec(db, "ALTER TABLE \(table) ADD COLUMN \(name) \(type)", nil, nil, nil)
+            added.append(name)
         }
-        // the check that an old notice is still worth telling (owner 29.11.2026, QuestionReview.vet)
-        for (c, type) in QuestionReview.NOTICE_COLUMNS where !columns.contains(c) {
-            sqlite3_exec(db, "ALTER TABLE notices ADD COLUMN \(c) \(type)", nil, nil, nil)
-        }
-        // the session a dialog's line is about, opened by its button (owner 29.11.2026); empty for the older lines
-        columns = []
-        if sqlite3_prepare_v2(db, "PRAGMA table_info(dialog)", -1, &statement, nil) == SQLITE_OK {
-            while sqlite3_step(statement) == SQLITE_ROW { if let name = sqlite3_column_text(statement, 1) { columns.append(String(cString: name)) } }
-        }
-        sqlite3_finalize(statement)
-        if !columns.contains("session") { sqlite3_exec(db, "ALTER TABLE dialog ADD COLUMN session TEXT NOT NULL DEFAULT ''", nil, nil, nil) }
-        // what a tool line shows when clicked: the message sent to an executor (owner 30.11.2026)
-        if !columns.contains("detail") { sqlite3_exec(db, "ALTER TABLE dialog ADD COLUMN detail TEXT NOT NULL DEFAULT ''", nil, nil, nil) }
-        // the answer as it goes to the session, kept while it cannot go (owner 28.11.2026)
-        columns = []
-        if sqlite3_prepare_v2(db, "PRAGMA table_info(questions)", -1, &statement, nil) == SQLITE_OK {
-            while sqlite3_step(statement) == SQLITE_ROW { if let name = sqlite3_column_text(statement, 1) { columns.append(String(cString: name)) } }
-        }
-        sqlite3_finalize(statement)
-        if !columns.contains("message") { sqlite3_exec(db, "ALTER TABLE questions ADD COLUMN message TEXT", nil, nil, nil) }
-        // what a question is about, for the owner who has not read its session (owner 28.11.2026)
-        if !columns.contains("context") { sqlite3_exec(db, "ALTER TABLE questions ADD COLUMN context TEXT NOT NULL DEFAULT ''", nil, nil, nil) }
-        // the review's last verdict and how far it read the session (owner 29.11.2026, QuestionReview)
-        for (c, type) in QuestionReview.COLUMNS where !columns.contains(c) {
-            sqlite3_exec(db, "ALTER TABLE questions ADD COLUMN \(c) \(type)", nil, nil, nil)
-        }
+        return added
     }
 
     /// The rows of a query, column name to value (Int64, Double, String, Data or NSNull).
