@@ -278,6 +278,7 @@ final class FloatingUI {
             let host = NSHostingView(rootView: AnyView(StackView(model: stackModel).environmentObject(Conversation.shared)))
             host.sizingOptions = []   // the frame is set here alone, never by the content
             p.contentView = host
+            p.pressed = { [weak self] in DispatchQueue.main.async { self?.keepButtonOnTop("a press on the dialog") } }
             stack = p
         }
         guard let stack else { return }
@@ -326,6 +327,7 @@ final class FloatingUI {
             button?.orderFrontRegardless()   // the button stays over the panel's empty corner beside the bubble
             return
         }
+        keepButtonOnTop("layout")
         // «visible» to AppKit while macOS does not show it on this screen (29.11.2026: the dialog was reported shown
         // and stayed unseen until a restart): put in front again — only once it stands still:
         // right after a move macOS has not updated its occlusion yet, and re-fronting on every step of a drag made the
@@ -357,6 +359,19 @@ final class FloatingUI {
     /// meanwhile, the fade is turned back (placeStack).
     static let FADE_S = 0.2
     private var fading: UUID?
+    /// The button over the stack's panel, whose frame takes in the button's corner (owner 30.11.2026: after a click on
+    /// a quick answer the panel stood in front, and a click on the button's cross while listening only hid the cross —
+    /// the press went to the panel).
+    private func keepButtonOnTop(_ why: String) {
+        guard let button, let stack, button.isVisible, stack.isVisible else { return }
+        // the window server's order, front first (NSApp.orderedWindows leaves panels out)
+        let order = NSWindow.windowNumbers(options: []) ?? []
+        guard let b = order.firstIndex(of: button.windowNumber as NSNumber), let s = order.firstIndex(of: stack.windowNumber as NSNumber),
+              b > s else { return }
+        button.orderFrontRegardless()
+        Log.info("button", "put back over the dialog", ["after": why])
+    }
+
     private func hideStack() {
         guard let stack, stack.isVisible, !dragging else {
             stack?.orderOut(nil)
@@ -978,6 +993,14 @@ final class ButtonView: NSView {
     private var grab = NSPoint.zero
 
     override func mouseDown(with event: NSEvent) {
+        // the press too (owner 30.11.2026: a click while listening only hid the cross and left no line): whether the
+        // dialog's panel stood over the button then
+        let order = NSWindow.windowNumbers(options: []) ?? []
+        let mine = window.flatMap { order.firstIndex(of: $0.windowNumber as NSNumber) } ?? 0
+        let over = order.prefix(mine).contains { n in
+            NSApp.window(withWindowNumber: n.intValue).map { $0 is KeyPanel && $0.isVisible && $0.frame.intersects(window?.frame ?? .zero) } ?? false
+        }
+        Log.info("button", "pressed", ["dialog_over": over])
         onHover?(false)
         downAt = NSEvent.mouseLocation
         if let window { grab = NSPoint(x: NSEvent.mouseLocation.x - window.frame.minX, y: NSEvent.mouseLocation.y - window.frame.minY) }
@@ -1724,6 +1747,12 @@ struct TipView: View {
 /// The bubble's panel takes the keyboard (its draft is edited) without making Clodex the active app.
 final class KeyPanel: NSPanel {
     override var canBecomeKey: Bool { true }
+    /// A press on the panel: macOS puts the panel it lands on in front, over the button beside it.
+    var pressed: (() -> Void)?
+    override func sendEvent(_ event: NSEvent) {
+        super.sendEvent(event)
+        if event.type == .leftMouseDown || event.type == .rightMouseDown { pressed?() }
+    }
 }
 
 /// What the stack's panel shows, set by FloatingUI.placeStack(), and the sizes its views report back.
