@@ -12,7 +12,7 @@ protocol ClodexExtension: AnyObject {
     var menuStatus: AnyView? { get }
     func start()
     func stop()
-    /// The provider, a sign-in or the template changed.
+    /// The provider or a sign-in changed.
     func settingsChanged()
 }
 
@@ -40,16 +40,13 @@ enum Extensions {
     static func settingsChanged() { all.forEach { $0.settingsChanged() } }
 }
 
-/// The window's choices, kept in UserDefaults: the provider and the strength template (owner 27.11.2026: no model typed
-/// by hand — economy, standard or premium; the template is a ceiling, Clodex picks the model per job under it).
+/// The window's choices, kept in UserDefaults: the provider (owner 27.11.2026: no model typed by hand, Clodex picks it).
 final class Settings: ObservableObject {
     static let shared = Settings()
     static let providers = [("claude_subscription", "Claude"), ("chatgpt_subscription", "ChatGPT")]   // a subscription or an API key
-    static let templates = [("economy", "economy"), ("standard", "standard"), ("premium", "premium")]
     private let defaults = UserDefaults.standard
 
     @Published var provider: String { didSet { defaults.set(provider, forKey: "provider") } }
-    @Published var template: String { didSet { defaults.set(template, forKey: "template") } }
     /// The floating button on the desktop (Voice/FloatingUI.swift); its × turns this off.
     /// The icon in the menu bar (owner 28.11.2026: the Dock icon does its job; off by default, Settings → Other).
     @Published var menuBarIcon: Bool { didSet { defaults.set(menuBarIcon, forKey: "menu_bar_icon"); StatusIcon.shared.apply() } }
@@ -94,7 +91,6 @@ final class Settings: ObservableObject {
 
     init() {
         provider = defaults.string(forKey: "provider") ?? "claude_subscription"
-        template = defaults.string(forKey: "template") ?? "standard"
         menuBarIcon = defaults.bool(forKey: "menu_bar_icon")
         StopWords.migrate()
         stopWords = defaults.string(forKey: StopWords.KEY) ?? StopWords.DEFAULT

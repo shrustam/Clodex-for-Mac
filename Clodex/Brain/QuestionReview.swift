@@ -388,18 +388,7 @@ enum QuestionReview {
     /// The quick model by the schema: Claude's or the subscription's corrector model, its kept reasoning effort.
     static func ask(_ text: String, system: String, schema: [String: Any] = SCHEMA, name: String = "verdicts",
                     source: String = SOURCE) async throws -> [String: Any] {
-        if Models.usesClaude { return try await ClaudeCli.json(system: system, user: text, schema: schema, source: source, timeout: 60) }
-        let base = try await Models.profile(for: .corrector)
-        let effort = UserDefaults.standard.string(forKey: "corrector_effort." + base.model) ?? "low"
-        let profile = AiProfile(provider: base.provider, model: base.model, effort: effort, base: base.base, key: base.key)
-        let response = try await ModelApi.responses([
-            "instructions": system, "input": [["role": "user", "content": text]],
-            "text": ["format": ["type": "json_schema", "name": name, "strict": true, "schema": schema]]],
-            profile: profile, source: source, timeout: 60)
-        guard let json = JSON.object(Data(ModelApi.outputText(response).utf8)) else {
-            throw ClaudeCli.Failure(description: "The model's answer was not JSON")
-        }
-        return json
+        try await QuickModel.json(system: system, user: text, schema: schema, name: name, source: source, timeout: 60)
     }
 
     /// A pass over these sessions, waited for at most `wait` seconds (it goes on after): before a question is put.

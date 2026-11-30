@@ -193,17 +193,7 @@ final class Brain {
         let started = Date()
         var summary = ""
         do {
-            if Models.usesClaude {
-                summary = try await ClaudeCli.text(system: Self.SUMMARY_PROMPT, user: String(text.suffix(60_000)), source: "compact")
-            } else {
-                let base = try await Models.profile(for: .corrector)
-                let profile = AiProfile(provider: base.provider, model: base.model,
-                                        effort: UserDefaults.standard.string(forKey: "corrector_effort." + base.model) ?? "low", base: base.base, key: base.key)
-                let response = try await ModelApi.responses([
-                    "instructions": Self.SUMMARY_PROMPT,
-                    "input": [["role": "user", "content": String(text.suffix(60_000))]]], profile: profile, source: "compact", timeout: 60)
-                summary = ModelApi.outputText(response).trimmingCharacters(in: .whitespacesAndNewlines)
-            }
+            summary = try await QuickModel.text(system: Self.SUMMARY_PROMPT, user: String(text.suffix(60_000)), source: "compact", timeout: 60)
         } catch {
             Log.warn("brain", "summary failed", ["error": "\(error)"])
             summary = String(text.suffix(1500))
@@ -390,17 +380,8 @@ final class Brain {
     /// The quick model's answers to the question that ends `said` (none: an open question or no question).
     static func suggestChoices(_ said: String) async throws -> [String] {
         let tail = String(said.suffix(600))
-        let text: String
-        if Models.usesClaude {
-            text = try await ClaudeCli.text(system: SUGGEST, user: tail, source: "choices", warm: false, timeout: 30)
-        } else {
-            let base = try await Models.profile(for: .corrector)
-            let profile = AiProfile(provider: base.provider, model: base.model, effort: "low", base: base.base, key: base.key)
-            let response = try await ModelApi.responses(["instructions": SUGGEST, "input": [["role": "user", "content": tail]]],
-                                                        profile: profile, source: "choices", timeout: 30)
-            text = ModelApi.outputText(response)
-        }
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).uppercased().hasPrefix("NONE") else { return [] }
+        let text = try await QuickModel.text(system: SUGGEST, user: tail, source: "choices", timeout: 30, effort: .low)
+        guard !text.uppercased().hasPrefix("NONE") else { return [] }
         return choices(Updater.points(text))
     }
 
@@ -731,7 +712,7 @@ final class Brain {
         if Models.usesClaude { return try await claudeTurn() }
         await ClaudeDialog.shared.stop()
         await ClaudeSpare.shared.stop()
-        let profile = try await Models.profile(for: .dialog)
+        let profile = try await Models.profile()
         if Settings.shared.metronome && turnByOwner { Cues.shared.thinkStart() }   // owner 28.11.2026: not for events and notices
         defer { Cues.shared.thinkStop() }
         // the user's MCP servers (Settings → AI): web_search and web_fetch instead of paid OpenAI calls (owner 27.11.2026)
@@ -745,15 +726,7 @@ final class Brain {
             // a minute, not three: a request that hangs keeps the owner waiting with no answer (28.11.2026)
             // a dropped or unanswered connection is tried once more before the owner hears of it (29.11.2026: two
             // connect timeouts in four minutes, the turn lost)
-            let response: [String: Any]
-            do { response = try await ModelApi.responses(payload, profile: profile, source: "clodex", timeout: 60) }
-            // ModelApi wraps the URLError in its ServiceError (30.11.2026: this catch saw a bare URLError only, and a
-            // timeout and a dropped connection reached the owner untried)
-            catch let e as ModelApi.ServiceError where e.network.map({ [.timedOut, .networkConnectionLost, .cannotConnectToHost].contains($0) }) == true {
-                Log.warn("brain", "model call failed, tried again", ["error": "\(e.network?.rawValue ?? 0)"])
-                try await Task.sleep(nanoseconds: 1_000_000_000)
-                response = try await ModelApi.responses(payload, profile: profile, source: "clodex", timeout: 60)
-            }
+            let response = try await QuickModel.retried("clodex") { try await ModelApi.responses(payload, profile: profile, source: "clodex", timeout: 60) }
             if Task.isCancelled { return "" }   // cancelled meanwhile: nothing of it goes into the input
             let output = response["output"] as? [[String: Any]] ?? []
             let calls = output.filter { $0["type"] as? String == "function_call" }
@@ -1160,16 +1133,9 @@ final class Brain {
     }
 }
 
-/// The models Clodex takes by the provider and the strength template (owner 27.11.2026: the template is a ceiling;
-/// Clodex's own short replies and the corrector take the light end). First version: the ChatGPT subscription.
+/// The models Clodex takes by the provider: Clodex's own short replies and the corrector take the light end
+/// (owner 27.11.2026).
 enum Models {
-    enum Job { case dialog, corrector }
-
-    static let CEILING: [String: [String: String]] = [
-        "chatgpt_subscription": ["economy": "gpt-6.1-terra", "standard": "gpt-6.2-sol", "premium": "gpt-6.2-astra"],
-        "claude_subscription": ["economy": "claude-sonnet-5-5", "standard": "claude-opus-5-5", "premium": "claude-fable-5-2"],
-    ]
-
     /// No AI subscription Clodex can answer through is signed in.
     struct NotSignedIn: Error, CustomStringConvertible {
         var description: String { "no AI subscription is signed in: sign in to one in Settings → AI" }
@@ -1196,7 +1162,7 @@ enum Models {
     }
 
     /// The ChatGPT profile (Claude's calls go through ClaudeCli, see usesClaude).
-    static func profile(for job: Job) async throws -> AiProfile {
+    static func profile() async throws -> AiProfile {
         switch answering {
         case "chatgpt_subscription":
             if await ChatGptSignIn.shared.usesKey {
@@ -1374,28 +1340,7 @@ enum Corrector {
     }
 
     private static func run(_ text: String) async throws -> String {
-        if Models.usesClaude { return try await ClaudeCli.text(system: instructions, user: text, source: "corrector", warm: true, timeout: 30) }
-        let base = try await Models.profile(for: .corrector)
-        let kept = "corrector_effort." + base.model
-        let first = EFFORTS.firstIndex(of: UserDefaults.standard.string(forKey: kept) ?? "") ?? 0
-        var last: Error?
-        for effort in EFFORTS[first...] {
-            let profile = AiProfile(provider: base.provider, model: base.model, effort: effort, base: base.base, key: base.key)
-            do {
-                // a list of messages, not a lone string: the subscription's backend answers 400 «Input must be a list» (27.11.2026)
-                let response = try await ModelApi.responses(["instructions": instructions, "input": [["role": "user", "content": text]]],
-                                                            profile: profile, source: "corrector", timeout: 30)
-                if UserDefaults.standard.string(forKey: kept) != effort {
-                    UserDefaults.standard.set(effort, forKey: kept)
-                    Log.info("corrector", "effort", ["model": base.model, "effort": effort])
-                }
-                return ModelApi.outputText(response).trimmingCharacters(in: .whitespacesAndNewlines)
-            } catch let error as ModelApi.ServiceError where error.code == 400 && (error.body.contains("effort") || error.body.contains("reasoning")) {
-                Log.info("corrector", "effort refused", ["model": base.model, "effort": effort])
-                last = error
-            }
-        }
-        throw last ?? ModelApi.ServiceError(description: "No reasoning effort accepted", body: "", code: 400)
+        try await QuickModel.text(system: instructions, user: text, source: "corrector", timeout: 30, warm: true, effort: .corrector)
     }
 }
 

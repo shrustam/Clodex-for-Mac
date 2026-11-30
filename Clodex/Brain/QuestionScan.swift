@@ -292,12 +292,6 @@ final class QuestionScan {
 
     /// The quick model: Claude's or the subscription's corrector model, its kept reasoning effort.
     static func ask(_ text: String) async throws -> String {
-        if Models.usesClaude { return try await ClaudeCli.text(system: PROMPT, user: text, source: "questions", warm: false, timeout: 60) }
-        let base = try await Models.profile(for: .corrector)
-        let effort = UserDefaults.standard.string(forKey: "corrector_effort." + base.model) ?? "low"
-        let profile = AiProfile(provider: base.provider, model: base.model, effort: effort, base: base.base, key: base.key)
-        let response = try await ModelApi.responses(["instructions": PROMPT, "input": [["role": "user", "content": text]]],
-                                                    profile: profile, source: "questions", timeout: 60)
-        return ModelApi.outputText(response)
+        try await QuickModel.text(system: PROMPT, user: text, source: "questions", timeout: 60)
     }
 }

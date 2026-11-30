@@ -201,17 +201,7 @@ final class Updater: ObservableObject {
 
     /// The quick model (Claude's, or the subscription's corrector model) writes the user's changelog.
     static func changelog(_ log: String) async throws -> [String] {
-        let text: String
-        if Models.usesClaude {
-            text = try await ClaudeCli.text(system: CHANGELOG, user: log, source: "changelog", warm: false, timeout: 90)
-        } else {
-            let base = try await Models.profile(for: .corrector)
-            let effort = UserDefaults.standard.string(forKey: "corrector_effort." + base.model) ?? "low"
-            let profile = AiProfile(provider: base.provider, model: base.model, effort: effort, base: base.base, key: base.key)
-            let response = try await ModelApi.responses(["instructions": CHANGELOG, "input": [["role": "user", "content": log]]],
-                                                        profile: profile, source: "changelog", timeout: 90)
-            text = ModelApi.outputText(response)
-        }
+        let text = try await QuickModel.text(system: CHANGELOG, user: log, source: "changelog", timeout: 90)
         let points = points(text)
         guard !points.isEmpty else { throw ModelApi.ServiceError(description: "The changelog came back empty", body: "", code: 0) }
         return points

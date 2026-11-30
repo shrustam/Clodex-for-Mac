@@ -479,13 +479,7 @@ enum RoutingShadow {
     }
 
     static func ask(_ text: String) async throws -> String {
-        if Models.usesClaude { return try await ClaudeCli.text(system: PROMPT, user: text, source: "routing", warm: false, timeout: 30) }
-        let base = try await Models.profile(for: .corrector)
-        let effort = UserDefaults.standard.string(forKey: "corrector_effort." + base.model) ?? "low"
-        let profile = AiProfile(provider: base.provider, model: base.model, effort: effort, base: base.base, key: base.key)
-        let response = try await ModelApi.responses(["instructions": PROMPT, "input": [["role": "user", "content": text]]],
-                                                    profile: profile, source: "routing", timeout: 30)
-        return ModelApi.outputText(response)
+        try await QuickModel.text(system: PROMPT, user: text, source: "routing", timeout: 30)
     }
 
     /// The shadow chose where the task went: the same session, or a new Codex thread both ways.
