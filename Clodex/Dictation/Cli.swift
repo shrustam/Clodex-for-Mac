@@ -552,7 +552,7 @@ enum Cli {
             let thread = AgentSession(kind: .codex, id: "00000000-0000-0000-0000-000000000001", cli: "00000000-0000-0000-0000-000000000001",
                                       title: "What we did today", cwd: "/tmp", model: "", updated: Date(), open: true)
             var shown: [String] = []
-            let bypass = { (_: AgentSession) in ClaudeDesktop.neverTakes(record: ["permissionMode": "bypassPermissions"]) }
+            let bypass = { (_: AgentSession) in SessionState.Blocked.of(record: ["permissionMode": "bypassPermissions"])?.why }
             let none = Brain.namedHeld("Nothing", [], open: false, why: { _ in nil }, show: { shown.append($0.id) }) ?? ""
             check(none.hasPrefix("Not sent yet: no session named") && shown.isEmpty, "none fits: nothing sent, no new session")
             let two = Brain.namedHeld("what we did", [chat, thread], open: false, why: { _ in nil }, show: { shown.append($0.id) }) ?? ""
@@ -563,6 +563,30 @@ enum Cli {
             let opened = Brain.namedHeld("What we did", [chat], open: true, why: bypass, show: { shown.append($0.id) }) ?? ""
             check(opened.contains("is opened") && shown == [chat.id], "open_chat: exactly the named chat shown, nothing sent")
             check(Brain.namedHeld("What we did", [chat], open: false, why: { _ in nil }, show: { shown.append($0.id) }) == nil, "one that takes it: it goes")
+            // the session state's rules, from made-up rows (SessionState): what each caller reads of them
+            func row(_ status: String, _ waiting: String = "") -> [String: Any] { ["status": status, "waitingFor": waiting] }
+            let idle = SessionState.chat(row("idle")), idleWaits = SessionState.chat(row("idle", "approve"))
+            let form = SessionState.chat(row("waiting", "approve")), waitingBare = SessionState.chat(row("waiting"))
+            check(idle.kind == .idle && !idle.queued, "an idle chat: the task starts at once")
+            check(idleWaits.kind == .idle && idleWaits.queued && idleWaits.waitingFor == "approve",
+                  "an idle row waiting for its user: idle for the routing, queued for the send, waiting for read_session")
+            check(form.kind == .form && form.queued && waitingBare.kind == .busy && SessionState.chat(row("busy")).kind == .busy,
+                  "a question form only with the waiting status and what it waits for; any other status busy")
+            check(SessionState.Blocked.of(record: ["scheduledTaskId": "t", "permissionMode": "bypassPermissions"]) == .scheduled
+                  && SessionState.Blocked.of(record: ["permissionMode": "default"]) == nil, "a scheduled task's chat before Bypass; a plain one takes messages")
+            let blocked = SessionState(kind: .refuses, reach: .no, reason: SessionState.Blocked.bypass.why)
+            check(blocked.refusal(.claude)?.contains("Bypass") == true
+                  && SessionState(kind: .archived, reach: .no, reason: "archived in Claude Desktop").refusal(.claude) == nil,
+                  "a Claude chat refused only for what it is made to refuse")
+            let codexState = { (kind: SessionState.Kind, reach: SessionState.Reach) in SessionState(kind: kind, reach: reach, reason: "r") }
+            check(codexState(.archived, .no).refusal(.codex)?.contains("unarchive") == true && codexState(.loadedElsewhere, .no).refusal(.codex)?.hasPrefix("r: close") == true
+                  && codexState(.busy, .yes).refusal(.codex) == nil && SessionState(kind: .busy, reach: .yes, reason: "r", never: true).refusal(.codex)?.contains("«never»") == true,
+                  "a Codex thread refused: archived, held elsewhere, approvals «never» first; a busy one takes it")
+            let turn = { (quiet: Double, onCall: Bool, escalated: Bool) in
+                SessionState.turn(.init(running: true, quiet: quiet, onCall: onCall, escalated: escalated)).kind
+            }
+            check(turn(30, false, true) == .approval && turn(30, true, false) == .busy && turn(61, true, false) == .approval && turn(61, false, false) == .busy,
+                  "a turn waits for an approval: an escalation after 20 s, any call after a minute")
             // by id on this Mac's own records: the one chat's file only, the same session as the full list finds
             if let real = Executors.quickList().first(where: { $0.kind == .claude }) {
                 let began = Date(), found = Executors.find(real.id), ms = Int(Date().timeIntervalSince(began) * 1000)
@@ -595,11 +619,11 @@ enum Cli {
             say(found.isEmpty ? "no session fits: nothing would be sent" : Executors.listed(found, limit: 40))
             if found.count > 1 { say("would not send: \(found.count) fit, the owner chooses") }
             if found.count == 1, let s = found.first {
-                let probe = RoutingShadow.Probe.now(), reach = RoutingShadow.reach(s.id, probe)
-                if let why = Executors.refusal(s, probe) { say("would not send: \(why)") } else {
+                let probe = SessionState.Probe.now(), state = SessionState.of(s, probe)
+                if let why = SessionState.refusal(s, probe) { say("would not send: \(why)") } else {
                     let action = ["idle": "send now", "busy": "queue (busy)", "approval": "queue (waits for an approval)",
-                                  "form": "queue behind its question form, the chat opened", "closed": "keep it and open the closed chat"][reach.state] ?? "try to send"
-                    say("would \(action) · reach \(reach.line)")
+                                  "form": "queue behind its question form, the chat opened", "closed": "keep it and open the closed chat"][state.kind.rawValue] ?? "try to send"
+                    say("would \(action) · reach \(state.line)")
                 }
             }
             exit(0)

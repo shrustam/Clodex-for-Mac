@@ -100,19 +100,15 @@ enum SessionReader {
         return keep.map { lines[$0] }
     }
 
-    /// Claude: the open chat's state in Claude Desktop; Codex: whether its thread's task runs.
+    /// Claude: the open chat's state in Claude Desktop (its live row: what it waits for, whatever its status, else idle
+    /// or not); Codex: whether its thread's task runs (SessionState.codexRunning).
     private static func state(_ s: AgentSession) -> String {
-        // Codex: a task Clodex handed over runs as «codex exec resume <thread>» until it ends
-        guard s.kind == .claude else { return Self.codexRunning(s.id) ? "working now" : "idle now" }
-        guard let row = ClaudeDesktop.live().first(where: { $0["sessionId"] as? String == s.cli }) else { return "its session is not open now" }
-        if let waiting = row["waitingFor"] as? String, !waiting.isEmpty {
-            return "waiting for the owner's own answer in its session (\(waiting)), a question form in Claude Desktop: messages, Clodex's answers too, wait behind it"
+        guard s.kind == .claude else { return SessionState.codexRunning(s.id) ? "working now" : "idle now" }
+        guard let chat = SessionState.open(cli: s.cli) else { return "its session is not open now" }
+        if !chat.waitingFor.isEmpty {
+            return "waiting for the owner's own answer in its session (\(chat.waitingFor)), a question form in Claude Desktop: messages, Clodex's answers too, wait behind it"
         }
-        return row["status"] as? String == "idle" ? "idle now" : "working now"
-    }
-
-    static func codexRunning(_ id: String) -> Bool {
-        Shell.run("/usr/bin/pgrep", ["-f", "codex.* resume .*" + id], timeout: 10).status == 0
+        return chat.kind == .idle ? "idle now" : "working now"
     }
 
     /// The user's and the agent's text from a transcript's lines; tool calls, their output and the harness's own

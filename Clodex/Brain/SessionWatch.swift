@@ -78,7 +78,7 @@ final class SessionWatch {
                   now.timeIntervalSince(judgedAt[s.id] ?? .distantPast) > Self.PER_SESSION_S else { continue }
             if s.kind == .claude, let row = live.first(where: { $0["sessionId"] as? String == s.cli }),
                row["status"] as? String == "busy" { continue }   // its turn goes on
-            if s.kind == .codex, SessionReader.codexRunning(s.id) { continue }
+            if s.kind == .codex, SessionState.codexRunning(s.id) { continue }
             judgedAt[s.id] = now
             let result = await judge(s, after: mark, dry: dry)
             out.append("\(s.title): \(result)")

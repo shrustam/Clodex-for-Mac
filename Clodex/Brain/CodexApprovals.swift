@@ -46,9 +46,13 @@ final class CodexApprovals {
                   Date().timeIntervalSince(changed) > CodexTurn.ESCALATION_S else { continue }
             // a rollout unchanged since its last look keeps its answer
             if let s = seen[path], s.size == size, !s.pending { continue }
+            // only a call asking to run outside the sandbox counts here (a plain call standing still may be a long
+            // command): the turn's state from it alone
             let e = CodexApp.escalation(URL(fileURLWithPath: path))
-            seen[path] = (size, e != nil)
-            if let e { waiting[id] = e }
+            let turn = SessionState.Turn(running: true, quiet: Date().timeIntervalSince(changed), onCall: false, escalated: e != nil)
+            let pending = SessionState.turn(turn).kind == .approval
+            seen[path] = (size, pending)
+            if pending, let e { waiting[id] = e }
         }
         for id in asked where waiting[id] == nil {
             asked.remove(id)

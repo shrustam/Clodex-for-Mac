@@ -224,7 +224,7 @@ enum Executors {
                             cwd: m["cwd"] as? String ?? "", model: m["model"] as? String ?? "",
                             updated: Date(timeIntervalSince1970: (m["lastActivityAt"] as? Double ?? 0) / 1000),
                             open: open.contains(id),
-                            blocked: ClaudeDesktop.blockedShort(record: m))
+                            blocked: SessionState.Blocked.of(record: m)?.short ?? "")
     }
 
     /// The session's conversation file: Claude Code's transcript of the chat, or the Codex thread's rollout.
@@ -275,7 +275,7 @@ enum Executors {
             let (cwd, model) = head(file)
             return AgentSession(kind: .codex, id: id, cli: id, title: value.0, cwd: cwd, model: model, updated: value.1,
                                 open: true,
-                                blocked: never.contains(id) ? "made with approvals «never»" : "")
+                                blocked: never.contains(id) ? SessionState.Blocked.never.short : "")
         }
     }
 
@@ -463,7 +463,7 @@ enum ClaudeDesktop {
         guard rows.count == 1, let row = rows.first, let pid = row["pid"] as? Int else {
             throw Executors.Failure(description: "That session is not open in Claude Desktop: open it there (its title in the sidebar), then ask again.")
         }
-        let queued = row["status"] as? String != "idle" || !(row["waitingFor"] as? String ?? "").isEmpty
+        let queued = SessionState.chat(row).queued
         // some open chats have no message channel at all (28.11.2026: a daily check's chat, a scheduled task's chat):
         // opening them again does not help
         guard row["messagingSocketPath"] as? String != nil else {
@@ -472,7 +472,7 @@ enum ClaudeDesktop {
         guard row["peerProtocol"] as? Int == 1, let path = row["messagingSocketPath"] as? String, path.hasPrefix("/") else {
             throw Executors.Failure(description: "This Claude Desktop's message channel is not supported: update Claude Desktop and Clodex, then ask again.")
         }
-        if let host = row["hostSessionId"] as? String, mode(host) == "bypassPermissions" {
+        if let host = row["hostSessionId"] as? String, record(host).map(SessionState.Blocked.bypass) == true {
             throw Executors.Failure(description: "That session runs in Bypass permissions, and Clodex doesn't write there: switch the permission mode at the bottom of that session, next to the input, to another one (e.g. Auto), then ask again.")
         }
         let token = try self.token(pid: pid, row: row, path: path)
@@ -529,9 +529,6 @@ enum ClaudeDesktop {
         return (queued, uuid)
     }
 
-    /// The chat's permission mode from Claude Desktop's own record of it.
-    private static func mode(_ host: String) -> String? { record(host)?["permissionMode"] as? String }
-
     /// Claude Desktop's own record of the chat (its permission mode, its scheduled task).
     static func record(_ host: String) -> [String: Any]? {
         let fm = FileManager.default
@@ -540,33 +537,6 @@ enum ClaudeDesktop {
                 let file = org.appendingPathComponent(host + ".json")
                 if let data = try? Data(contentsOf: file), let m = JSON.object(data) { return m }
             }
-        }
-        return nil
-    }
-
-    /// The chat waits for its user's answer in its own question form: a message is queued behind it until the user
-    /// answers the form there (29.11.2026: the owner's voice yes waited behind a chat's question form, the work stood).
-    static func heldByForm(_ host: String) -> Bool {
-        guard let row = live().first(where: { $0["hostSessionId"] as? String == host }) else { return false }
-        return row["status"] as? String == "waiting" && !(row["waitingFor"] as? String ?? "").isEmpty
-    }
-
-    /// Why the chat cannot take Clodex's messages even when open, or nil (owner 29.11.2026: Clodex kept switching
-    /// Claude Desktop to the daily checks' chats): a scheduled task's chat gets no message channel, a Bypass chat refuses.
-    static func neverTakes(_ host: String) -> String? { record(host).flatMap(neverTakes(record:)) }
-
-    /// neverTakes in a few words, for the session pickers; empty when it takes messages.
-    static func blockedShort(record r: [String: Any]) -> String {
-        if let task = r["scheduledTaskId"] as? String, !task.isEmpty { return "a scheduled task's session" }
-        return r["permissionMode"] as? String == "bypassPermissions" ? "Bypass permissions mode" : ""
-    }
-
-    static func neverTakes(record r: [String: Any]) -> String? {
-        if let task = r["scheduledTaskId"] as? String, !task.isEmpty {
-            return "it is a scheduled task's session, and Claude Desktop gives those no message channel; type it into that session yourself"
-        }
-        if r["permissionMode"] as? String == "bypassPermissions" {
-            return "that session runs in Bypass permissions, and Clodex doesn't write there: switch the permission mode at the bottom of that session, next to the input, to another one (e.g. Auto)"
         }
         return nil
     }
@@ -730,28 +700,6 @@ extension Executors {
             "- «\(s.title)» · \(s.kind == .claude ? "Claude" : "Codex") · \(s.cwd.isEmpty ? "no folder" : ExecutorMap.tilde(s.cwd)) · active \(ago(s.updated)) · id \(s.id)"
         }
         return lines.joined(separator: "\n") + (list.count > limit ? "\n- and \(list.count - limit) more" : "")
-    }
-
-    /// Why Clodex does not write into this named session, or nil: a chat that takes no messages from other programs (a
-    /// Bypass one, a scheduled task's);
-    /// a Codex thread made with approvals «never» (Codex cannot ask there for what a task needs), or one Clodex cannot
-    /// write into now (another process holds it: the Codex app shows it read-only).
-    static func refusal(_ s: AgentSession, _ probe: RoutingShadow.Probe) -> String? {
-        guard s.kind == .codex else { return ClaudeDesktop.neverTakes(s.id) }   // Bypass stays refused (security)
-        let approval = CodexApp.file("state_").flatMap {
-            CodexApp.query($0, "SELECT approval_mode FROM threads WHERE id = ?", [s.id]).first?["approval_mode"] as? String
-        }
-        if approval == "never" {
-            return "the session was made with approvals «never», so Codex could not ask there for what a task needs: write in it yourself, or name another session"
-        }
-        let reach = RoutingShadow.reach(s.id, probe)
-        guard reach.reachable == "no" else { return nil }
-        switch reach.state {
-        case "loaded-elsewhere": return reach.why + ": close that program or wait until it ends, then ask again"
-        case "no-codex": return "Codex is not installed: install the Codex app (it brings the codex command), then ask again"
-        case "archived": return "it is archived: unarchive it in the Codex app (Archived threads), then ask again"
-        default: return reach.why
-        }
     }
 }
 

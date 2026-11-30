@@ -57,7 +57,7 @@ enum ExecutorProposal {
         let since = Int64(Date().addingTimeInterval(-ACTIVE_DAYS * 86400).timeIntervalSince1970 * 1000)
         let candidates = Executors.quickList().filter { s in
             let cwd = ExecutorMap.expand(s.cwd)
-            return (cwd == folder || cwd.hasPrefix(folder + "/")) && (s.kind == .codex || ClaudeDesktop.neverTakes(s.id) == nil)
+            return (cwd == folder || cwd.hasPrefix(folder + "/")) && (s.kind == .codex || SessionState.Blocked.of(claude: s.id) == nil)
         }
         return candidates.map { s -> (AgentSession, Int) in
             let lines = Executors.transcript(s).map { SessionReader.parse(Executors.tail($0, bytes: 3_000_000), kind: s.kind) } ?? []

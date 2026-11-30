@@ -270,9 +270,9 @@ final class Brain {
     /// A task into the session the owner named (give_task's session; owner 29.11.2026): found by its title among this
     /// Mac's Claude chats and Codex threads (Executors.named) and sent as an executor's task is. Several that fit or none:
     /// nothing goes and the model asks the owner (never a new session in its place).
-    @MainActor static func giveTask(toSession name: String, task: String, details: String, probe: RoutingShadow.Probe, open: Bool = false) -> String {
+    @MainActor static func giveTask(toSession name: String, task: String, details: String, probe: SessionState.Probe, open: Bool = false) -> String {
         let found = Executors.named(name)
-        if let held = namedHeld(name, found, open: open, why: { Executors.refusal($0, probe) },
+        if let held = namedHeld(name, found, open: open, why: { SessionState.refusal($0, probe) },
                                   show: { Executors.show($0); Conversation.shared.note("↗ \($0.title)", session: $0.id) }) { return held }
         let s = found[0]
         let text = Executors.userTask(task: task, details: details, session: s)
@@ -778,13 +778,11 @@ final class Brain {
     static func queuedText(_ title: String, _ s: AgentSession) -> String {
         // a Codex turn standing on a tool call for a minute: the owner's approval in the Codex app (owner 29.11.2026:
         // «Clodex must hint me itself»)
-        if s.kind == .codex, let rollout = Executors.rollouts([s.cli])[s.cli], CodexApp.awaitsApproval(rollout),
-           let changed = (try? rollout.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate,
-           Date().timeIntervalSince(changed) >= 60 {
+        if s.kind == .codex, SessionState.journal(thread: s.cli)?.kind == .approval {
             CodexApp.show(s.cli)
             return "\(title) waits for an approval in the Codex app (opened now): the owner presses Allow or Deny there, then the task goes. Say so in a sentence."
         }
-        guard s.kind == .claude, ClaudeDesktop.heldByForm(s.id) else {
+        guard s.kind == .claude, SessionState.open(host: s.id)?.kind == .form else {
             return "\(title) is busy: the task waits in its queue and it takes it after its current work. Say so."
         }
         Outbox.open(s.id)
@@ -936,8 +934,8 @@ final class Brain {
             let fresh = args["new"] as? Bool == true
             // off the main thread: the sessions' states (ps, files, SQLite), the folder's thread (SQLite) and the job's
             // start (a process spawned, the task written to it)
-            let (probe, followed, job) = await Task.detached(priority: .userInitiated) { () -> (RoutingShadow.Probe, CodexApp.Thread?, Int) in
-                let probe = RoutingShadow.Probe.now()   // the sessions' states before this task changes them
+            let (probe, followed, job) = await Task.detached(priority: .userInitiated) { () -> (SessionState.Probe, CodexApp.Thread?, Int) in
+                let probe = SessionState.Probe.now()   // the sessions' states before this task changes them
                 let codex = CodexJobs.shared
                 // a job that does not start ends at once, on this thread: codexEnded goes on on the main one (ask)
                 let ended: (Int, Bool, String) -> Void = { job, ok, last in Brain.shared.codexEnded(job, ok, last) }
@@ -961,7 +959,7 @@ final class Brain {
         case "hand_fix_to_agent":
             let problem = args["problem"] as? String ?? "", given = args["details"] as? String ?? ""
             let attach = args["pictures"] as? Bool == true
-            let probe = await Task.detached(priority: .userInitiated) { RoutingShadow.Probe.now() }.value
+            let probe = await Task.detached(priority: .userInitiated) { SessionState.Probe.now() }.value
             RoutingShadow.routed = nil
             let result = Self.handFix(problem: problem, details: given + (attach ? OwnerPictures.line() : ""))
             RoutingShadow.record(tool: name, task: problem + " " + given, folder: "", routed: RoutingShadow.routed, result: result, probe: probe)
@@ -974,7 +972,7 @@ final class Brain {
             let named = (args["session"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines), openChat = args["open_chat"] as? Bool == true
             // off the main thread: the corrections' table and the sessions' states (ps, files, SQLite)
             let (details, probe) = await Task.detached(priority: .userInitiated) {
-                (given + Corrector.heard(in: task + "\n" + given), RoutingShadow.Probe.now())
+                (given + Corrector.heard(in: task + "\n" + given), SessionState.Probe.now())
             }.value
             RoutingShadow.routed = nil
             let sent = details + (attach ? OwnerPictures.line() : "")

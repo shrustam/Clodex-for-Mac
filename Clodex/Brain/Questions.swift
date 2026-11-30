@@ -75,7 +75,7 @@ enum Questions {
         guard let s = Executors.find(session) else { return "the session is not among this Mac's sessions now" }
         // a chat that never takes messages (a scheduled task's, a Bypass one): told once, not tried every 2 minutes
         // for ever (29.11.2026: two answers to the daily checks were retried all night)
-        if s.kind == .claude, let why = ClaudeDesktop.neverTakes(s.id) {
+        if s.kind == .claude, let why = SessionState.Blocked.of(claude: s.id)?.why {
             Database.shared.run("UPDATE questions SET state = 'undelivered' WHERE id = ?", [id])
             return why
         }
@@ -247,7 +247,7 @@ enum Questions {
                 }
                 return "Not sent yet to «\(title)» (\(failure)); Clodex sends it by itself as soon as it can. Say so in a few words. \(open().count) open questions left."
             }
-            if ClaudeDesktop.heldByForm(session) {
+            if SessionState.open(host: session)?.kind == .form {
                 Outbox.open(session)   // the owner's own click is needed there: the chat is put in front, once
                 return "Sent to «\(title)», but its session waits for the owner's click in its own question form in Claude Desktop (opened now): the answer is taken only after that. Say so in a sentence. \(open().count) open questions left."
             }

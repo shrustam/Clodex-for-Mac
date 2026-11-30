@@ -73,7 +73,7 @@ enum Watch {
     /// starts in about two seconds; waited for at most OPEN_S).
     static let OPEN_S = 30.0
     @MainActor private static func open(_ s: AgentSession, show: Bool, failed: @escaping (String) -> Void) throws {
-        if let why = ClaudeDesktop.neverTakes(s.id) { throw Executors.Failure(description: "«\(s.title)» can't take messages: \(why).") }
+        if let why = SessionState.Blocked.of(claude: s.id)?.why { throw Executors.Failure(description: "«\(s.title)» can't take messages: \(why).") }
         guard !ClaudeDesktop.live().isEmpty else {
             throw Executors.Failure(description: "Claude Desktop is not running or not signed in: start it and sign in, then ask again.")
         }

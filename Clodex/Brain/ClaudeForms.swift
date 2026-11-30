@@ -23,7 +23,7 @@ final class ClaudeForms {
     }
 
     private func look() {
-        let rows = ClaudeDesktop.live().filter { $0["status"] as? String == "waiting" && !($0["waitingFor"] as? String ?? "").isEmpty }
+        let rows = ClaudeDesktop.live().filter { SessionState.chat($0).kind == .form }
         let now = Set(rows.compactMap { $0["hostSessionId"] as? String })
         waiting = waiting.filter { now.contains($0.key) }
         for host in asked where !now.contains(host) {
