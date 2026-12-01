@@ -548,6 +548,8 @@ final class FloatingUI {
         let notices = Notices.shared.waiting().count, questions = Questions.open().count
         // Settings the nearest to the button (owner 29.11.2026), the counters after it
         var items: [(String, String, String?, () -> Void)] = [("gearshape.fill", "Settings", nil, { Delegate.showMain() })]
+        // the watching's button counts down what is left of its hour (owner 01.12.2026)
+        let watchUntil = Watch.until
         // shown with none too, the request sent all the same (owner 30.11.2026: «show them even when there are none:
         // I want to hear how Clodex answers»)
         // owner 01.12.2026: notices and open questions one list for him, one button with their sum
@@ -561,7 +563,8 @@ final class FloatingUI {
         for (symbol, title, count, action) in items {
             let side = Self.MENU_SIZE + 24   // room for the shadow
             let p = Self.panel(NSSize(width: side, height: side))
-            p.contentView = NSHostingView(rootView: MenuBubble(symbol: symbol, title: title, size: Self.MENU_SIZE, count: count, onHover: { [weak self, weak p] inside in
+            p.contentView = NSHostingView(rootView: MenuBubble(symbol: symbol, title: title, size: Self.MENU_SIZE, count: count,
+                                                               until: symbol == "eye.slash" ? watchUntil : nil, onHover: { [weak self, weak p] inside in
                 guard let self, let p else { return }
                 self.menuHover(inside, title: title, over: p)
             }) { [weak self] in

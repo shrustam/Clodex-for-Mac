@@ -11,6 +11,9 @@ struct MenuBubble: View {
     let size: CGFloat
     /// A number in place of the symbol's middle (the menu's counters), the symbol small above it.
     var count: String? = nil
+    /// The end a countdown under the symbol runs to (the watching's hour, owner 01.12.2026: «a timer counting down how
+    /// much of the watching is left»), m:ss, ticking each second.
+    var until: Date? = nil
     var onHover: (Bool) -> Void = { _ in }
     let action: () -> Void
     @State private var shown = false
@@ -19,7 +22,14 @@ struct MenuBubble: View {
     var body: some View {
         Button(action: action) {
             Group {
-                if let count {
+                if let until {
+                    VStack(spacing: 1) {
+                        Image(systemName: symbol).font(.system(size: size / 4.4))
+                        TimelineView(.periodic(from: .now, by: 1)) { context in
+                            Text(Self.left(until, now: context.date)).font(.system(size: size / 4.6, weight: .semibold)).monospacedDigit()
+                        }
+                    }
+                } else if let count {
                     VStack(spacing: 0) {
                         Image(systemName: symbol).font(.system(size: size / 4.4))
                         Text(count).font(.system(size: size / 3, weight: .semibold)).monospacedDigit()
@@ -41,6 +51,14 @@ struct MenuBubble: View {
         .onAppear { withAnimation(.easeOut(duration: 0.2)) { shown = true } }
         .onHover { hover = $0; onHover($0) }
         .padding(12)
+    }
+}
+
+extension MenuBubble {
+    /// What is left until `end`, m:ss (h:mm:ss from an hour), 0:00 once past.
+    static func left(_ end: Date, now: Date = Date()) -> String {
+        let s = max(0, Int(end.timeIntervalSince(now).rounded(.up)))
+        return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
     }
 }
 
