@@ -411,7 +411,13 @@ final class Notices {
         let w = Self.window(args)
         if args["action"] as? String == "count" {
             let list = waiting().filter { w.holds($0.at) }
-            let from = Dictionary(grouping: list, by: { $0.cause }).map { "\($0.value.count) — \($0.key)" }.joined(separator: "; ")
+            var from = Dictionary(grouping: list, by: { $0.cause }).map { "\($0.value.count) — \($0.key)" }.joined(separator: "; ")
+            // 02.12.2026: a notice that only announces an open question was counted apart, and Clodex said «one question
+            // and one notice, maybe about one event»
+            let asking = list.compactMap { n -> String? in
+                n.text.range(of: #"asks \(question id \d+\)"#, options: .regularExpression).map { n.text[$0].filter(\.isNumber) }
+            }
+            if !asking.isEmpty { from += " (\(asking.count) of them announce open question \(asking.joined(separator: ", ")): one item with it)" }
             let muted = Muted.projects.isEmpty ? "" : Muted.line(notices: waiting(withMuted: true).count - waiting().count,
                                                                  questions: Questions.open(withMuted: true).count - Questions.open().count)
             // owner 01.12.2026: one list for him — the open questions are counted here too
