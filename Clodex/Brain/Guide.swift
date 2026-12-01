@@ -29,7 +29,7 @@ enum Guide {
 
         Settings, tab by tab:
         - General: the floating button, start at login, Conversation (stop words, the metronome while Clodex thinks), updates (Clodex says when a GitHub release is out; it installs one on Check now, or by itself when that is turned on).
-        - AI: Claude and ChatGPT, each by its own sign-in (Continue with ChatGPT; Sign in to Claude Code — Claude Code's own sign-in, in Terminal when the browser cannot return it) or the user's own API key (used only while not signed in), a ✓ on the one answering (the one set up last; «Use» picks the other); under each its agent's compaction limit (Codex under ChatGPT, Claude Code under Claude: the context size at which a session sums up its conversation; written into the agent's own settings, taken by a new Claude chat or the Codex app started again; Set says whether it was set); the dispatcher; the agents' hook; the MCP servers.
+        - AI: Claude and ChatGPT, each by its own sign-in (Continue with ChatGPT; Sign in to Claude Code — Claude Code's own sign-in, in Terminal when the browser cannot return it) or the user's own API key (used only while not signed in), a ✓ on the one answering (the one set up last; «Use» picks the other); under each its agent's compaction limit (Codex under ChatGPT, Claude Code under Claude: the context size at which a session sums up its conversation; written into the agent's own settings, taken by a new Claude chat or the Codex app started again; Set says whether it was set); the dispatcher; the agents' hook (switch «Tell Claude and Codex sessions about Clodex», on by default, working only while a dispatcher is set: a SessionStart hook in ~/.claude/settings.json and ~/.codex/hooks.json gives every session, at its start, resume, /clear and compaction, its own id for Clodex, how to ask the user and report back through Clodex, and which dispatcher tells who leads another project; a PostToolUse hook in Claude's settings notes which session edits files in which folder, the path and time only, kept on this Mac; the user's other hooks stay; off, or Clodex in the Trash, takes out only Clodex's entry); the MCP servers.
         - Prompts: the Assistant Prompt (only the owner's personal rules; Clodex's general rules are built in and not \
         shown; Clodex rewrites it on request), the \
         Corrector Prompt and the Watching Prompt likewise hold only the user's own lines (names and words the recognizer \
@@ -61,7 +61,9 @@ enum Guide {
         dispatcher can start a new Claude chat, only a new Codex session. It lives in Settings → AI. A chat \
         named «Clodex Dispatcher» is taken by itself. With none, Clodex offers at once to create one: in Claude a new \
         chat opens with its first message filled in (the owner presses Send, it registers itself), in Codex Clodex makes \
-        it; also the buttons there. Its rules: Prompts → Dispatcher Prompt. «Tell Claude and Codex sessions about Clodex»: while a dispatcher \
+        it; also the buttons there. Its rules: Prompts → Dispatcher Prompt. There is no executors' list any more: Clodex no longer \
+        reads executors.json (left on disk; its entries were carried once into the Dispatcher Prompt's own part, which says \
+        which session leads which project), and Settings has no Executors tab. «Tell Claude and Codex sessions about Clodex»: while a dispatcher \
         is set, every session learns its id for Clodex and whom to ask where another project's task goes. A task the \
         dispatcher has not placed in 3 minutes becomes an open question: send it to a session the owner names, wait, \
         or cancel it.
