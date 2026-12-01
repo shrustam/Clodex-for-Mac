@@ -367,10 +367,12 @@ final class Notices {
 
     /// Notices closed in the last hour without being said, and why (02.12.2026: the watching's end was closed unsaid by
     /// a watching started again; asked whether such a notice exists, Clodex saw only the waiting ones and said «no»).
+    /// A check that kept the notice open leaves its «no:» or «unclear:» verdict in reason: such a notice was said later.
     func closedUnsaid() -> String {
         let since = Int64(Date().timeIntervalSince1970 * 1000) - 3_600_000
         let rows = Database.shared.query("SELECT id, at, cause, text, reason FROM notices WHERE told_at >= ? AND reason IS NOT NULL " +
-                                         "AND reason != '' ORDER BY id DESC LIMIT 5", [since])
+                                         "AND reason != '' AND reason NOT LIKE 'no: %' AND reason NOT LIKE 'unclear: %' " +
+                                         "ORDER BY id DESC LIMIT 5", [since])
         guard !rows.isEmpty else { return "" }
         return "\nClosed unsaid in the last hour (never told to the owner):\n" + rows.compactMap { r -> String? in
             guard let id = r["id"] as? Int64, let at = r["at"] as? Int64, let text = r["text"] as? String else { return nil }
