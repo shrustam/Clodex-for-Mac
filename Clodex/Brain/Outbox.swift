@@ -17,6 +17,9 @@ enum Outbox {
     /// the owner (owner 28.11.2026: with Claude Desktop signed out Clodex opened one chat every 2 minutes, 128 times a day;
     /// owner 29.11.2026: twice in 6 hours still kept switching his Claude Desktop to the daily checks' chats).
     static let OPENS = 1, OPENS_S = 7 * 86400.0
+    /// A chat just opened is given this long to take its message (tries at 4 s and 10 s, the last at TRIES.last) before
+    /// a failure is told (01.12.2026: «not delivered» came 2 s after the open, before its own tries).
+    static let GRACE_S = 15.0, TRIES = [4.0, 10.0, 16.0]
     static let ATTEMPTS = "chat_open_attempts"
     /// Why a kept message waits when its chat is closed and nothing else stops it.
     static let CLOSED = "its session is not open in Claude Desktop: open it there and it goes by itself"
@@ -31,6 +34,9 @@ enum Outbox {
         var all = UserDefaults.standard.dictionary(forKey: ATTEMPTS) as? [String: [Double]] ?? [:]
         if all.removeValue(forKey: id) != nil { UserDefaults.standard.set(all, forKey: ATTEMPTS) }
     }
+
+    /// The chat was opened less than GRACE_S ago: still starting, its failure is not told yet.
+    static func justOpened(_ id: String) -> Bool { Date().timeIntervalSince(opened[id] ?? .distantPast) < GRACE_S }
 
     /// Why Clodex does not open the chat now, or nil when it may.
     static func cannotOpen(_ id: String) -> String? {
@@ -72,7 +78,7 @@ enum Outbox {
         try? p.run()
         Log.info("outbox", "chat opened", ["session": id, "attempt": attempts(id).count])
         // its agent starts in about two seconds
-        for delay in [4.0, 10.0] {
+        for delay in TRIES {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { deliver(); Questions.deliverKept() }
         }
         return true
@@ -96,14 +102,22 @@ enum Outbox {
 
     /// A delivery that cannot go for a reason the owner has to act on (owner 28.11.2026: «a notice with the reason»):
     /// told once per item and reason, never passed off as sent. A chat being opened is not such a reason.
-    static func failed(_ key: String, title: String, what: String, why: String) {
+    /// Several kept items for one chat and reason make one notice while it waits untold (01.12.2026: two tasks for one
+    /// chat Clodex could not open gave two notices saying the same).
+    static func failed(_ key: String, title: String, what: String, why: String, session: String? = nil) {
         guard !why.hasPrefix("its session was closed") else { return }
         var told = Set(UserDefaults.standard.stringArray(forKey: Key.failuresTold) ?? [])
         let mark = key + "|" + String(why.prefix(80))
         guard told.insert(mark).inserted else { return }
         UserDefaults.standard.set(Array(told.suffix(200)), forKey: Key.failuresTold)
+        let text = "\(what) for «\(title)» was not delivered and waits: \(why)"
+        let waiting = Database.shared.query("SELECT COUNT(*) AS n FROM notices WHERE told_at IS NULL AND text = ?", [text]).first?["n"] as? Int64 ?? 0
+        guard waiting == 0 else {
+            Log.info("outbox", "failure already waits", ["key": key])
+            return
+        }
         Log.info("outbox", "failure told", ["key": key, "why": why.prefix(120).description])
-        Notices.shared.add("\(what) for «\(title)» was not delivered and waits: \(why)", cause: "A delivery that failed", priority: 2)
+        Notices.shared.add(text, cause: "A delivery that failed", session: session, priority: 2)
     }
 
     /// The kept messages again: each that goes now is noted in the dialog.
@@ -114,11 +128,13 @@ enum Outbox {
             // a closed chat waits: the background never opens one (owner 29.11.2026: «do not open sessions without my
             // explicit command»), only the owner's own turn does (keep)
             guard s.open || s.kind == .codex else {
-                failed("outbox \(id)", title: s.title, what: "A task", why: cannotOpen(s.id) ?? Self.CLOSED)
+                // a chat opened a moment ago is still starting: its later tries tell, not this one
+                if justOpened(s.id) { continue }
+                failed("outbox \(id)", title: s.title, what: "A task", why: cannotOpen(s.id) ?? Self.CLOSED, session: s.id)
                 continue
             }
             do { _ = try Executors.send(message, to: s, strongOnly: false) } catch {
-                failed("outbox \(id)", title: s.title, what: "A task", why: "\(error)")
+                failed("outbox \(id)", title: s.title, what: "A task", why: "\(error)", session: s.id)
                 continue
             }
             Database.shared.run("UPDATE outbox SET sent_at = ? WHERE id = ?", [Int64(Date().timeIntervalSince1970 * 1000), id])

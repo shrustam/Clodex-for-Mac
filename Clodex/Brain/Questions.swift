@@ -100,7 +100,9 @@ enum Questions {
             guard let id = row["id"] as? Int64 else { continue }
             if let why = deliver(id, open: false) {
                 Log.info("questions", "answer still waits", ["id": id, "why": why.prefix(160).description])
-                Outbox.failed("answer \(id)", title: row["title"] as? String ?? "", what: "Your answer", why: why)
+                let session = row["session"] as? String ?? ""
+                if Outbox.justOpened(session) { continue }   // still starting: its later tries tell
+                Outbox.failed("answer \(id)", title: row["title"] as? String ?? "", what: "Your answer", why: why, session: session)
             }
             else { Conversation.shared.note("→ answer · \(row["title"] as? String ?? "") · sent", session: row["session"] as? String, detail: Brain.questionDetail(id)) }
         }

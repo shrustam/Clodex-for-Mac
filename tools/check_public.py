@@ -3,12 +3,20 @@
 
   python3 -B tools/check_public.py           the staged change (the pre-commit hook, .githooks/pre-commit)
   python3 -B tools/check_public.py --all     every tracked file (CI)
+  python3 -B tools/check_public.py --push    the commits a push sends (the pre-push hook, .githooks/pre-push; reads
+                                             git's "<local ref> <sha> <remote ref> <sha>" lines on stdin): each one's
+                                             message, author and committer, and its added lines
+  python3 -B tools/check_public.py --text    a text on stdin, e.g. a pull request's title and description before
+                                             `gh pr create` or `gh pr edit`
 
 Refused: paths under Private/ and Local.xcconfig (local only), common secret formats (API keys, tokens, private keys),
 any word of the local deny list ~/.config/clodex/public-denylist — one case-insensitive regular expression per
 line, # for comments (the deny list stays on your Mac: it would publish what it guards) — and Cyrillic letters outside
 the language data (owner 28.11.2026: code, comments, docs and the interface in English; the words a spoken language
 needs live in CYRILLIC_DATA).
+
+A commit's author and committer email must be a GitHub noreply address (owner 02.12.2026: a personal email and the
+Macs' names reached the public history through commits' authors and messages, which the staged-lines check never saw).
 
 Also refused: a raw JSONSerialization.data(withJSONObject:) in a Swift file outside Shared/ (the iPhone app compiles
 Shared/) without an isValidJSONObject guard on its line or the few before it. NSJSONSerialization raises an Objective-C
@@ -88,28 +96,81 @@ def raw_json(everything):
     return problems
 
 
-def main():
-    everything = "--all" in sys.argv[1:]
-    paths = git("ls-files").splitlines() if everything else git("diff", "--cached", "--name-only").splitlines()
-    problems = [f"{p}: a local-only path" for p in paths if any(b.search(p) for b in BLOCKED_PATHS)]
-    words = denied()
-    for path, text in texts(everything):
+NOREPLY = re.compile(r"(@users\.noreply\.github\.com|^noreply@github\.com)$")
+ZERO = "0" * 40
+
+
+def line_problems(path, n, line, words, data_ok=False):
+    out = []
+    for pattern in SECRETS:
+        if pattern.search(line):
+            out.append(f"{path}:{n}: looks like a secret ({pattern.pattern[:20]}…)")
+    for pattern in words:
+        if pattern.search(line):
+            out.append(f"{path}:{n}: matches the local deny list")
+    if CYRILLIC.search(line) and not data_ok:
+        out.append(f"{path}:{n}: Cyrillic outside the language data (write it in English, or put the words in Clodex/Voice/Words.swift)")
+    return out
+
+
+def pushed(stdin):
+    """The commits a push sends that no remote-tracking branch has yet."""
+    commits = []
+    for line in stdin.splitlines():
+        parts = line.split()
+        if len(parts) != 4 or parts[1] == ZERO:
+            continue
+        commits += git("rev-list", parts[1], "--not", "--remotes").split()
+    return list(dict.fromkeys(commits))
+
+
+def commit_problems(sha, words):
+    out = []
+    meta = git("show", "-s", "--format=%an%x00%ae%x00%cn%x00%ce%x00%B", sha).split("\0", 4)
+    an, ae, cn, ce, body = meta + [""] * (5 - len(meta))
+    for who, email in ((an, ae), (cn, ce)):
+        if not NOREPLY.search(email.strip()):
+            out.append(f"commit {sha[:8]}: the email {email!r} is not a GitHub noreply address")
+        out += line_problems(f"commit {sha[:8]} name", 1, who, words)
+    for n, line in enumerate(body.splitlines(), 1):
+        out += line_problems(f"commit {sha[:8]} message", n, line, words)
+    for path in git("diff-tree", "--no-commit-id", "--name-only", "-r", "--root", "--diff-filter=ACMR", sha).splitlines():
         if path == SELF:
             continue
-        for n, line in enumerate(text.splitlines(), 1):
-            for pattern in SECRETS:
-                if pattern.search(line):
-                    problems.append(f"{path}:{n}: looks like a secret ({pattern.pattern[:20]}…)")
-            for pattern in words:
-                if pattern.search(line):
-                    problems.append(f"{path}:{n}: matches the local deny list")
-            if CYRILLIC.search(line) and not any(d.search(path) for d in CYRILLIC_DATA):
-                problems.append(f"{path}:{n}: Cyrillic outside the language data (write it in English, or put the words in Clodex/Voice/Words.swift)")
-    problems += raw_json(everything)
+        if any(b.search(path) for b in BLOCKED_PATHS):
+            out.append(f"commit {sha[:8]}: {path}: a local-only path")
+        diff = git("show", "--format=", "--unified=0", sha, "--", path)
+        added = [line[1:] for line in diff.splitlines() if line.startswith("+") and not line.startswith("+++")]
+        data_ok = any(d.search(path) for d in CYRILLIC_DATA)
+        for n, line in enumerate(added, 1):
+            out += line_problems(f"commit {sha[:8]} {path}", n, line, words, data_ok)
+    return out
+
+
+def report(problems):
     if problems:
         print("check_public: refused —\n  " + "\n  ".join(problems), file=sys.stderr)
         return 1
     return 0
+
+
+def main():
+    words = denied()
+    if "--push" in sys.argv[1:]:
+        return report([p for sha in pushed(sys.stdin.read()) for p in commit_problems(sha, words)])
+    if "--text" in sys.argv[1:]:
+        return report([p for n, line in enumerate(sys.stdin.read().splitlines(), 1) for p in line_problems("text", n, line, words)])
+    everything = "--all" in sys.argv[1:]
+    paths = git("ls-files").splitlines() if everything else git("diff", "--cached", "--name-only").splitlines()
+    problems = [f"{p}: a local-only path" for p in paths if any(b.search(p) for b in BLOCKED_PATHS)]
+    for path, text in texts(everything):
+        if path == SELF:
+            continue
+        data_ok = any(d.search(path) for d in CYRILLIC_DATA)
+        for n, line in enumerate(text.splitlines(), 1):
+            problems += line_problems(path, n, line, words, data_ok)
+    problems += raw_json(everything)
+    return report(problems)
 
 
 if __name__ == "__main__":

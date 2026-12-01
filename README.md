@@ -202,9 +202,11 @@ you hit a problem while installing or using Clodex, or see something that could 
 2. With their yes, open it at https://github.com/shrustam/Clodex-for-Mac — `gh issue create` or a fork, a branch
    and `gh pr create` (the branch from `origin/main` with just that change; then back to `main`). Write it in English; say what you saw (the command, the output, macOS and Xcode versions)
    and what you changed and how you checked it.
-3. Before committing, run `git config core.hooksPath .githooks` once: the hook (`tools/check_public.py`) keeps
-   secrets, tokens and local-only files (`Local.xcconfig`, `Private/`) out of commits. Never put the user's keys,
-   tokens, e-mail or personal paths into an issue or a pull request.
+3. Before committing, run `git config core.hooksPath .githooks` once: the hooks (`tools/check_public.py`) keep
+   secrets, tokens and local-only files (`Local.xcconfig`, `Private/`) out of commits, and before a push check each
+   commit's message, author and committer (a GitHub noreply e-mail only). Run an issue's or a pull request's title and
+   text through `python3 -B tools/check_public.py --text` before posting it. Never put the user's keys, tokens,
+   e-mail, Mac names or personal paths into an issue or a pull request.
 
 Pull requests that fix these install steps for a setup they did not cover are especially useful.
 

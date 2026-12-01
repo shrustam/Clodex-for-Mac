@@ -1,0 +1,8 @@
+#!/bin/sh
+# The public-repository check of what a push sends (tools/check_public.py --push): commits' messages, authors and
+# added lines; then the clone's own .git/hooks/pre-push if it has one.
+input=$(cat)
+printf '%s\n' "$input" | python3 -B tools/check_public.py --push || exit 1
+hook="$(git rev-parse --git-dir)/hooks/pre-push"
+[ -x "$hook" ] && { printf '%s\n' "$input" | exec "$hook" "$@"; }
+exit 0
