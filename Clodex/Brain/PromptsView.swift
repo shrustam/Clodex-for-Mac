@@ -1,14 +1,15 @@
 import SwiftUI
 
 /// Settings → Prompts (owner 30.11.2026: «a Prompts tab: the Assistant Prompt and the corrector's prompt there, and
-/// the monitoring prompt»): the three texts the user can change — what Clodex's model, the corrector and a watching
-/// session read.
+/// the monitoring prompt»; the dispatcher's, owner 01.12.2026): the texts the user can change — what Clodex's model,
+/// the corrector, a watching session and the dispatcher read.
 struct PromptsView: View {
     var body: some View {
         Form {
             AssistantPromptSection()
             CorrectorPromptSection()
             WatchPromptSection()
+            DispatcherPromptSection()
         }
         .formStyle(.grouped)
     }

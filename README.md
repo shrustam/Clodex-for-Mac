@@ -23,7 +23,7 @@ What works today:
 - the keyboard: the right Shift twice retypes the selected text, or the last word before the cursor, in your other
   keyboard layout and switches to it (any pair of layouts); the left Shift twice has the corrector fix the selection
   or the line before the cursor; a Fn tap can switch the layout at once;
-- executors: which AI agent session leads the work in which folders; every new Claude and Codex session can be told;
+- the dispatcher: one agent session chooses where each task goes, and Clodex delivers it itself;
 - the voice reads numbers, dates, money and abbreviations («MCP», «USB») as people say them.
 
 Not yet: the Chats and Tasks windows. Clodex's
@@ -94,33 +94,36 @@ permissions across updates: every build is signed with the same certificate, Clo
    Once, at this first answer through your subscription, Clodex says in a line what it can do and offers to gather
    the questions your Claude and Codex sessions wait on, with an estimate first (how many sessions, how many need the
    model, how long — read on this Mac, no model); it gathers only after your «yes», in the background.
-5. **Your agents:** Settings → Executors has «Your tasks» — the Claude or Codex session Clodex gives your tasks to. A
-   Claude Desktop session takes a task while it is open (Clodex writes into it, as you would; not in Bypass
-   permissions); a Codex session gets it as its next turn (after the turn it is busy with), and Clodex tells you when
-   that turn ends.
+5. **Your agents:** Settings → Dispatcher has the dispatcher — a Claude chat with a strong model (Opus or
+   stronger) that chooses where each task goes; Clodex then sends the task there itself, so the session reports to
+   Clodex. By default it is the Claude chat that installed Clodex (`run.sh` notes it at the first install), else a chat
+   you name «Clodex Dispatcher»; for a Codex user Clodex makes a Codex session «Clodex Dispatcher» at the first task.
+   Its rules are the Dispatcher Prompt in Settings → Prompts (built-in rules and your notes). A task you name a session
+   for goes straight there. A Claude Desktop session takes a task while it is open (Clodex writes into it, as you would;
+   not in Bypass permissions; a closed one Clodex opens); a Codex session gets it as its next turn (after the turn it is
+   busy with), and Clodex tells you when that turn ends. A task the dispatcher has not placed within 3 minutes stays
+   pending and becomes an open question: send it to a session you name, wait, or cancel it.
 6. **For developers:** Settings → Developer → Developer Mode lets Clodex change its own code with you in the loop: it
    fixes what goes wrong, changes how it behaves and builds your ideas, sending each change as a pull request with your
    yes. It turns on after three steps there: the Command Line Tools, Clodex's source (Download clones it), «Run Clodex
-   from its source». Then «Clodex Developer Session» suggests the session for it — the newest with «Clodex» in its title
-   — which must run Opus or a stronger model (Claude: Opus, Fable, Mythos; Codex: Sol, Astra); your merged pull
-   requests show as badges.
-   **Watch Clodex** (the floating button's menu, for everyone): for an hour a session you choose gets each line of
+   from its source». Then a fix goes to the session the dispatcher chooses, which must run Opus or a stronger model
+   (Claude: Opus, Fable, Mythos; Codex: Sol, Astra); your merged pull requests show as badges.
+   **Watch Clodex** (the floating button's menu, for everyone): for an hour a session — the last watching one, else the
+   one the dispatcher chooses, else a new Codex session — gets each line of
    your conversation, the corrector's fixes and Clodex's notable log lines, and fixes Clodex's faults. What it does is
    the Watching Prompt in Settings → Prompts, next to the Assistant Prompt and the Corrector Prompt.
-7. **Executors:** Settings → Executors lists agent sessions (Claude Desktop or Codex) with the folders
-   each leads. At the first task for a folder no executor leads, Clodex offers to make the session most active there
-   its executor, or to start a new Codex session there for it (Claude Desktop cannot start a chat for another app);
-   only with your yes. While «Tell Claude and Codex sessions about them» is on there (on by default) and the list is not
-   empty, Clodex adds a SessionStart hook to `~/.claude/settings.json` and
+7. **The agents' hook:** while «Tell Claude and Codex sessions about Clodex» is on (Settings → Dispatcher, on by
+   default) and a dispatcher is set, Clodex adds a SessionStart hook to `~/.claude/settings.json` and
    `~/.codex/hooks.json` (`Clodex --session-start-hook claude|codex`, other hooks are left as they are): every new,
-   resumed, cleared or compacted session gets the list, the rule «a folder belongs to the executor with the longest
-   matching path; a task in another executor's folder goes to that executor» and, for an executor, its own area.
-   Claude sessions hand a task over with SendMessage, Codex ones with `Clodex --send-to <session id> "<task>"`. Codex
-   runs the hook once its hooks are on and you trust it. A PostToolUse hook in Claude's settings (`Clodex --edit-hook
-   claude`) notes which session edits files in which folder (the path and the time only, in Clodex's database), for a
-   trial of choosing the session by itself: Clodex works out and keeps the session it would pick for each task beside
-   the one the task went to, and whether each could take a message then, judged later by where the work went (`Clodex --routing-shadow`, `--routing-judge`), without changing where it goes. The list is `~/Library/Application Support/Clodex/executors.json`;
-   switching it off, an empty list or the app in the Trash takes out only Clodex's own entry.
+   resumed, cleared or compacted session learns its own id for Clodex (for `Clodex --ask` and `--message`) and to ask
+   the dispatcher which session leads another project before handing a task there (Claude with SendMessage, Codex with
+   `Clodex --send-to <session id> "<task>"`). Codex runs the hook once its hooks are on and you trust it. A PostToolUse
+   hook in Claude's settings (`Clodex --edit-hook claude`) notes which session edits files in which folder (the path
+   and the time only, in Clodex's database): the dispatcher's request names the session editing the task's folder (one
+   writer per folder). Each delivery the dispatcher chose is kept on this Mac in `routing_shadow`
+   (`Clodex --routing-shadow`). Switching the hook off, no dispatcher, or the app in the Trash takes out only Clodex's
+   own entries. The executors' list of earlier versions (`executors.json`) is no longer read: once, its entries are
+   copied into the Dispatcher Prompt's own part.
 8. **Codex tasks** need the Codex CLI: the ChatGPT app for Mac brings it, or install `codex` so that it is on the
    PATH (`/opt/homebrew/bin` or `/usr/local/bin`). Clodex runs them through `codex app-server` as threads of the Codex
    app's own kind, so the new threads and the turns it adds show in the Codex app's list (threads an earlier Clodex
@@ -178,10 +181,11 @@ clones this repository into `~/Developer/Clodex-for-Mac` and rebuilds Clodex fro
 4. Tell Clodex: `/Applications/Clodex.app/Contents/MacOS/Clodex --message "<your session's name>" "<what you did>"`.
 5. Offer a pull request here only with your user's yes (below).
 
-**If you installed Clodex for your user:** at the end, offer them to make this very session Clodex's developer
-session (Settings → Developer → «Clodex Developer Session», in Developer Mode; it needs Opus or a stronger model). At its
-first launch Clodex picks by itself the newest session with «Clodex» in its title: as its developer session one with a
-strong model, for «Your tasks» one with any model; so name this session with «Clodex» in it before `./run.sh`. Clodex then sends fix tasks into this session when something of it does not work. For such a task: reproduce,
+**If you installed Clodex for your user** from a Claude Desktop chat: `./run.sh` notes that chat at the first install,
+and Clodex makes it its dispatcher while it runs Opus or a stronger model (Settings → Dispatcher; the user may choose
+another). Requests from Clodex then come to this session: choose the session as the request's rules say and answer only
+with the `Clodex --route` command it gives. In Developer Mode a fix of Clodex goes to the session the dispatcher
+chooses. For such a task: reproduce,
 fix in your clone, check it (`./run.sh`, or the pull request's CI app: `gh run download <run id> -n Clodex-macOS-arm64`), ask your
 user before the pull request, and report back with
 `/Applications/Clodex.app/Contents/MacOS/Clodex --message "<your session's name>" "<what you did>"`.
@@ -205,7 +209,7 @@ Pull requests that fix these install steps for a setup they did not cover are es
 
 - `Clodex/` — the app: the floating button and conversation (`Voice/`), the brain with its MCP client and its own
   settings (`Brain/`), dictation, the right and left Shift twice (`Keyboard/`, checked by `Clodex --keyboard-test`),
-  the executors (`Dev/`), settings.
+  the dispatcher and the agent sessions (`Dev/`), settings.
 - `Shared/` — code shared with an iPhone assistant app (speech recognition, Piper voice, model requests, the menu's
   layout). A change there must keep those apps building too.
 - `Resources/shared/` — catalogs of speech models and voices (public sources only, `tools/public_catalog.py`), sounds.

@@ -13,21 +13,20 @@ enum Questions {
 
     static let TOOL: [String: Any] = [
         "type": "function", "name": "open_questions",
-        "description": "Questions the owner's agent sessions asked and wait for. estimate — what a gather would read and how long it takes (no model). gather — look for new ones in the sessions active in the last days (on the owner's request). summary — how many, in how many sessions, and the last gathering: running, finished (when, what it found) or cut by a restart. list — every open one in a line (id, who, when, the question's start): to check whether something is among them. review — check every open one in its session (done, answered there, superseded, moot) and close those settled, with evidence: say how many were checked and closed, and which stay open and why. next — the most important one: who asked, when, the question, its options and context (also when the owner asks what open questions there are, to hear or discuss them; the menu's questions counter asks to read them out). answer — send the owner's answer to the session that asked: their words, and the decision in a line. later — put it off for an hour, or until a day the owner names (until). drop — settled, no longer needed: only when the owner decided so or its session shows it settled. add — put into the list a question or decision for the owner you found yourself (in a report, a session, a notice): self-contained text, its context, the session it comes from when there is one; the same question already open is not added twice. message — ask the session that asked something about it; its reply comes as a notice. route — pass an answered question its session cannot take to the executor of the project it concerns: that session's folder's by default, another with executor (only after the owner's yes to that).",
+        "description": "Questions the owner's agent sessions asked and wait for. estimate — what a gather would read and how long it takes (no model). gather — look for new ones in the sessions active in the last days (on the owner's request). summary — how many, in how many sessions, and the last gathering: running, finished (when, what it found) or cut by a restart. list — every open one in a line (id, who, when, the question's start): to check whether something is among them. review — check every open one in its session (done, answered there, superseded, moot) and close those settled, with evidence: say how many were checked and closed, and which stay open and why. next — the most important one: who asked, when, the question, its options and context (also when the owner asks what open questions there are, to hear or discuss them; the menu's questions counter asks to read them out). answer — send the owner's answer to the session that asked: their words, and the decision in a line. later — put it off for an hour, or until a day the owner names (until). drop — settled, no longer needed: only when the owner decided so or its session shows it settled. add — put into the list a question or decision for the owner you found yourself (in a report, a session, a notice): self-contained text, its context, the session it comes from when there is one; the same question already open is not added twice. message — ask the session that asked something about it; its reply comes as a notice. route — pass an answered question its session cannot take on to the dispatcher, which chooses the session that takes it (only after the owner's yes to that).",
         "parameters": ["type": "object", "additionalProperties": false, "required": ["action"], "properties": [
             "action": ["type": "string", "enum": ["estimate", "gather", "summary", "list", "review", "next", "answer", "later", "drop", "message", "route", "add"]],
             "days": ["type": "integer", "description": "For estimate and gather: sessions active in this many last days, 1–30; 3 when the owner names none."],
             "id": ["type": "integer", "description": "The question's id from next or a notice; for answer, later, drop, route."],
             "until": ["type": "string", "description": "For later: the day the owner names, YYYY-MM-DD: put off until that day begins; empty — an hour."],
             "words": ["type": "string", "description": "For answer: exactly what the owner said in answer, their words, nothing added."],
-            "decision": ["type": "string", "description": "For answer: the decision in one short line, for the agent."],
+            "decision": ["type": "string", "description": "For answer: the decision in one short line, for the agent. For the dispatcher's question about a pending task: exactly «session: <its name or id>», «wait» or «cancel»."],
             "text": ["type": "string", "description": "For message: what the owner asks that session, e.g. whether the question is still open or for more context. For add: the question, clear without the session (what is asked, what the owner decides), at most 400 characters."],
             "context": ["type": "string", "description": "For add: what it is about in plain words — what was done or found, what is proposed; at most 600 characters."],
             "session": ["type": "string", "description": "For add: the id of the session the question comes from (local_… or a Codex thread's), empty when it is your own."],
             "project": ["type": "string", "description": "For add without a session: the project the question concerns (its folder's name), or «all projects» for a rule of every project."],
             "options": ["type": "array", "items": ["type": "string"], "description": "For add: the answers to choose from, if any."],
             "priority": ["type": "integer", "description": "For add: 2 — the work waits on it, 1 — normal, 0 — minor."],
-            "executor": ["type": "string", "description": "For route: the key of the executor (Settings → Executors) whose project the question concerns, when it is not that session's folder's."],
             "order": ["type": "string", "enum": ["important", "newest", "oldest"], "description": Self.ORDER],
             "confirmed": ["type": "boolean", "description": Brain.CONFIRMED]]]]
 
@@ -249,6 +248,14 @@ enum Questions {
                 return "Not sent: it is answered only by the owner's click in that session (open in front now). Say so in a sentence."
             }
             let session = q["session"] as? String ?? "", title = q["title"] as? String ?? ""
+            if session.hasPrefix(PENDING) {   // a task the dispatcher has not placed: Clodex acts on the owner's choice
+                let (state, text) = MainActor.assumeIsolated { Dispatcher.answered(pending: String(session.dropFirst(PENDING.count)), decision: decision) }
+                if state == "answered" {
+                    Database.shared.run("UPDATE questions SET state = 'answered', answer = ?, answered_at = ? WHERE id = ?", [answer, now(), id])
+                }
+                Log.info("questions", "pending task answered", ["id": id, "state": state])
+                return text + " \(open().count) open questions left."
+            }
             let message = "The user's answer to your question, passed on by Clodex (their voice secretary).\n\nYour question: \(q["text"] as? String ?? "")\nThe user's words: «\(words)»" + (decision.isEmpty ? "" : "\nIn short: \(decision)")
                 + Corrector.heard(in: words)
             Database.shared.run("UPDATE questions SET state = 'sending', answer = ?, answered_at = ?, message = ? WHERE id = ?", [answer, now(), message, id])
@@ -268,14 +275,14 @@ enum Questions {
             }
             if session == OWN {   // a question Clodex added itself: nothing to send, the answer is for Clodex to act on
                 Database.shared.run("UPDATE questions SET state = 'answered' WHERE id = ?", [id])
-                return "Your own question: the answer is kept, nothing to send — do what it asks (give_task to the right executor, after the owner's yes). \(open().count) open questions left."
+                return "Your own question: the answer is kept, nothing to send — do what it asks (give_task, after the owner's yes). \(open().count) open questions left."
             }
             // owner 28.11.2026: an answer to a closed chat was lost; now it waits and goes when the chat can take it
             if let failure = deliver(id) {
                 Log.info("questions", "answer waits", ["id": id, "why": failure])
-                // a scheduled task's chat never takes it: its folder's executor may (owner 29.11.2026), on the owner's yes
-                if let target = routeTarget(id) {
-                    return "Not sent: «\(title)» is a scheduled task's session, and it takes no messages. Ask the owner whether to pass the question, its context and their words to the executor of the project it concerns — «\(target.executor.title)» leads that session's folder; a question about another executor's project goes to that one (route, id \(id), executor) — no: it stays here, and they type it into that session themselves. \(open().count) open questions left."
+                // a scheduled task's chat never takes it: another session may (owner 29.11.2026), the one the owner names
+                if routable(id) {
+                    return "Not sent: «\(title)» is a scheduled task's session, and it takes no messages. Ask the owner whether to pass the question, its context and their words to the dispatcher, which chooses the session that takes it (route, id \(id)) — no: it stays here, and they type it into that session themselves. \(open().count) open questions left."
                 }
                 return "Not sent yet to «\(title)» (\(failure)); Clodex sends it by itself as soon as it can. Say so in a few words. \(open().count) open questions left."
             }
@@ -305,27 +312,8 @@ enum Questions {
             Log.info("questions", "added by Clodex", ["id": id, "session": !session.isEmpty, "known": s != nil])
             return "Added as id \(id). \(open().count) open questions now."
         case "route":
-            guard let id, let target = routeTarget(id, to: args["executor"] as? String),
-                  let q = Database.shared.query("SELECT title, text, context, answer, answered_at FROM questions WHERE id = ?", [id]).first else {
-                return "Question \(id.map(String.init) ?? "") is not one to route: only an answered question a scheduled task's session could not take, to an executor with a session (its folder's, or the one named)."
-            }
-            // the owner's yes comes in a request after the answer was given (the offer was made in between)
-            guard (q["answered_at"] as? Int64 ?? .max) < DeleteGate.requestAt else {
-                return "Not sent: ask the owner first whether to pass it to «\(target.executor.title)»."
-            }
-            let (executor, s) = target
-            let folder = ExecutorMap.tilde(Executors.find(Database.shared.query("SELECT session FROM questions WHERE id = ?", [id]).first?["session"] as? String ?? "")?.cwd ?? "")
-            var message = "A question of the scheduled task «\(q["title"] as? String ?? "")» (it works in \(folder); its session takes no messages) about your work, with your user's answer, passed on by Clodex (their voice secretary).\n\nThe question: \(q["text"] as? String ?? "")"
-            if let context = q["context"] as? String, !context.isEmpty { message += "\nContext: \(context)" }
-            message += "\nThe user's answer: «\(q["answer"] as? String ?? "")»\n\nDo what the answer needs, as your user would want.\n" + Executors.clodexLines(s.id)
-            Database.shared.run("UPDATE questions SET state = 'routed', message = ? WHERE id = ?", [message, id])
-            Log.info("questions", "routed", ["id": id, "executor": executor.key])
-            if s.kind == .claude && !s.open { return Outbox.keep(message, to: s) }
-            do { _ = try Executors.send(message, to: s, strongOnly: false) } catch {
-                Database.shared.run("UPDATE questions SET state = 'undelivered' WHERE id = ?", [id])
-                return "Not sent: \(error)"
-            }
-            return "Sent to «\(executor.title)»."
+            // owner 01.12.2026: no executors' list — Brain passes it to the dispatcher (routeTask), on the owner's yes
+            return "Not routed: only through Brain."
         default:
             return "Unknown action."
         }
@@ -339,7 +327,8 @@ enum Questions {
         guard !rows.isEmpty else { return "" }
         let lines = rows.compactMap { r -> String? in
             guard let id = r["id"] as? Int64 else { return nil }
-            let to = routeTarget(id).map { " It can go to «\($0.executor.title)» (route, id \(id))." } ?? " No executor to route it to: the owner types it into that session, or drops it (drop, id \(id))."
+            let to = routable(id) ? " It can go to the dispatcher, which chooses a session for it (route, id \(id)); else he types it into that session, or drops it (drop, id \(id))."
+                : " The owner types it into that session, or drops it (drop, id \(id))."
             return "id \(id) · \(r["title"] as? String ?? "") · answered \(Times.local(r["answered_at"] as? Int64 ?? 0, "dd.MM HH:mm")): «\((r["answer"] as? String ?? "").prefix(200))» to «\((r["text"] as? String ?? "").prefix(160))»." + to
         }
         return " Answers already given that never reached their session — offer to pass each on first; do not ask its question again:\n" + lines.joined(separator: "\n")
@@ -405,18 +394,57 @@ enum Questions {
         }
     }
 
-    /// An answered question its scheduled task's chat cannot take, and the executor it goes to with its session: the
-    /// one named (owner 29.11.2026: a daily check in ~/Developer/Assistant asked about another project's page, and it belonged
-    /// to Trading), else that chat's folder's (the longest path; not the chat itself); nil — none.
-    static func routeTarget(_ id: Int64, to key: String? = nil) -> (executor: Executor, session: AgentSession)? {
+    /// An answered question its scheduled task's chat cannot take (owner 29.11.2026: a daily check asked about another
+    /// project's page), which another session may take instead.
+    static func routable(_ id: Int64) -> Bool {
         guard let q = Database.shared.query("SELECT session, state FROM questions WHERE id = ?", [id]).first,
               q["state"] as? String == "undelivered", let session = q["session"] as? String,
-              let task = ClaudeDesktop.record(session)?["scheduledTaskId"] as? String, !task.isEmpty,
-              let chat = Executors.find(session), !chat.cwd.isEmpty,
-              case let all = ExecutorMap.load().filter({ !$0.session.isEmpty && $0.session != session }),
-              let executor = (key?.isEmpty == false ? all.first { $0.key == key } : ExecutorMap.owner(of: chat.cwd, in: all)),
-              let s = Executors.find(executor.session) else { return nil }
-        return (executor, s)
+              let task = ClaudeDesktop.record(session)?["scheduledTaskId"] as? String, !task.isEmpty else { return false }
+        return true
+    }
+
+    /// route: the answered question as a task for the dispatcher (owner 01.12.2026: it chooses the session), or why
+    /// not; marked routed once the dispatcher has it.
+    static func routeTask(_ id: Int64?) -> (task: String, details: String, folder: String)? {
+        guard let id, routable(id),
+              let q = Database.shared.query("SELECT session, title, text, context, answer, answered_at FROM questions WHERE id = ?", [id]).first,
+              (q["answered_at"] as? Int64 ?? .max) < DeleteGate.requestAt else { return nil }
+        let folder = ExecutorMap.tilde(Executors.find(q["session"] as? String ?? "")?.cwd ?? "")
+        var details = "A question of the scheduled task «\(q["title"] as? String ?? "")» (it works in \(folder); its session takes no messages), with your user's answer.\n\nThe question: \(q["text"] as? String ?? "")"
+        if let context = q["context"] as? String, !context.isEmpty { details += "\nContext: \(context)" }
+        details += "\nThe user's answer: «\(q["answer"] as? String ?? "")»"
+        return ("Do what the user's answer to a scheduled task's question needs", details, folder)
+    }
+
+    /// The question routed: its task is with the dispatcher now.
+    static func routed(_ id: Int64) {
+        Database.shared.run("UPDATE questions SET state = 'routed' WHERE id = ?", [id])
+        Log.info("questions", "routed to the dispatcher", ["id": id])
+    }
+
+    /// The session of the dispatcher's question about a pending task: «pending:<its id>» (owner 01.12.2026).
+    static let PENDING = "pending:"
+
+    /// The question about a pending task the dispatcher has not placed, kept and told as a notice; the open one's id
+    /// when it is there already.
+    @discardableResult
+    static func askAboutPending(_ pending: String, project: String, text: String, context: String, options: [String]) -> Int64 {
+        let session = PENDING + pending
+        if let open = Database.shared.query("SELECT id FROM questions WHERE session = ? AND state = 'open'", [session]).first?["id"] as? Int64 {
+            return open
+        }
+        let id = add(session: session, title: "Dispatcher", agent: "clodex", project: project, priority: 1, text: text,
+                     options: options, context: context)
+        Log.info("questions", "pending task asked", ["id": id, "pending": pending])
+        Notices.shared.add("The dispatcher has not placed a task (question id \(id)): \(text)", cause: "A task the dispatcher has not placed",
+                           session: session, priority: 1)
+        return id
+    }
+
+    /// The pending task was delivered (the dispatcher's late answer, a session the owner named): its question closed.
+    static func closePending(_ pending: String, to: String) {
+        Database.shared.run("UPDATE questions SET state = 'answered', answer = ?, answered_at = ? WHERE session = ? AND state = 'open'",
+                            ["Delivered to \(to)", now(), PENDING + pending])
     }
 
     /// `--questions-test add|check|own|clear|list`: test questions of a made-up session (their answers are never sent).

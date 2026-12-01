@@ -359,20 +359,16 @@ final class Notices {
         }.joined(separator: "\n")
     }
 
-    /// The project a session works on: the executor it is (its title), else the executor of its folder, else the
-    /// folder's name; empty for none (no session, the executor of everything else, the home folder).
-    static func project(_ id: String, executors: [Executor]? = nil) -> String {
+    /// The project a session works on: its folder's name (owner 01.12.2026: no executors' list any more); empty for
+    /// none (no session, the home folder).
+    static func project(_ id: String) -> String {
         guard !id.isEmpty else { return "" }
         if let known = projects[id] { return known }
-        let list = executors ?? ExecutorMap.load()
         var name = ""
-        if let e = list.first(where: { $0.session == id }), e.key != ExecutorMap.GENERAL {
-            name = e.title
-        } else if let s = Executors.find(id), !s.cwd.isEmpty, ExecutorMap.expand(s.cwd) != NSHomeDirectory() {
-            if let e = ExecutorMap.owner(of: s.cwd, in: list), e.key != ExecutorMap.GENERAL { name = e.title }
-            else { name = (s.cwd as NSString).lastPathComponent }
+        if let s = Executors.find(id), !s.cwd.isEmpty, ExecutorMap.expand(s.cwd) != NSHomeDirectory() {
+            name = (ExecutorMap.root(s.cwd) as NSString).lastPathComponent
         }
-        if executors == nil { projects[id] = name }
+        projects[id] = name
         return name
     }
     /// Projects found, by session id: a session's executor and folder do not change while Clodex runs.

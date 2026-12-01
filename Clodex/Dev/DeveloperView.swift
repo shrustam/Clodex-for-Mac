@@ -1,13 +1,12 @@
 import AppKit
 import SwiftUI
 
-/// Settings → Developer (owner 29.11.2026): Developer Mode, the steps that unlock it, the developer session and the
-/// user's pull requests as achievements. Watching moved to the menu, for everyone (owner 30.11.2026: WatchMenuRow).
+/// Settings → Developer (owner 29.11.2026): Developer Mode, the steps that unlock it and the user's pull requests as
+/// achievements (owner 01.12.2026: no developer session here any more: the dispatcher chooses where a fix goes). Watching moved to the menu, for everyone (owner 30.11.2026: WatchMenuRow).
 struct DeveloperView: View {
     @ObservedObject private var dev = DevMode.shared
     @ObservedObject private var settings = Settings.shared
     @ObservedObject private var contributions = Contributions.shared
-    @State private var sessions: [AgentSession] = []
 
     var body: some View {
         Form {
@@ -50,15 +49,6 @@ struct DeveloperView: View {
                 }
                 if let failure = dev.failure { Text(failure).font(.caption).foregroundStyle(.red) }
             }
-            LitSection("Clodex Developer Session") {
-                SessionPicker(label: "Session", sessions: sessions,
-                              selection: Binding(get: { settings.executorId }, set: { choose($0) }),
-                              clodex: true, strongOnly: true)
-                Text("The Claude or Codex session that changes Clodex: it gets Clodex's faults and your ideas for it. Needs Sol or Astra in Codex, or Opus, Fable or Mythos in Claude.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            .highlighted("fixes")
-            .disabled(!dev.enabled)
             if !contributions.list.isEmpty {
                 LitSection("Your contributions · \(contributions.merged) merged") {
                     Badges(list: contributions.list)
@@ -72,10 +62,6 @@ struct DeveloperView: View {
         .onAppear {
             dev.refresh()
             if dev.ready { contributions.refresh() }   // developers only: it asks GitHub (SECURITY.md)
-            DispatchQueue.global(qos: .userInitiated).async {
-                let all = Executors.list()
-                DispatchQueue.main.async { sessions = all }
-            }
         }
     }
 
@@ -95,145 +81,6 @@ struct DeveloperView: View {
             Spacer()
             action()
         }
-    }
-
-    private func choose(_ id: String) {
-        do { try Executors.chooseFixes(id) } catch {
-            let alert = NSAlert()
-            alert.messageText = "Cannot use this session for Clodex"
-            alert.informativeText = String(describing: error)
-            alert.addButton(withTitle: "OK")
-            Ask.show(alert) { _ in }
-        }
-    }
-}
-
-/// Where to watch, asked each time (owner 29.11.2026): the developer session, a new Codex session, the best Claude
-/// session, or another one by search; with Codex not installed, only the search. The choice changes nothing else.
-/// The session that watched last time comes first and is chosen (owner 30.11.2026: the monitoring goes on in it).
-struct WatchChooser: View {
-    let sessions: [AgentSession]
-    let done: () -> Void
-    private enum Where: Hashable { case last, developer, newCodex, claude, other }
-    @State private var choice: Where?
-    @State private var other = ""
-    @State private var failure: String?
-    @AppStorage("watch_show_session") private var show = true
-
-    private var codex: Bool { CodexJobs.binary != nil }
-    private var usable: [AgentSession] { sessions.filter { $0.strong && $0.blocked.isEmpty } }
-    private var developer: AgentSession? { usable.first { $0.id == Settings.shared.executorId } }
-    /// The session that watched last time (Watch.LAST), when it can still watch.
-    private var lastId: String { UserDefaults.standard.string(forKey: Watch.LAST) ?? "" }
-    private var last: AgentSession? { lastId.isEmpty ? nil : usable.first { $0.id == lastId } }
-    private let LAST_TOO = " · watched last time"
-    /// The best Claude session that is not the developer session nor the last watching one, an open one first.
-    private var claude: AgentSession? {
-        let list = usable.filter { $0.kind == .claude && $0.id != developer?.id && $0.id != last?.id }
-        return list.first { $0.open } ?? list.first
-    }
-    private var codexModel: String { CodexApp.defaultModel() }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Watch Clodex for an hour").font(.headline)
-                Text("Each line of your conversation, the corrector's fixes and Clodex's notable log lines go to the session you choose; "
-                     + (DevMode.shared.clone.map { "it fixes what is Clodex's in \(ExecutorMap.tilde($0))." } ?? "it looks for Clodex's faults and fixes your corrector notes. What it does: Settings → Prompts → Watching Prompt."))
-                    .font(.callout).foregroundStyle(.secondary).lineLimit(3).truncationMode(.middle)
-            }
-            if codex {
-                VStack(alignment: .leading, spacing: 0) {
-                    if let s = last, s.id != developer?.id { option(.last, s.title, "\(s.about)\(LAST_TOO) · \(SessionList.ago(s.updated))") }
-                    if let s = developer {
-                        option(.developer, s.title, "\(s.about) · your developer session\(s.id == last?.id ? LAST_TOO : "") · \(SessionList.ago(s.updated))")
-                    }
-                    option(.newCodex, "A new Codex session", Watch.newCodexRefusal(codexModel)
-                           ?? "\(Executors.short(codexModel)), in \(ExecutorMap.tilde(DevMode.shared.clone ?? Paths.root.path))",
-                           off: Watch.newCodexRefusal(codexModel) != nil)
-                    if let s = claude { option(.claude, s.title, "\(s.about)" + (s.reason.isEmpty ? "" : " · \(s.reason)") + " · \(SessionList.ago(s.updated))") }
-                    HStack(alignment: .top, spacing: 8) {
-                        radio(.other)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Another session")
-                            SessionPicker(label: "", sessions: sessions, selection: $other, clodex: true, strongOnly: true,
-                                          none: nil, prompt: "Search Claude and Codex sessions…")
-                                .onChange(of: other) { _, id in if !id.isEmpty { choice = .other } }
-                        }
-                    }
-                    .padding(8)
-                }
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .controlBackgroundColor)))
-            } else {
-                SessionPicker(label: "Session", sessions: sessions, selection: $other, clodex: true, strongOnly: true, none: nil)
-            }
-            Toggle("Show session", isOn: $show)
-            if let failure { Text(failure).font(.caption).foregroundStyle(.red) }
-            HStack {
-                Spacer()
-                Button("Cancel", action: done).keyboardShortcut(.cancelAction)
-                Button("Watch") { watch() }.keyboardShortcut(.defaultAction).disabled(target == nil)
-            }
-        }
-        .padding(20)
-        .frame(width: 480)
-        .onAppear {
-            if !codex { other = last?.id ?? developer?.id ?? claude?.id ?? "" }
-            choice = last.map { $0.id == developer?.id ? .developer : .last } ?? (developer != nil ? .developer : Watch.newCodexRefusal(codexModel) == nil && codex ? .newCodex : claude != nil ? .claude : .other)
-        }
-    }
-
-    /// What Watch would start: a session, or a new Codex one (nil inside); nil outside: nothing chosen yet.
-    private var target: AgentSession?? {
-        if !codex { return sessions.first { $0.id == other }.map { .some($0) } }
-        switch choice {
-        case .last: return last.map { .some($0) }
-        case .developer: return developer.map { .some($0) }
-        case .newCodex: return .some(nil)
-        case .claude: return claude.map { .some($0) }
-        case .other: return sessions.first { $0.id == other }.map { .some($0) }
-        case nil: return nil
-        }
-    }
-
-    private func watch() {
-        guard let target else { return }
-        failure = nil
-        if let s = target {
-            do { try Watch.start(s, show: show, failed: Self.notStarted); done() } catch { failure = String(describing: error) }
-        } else {
-            Watch.startNewCodex(show: show, failed: Self.notStarted)
-            done()
-        }
-    }
-
-    private static func notStarted(_ why: String) {
-        let alert = NSAlert()
-        alert.messageText = "Watching did not start"
-        alert.informativeText = why
-        alert.addButton(withTitle: "OK")
-        Ask.show(alert) { _ in }
-    }
-
-    private func option(_ w: Where, _ title: String, _ detail: String, off: Bool = false) -> some View {
-        Button { choice = w } label: {
-            HStack(alignment: .top, spacing: 8) {
-                radio(w)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(title).foregroundStyle(off ? Color.secondary : Color.primary)
-                    Text(detail).font(.caption).foregroundStyle(off ? Color.orange : Color.secondary).lineLimit(2)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(8).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(off)
-    }
-
-    private func radio(_ w: Where) -> some View {
-        Image(systemName: choice == w ? "largecircle.fill.circle" : "circle")
-            .foregroundStyle(choice == w ? Color.accentColor : Color.secondary)
     }
 }
 

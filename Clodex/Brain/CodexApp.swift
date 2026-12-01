@@ -171,14 +171,11 @@ enum CodexApp {
     }
 
     /// The thread a task for this folder goes on in (owner 29.11.2026: a suitable session, not a new one), the way a
-    /// Claude task goes to its folder's executor: the folder's Codex executor (Settings → Executors), else the Codex
+    /// Claude task goes to its folder's executor: the Codex
     /// app's latest thread started by the owner in exactly this folder, not archived, used in the last 14 days, and not
     /// one made with approvals «never» (Clodex's before 29.11.2026: Codex could not ask for what a task needed there).
     static func thread(for folder: String) -> Thread? {
         let path = ExecutorMap.expand(folder)
-        if let e = ExecutorMap.owner(of: path, in: ExecutorMap.load()), e.agent == "codex", !e.session.isEmpty {
-            return Thread(id: e.session, title: e.title, cwd: path)
-        }
         guard let db = file("state_") else { return nil }
         let since = Int64(Date().addingTimeInterval(-14 * 86400).timeIntervalSince1970)
         let row = query(db, """

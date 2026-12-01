@@ -78,17 +78,18 @@ enum Outbox {
         return true
     }
 
-    /// Keeps the message for the session; what to tell the owner.
-    static func keep(_ message: String, to s: AgentSession, detail: String? = nil) -> String {
+    /// Keeps the message for the session; what to tell the owner. via: said after the title in the dialog's line (the
+    /// dispatcher's reason).
+    static func keep(_ message: String, to s: AgentSession, detail: String? = nil, via: String = "") -> String {
         Database.shared.run("INSERT INTO outbox (at, session, title, message) VALUES (?, ?, ?, ?)",
                             [Int64(Date().timeIntervalSince1970 * 1000), s.id, s.title, message])
         Log.info("outbox", "kept", ["session": s.id, "chars": message.count])
         reached(s.id)   // a new task: the chat may be opened once for it
         if let why = cannotOpen(s.id) {
-            Conversation.shared.note("→ \(s.title) · waits for its session", session: s.id, detail: detail)
+            Conversation.shared.note("→ \(s.title)\(via) · waits for its session", session: s.id, detail: detail)
             return "«\(s.title)»'s session is closed and Clodex does not open it now: \(why). The task waits and goes once the session is open. Say so in a few words."
         }
-        Conversation.shared.note("→ \(s.title) · opening its session", session: s.id, detail: detail)
+        Conversation.shared.note("→ \(s.title)\(via) · opening its session", session: s.id, detail: detail)
         open(s.id)
         return "«\(s.title)»'s session was closed: you open it in Claude Desktop and send the task in a few seconds. Say so in a few words, of yourself (I)."
     }

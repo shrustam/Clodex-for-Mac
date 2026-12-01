@@ -18,8 +18,8 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --code-history '{"action":"log","repo":"…"}'   the tool code_history with these arguments
 ///   Clodex.app/Contents/MacOS/Clodex --open-page-check   the tool open_page's checks (owner's turn, outside text, scheme), nothing opened
 ///   Clodex.app/Contents/MacOS/Clodex --catalogs   the speech catalogs fetched from the repository now, then listed
-///   Clodex.app/Contents/MacOS/Clodex --snapshot out.png [--tab dictation|ai|prompts|updates|update-problem|developer|executors|sessions|watch]
-///                                                                 that tab (the session list, the watch window) drawn off screen
+///   Clodex.app/Contents/MacOS/Clodex --snapshot out.png [--tab dictation|ai|prompts|updates|update-problem|developer|dispatcher|sessions]
+///                                                                 that tab (the session list) drawn off screen
 ///   Clodex.app/Contents/MacOS/Clodex --stack-bench [stack.png]    the bubble and the dialog shown and hidden off screen: ms;
 ///                                                                 the heights after a click opening a block (one each)
 ///   Clodex.app/Contents/MacOS/Clodex --transcript-search "<words>" [--from T --to T]   the kept history searched
@@ -30,6 +30,15 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --session-start-hook claude|codex   the agents' SessionStart hook (ExecutorMap)
 ///   Clodex.app/Contents/MacOS/Clodex --edit-hook claude                  Claude's PostToolUse hook of file edits (AreaClaims)
 ///   Clodex.app/Contents/MacOS/Clodex --send-to <session id> "task"       a task into that Claude or Codex session
+///   Clodex.app/Contents/MacOS/Clodex --route <id> <key> <target> "why"   the dispatcher's answer to a request of the
+///                                                                        running Clodex (target: local_…, a Codex thread
+///                                                                        id, codex:<folder>, new-codex, ask)
+///   Clodex.app/Contents/MacOS/Clodex --sessions [--json]                this Mac's Claude chats and Codex threads of the last
+///                                                                        3 days: id, kind, title, folder, model, open, why it
+///                                                                        can't take messages, last active (read only)
+///   Clodex.app/Contents/MacOS/Clodex --dispatcher-test                  the dispatcher's rules: keys, time limits, targets,
+///                                                                        the request and prompt, the watch order, the
+///                                                                        migration, the hook (nothing sent)
 ///   Clodex.app/Contents/MacOS/Clodex --watch                            new dialog lines, corrector pairs and notable log lines, while the menu's watching lasts
 ///   Clodex.app/Contents/MacOS/Clodex --choices-suggest "answer"        the answers the quick model gives to the question an
 ///                                                                        answer ends with (the check when offer_choices was forgotten)
@@ -73,12 +82,10 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --session-find-test                 the by-name lookup's rules on made-up sessions
 ///   Clodex.app/Contents/MacOS/Clodex --compact-session-check "<name>"   what compact_session would do with that session
 ///   Clodex.app/Contents/MacOS/Clodex --compact-session "<name>"         that Codex session compacted now (irreversible)
-///   Clodex.app/Contents/MacOS/Clodex --routing-shadow [hours]            the shadow routing's rows and agreement (24 h)
+///   Clodex.app/Contents/MacOS/Clodex --routing-shadow [hours]            the routing rows (the dispatcher's decisions) (24 h)
 ///   Clodex.app/Contents/MacOS/Clodex --routing-try <folder> "task" [tool] [--no-holders]   that row (ask_codex, give_task,
 ///                                                                        hand_fix_to_agent; as if nobody held the area), not kept;
 ///                                                                        with --actual <id> --at <ms>: its verdict against where it went
-///                                                                        give_task also shows the real routing's decision for
-///                                                                        the general chat (shown only: nothing kept or sent)
 ///   Clodex.app/Contents/MacOS/Clodex --routing-judge [hours]             the shadow rows' verdicts, judged again (24 h)
 ///   Clodex.app/Contents/MacOS/Clodex --routing-test                      the routing's rules (shadow and real) without a model
 ///   Clodex.app/Contents/MacOS/Clodex --update-check [folder]             the version and what of the fetched main the
@@ -95,10 +102,10 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --questions-review [--dry] [--ids 1,2]   open questions checked in their sessions
 ///       (--dry: verdicts only, nothing changed; --ids: these questions whatever their state, all their later lines)
 ///   Clodex.app/Contents/MacOS/Clodex --questions-review-test [model]   the review's checks on made-up sessions (model: its verdicts too)
-///   Clodex.app/Contents/MacOS/Clodex --read-session <executor|session id> [words]   what read_session gives the model
+///   Clodex.app/Contents/MacOS/Clodex --read-session <session id> [words]   what read_session gives the model
 ///   Clodex.app/Contents/MacOS/Clodex --notices-test     the notices' queue: kept, waiting, told; each names its project
 ///   Clodex.app/Contents/MacOS/Clodex --first-dialog-test [folder …]   the first dialog's steps on a test key, the
-///       questions' estimate, the executor that would be offered for each folder, the routes of undelivered answers
+///       questions' estimate, each folder's project folder, the routes of undelivered answers
 ///       (read only: nothing is saved, sent or started)
 ///   Clodex.app/Contents/MacOS/Clodex --corrector-test    the corrector's guard against letters of another script
 ///   Clodex.app/Contents/MacOS/Clodex --received-test     the bubble's «Received …» line of a notice told (today, yesterday, older); when a notice came, as said
@@ -170,13 +177,6 @@ enum Cli {
                                                    holders: !args.contains("--no-holders"))
                 say("tool: \(tool)\narea: \(r.area)\ncandidates: \(r.candidates)\nwould choose: \(r.chosen.isEmpty ? "none" : r.chosen) (\(r.reason))")
                 say("reach: " + (r.reach?.line ?? "none chosen"))
-                if tool == "give_task" {
-                    // the real routing's decision for a task whose route leads to the general chat: shown, not applied
-                    // or kept, nothing sent
-                    let real = await RoutingShadow.route(task: args[i + 2], folder: args[i + 1], probe: .now())
-                    say("real route (general key): " + (real.applied ? "→ " : "stays in «Your tasks»; pick ")
-                        + (real.chosen.map { "\($0.id) «\($0.title)»" } ?? "none") + " (\(real.reason)) in \(real.ms) ms\nroute candidates: \(real.candidates)")
-                }
                 if let actual = value("--actual"), let at = value("--at").flatMap(Int64.init) {
                     let area = r.area.components(separatedBy: ", ").filter { !$0.isEmpty }.map(ExecutorMap.expand)
                     let v = RoutingShadow.judge(at: at, area: area, chosen: r.chosen, actual: actual, chosenReach: r.reach?.line ?? "",
@@ -197,6 +197,12 @@ enum Cli {
             let i = args.firstIndex(of: "--update-check")!
             Updater.selfCheck(i + 1 < args.count ? args[i + 1] : nil).forEach { say($0) }
             exit(0)
+        }
+        if args.contains("--dispatcher-test") {
+            let failed = Dispatcher.selfTest()
+            failed.forEach { say("FAIL \($0)") }
+            say(failed.isEmpty ? "dispatcher: all checks passed" : "dispatcher: \(failed.count) failed")
+            exit(failed.isEmpty ? 0 : 1)
         }
         if args.contains("--routing-test") {
             let failed = RoutingShadow.selfTest()
@@ -854,16 +860,26 @@ enum Cli {
             say(left.isEmpty ? "language files ready" : "still missing: \(left.joined(separator: ", "))")
             exit(0)
         }
-        if let text = value("--send-executor") {
-            guard let s = Executors.chosen else { say("no agent session chosen"); exit(2) }
-            do { let queued = try Executors.send(text, to: s); say((queued ? "queued for " : "sent to ") + s.title) } catch { say("not sent: \(error)"); exit(1) }
-            exit(0)
-        }
         if args.contains("--sessions") {
-            // how fast the settings' session choice loads (Executors.quickList)
-            let t = Date()
-            let all = Executors.quickList()
-            say("\(all.count) sessions in \(Int(Date().timeIntervalSince(t) * 1000)) ms (claude \(all.filter { $0.kind == .claude }.count), codex \(all.filter { $0.kind == .codex }.count))")
+            // this Mac's recent sessions, read only (owner 01.12.2026: a Codex dispatcher has no ListAgents); the last
+            // RoutingShadow.DAYS days, the newest first
+            let t = Date(), since = Date().addingTimeInterval(-RoutingShadow.DAYS * 86400)
+            let all = Executors.quickList().filter { $0.updated > since }
+            let iso = ISO8601DateFormatter()
+            if args.contains("--json") {
+                let rows: [[String: Any]] = all.map {
+                    ["id": $0.id, "kind": $0.kind.rawValue, "title": $0.title, "folder": ExecutorMap.tilde($0.cwd), "model": $0.model,
+                     "open": $0.open, "blocked": $0.blocked, "updated": iso.string(from: $0.updated)]
+                }
+                print(String(decoding: JSON.data(rows, options: [.prettyPrinted, .withoutEscapingSlashes]), as: UTF8.self))
+                exit(0)
+            }
+            for s in all {
+                say("\(s.id) · \(s.agent) · «\(s.title)» · \(s.cwd.isEmpty ? "no folder" : ExecutorMap.tilde(s.cwd)) · "
+                    + (s.model.isEmpty ? "model unknown" : Executors.short(s.model)) + (s.open ? " · open" : "")
+                    + (s.blocked.isEmpty ? "" : " · can't take messages: \(s.blocked)") + " · \(iso.string(from: s.updated))")
+            }
+            say("\(all.count) sessions of the last \(Int(RoutingShadow.DAYS)) days in \(Int(Date().timeIntervalSince(t) * 1000)) ms")
             exit(0)
         }
         if args.contains("--executors") {
@@ -950,12 +966,8 @@ enum Cli {
             }
             // its rows go whatever happened (28.11.2026: a failed check left one, and Clodex told it to the owner)
             Database.shared.run("DELETE FROM notices WHERE cause = 'notices test'")
-            // a notice names its project: the executor's title by its session, none for the executor of everything else
-            let executors = [Executor(key: "app", title: "App", about: "", paths: ["~/Projects/App"], agent: "claude", session: "local_test_app"),
-                             Executor(key: ExecutorMap.GENERAL, title: "Everything else", about: "", paths: ["~"], agent: "claude", session: "local_test_rest")]
-            if Notices.project("local_test_app", executors: executors) != "App" { failed.append("an executor's notice names no project") }
-            if !Notices.project("local_test_rest", executors: executors).isEmpty { failed.append("everything else named as a project") }
-            if !Notices.project("", executors: executors).isEmpty { failed.append("a project for no session") }
+            // a notice names its project by its session's folder; none for no session
+            if !Notices.project("").isEmpty { failed.append("a project for no session") }
             failed.forEach { say("FAIL \($0)") }
             say(failed.isEmpty ? "notices: all checks passed" + (before.isEmpty ? "" : " (tell skipped: \(before.count) real waiting)") : "notices: \(failed.count) failed")
             exit(failed.isEmpty ? 0 : 1)
@@ -1012,6 +1024,13 @@ enum Cli {
             guard rest.count >= 2 else { say("usage: --message [--session <id>] \"<from>\" \"<text>\""); exit(2) }
             guard Inbox.send(from: rest[0], text: rest[1], session: session) else { exit(1) }
             say("sent: Clodex reads it now, or when it starts"); exit(0)
+        }
+        if let i = args.firstIndex(of: "--route") {   // --route <id> <key> <target> ["<why>"]: the dispatcher's choice
+            let rest = Array(args[(i + 1)...])
+            guard rest.count >= 3 else { say("usage: --route <id> <key> <target> \"<why>\""); exit(2) }
+            guard Inbox.route(id: rest[0], nonce: rest[1], target: rest[2], why: rest.count > 3 ? rest[3] : "") else { exit(1) }
+            // the running app checks the key; its answer is not seen here
+            say("sent to Clodex"); exit(0)
         }
         if let i = args.firstIndex(of: "--ask") {   // --ask <session id> [--priority 0|1|2] "<question>" ["<option>" …]
             var rest = Array(args[(i + 1)...]), priority = 1
@@ -1101,17 +1120,16 @@ enum Cli {
     /// The Dictation tab in an off-screen window, as a PNG (a look without the owner's screen).
     private static func snapshot(_ path: String, tab: String) -> Int32 {
         _ = NSApplication.shared
-        let sessions = ["sessions", "watch"].contains(tab) ? Executors.list() : []
+        let sessions = tab == "sessions" ? Executors.list() : []
         let (root, size): (AnyView, NSSize) = switch tab {
         case "developer": (AnyView(DeveloperView().environmentObject(Settings.shared)), NSSize(width: 640, height: 1000))
-        case "executors": (AnyView(ExecutorsView().environmentObject(Settings.shared)), NSSize(width: 640, height: 900))
+        case "dispatcher": (AnyView(DispatcherView().environmentObject(Settings.shared)), NSSize(width: 640, height: 700))
         case "ai": (AnyView(AIView().environmentObject(Settings.shared).environmentObject(ClaudeSignIn.shared)), NSSize(width: 640, height: 900))
         case "updates", "update-problem":
             (AnyView(Form { Section("Updates") { UpdatesRow() } }.formStyle(.grouped).onAppear { Updater.shared.preview(problem: tab == "update-problem") }),
                          NSSize(width: 640, height: 320))
-        case "sessions": (AnyView(SessionList(sessions: sessions, selection: Settings.shared.executorId, clodex: true, strongOnly: true, none: "None") { _ in }),
+        case "sessions": (AnyView(SessionList(sessions: sessions, selection: Settings.shared.dispatcherId, clodex: true, strongOnly: true, none: "None") { _ in }),
                           NSSize(width: 440, height: 420))
-        case "watch": (AnyView(WatchChooser(sessions: sessions) {}), NSSize(width: 480, height: 420))
         case "prompts": (AnyView(PromptsView()), NSSize(width: 640, height: 1100))
         default: (AnyView(DictationView()), NSSize(width: 600, height: 900))
         }

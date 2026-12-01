@@ -40,7 +40,6 @@ enum Muted {
         }
         var known = Set(Notices.shared.waiting(withMuted: true).map { Notices.project($0.session.isEmpty ? $0.link : $0.session) })
         known.formUnion(Questions.open(withMuted: true).map { Notices.project($0.session) })
-        known.formUnion(ExecutorMap.load().map(\.title))
         known.remove("")
         guard let name = known.first(where: { $0.caseInsensitiveCompare(project) == .orderedSame }) else {
             return "No project «\(project)». Projects: \(known.sorted().joined(separator: ", "))."

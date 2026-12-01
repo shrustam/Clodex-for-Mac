@@ -22,6 +22,8 @@ final class CodexJobs {
         get { UserDefaults.standard.dictionary(forKey: KEPT) as? [String: Int] ?? [:] }
         set { UserDefaults.standard.set(newValue, forKey: KEPT) }
     }
+    /// Quiet jobs of this run whose own done handler is still called at their end (not the model's report).
+    nonisolated(unsafe) static var quietDone = Set<Int>()
     /// Jobs whose end is not told (the watching's events, owner 29.11.2026: no «job ended» for each of them), kept
     /// across restarts so an adopted one stays quiet too.
     static let QUIET = "codex_quiet_jobs"
@@ -85,6 +87,7 @@ final class CodexJobs {
     func follow(task: String, thread: String, folder: String, title: String, quiet: Bool = false, done: ((Int, Bool, String) -> Void)? = nil) throws -> Int {
         let job = Self.take()
         if quiet { Self.quiet.insert(job) }
+        if quiet && done != nil { Self.quietDone.insert(job) }
         let done = done ?? { [weak self] in self?.report?($0, $1, $2) }
         let cwd = folder.isEmpty || !FileManager.default.fileExists(atPath: folder) ? NSHomeDirectory() : folder
         if let error = launch(job, task: task, cwd: cwd, thread: thread, name: nil, title: title, done: done) {
@@ -251,7 +254,9 @@ final class CodexJobs {
             // starts no other watching turn; a failed one is a job's end like any
             Log.info("codex", quiet && ok ? "watch turn ended" : w.child ? "job ended" : "job ended (adopted)",
                      ["job": job, "ok": ok, "last_chars": text.count])
-            if quiet { continue }   // not told; failures remain visible in the log
+            // not told; failures remain visible in the log. A quiet job with its own handler (the Codex dispatcher's
+            // answer, owner 01.12.2026) still gets it
+            if quiet && Self.quietDone.remove(job) == nil { continue }
             w.done(job, ok, text)
         }
         if watched.isEmpty { watch?.invalidate(); watch = nil }
@@ -342,6 +347,10 @@ final class Inbox {
                                    context: item["approval"] as? Bool == true ? Questions.APPROVAL : "")
             case "approval settled":
                 Questions.approvalSettled(session: session)
+            case "route":
+                let id = item["id"] as? String ?? "", nonce = item["nonce"] as? String ?? "", target = item["target"] as? String ?? ""
+                let why = text == "-" ? "" : text
+                Task { @MainActor in await Dispatcher.routed(id: id, nonce: nonce, target: target, why: why) }
             default:
                 let from = item["from"] as? String ?? "?"
                 Log.info("inbox", "message", ["from": from, "chars": text.count, "session": !session.isEmpty])
@@ -379,6 +388,12 @@ final class Inbox {
     @discardableResult
     static func ask(session: String, text: String, options: [String], priority: Int = 1, approval: Bool = false) -> Bool {
         put(["kind": "question", "session": session, "text": text, "options": options, "priority": priority, "approval": approval])
+    }
+
+    /// The dispatcher's answer (`Clodex --route`): checked by the running app against the request it keeps pending.
+    @discardableResult
+    static func route(id: String, nonce: String, target: String, why: String) -> Bool {
+        put(["kind": "route", "id": id, "nonce": nonce, "target": target, "text": why.isEmpty ? "-" : why])
     }
 
     /// The Codex turn went on after its approval question: the question is settled.

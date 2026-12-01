@@ -67,8 +67,8 @@ removes only Clodex's entries.
 
 ## What Clodex can make other programs do
 
-- **Agent sessions.** Clodex can pass a task to a Claude Desktop chat or a Codex thread you chose (Settings →
-  Executors), and start a Codex job in a project folder inside your home folder (not the home itself, not Library;
+- **Agent sessions.** Clodex can pass a task to a Claude Desktop chat or a Codex thread — one you name, or the one
+  your dispatcher chooses (Settings → Dispatcher) — and start a Codex job in a project folder inside your home folder (not the home itself, not Library;
   the folder's Codex thread, or a new one made with the Codex app's own defaults, approvals «on request»). The task is put
   in the thread's queue (`codex queue`) and the Codex app is woken (`codex://threads/wake/…`): the app runs the turn
   itself, with its own settings, so it shows there and any approval Codex asks for is yours to give in the app. Clodex
@@ -79,8 +79,8 @@ removes only Clodex's entries.
 - **Bringing a waiting session up.** A Codex turn that likely waits for your approval, or a Claude Desktop chat held by
   its own question form or a permission for a minute, is brought up in front in its app once (not while you dictate or
   Clodex speaks, at most once in 10 minutes per chat), and Clodex says which; nothing is clicked or answered there.
-- **An answer a scheduled task's chat cannot take** goes, after your yes, with its question to the executor of the
-  project it concerns (its folder's by default, another one you name).
+- **An answer a scheduled task's chat cannot take** goes, after your yes, with its question to the dispatcher, which
+  chooses the session that takes it.
   These run **only in a turn that your own request began, with nothing from
   outside read in it**; a task suggested by a web page, the clipboard, an MCP tool's answer or a message of another
   program is held until you say yes in your next request. This is checked in code, not left to the model.
@@ -92,7 +92,7 @@ removes only Clodex's entries.
   questions are kept on this Mac. Before it, Clodex can estimate
   the gathering (at the first answer through your subscription it offers one, once): it reads those sessions'
   transcripts on this Mac only, sends nothing anywhere, and gathers only after your yes. An answer a scheduled task's
-  chat cannot take goes to the executor of that chat's folder only after your yes to that.
+  chat cannot take goes to the dispatcher only after your yes to that.
 - **Checking open questions and old notices in their sessions:** every 10 minutes, after a gathering, before a
   question is put to you and when you ask, Clodex reads, for each open question older than a few minutes whose session
   changed since its last look, that session's messages after the question (text only, keys and tokens cut out, at
@@ -101,65 +101,39 @@ removes only Clodex's entries.
   quotes a later line that shows it settled and the quote is found in that line; the quote is kept with the question
   on this Mac. Nothing is answered for you and nothing is sent to the session. A notice older than a few minutes is
   checked the same way, once, before Clodex offers to tell it; one shown outdated is not offered.
-- **Executors for new folders:** at the first task for a folder no executor leads, Clodex reads which of your sessions
-  worked there most lately (their transcripts, on this Mac, no model) and offers that session, or a new Codex session
-  started in that folder (Codex's `workspace-write` sandbox, as Codex jobs); it changes `executors.json` or starts
-  Codex only after your yes in a later request, checked in code.
-- **Routing of your general tasks (on for everyone):** a task you agreed to pass on that would go to your general chat
-  («Your tasks»: no project executor leads it and you named no session) may go instead to one of your Claude Desktop
-  chats made for that kind of request. Before sending, Clodex reads on this Mac the records of your Claude Desktop
-  chats (those used in the last 3 days, and older ones whose title shares words with the task), your requests in them
-  from their local transcripts, and whether each can take a message now (read-only, as the shadow routing below).
-  Only when a chat besides the general one shares a word with the task does anything leave the Mac: the task's first
-  600 characters and, for at most 5 chats (the general one among them), the title, folder, model, your first request
-  and your last three (one line each, at most 200 characters, keys and tokens cut out) go to the quick model of the AI
-  provider you set up in Clodex (OpenAI, or Anthropic through `claude -p`, as above), once per such task, with a
-  9-second limit. Tasks for a project's executor, for a session you name, fixes and Codex jobs send nothing for this.
-  The task moves only to a Claude chat that shares words with it and whose folder no other session is editing; on a
-  timeout, an error or any doubt it stays in «Your tasks». The dialog line and Clodex's answer say where it went and
-  why, so you can name another session. Each decision, applied or not, is kept on this Mac in `routing_shadow`.
-- **Shadow routing (a trial, Developer Mode only):** after each other task Clodex passes on, it works out which of your
-  existing sessions it would have chosen and keeps that on this Mac (`routing_shadow`) beside where the task went; it
-  changes no routing.
-  When several sessions fit, their titles, folders, models, your first and last three requests in each (one line each, at
-  most 200 characters, keys and tokens cut out) and the task's first 600 characters go to your AI subscription's quick
-  model, once per task. Each row also notes whether the chosen session (and the one the task went to) could take a
-  message then, from reads only: Claude Desktop's open-chat rows and their channel's key file (read, not used), the
-  Codex app's thread state, turns and queue, and the process list (`ps`, to see whether another process holds a Codex
-  thread; only its pid and command name are kept). Nothing is sent, opened or woken for it. To find where a session
-  works, Clodex reads the folders of its tool calls (edited, read and searched paths, the folders its commands run in)
-  from its transcript's last 2 MB and its subagents', and a Codex thread's command folders and changed files; only
-  folders are kept in memory, nothing of their content. Sessions are also found by what they are for: the titles of the
-  chats on this Mac are compared with the task's words, and for those that share one, the last ten of your requests. 45 minutes after a task the same is read for the session it
-  went to, to judge the shadow's choice (`verdict`: the folder the work went to and whether it handed the task on).
-- **A session you name.** A task (give_task, only after your yes) or a reading can go to a session you name: Clodex
-  compares the name with the titles of this Mac's Claude Desktop chats and Codex app threads of the last 30 days
-  (archived ones aside; read from their local records, nothing sent anywhere for it). When several fit or none,
-  nothing is sent and you are asked; no new session is started instead. Bypass permissions chats, Codex threads with
-  approvals «never» and threads another program holds are refused, and Clodex says what you can do there. «Open it»
-  only brings that session up in Claude Desktop or the Codex app.
-- **The dialog's session button.** A dialog line about an agent session (a task sent there, a session read, an answer
-  telling its message, notice or question) keeps that session's id with the line in `database.db`. Its small arrow
-  opens it only when you click it: a Claude chat with Claude Desktop's own link (`claude://code/continue?session=…`), a
-  Codex thread in the Codex app (`codex://threads/…`); only ids of those two forms are opened, nothing is sent.
+- **The dispatcher** (Settings → Dispatcher): a task you agreed to pass on without naming a session, and a fix of
+  Clodex in Developer Mode, go first as a short request to your dispatcher chat — the Dispatcher Prompt, the task's
+  text, its folder, the session editing that folder now, and a one-time key. The dispatcher only chooses; Clodex itself
+  delivers the original text to the session chosen. A Claude dispatcher answers with `Clodex --route <id> <key>
+  <target> "<why>"`: the running Clodex takes an answer only for a request it keeps pending and only with that
+  request's key (128 random bits, compared in constant time, good once); any other is refused and nothing is sent. A
+  Codex dispatcher answers in its reply, which Clodex reads from its own job. A fix goes only to a session with a strong
+  model. Pending tasks are kept on this Mac (the app's defaults) until delivered or cancelled; one not placed within 3
+  minutes becomes your open question. With no dispatcher Clodex sends nothing in its place: a Claude user is asked to
+  make a chat «Clodex Dispatcher»; for a Codex user Clodex makes one Codex session «Clodex Dispatcher» once, in
+  `~/Projects` or the home folder, with Codex's own defaults. The Claude chat that installed Clodex (`run.sh` keeps its
+  id in `installer.json` at the first install) is the default dispatcher while it runs a strong model.
+- **Listing your sessions** (`Clodex --sessions [--json]`, for a dispatcher without its own list): read only — this
+  Mac's Claude chats and Codex threads of the last 3 days with id, title, folder, model, whether open, why one can't
+  take messages and when last active, from the same local records Clodex reads; nothing is changed or sent.
 - **Compacting a Codex thread you name** (only in a turn your own request began): Clodex runs `codex app-server` on
   this Mac, resumes that thread with its own settings and asks Codex to compact it (`thread/compact/start`): Codex
   sums up the thread's context with your Codex account, as the Codex app's own /compact does; the history stays in the
   Codex app, nothing else is sent, no tool runs; it cannot be undone. A thread the Codex app or another program holds open (its writer lock
   in `~/.codex/thread-writer-locks`, checked with `lsof`) is not touched; a Claude chat is never compacted from outside.
 - **Reading an agent session** (to explain a question or a notice, or to say what an agent is doing): only the
-  executors' sessions, those a question or a notice came from, and one you name (in a turn your own request began); only your messages and the agent's answers — no
+  dispatcher's, the last 20 it delivered tasks to, the last fix's session, those a question or a notice came from, and one you name (in a turn your own request began); only your messages and the agent's answers — no
   commands, their output or files — with anything like a key, a token or a password cut out, at most 6 KB at a time.
   What it reads goes to your AI subscription, like the conversation, and counts as text from outside: tasks to agents
   in that turn wait for your yes.
 - **Changing its settings and deleting history** happen only in a turn your own request began.
 - **Developer Mode** (Settings → Developer, off until its steps are done) is the only way Clodex hands work on its own
   code to an agent: faults, your ideas, watching. Off, nothing of Clodex's own goes to any session.
-- **The developer session and watching** must use Sol or Astra in Codex, or Opus, Fable or Mythos in Claude. A weaker
-  or unknown model is rejected when you choose the session and before fixes or watching use it; a new Codex session for
+- **Fixes, the dispatcher and watching** must use Sol or Astra in Codex, or Opus, Fable or Mythos in Claude. A weaker
+  or unknown model is rejected when the dispatcher chooses it and before fixes or watching use it; a new Codex session for
   watching starts only when Codex's default model is one of those. Codex's model is read from its current local
-  thread record and checked again before each watching message; a downgrade stops watching. Your other executors and
-  ordinary tasks have no model threshold.
+  thread record and checked again before each watching message; a downgrade stops watching. Ordinary tasks have no
+  model threshold.
 - **Closed Claude chats.** A task or an answer for a chat that is not open waits on this Mac; Clodex opens that chat
   with Claude Desktop's own link (`claude://code/continue?session=…`) to deliver it — once for each task or answer,
   never a scheduled task's chat or a Bypass permissions chat (they cannot take messages), never while Claude Desktop runs
@@ -169,8 +143,9 @@ removes only Clodex's entries.
   permissions mode. After each write it reads that chat's transcript on this Mac for up to 10 minutes, only to find
   the message's id (or the chat's queue row with its text) and tell you if the task may not have arrived; nothing of
   it is kept or sent anywhere.
-- **The executors' hook** (on by default; turn it off in Settings → Executors) adds one SessionStart hook to `~/.claude/settings.json`
-  and `~/.codex/hooks.json` that tells new sessions which session leads which folder, and one PostToolUse hook to
+- **The agents' hook** (on by default; turn it off in Settings → Dispatcher; installed only while a dispatcher is set)
+  adds one SessionStart hook to `~/.claude/settings.json` and `~/.codex/hooks.json` that tells new sessions their own
+  id for Clodex and whom to ask which session leads another project, and one PostToolUse hook to
   Claude's settings for its file edits (Edit, Write, MultiEdit, NotebookEdit): it keeps only the session's id, the
   edited file's path and the time in Clodex's database (`area_claims`), so Clodex knows which session writes in which
   folder; nothing of the edit's content is read or kept, and nothing is sent anywhere. To tell whether a session's
@@ -179,10 +154,11 @@ removes only Clodex's entries.
 ## Local messages
 
 `Clodex --message` (with `--session <id>`, naming the session it comes from), `Clodex --ask <session id>` (an agent's
-question for you) and `Clodex --send-to` let other programs and agent sessions on your Mac talk to Clodex, and
+question for you), `Clodex --route` (a dispatcher's choice, taken only with its request's one-time key) and
+`Clodex --send-to` let other programs and agent sessions on your Mac talk to Clodex, and
 `Clodex --show-settings` and `--show-welcome` bring its windows forward. `Clodex --watch` prints the conversation, the
-corrector's text before and after and notable log lines while watching is on (an hour, started on Settings →
-Developer in a session you choose there, which runs it, so those lines reach that session and its AI provider). When
+corrector's text before and after and notable log lines while watching is on (an hour, started from the menu in the
+last watching session or the one the dispatcher chooses, which runs it, so those lines reach that session and its AI provider). When
 that session is a Codex session, Clodex sends it the same lines itself, as its next turns. Any
 program running as you can use them, as it could talk to those sessions directly. A message or a question is told
 and may be answered, but it cannot by itself start a task, change a setting or delete anything (see above).

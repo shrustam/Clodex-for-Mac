@@ -159,14 +159,13 @@ enum RoutingShadow {
         case "ask_codex":
             return [CodexJobs.project(folder) ?? ExecutorMap.expand(folder)]
         case "hand_fix_to_agent":
-            if let source = Updater.source { return [source] }
-            return ExecutorMap.load().first { $0.paths.contains { $0.contains(Executors.REPO) } }?.paths.map(ExecutorMap.expand) ?? []
+            return Updater.source.map { [$0] } ?? []
         default:
             // an existing folder as it is, not its repository's root (29.11.2026: a subproject's folder became its whole repository)
             let given = ExecutorMap.expand(folder.trimmingCharacters(in: .whitespacesAndNewlines))
             var isDir: ObjCBool = false
             if given.hasPrefix("/"), FileManager.default.fileExists(atPath: given, isDirectory: &isDir), isDir.boolValue { return [given] }
-            if !folder.isEmpty { return [ExecutorProposal.folder(folder) ?? given] }
+            if !folder.isEmpty { return [ExecutorMap.project(folder) ?? given] }
             return (routed?.paths ?? []).map(ExecutorMap.expand).filter { $0 != home }
         }
     }
@@ -187,10 +186,8 @@ enum RoutingShadow {
         return ["/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/", tmp + "/"].contains { path.hasPrefix($0) }
     }
 
-    /// The general executor's chat («Your tasks»), if it is a Claude chat.
-    static var general: String? {
-        ExecutorMap.load().first { $0.key == ExecutorMap.GENERAL && $0.agent == "claude" && !$0.session.isEmpty }?.session
-    }
+    /// The general executor's chat («Your tasks»): none since the dispatcher (owner 01.12.2026); the shadow's checks keep it.
+    static var general: String? { nil }
 
     /// A Claude Desktop chat that can take a task: from its record alone.
     static func eligible(claude r: [String: Any], live: Bool, now: Date) -> Bool {
@@ -1049,6 +1046,6 @@ extension RoutingShadow {
         } else {
             failed.append("git init failed: the commit check not run")
         }
-        return failed + routeSelfTest()
+        return failed
     }
 }

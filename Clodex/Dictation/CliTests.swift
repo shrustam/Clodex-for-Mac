@@ -7,7 +7,7 @@ import SwiftUI
 /// The self-tests' longer checks, run from Cli.run (their flags are listed at the top of Cli.swift).
 extension Cli {
     /// The first dialog's checks (--first-dialog-test): its steps on a key of its own (removed after), then, on the real
-    /// sessions and database without changing them, the estimate, the executor offers and the routes.
+    /// sessions and database without changing them, the estimate, the task folders and the routes.
     static func firstDialogTest(_ folders: [String]) -> Int32 {
         var failed: [String] = []
         let d = FirstDialog(key: "first_dialog_test")
@@ -46,39 +46,22 @@ extension Cli {
             let t = Date()
             say("estimate: " + QuestionScan.shared.estimate(days: days).text + " (made in \(Int(Date().timeIntervalSince(t) * 1000)) ms)")
         }
-        let list = ExecutorMap.load()
         var asked = folders
         if asked.isEmpty {   // the folders the newest sessions work in
             for s in Executors.quickList() where !s.cwd.isEmpty {
-                let root = ExecutorProposal.root(s.cwd)
+                let root = ExecutorMap.root(s.cwd)
                 if !asked.contains(root) { asked.append(root) }
                 if asked.count == 6 { break }
             }
         }
+        // owner 01.12.2026: no executor offers any more (the dispatcher chooses); the folder a task names, as the
+        // dispatcher's request gives it
         for folder in asked {
-            let resolved = ExecutorProposal.folder(folder).map(ExecutorMap.tilde) ?? "not a project folder"
-            let owner = ExecutorProposal.folder(folder).flatMap { ExecutorMap.owner(of: $0, in: list.filter { !$0.session.isEmpty }) }
-            let best = ExecutorProposal.folder(folder).flatMap { ExecutorProposal.busiest(in: $0) }
-            let decision: String
-            switch ExecutorProposal.decide(folder: folder, choice: "", list: list, dry: true) {
-            case .ask(let text): decision = "offer: " + text
-            default: decision = "no offer"
-            }
-            say("folder \(ExecutorMap.tilde(folder)) → \(resolved); executor now: \(owner?.title ?? "none"); busiest: "
-                + (best.map { "\($0.session.title) (\($0.session.kind.rawValue), \($0.lines) lines in \(Int(ExecutorProposal.ACTIVE_DAYS)) days)" } ?? "none")
-                + "\n  " + decision)
+            say("folder \(ExecutorMap.tilde(folder)) → " + (ExecutorMap.project(folder).map(ExecutorMap.tilde) ?? "not a project folder"))
         }
-        if ExecutorProposal.pending != nil { failed.append("a dry offer was kept") }
         for row in Database.shared.query("SELECT id, title FROM questions WHERE state = 'undelivered'") {
             guard let id = row["id"] as? Int64 else { continue }
-            let route = Questions.routeTarget(id)
-            say("undelivered answer \(id) (\(row["title"] ?? "")) → " + (route.map { "route to \($0.executor.title)" } ?? "no route"))
-            // the executor the owner names instead (the project the question concerns)
-            if route != nil, let other = list.first(where: { !$0.session.isEmpty && $0.key != route?.executor.key }) {
-                let named = Questions.routeTarget(id, to: other.key)
-                say("  named \(other.key) → " + (named.map { "route to \($0.executor.title)" } ?? "no route"))
-                if named?.executor.key != other.key { failed.append("a named executor was not taken for answer \(id)") }
-            }
+            say("undelivered answer \(id) (\(row["title"] ?? "")) → " + (Questions.routable(id) ? "can go to the dispatcher" : "no route"))
         }
         failed.forEach { say("FAIL \($0)") }
         say(failed.isEmpty ? "first dialog: all checks passed" : "first dialog: \(failed.count) failed")

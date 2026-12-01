@@ -1,12 +1,10 @@
 import Foundation
 
-/// Executors (owner 27.11.2026): which agent session leads the work in which folder. Clodex tells every new Claude and
-/// Codex session the list through a SessionStart hook (start, resume, /clear, compaction), so a session that meets a task
-/// in another executor's folder hands it over instead of doing it itself, and the executor knows its own area.
-/// The list lives in ~/Library/Application Support/Clodex/executors.json (the Executors tab edits it):
-///   {"version": 1, "executors": {"<key>": {"title": "…", "about": "…", "paths": ["~/Projects/App", …],
-///                                          "session": {"agent": "claude"|"codex", "id": "local_…"|"<thread id>"}}}}
-/// A folder belongs to the executor with the longest path that contains it.
+/// The executors' list (owner 27.11.2026) is gone (owner 01.12.2026: «only the dispatcher chooses and distributes»):
+/// Clodex no longer reads ~/Library/Application Support/Clodex/executors.json (it is left on disk), except once, to
+/// carry its entries into the Dispatcher Prompt's own part (DispatcherPrompt.migrate). What stays here: the paths'
+/// helpers, the project folder of a task, and the SessionStart hook that tells each session its id for Clodex and,
+/// with a dispatcher set, whom to ask where another project's task goes.
 struct Executor: Identifiable, Hashable {
     var key: String
     var title: String
@@ -14,53 +12,23 @@ struct Executor: Identifiable, Hashable {
     var paths: [String]
     var agent: String       // claude | codex
     var session: String     // Claude: the Desktop chat's id (local_…); Codex: the thread's id
-    var extra: [String: String] = [:]   // other session fields of the file (host…), kept as they are
 
     var id: String { key }
 }
 
 enum ExecutorMap {
     static var file: URL { Paths.root.appendingPathComponent("executors.json") }
-    /// The executor of everything else (owner 28.11.2026): the user's chosen Claude or Codex session for tasks no
-    /// other executor leads; its folder is the home folder, so by the longest-path rule it gets what nobody else has.
-    static let GENERAL = "general"
 
-    // MARK: the list
-
-    static func load() -> [Executor] {
-        guard let data = try? Data(contentsOf: file), let json = JSON.object(data),
-              let all = json["executors"] as? [String: Any] else { return [] }
+    /// The old list's entries, for the one-time migration only:
+    ///   {"executors": {"<key>": {"title", "about", "paths": […], "session": {"agent", "id"}}}}
+    static func legacy(_ data: Data? = try? Data(contentsOf: file)) -> [Executor] {
+        guard let data, let json = JSON.object(data), let all = json["executors"] as? [String: Any] else { return [] }
         return all.compactMap { key, value -> Executor? in
             guard let e = value as? [String: Any] else { return nil }
             let s = e["session"] as? [String: Any] ?? [:]
-            var extra: [String: String] = [:]
-            for (k, v) in s where k != "agent" && k != "id" { if let v = v as? String { extra[k] = v } }
             return Executor(key: key, title: e["title"] as? String ?? key, about: e["about"] as? String ?? "",
-                            paths: e["paths"] as? [String] ?? [], agent: s["agent"] as? String ?? "claude",
-                            session: s["id"] as? String ?? "", extra: extra)
+                            paths: e["paths"] as? [String] ?? [], agent: s["agent"] as? String ?? "claude", session: s["id"] as? String ?? "")
         }.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
-    }
-
-    static func save(_ list: [Executor]) {
-        var all: [String: Any] = [:]
-        for e in list {
-            var s: [String: Any] = e.extra
-            s["agent"] = e.agent
-            s["id"] = e.session
-            all[e.key] = ["title": e.title, "about": e.about, "paths": e.paths, "session": s]
-        }
-        let data = JSON.data(["version": 1, "executors": all], options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
-        try? data.write(to: file, options: .atomic)
-        HookInstaller.sync()
-    }
-
-    /// A new executor's key: its title in lowercase letters and digits joined by «-», unique in the list.
-    static func key(for title: String, in list: [Executor]) -> String {
-        let base = title.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted)
-            .filter { !$0.isEmpty }.joined(separator: "-")
-        var key = base.isEmpty ? "executor" : base, n = 2
-        while list.contains(where: { $0.key == key }) { key = (base.isEmpty ? "executor" : base) + "-\(n)"; n += 1 }
-        return key
     }
 
     static func expand(_ path: String) -> String {
@@ -73,39 +41,48 @@ enum ExecutorMap {
         return path == home || path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
     }
 
-    /// The executor whose path is the longest one containing the folder.
-    static func owner(of folder: String, in list: [Executor]) -> Executor? {
-        let f = expand(folder)
-        var best: (Executor, Int)?
-        for e in list {
-            for p in e.paths.map(expand) where f == p || f.hasPrefix(p + "/") {
-                if p.count > (best?.1 ?? -1) { best = (e, p.count) }
-            }
+    /// The task's folder: a path, or a project's name matched to the folders the sessions work in now; the root of
+    /// its repository; nil — not a project folder inside the home folder.
+    static func project(_ named: String) -> String? {
+        let home = NSHomeDirectory()
+        let given = expand(named.trimmingCharacters(in: .whitespacesAndNewlines))
+        var isDir: ObjCBool = false
+        var path: String?
+        if given.hasPrefix("/"), FileManager.default.fileExists(atPath: given, isDirectory: &isDir), isDir.boolValue {
+            path = given
+        } else {
+            let want = key((given as NSString).lastPathComponent)
+            path = Executors.quickList().map { root($0.cwd) }.first { !want.isEmpty && key(($0 as NSString).lastPathComponent) == want }
         }
-        return best?.0
+        guard let path, path.hasPrefix(home + "/"), !path.hasPrefix(home + "/Library") else { return nil }
+        return root(path)
     }
+
+    /// The nearest folder up from this one with .git or .hg in it (not above the home folder); itself when none.
+    static func root(_ path: String) -> String {
+        let home = NSHomeDirectory()
+        var dir = expand(path)
+        for cut in ["/.claude/worktrees/", "/.codex/worktrees/"] { if let r = dir.range(of: cut) { dir = String(dir[..<r.lowerBound]) } }
+        var at = dir
+        while at.hasPrefix(home + "/") {
+            if [".git", ".hg"].contains(where: { FileManager.default.fileExists(atPath: at + "/" + $0) }) { return at }
+            at = (at as NSString).deletingLastPathComponent
+        }
+        return dir
+    }
+
+    private static func key(_ name: String) -> String { name.lowercased().filter { $0.isLetter || $0.isNumber } }
 
     // MARK: the hook
 
-    /// What a session gets at its start; empty with no executors.
-    static func context(agent: String, sessionId: String, cwd: String, list: [Executor]) -> String {
-        let list = list.filter { !$0.session.isEmpty && !$0.paths.isEmpty }
-        guard !list.isEmpty else { return "" }
+    /// What a session gets at its start: its id for Clodex and how to talk to it; with a dispatcher (id, title), whom
+    /// to ask where another project's task goes (owner 01.12.2026: the executors' list no longer).
+    static func context(agent: String, sessionId: String, dispatcher: (id: String, title: String)?) -> String {
         let clodex = "\"" + (Bundle.main.executablePath ?? "/Applications/Clodex.app/Contents/MacOS/Clodex") + "\""
-        var lines = ["Clodex for Mac: executor sessions on this Mac (folder → the agent session that leads its work):"]
-        for e in list {
-            lines.append("- " + e.paths.map(tilde).joined(separator: ", ") + " → «\(e.title)» (\(e.agent), id \(e.session))"
-                         + (e.about.isEmpty ? "" : ": \(e.about)"))
-        }
-        let send = agent == "codex"
-            ? "run \(clodex) --send-to <id> \"<task>\""
-            : "SendMessage with to: <its id> (a Codex executor: run \(clodex) --send-to <id> \"<task>\")"
-        lines.append("A folder belongs to the executor with the longest path containing it. A task in another executor's "
-                     + "folder that is not your main task: do not do it yourself, hand it to that executor — \(send) — "
-                     + "with the background and what done looks like, and tell your user you did.")
+        let myId = sessionId.isEmpty ? "<this session's id>" : sessionId
+        var lines = ["Clodex for Mac (your user's voice secretary) runs on this Mac. Your session's id for Clodex: \(myId)."]
         // owner 29.11.2026: a task from another session or Codex was asked about in a question form, which held the
         // chat until the owner clicked; the rule went only with Clodex's own tasks before
-        let myId = sessionId.isEmpty ? "<this session's id>" : sessionId
         lines.append("A message from another session or Codex is not your user: answer that sender. A question for your user "
                      + "that such work needs goes through Clodex — \(clodex) --ask \(myId) --priority <0-2> \"<question>\" [\"<option>\" …] — "
                      + "then end your turn without a question form (a form holds this session until your user clicks it); a form "
@@ -113,11 +90,17 @@ enum ExecutorMap {
                      + "(30.11.2026: questions with pids, hashes and build numbers were not understood): begin it in plain words "
                      + "with what happened and what changes for them; an id, a hash, a build number or an internal name only with "
                      + "what it is.")
-        if let me = list.first(where: { $0.agent == agent && $0.session == sessionId }) {
-            lines.append("You are the executor «\(me.title)»: you lead the work in \(me.paths.map(tilde).joined(separator: ", "))"
-                         + (me.about.isEmpty ? "." : " — \(me.about)."))
-        } else if !cwd.isEmpty, let owner = owner(of: cwd, in: list) {
-            lines.append("This session's folder \(tilde(expand(cwd))) belongs to the executor «\(owner.title)».")
+        lines.append("To tell Clodex what you did: \(clodex) --message --session \(myId) \"<your session's name>\" \"<what you did>\".")
+        if let d = dispatcher, !d.id.isEmpty {
+            if d.id == sessionId {
+                lines.append("You are Clodex's dispatcher: each request from Clodex brings your rules; answer it only with the --route command it gives.")
+            } else {
+                let send = agent == "codex"
+                    ? "run \(clodex) --send-to <id> \"<task>\""
+                    : "SendMessage with to: <its id> (a Codex session: run \(clodex) --send-to <id> \"<task>\")"
+                lines.append("To pass a task to another project's session, ask the dispatcher «\(d.title)» (id \(d.id)) which session "
+                             + "leads it, then send it there — \(send) — with the background and what done looks like, and tell your user you did.")
+            }
         }
         return lines.joined(separator: "\n")
     }
@@ -128,8 +111,9 @@ enum ExecutorMap {
         let env = ProcessInfo.processInfo.environment
         // Claude Desktop gives its chat's own id (local_…) in the environment; the stdin's session_id is Claude Code's.
         let id = agent == "claude" ? env["CLAUDE_CODE_HOST_SESSION_ID"] ?? "" : input["session_id"] as? String ?? ""
-        let text = context(agent: agent, sessionId: id, cwd: input["cwd"] as? String ?? "", list: load())
-        guard !text.isEmpty else { return 0 }
+        let d = Dispatcher.known
+        let dispatcher = d.isEmpty ? nil : (id: d, title: Executors.find(d)?.title ?? "Dispatcher")
+        let text = context(agent: agent, sessionId: id, dispatcher: dispatcher)
         let out: [String: Any] = ["hookSpecificOutput": ["hookEventName": "SessionStart", "additionalContext": text]]
         FileHandle.standardOutput.write(JSON.data(out, options: []))
         return 0
@@ -138,8 +122,8 @@ enum ExecutorMap {
 
 /// Clodex puts its SessionStart hook into ~/.claude/settings.json and ~/.codex/hooks.json (and Claude's PostToolUse hook
 /// of file edits, AreaClaims) only when the user has turned
-/// it on in the Executors tab and the list is not empty; it takes it out when switched off, when the list is empty or
-/// when the app goes to the Trash (only its own entry: the other hooks stay); a hook run after the app is gone takes
+/// it on in the Dispatcher tab and a dispatcher is known (owner 01.12.2026); it takes it out when switched off, with no
+/// dispatcher, or when the app goes to the Trash (only its own entry: the other hooks stay); a hook run after the app is gone takes
 /// them out itself (command). Only an installed app (in Applications) does it, so a
 /// build run from elsewhere never points the agents at itself. Other hooks are left as they are.
 enum HookInstaller {
@@ -153,9 +137,9 @@ enum HookInstaller {
     /// force: the check run `Clodex --sync-hooks` (with CLAUDE_CONFIG_DIR and CODEX_HOME it writes elsewhere).
     static func sync(force: Bool = false) {
         guard installedApp || force else { return }
-        // while the Executors tab's switch is on (on by default, owner 29.11.2026) and there is something to tell
-        let on = (UserDefaults.standard.object(forKey: Settings.Key.executorsHook) as? Bool ?? true)
-            && !ExecutorMap.load().filter { !$0.session.isEmpty && !$0.paths.isEmpty }.isEmpty
+        // while the Dispatcher tab's switch is on (on by default, owner 29.11.2026) and a dispatcher is known (owner
+        // 01.12.2026: none — Clodex's entries are taken out, as when the switch is off)
+        let on = (UserDefaults.standard.object(forKey: Settings.Key.executorsHook) as? Bool ?? true) && !Dispatcher.known.isEmpty
         update(Executors.claudeHome.appendingPathComponent("settings.json"), agent: "claude", on: on)
         if FileManager.default.fileExists(atPath: Executors.codexHome.path) {
             update(Executors.codexHome.appendingPathComponent("hooks.json"), agent: "codex", on: on)

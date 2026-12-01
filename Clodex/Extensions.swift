@@ -62,9 +62,9 @@ final class Settings: ObservableObject {
         static let systemVoice = "system_voice"
         static let speechRate = "speech_rate"
         static let voice = "voice"
-        static let executorEnabled = "executor_enabled"
-        static let executorId = "executor_id"
+        static let executorId = "executor_id"   // the developer session chosen before 01.12.2026: read once by DevMode
         static let executorsHook = "executors_hook"
+        static let dispatcher = "dispatcher_session"
         static let doubleShift = "double_shift"
         static let tripleShift = "triple_shift"
         static let fnSwitch = "fn_switch"
@@ -91,14 +91,14 @@ final class Settings: ObservableObject {
     static let speechRates: ClosedRange<Double> = 0.5...2.0
     /// The Piper voice's id (Speaker); the system language's by default.
     @Published var voice: String { didSet { defaults.set(voice, forKey: Key.voice) } }
-    /// Clodex offers to hand a fix to the user's AI agent when something goes wrong (Developer → Clodex Developer Session, in Developer Mode).
-    /// Open questions are gathered from the sessions active in these last days (owner 28.11.2026: 3 by default).
-    @Published var executorEnabled: Bool { didSet { defaults.set(executorEnabled, forKey: Key.executorEnabled) } }
-    /// The chosen agent session (AgentSession.id).
-    @Published var executorId: String { didSet { defaults.set(executorId, forKey: Key.executorId) } }
     /// Stop words (StopWords.swift), «a; b».
     @Published var stopWords: String { didSet { defaults.set(stopWords, forKey: StopWords.KEY) } }
-    /// The user allowed Clodex's SessionStart hook in Claude's and Codex's settings (Executors tab); off by default.
+    /// The dispatcher (owner 01.12.2026): the Claude chat that chooses where every task goes (Dispatcher); empty — none.
+    /// The hook is installed only while one is known (owner 01.12.2026).
+    @Published var dispatcherId: String {
+        didSet { defaults.set(dispatcherId, forKey: Key.dispatcher); if dispatcherId.isEmpty != oldValue.isEmpty { HookInstaller.sync() } }
+    }
+    /// The user allowed Clodex's SessionStart hook in Claude's and Codex's settings (Dispatcher tab); on by default.
     @Published var executorsHook: Bool { didSet { defaults.set(executorsHook, forKey: Key.executorsHook); HookInstaller.sync() } }
     /// A double Shift retypes the selection or the last word in the other layout (Keyboard tab); off by default: it needs
     /// macOS's Accessibility access (owner 28.11.2026).
@@ -130,8 +130,7 @@ final class Settings: ObservableObject {
         voice = defaults.string(forKey: Key.voice) ?? Defaults.voice
         systemVoice = defaults.string(forKey: Key.systemVoice) ?? ""
         speechRate = min(max(defaults.object(forKey: Key.speechRate) as? Double ?? 1, Settings.speechRates.lowerBound), Settings.speechRates.upperBound)
-        executorEnabled = defaults.object(forKey: Key.executorEnabled) as? Bool ?? true
-        executorId = defaults.string(forKey: Key.executorId) ?? ""
+        dispatcherId = defaults.string(forKey: Key.dispatcher) ?? ""
         executorsHook = defaults.object(forKey: Key.executorsHook) as? Bool ?? true   // on by default (owner 29.11.2026)
         doubleShift = defaults.bool(forKey: Key.doubleShift)
         tripleShift = defaults.bool(forKey: Key.tripleShift)

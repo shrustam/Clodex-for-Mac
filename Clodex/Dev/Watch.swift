@@ -3,9 +3,9 @@ import AppKit
 /// Watching Clodex from an agent session (owner 29.11.2026: the monitor an executor ran by hand on the other Mac — the
 /// conversation, the corrector's pairs and the log's notable lines as events in its session — made a feature for
 /// developers; owner 30.11.2026: for everyone, from the menu bar icon's menu, out of Developer Mode — «a very useful
-/// feature we will improve on its own»; its rules are the Watching Prompt, Settings → Prompts). A window asks each time
-/// where: the developer session, a new Codex session in the source folder, the best Claude session or
-/// another one; the choice does not change the developer session (owner: «watching apart»). Each new line comes to that
+/// feature we will improve on its own»; its rules are the Watching Prompt, Settings → Prompts). Where (owner
+/// 01.12.2026, Dispatcher.watch): the last watching session when it can take messages, opened; else the session the
+/// dispatcher chooses, or a new Codex session; no window any more. Each new line comes to that
 /// session at once (owner: each event at once, not in batches). It ends by itself after an hour (owner: an hour, then by
 /// itself) or by «Stop Watching». A Claude session runs `Clodex --watch` with its Monitor tool: the command exits at
 /// the end, so the Monitor ends and is not started again; a Monitor lives 30 minutes at most, the session starts it
@@ -25,7 +25,7 @@ enum Watch {
     static let HOUR_S = 3600.0
     static let MONITOR_MS = 1_800_000   // the Monitor tool's longest life
     static let CODEX = "watch_codex"   // the Codex session Clodex sends the lines to; absent: a Claude session runs the command
-    static let SESSION = "watch_session"   // the watching session's id (AgentSession.id), apart from the developer session
+    static let SESSION = "watch_session"   // the watching session's id (AgentSession.id)
     /// The session that watched last, kept after the hour: the next watching is offered in it (owner 30.11.2026:
     /// «monitoring goes on in the session it worked in last time»).
     static let LAST = "watch_last_session"
@@ -99,11 +99,14 @@ enum Watch {
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { attempt() }
     }
 
-    /// Starts the watching in a new Codex session in the source folder (its model: Codex's default, which must be
-    /// strong); the session's id comes once Codex has made it. failed: told on the main thread.
-    @MainActor static func startNewCodex(show: Bool, failed: @escaping (String) -> Void) {
+    /// Starts the watching in a new Codex session in the source folder, or in `folder` when it is one (the dispatcher's
+    /// choice); its model: Codex's default, which must be strong. The session's id comes once Codex has made it. failed:
+    /// told on the main thread.
+    @MainActor static func startNewCodex(show: Bool, folder chosen: String? = nil, failed: @escaping (String) -> Void) {
+        var isDir: ObjCBool = false
+        let given = chosen.map(ExecutorMap.expand).flatMap { FileManager.default.fileExists(atPath: $0, isDirectory: &isDir) && isDir.boolValue ? $0 : nil }
         // Clodex's source when it is on this Mac; else Clodex's own folder (its database, log and corrector notes)
-        let folder = DevMode.shared.clone ?? Paths.root.path
+        let folder = given ?? DevMode.shared.clone ?? Paths.root.path
         guard CodexJobs.binary != nil else { failed("Codex is not installed: the Codex app brings the codex command."); return }
         let model = CodexApp.defaultModel()
         guard Executors.strong(model) else { failed(newCodexRefusal(model) ?? ""); return }

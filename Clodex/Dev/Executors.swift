@@ -52,39 +52,6 @@ enum Executors {
         return words.joined(separator: " ") + (model.lowercased().contains("[1m]") ? " 1M" : "")
     }
 
-    /// A new install, once (owner 29.11.2026: «leave one word, Clodex; the newer session wins»): among the sessions with
-    /// «Clodex» in their title that take messages, «Clodex fixes» takes the newest with a strong model and «Your tasks»
-    /// the newest with any model; until one is found it looks again at the next launch. The user's own choice, None
-    /// included, is never changed.
-    static func suggestOnce() {
-        guard !UserDefaults.standard.bool(forKey: SUGGESTED) else { return }
-        DispatchQueue.global(qos: .utility).async {
-            let named = list().filter { $0.score > 0 && $0.blocked.isEmpty }
-            guard let best = named.first else { return }
-            let fixes = named.first { $0.strong }
-            DispatchQueue.main.async {
-                guard !UserDefaults.standard.bool(forKey: SUGGESTED) else { return }
-                UserDefaults.standard.set(true, forKey: SUGGESTED)
-                if Settings.shared.executorId.isEmpty, let fixes {
-                    Settings.shared.executorId = fixes.id
-                    Settings.shared.executorEnabled = true
-                    Log.info("executors", "fixes session chosen by itself", ["session": fixes.id, "why": fixes.reason])
-                }
-                var map = ExecutorMap.load()
-                if !map.contains(where: { $0.key == ExecutorMap.GENERAL }) {
-                    map.append(Executor(key: ExecutorMap.GENERAL, title: "Everything else", about: "any task no other executor leads",
-                                        paths: ["~"], agent: best.kind.rawValue, session: best.id))
-                    ExecutorMap.save(map)
-                    Log.info("executors", "tasks session chosen by itself", ["session": best.id])
-                }
-            }
-        }
-    }
-
-    /// The user chose the developer session or «Your tasks» (a session or None): suggestOnce leaves them alone from now on.
-    static func chosenByUser() { UserDefaults.standard.set(true, forKey: SUGGESTED) }
-    static let SUGGESTED = "executor_suggested"
-
     /// The sessions of the last 30 days, the suggested for Clodex first; kept 60 s (the Developer tab and the watch
     /// window read it).
     static func list() -> [AgentSession] {
@@ -137,28 +104,18 @@ enum Executors {
         }
     }
 
-    static func chooseFixes(_ id: String) throws {
-        if !id.isEmpty {
-            guard let s = find(id) else { throw Failure(description: "This session could not be found. Open the tab again and choose it again.") }
-            try requireStrong(s)
-        }
-        Settings.shared.executorId = id
-        Settings.shared.executorEnabled = !id.isEmpty
-        chosenByUser()
-    }
-
     /// A Codex thread the session index does not list (one an earlier Clodex started with `codex exec`; the threads
     /// Clodex starts now through app-server are listed), found by its rollout file; its title is its executor's.
     static func codexThread(_ id: String) -> AgentSession? {
         guard id.range(of: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", options: .regularExpression) != nil,
               let file = rollouts([id])[id] else { return nil }
         let (cwd, model) = head(file)
-        let title = ExecutorMap.load().first { $0.session == id }?.title ?? "Codex session"
+        let title = "Codex session"
         let updated = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
         return AgentSession(kind: .codex, id: id, cli: id, title: title, cwd: cwd, model: model, updated: updated, open: true)
     }
 
-    /// The sessions, the newest first (the Executors tab's choice); kept 30 s, so switching tabs does not read them again.
+    /// The sessions, the newest first (the Dispatcher tab's choice); kept 30 s, so switching tabs does not read them again.
     static func quickList() -> [AgentSession] {
         if let (at, list) = quickLock.withLock({ quick }), Date().timeIntervalSince(at) < 30 { return list }
         let list = (claude() + codex()).sorted { $0.updated > $1.updated }
@@ -167,12 +124,6 @@ enum Executors {
     }
     private static let quickLock = NSLock()
     nonisolated(unsafe) private static var quick: (Date, [AgentSession])?
-
-    /// The chosen session, found by its id alone (it runs on the main thread when a fix is offered).
-    static var chosen: AgentSession? {
-        let id = Settings.shared.executorId
-        return id.isEmpty ? nil : find(id)
-    }
 
     // MARK: Claude Desktop
 
@@ -314,10 +265,11 @@ enum Executors {
     /// Codex job through app-server, so it shows in the Codex app and its end is told as a job's). Throws with a reason
     /// the owner can act on.
     /// true: the session was busy and the task waits in its queue (a Codex thread's: it starts when that turn ends).
+    /// latest: false — not the owner's latest task (a request to the dispatcher: Notices would take its notices for it).
     @discardableResult
-    static func send(_ task: String, to s: AgentSession, strongOnly: Bool = true) throws -> Bool {
+    static func send(_ task: String, to s: AgentSession, strongOnly: Bool = true, latest: Bool = true) throws -> Bool {
         if strongOnly { try requireStrong(s) }
-        if s.kind == .claude { Notices.shared.handed(session: s.id) }   // a Codex task is noted by its job (CodexJobs)
+        if s.kind == .claude && latest { Notices.shared.handed(session: s.id) }   // a Codex task is noted by its job (CodexJobs)
         switch s.kind {
         case .claude:
             let mark = DeliveryReceipt.mark(s)   // where the transcript ends before the write: the receipt is looked for after it

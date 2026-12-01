@@ -147,7 +147,6 @@ final class Delegate: NSObject, NSApplicationDelegate {
         PointerColors.giveBack()   // the user's pointer colors, if a crash left Clodex's on
         BackgroundPointer.allow()   // the dialog's corner shows the resize pointer though Clodex is never active
         Crashes.reportPrevious()
-        Executors.suggestOnce()   // the developer session: the newest named after Clodex, on a new install
         StatusIcon.shared.apply()
         // the speech catalogs as the repository's main has them (owner 30.11.2026), once the start has settled
         DispatchQueue.main.asyncAfter(deadline: .now() + 30) { Catalogs.refresh() }
@@ -289,7 +288,8 @@ struct MainView: View {
          Page(id: "Speech", symbol: "mic", view: AnyView(DictationView())),
          // owner 30.11.2026: no Corrector tab — auto-correct is turned on and off in the bubble
          Page(id: "Keyboard", symbol: "keyboard", view: AnyView(KeyboardView())),
-         Page(id: "Executors", symbol: "person.2", view: AnyView(ExecutorsView())),
+         // owner 01.12.2026: the dispatcher in place of the executors' list
+         Page(id: "Dispatcher", symbol: "arrow.triangle.branch", view: AnyView(DispatcherView())),
          // owner 29.11.2026: Clodex changing itself, for developers
          Page(id: "Developer", symbol: "hammer", view: AnyView(DeveloperView())),
          // owner 29.11.2026: every permission on one tab, before Other

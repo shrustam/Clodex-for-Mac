@@ -13,8 +13,8 @@ enum Guide {
         a session read, an answer telling its message, notice or question — has a small arrow at its bottom right that \
         opens that Claude chat or Codex thread; a long text Clodex shows — a prompt, a document, code — is a block under \
         his answer, collapsed to its first lines and never read aloud: a click opens or closes it, its copy button copies \
-        the text alone); right click — the menu (Settings, the counters, «Watch Clodex» for an hour: a window asks which agent session \
-        watches each line and fixes Clodex's faults; anyone can start it: a Claude session follows the lines itself with \
+        the text alone); right click — the menu (Settings, the counters, «Watch Clodex» for an hour: the last watching session goes on, else \
+        the dispatcher chooses one (or a new Codex session), and it watches each line and fixes Clodex's faults; anyone can start it: a Claude session follows the lines itself with \
         its Monitor tool; Codex has none, so Clodex sends a Codex session each line as a message while it is idle, and \
         while it works keeps them and sends them together after its turn), the conversation \
         (the bubble and the dialog are one window: the lit corner at its outer edge, dragged sideways, makes it and its text \
@@ -34,7 +34,8 @@ enum Guide {
         shown; Clodex rewrites it on request), the \
         Corrector Prompt and the Watching Prompt likewise hold only the user's own lines (names and words the recognizer \
         mishears; what a watching session may fix itself and where it commits), read after Clodex's built-in rules, \
-        which come with each update.
+        which come with each update; the Dispatcher Prompt shows its built-in rules and holds the owner's notes for the \
+        dispatcher (which session leads which project), and heads every request to it.
         - Speech: Dictation — Replace macOS dictation (🎤 and macOS's dictation shortcut), Stop after silence (10 s … 10 \
         min or Infinite, 30 s by default), the pointer colored while dictating, a link to macOS's Dictation (the bottom of its Keyboard settings); without \
         Accessibility it says Paused with a button to allow Clodex again; \
@@ -54,14 +55,17 @@ enum Guide {
         keyboard layout and switches to it (needs Accessibility access, asked on this tab); the left Shift twice has the \
         corrector fix the selection or the line before the cursor — handy right after dictating — with a spinning \
         Clodex icon by the cursor; a Fn tap (off by default) switches the layout.
-        - Executors: «Your tasks» (the session that takes the owner's tasks), the project executors, and «Tell Claude \
-        and Codex sessions about them». The first task for a folder no executor leads: Clodex offers to make the session \
-        most active there its executor, or to start a new Codex session there.
+        - Dispatcher: the Claude chat that chooses where each task and fix goes (Clodex then sends it itself); by default \
+        the chat that installed Clodex, or one named «Clodex Dispatcher»; for a Codex user Clodex makes a Codex session \
+        for it. Its rules: Prompts → Dispatcher Prompt. «Tell Claude and Codex sessions about Clodex»: while a dispatcher \
+        is set, every session learns its id for Clodex and whom to ask where another project's task goes. A task the \
+        dispatcher has not placed in 3 minutes becomes an open question: send it to a session the owner names, wait, \
+        or cancel it.
         - Developer: Developer Mode — Clodex changes its own code with the owner in the loop: fixes its faults, changes \
         how it behaves, builds the owner's ideas, and with their yes sends each change as a pull request. It turns on \
         after three steps: the Command Line Tools, Clodex's source (Download clones it), «Run Clodex from its source». \
-        Then «Clodex Developer Session» (the strong-model session that changes Clodex) and the owner's pull requests \
-        as badges.
+        Then fixes of Clodex go to the session the dispatcher chooses (a strong model), and the owner's pull requests \
+        show as badges.
         - Permissions: every macOS permission Clodex uses, its state and what it is for — the microphone (talking and \
         dictating), Speech Recognition (macOS's own recognizer), Accessibility (🎤, pasting, the Shift and Fn gestures), \
         Personal Voice (speaking in the owner's own voice); each asked only when first needed.
@@ -83,8 +87,8 @@ enum Guide {
         Codex alike), so the owner can work with Clodex alone. On the owner's request Clodex also gathers the questions from \
         the sessions active in the last days the owner names, 3 by default (the agent's messages after the owner's last one); \
         the owner's new message in a session closes its questions. For a question's or a notice's details Clodex reads that \
-        session's conversation (only the executors' sessions and those a question or notice came from). Before gathering \
+        session's conversation (only the dispatcher's, those it delivered tasks to, and those a question or notice came from). Before gathering \
         Clodex can estimate how many sessions it would read and how long it takes. An answer a scheduled task's chat \
-        cannot take can go, on the owner's yes, to the executor of that chat's folder.
+        cannot take can go, on the owner's yes, to the dispatcher, which chooses the session for it.
         """
 }
