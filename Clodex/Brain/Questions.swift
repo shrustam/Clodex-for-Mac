@@ -139,6 +139,26 @@ enum Questions {
 
     /// The model's tool; send — the answer into the session (gated by the brain before).
     static func tool(_ args: [String: Any]) -> String {
+        let result = act(args)
+        let action = args["action"] as? String ?? ""
+        guard action == "answer" || action == "route", let id = (args["id"] as? Int64) ?? (args["id"] as? Int).map(Int64.init) ?? (args["id"] as? Double).map({ Int64($0) }),
+              let state = Database.shared.query("SELECT state FROM questions WHERE id = ?", [id]).first?["state"] as? String, state != "open" else { return result }
+        return result + others(id)
+    }
+
+    /// Other open questions of the session an answered one came from, for the model to close one the answer covers
+    /// (01.12.2026: a daily check asked the same thing twice in other words, 122 and 123; the owner's answer went to 123,
+    /// and 122 would have been asked again); "" — none, or a question of Clodex's own.
+    static func others(_ id: Int64) -> String {
+        guard let session = Database.shared.query("SELECT session FROM questions WHERE id = ?", [id]).first?["session"] as? String,
+              session != OWN else { return "" }
+        let rows = Database.shared.query("SELECT id, text FROM questions WHERE session = ? AND state = 'open' AND id != ? ORDER BY id", [session, id])
+        guard !rows.isEmpty else { return "" }
+        return " Still open from the same session — one the owner's answer already covers, drop it now (drop, id) and do not ask it again: "
+            + rows.map { "id \($0["id"] as? Int64 ?? 0) · \(($0["text"] as? String ?? "").replacingOccurrences(of: "\n", with: " ").prefix(160))" }.joined(separator: "; ")
+    }
+
+    private static func act(_ args: [String: Any]) -> String {
         let action = args["action"] as? String ?? ""
         let id = (args["id"] as? Int64) ?? (args["id"] as? Int).map(Int64.init) ?? (args["id"] as? Double).map { Int64($0) }
         switch action {
