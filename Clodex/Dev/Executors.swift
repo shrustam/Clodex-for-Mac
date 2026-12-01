@@ -155,7 +155,7 @@ enum Executors {
     /// One Claude chat by its id, from its own record file (any age, as the full scan's 30 days would drop an old one
     /// the owner still answers).
     private static func claudeOne(_ id: String) -> AgentSession? {
-        guard id.range(of: #"^local_[A-Za-z0-9-]{1,64}$"#, options: .regularExpression) != nil else { return nil }
+        guard ClaudeDesktop.isChat(id) else { return nil }
         let fm = FileManager.default
         let open = Set(ClaudeDesktop.live().compactMap { $0["hostSessionId"] as? String })
         for account in (try? fm.contentsOfDirectory(at: claudeMeta, includingPropertiesForKeys: nil)) ?? [] {
@@ -288,7 +288,7 @@ enum Executors {
             DeliveryReceipt.watch(uuid: uuid, text: task, session: s, from: mark)
             return queued
         case .codex:
-            guard CodexJobs.binary != nil else { throw Failure(description: "Codex is not installed: install the Codex app (it brings the codex command), then ask again.") }
+            guard CodexJobs.binary != nil else { throw Failure(description: CodexJobs.MISSING) }
             let busy = CodexJobs.busy(thread: s.cli)
             let job = try CodexJobs.shared.follow(task: task, thread: s.cli, folder: s.cwd, title: s.title)
             Log.info("executor", busy ? "task queued: the thread is busy" : "task sent",
@@ -400,6 +400,20 @@ enum Executors {
 /// others) gives the token. The chat must be idle and not in Bypass permissions. An undocumented protocol: a change
 /// in Claude Desktop shows here as a clear error, never as a fallback to something else.
 enum ClaudeDesktop {
+    /// A Claude Desktop chat's id (local_…): the only form Clodex opens or writes to.
+    static func isChat(_ id: String) -> Bool { id.range(of: #"^local_[A-Za-z0-9-]{1,64}$"#, options: .regularExpression) != nil }
+
+    /// Brings the chat up with Claude Desktop's own link (claude://code/continue), which also starts a closed chat's
+    /// agent; in the background unless `show`. False when the id is not a chat's.
+    @discardableResult
+    static func open(_ id: String, show: Bool) -> Bool {
+        guard isChat(id), let url = URL(string: "claude://code/continue?session=" + id) else { return false }
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = show
+        NSWorkspace.shared.open(url, configuration: config)
+        return true
+    }
+
     /// The open chats' rows.
     static func live() -> [[String: Any]] {
         let dir = Executors.claudeHome.appendingPathComponent("sessions")
@@ -670,9 +684,7 @@ extension Executors {
     /// Brings the session up for the owner, nothing sent: the Claude chat in Claude Desktop, the thread in the Codex app.
     static func show(_ s: AgentSession) {
         if s.kind == .codex { CodexApp.show(s.id); return }
-        guard s.id.range(of: #"^local_[A-Za-z0-9-]{1,64}$"#, options: .regularExpression) != nil,
-              let url = URL(string: "claude://code/continue?session=" + s.id) else { return }
-        NSWorkspace.shared.open(url)
+        guard ClaudeDesktop.open(s.id, show: true) else { return }
         Log.info("executor", "session shown", ["session": s.id])
     }
 }

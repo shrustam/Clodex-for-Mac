@@ -94,7 +94,7 @@ enum Outbox {
     /// Why a new task kept for this closed chat would only wait, or nil when keep opens it now: open's own checks, its
     /// earlier opens aside (keep counts them again from nothing). The routing sends the task to the general chat instead.
     static func wouldNotOpen(_ id: String) -> String? {
-        guard id.range(of: #"^local_[A-Za-z0-9-]{1,64}$"#, options: .regularExpression) != nil else { return "not a Claude Desktop chat" }
+        guard ClaudeDesktop.isChat(id) else { return "not a Claude Desktop chat" }
         if let why = SessionState.Blocked.of(claude: id)?.why { return why }
         if ClaudeDesktop.live().isEmpty { return "Claude Desktop is not running or not signed in" }
         if Date().timeIntervalSince(opened[id] ?? .distantPast) <= 60 || Date().timeIntervalSince(opened.values.max() ?? .distantPast) <= 12 {
@@ -108,17 +108,14 @@ enum Outbox {
     static func open(_ id: String) -> Bool {
         // one chat at a time: Claude Desktop's window shows one, a second link right after took the first one's place
         // (28.11.2026: of two opened together only the second took its message)
-        guard id.range(of: #"^local_[A-Za-z0-9-]{1,64}$"#, options: .regularExpression) != nil, cannotOpen(id) == nil,
+        guard ClaudeDesktop.isChat(id), cannotOpen(id) == nil,
               Date().timeIntervalSince(opened[id] ?? .distantPast) > 60,
               Date().timeIntervalSince(opened.values.max() ?? .distantPast) > 12 else { return false }
         opened[id] = Date()
         var all = UserDefaults.standard.dictionary(forKey: ATTEMPTS) as? [String: [Double]] ?? [:]
         all[id] = attempts(id) + [Date().timeIntervalSince1970]
         UserDefaults.standard.set(all, forKey: ATTEMPTS)
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-        p.arguments = ["-g", "claude://code/continue?session=" + id]
-        try? p.run()
+        ClaudeDesktop.open(id, show: false)
         Log.info("outbox", "chat opened", ["session": id, "attempt": attempts(id).count])
         // its agent starts in about two seconds
         for delay in TRIES {

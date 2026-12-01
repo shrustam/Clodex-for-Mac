@@ -46,7 +46,7 @@ enum SelfSettings {
             Item(id: "auto_correct", label: "Correct every request before sending", confirm: false,
                  get: { s.autoCorrect }, set: { s.autoCorrect = try bool($0); return s.autoCorrect }),
             Item(id: "corrector_prompt", label: "The corrector's notes (the user's own, read after the built-in rules), rewritten whole" + PRIVATE_ONLY, confirm: false,
-                 get: { Corrector.prompt }, set: { try "\($0)".write(to: Corrector.url, atomically: true, encoding: .utf8); return Corrector.prompt }),
+                 get: { Corrector.prompt }, set: { try Corrector.own.save("\($0)"); return Corrector.prompt }),
             Item(id: "custom_synthesis", label: "Clodex's own Piper voice (off: macOS's voice)", confirm: false,
                  get: { s.customSynthesis }, set: { v in
                      let on = try bool(v)
@@ -190,20 +190,11 @@ enum SelfSettings {
 /// empty until the user has a rule of their own.
 enum AssistantPrompt {
     static let MAX = 8000
-    static var url: URL { Paths.root.appendingPathComponent("assistant.md") }
+    static var url: URL { own.url }
     /// What every user's prompt began with until 30.11.2026 (a general rule, now in Brain.INSTRUCTIONS): taken out of
     /// a prompt that still holds it, so it is neither shown as the user's own nor given twice.
     static let OLD_DEFAULT = "Open questions (open_questions): say how many there are, then go through them one at a time, the most important first. Before putting one, check in its session (read_session) that it is still open; if it is settled, say so in a line, drop it and go on. Put each so it is clear without the session: what it is about, what is proposed, what the owner decides. Name a question by its session and subject, not by its id. When one is answered or put off, go on to the next yourself."
-    static var text: String {
-        let own = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
-        return own.replacingOccurrences(of: OLD_DEFAULT, with: "").trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    static func save(_ text: String) throws {
-        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard clean.count <= MAX else { throw SelfSettings.Failure(description: "your rules are at most \(MAX) characters: merge and shorten them") }
-        Log.info("settings", "assistant prompt", ["chars_before": self.text.count, "chars": clean.count])
-        if clean.isEmpty { try? FileManager.default.removeItem(at: url); return }
-        try clean.write(to: url, atomically: true, encoding: .utf8)
-    }
+    static let own = OwnPrompt(title: "Assistant Prompt", file: "assistant.md", max: MAX, builtIn: { [OLD_DEFAULT] })
+    static var text: String { own.text }
+    static func save(_ text: String) throws { try own.save(text) }
 }

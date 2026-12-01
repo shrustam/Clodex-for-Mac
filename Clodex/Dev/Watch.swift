@@ -51,7 +51,7 @@ enum Watch {
         let d = UserDefaults.standard
         do {
             if s.kind == .codex {
-                guard CodexJobs.binary != nil else { throw Executors.Failure(description: "Codex is not installed: the Codex app brings the codex command.") }
+                guard CodexJobs.binary != nil else { throw Executors.Failure(description: CodexJobs.MISSING) }
                 let busy = CodexJobs.busy(thread: s.cli)
                 let job = try CodexJobs.shared.follow(task: codexTask(s.id), thread: s.cli, folder: s.cwd, title: s.title, quiet: true)
                 d.set(s.cli, forKey: CODEX)
@@ -77,13 +77,9 @@ enum Watch {
         guard !ClaudeDesktop.live().isEmpty else {
             throw Executors.Failure(description: "Claude Desktop is not running or not signed in: start it and sign in, then ask again.")
         }
-        guard s.id.range(of: #"^local_[A-Za-z0-9-]{1,64}$"#, options: .regularExpression) != nil else {
+        guard ClaudeDesktop.open(s.id, show: show) else {
             throw Executors.Failure(description: "That session is not open in Claude Desktop: open it there (its title in the sidebar), then ask again.")
         }
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-        p.arguments = (show ? [] : ["-g"]) + ["claude://code/continue?session=" + s.id]
-        try p.run()
         Log.info("watch", "opening the session", ["session": s.id])
         let since = Date()
         func attempt() {
@@ -109,7 +105,7 @@ enum Watch {
         // are read from there; Application Support itself is no folder a Codex session may write in, so the fallback failed)
         let own = given == nil && DevMode.shared.clone == nil
         let folder = given ?? DevMode.shared.clone ?? CodexJobs.ownFolder("Watch")
-        guard CodexJobs.binary != nil else { failed("Codex is not installed: the Codex app brings the codex command."); return }
+        guard CodexJobs.binary != nil else { failed(CodexJobs.MISSING); return }
         let model = CodexApp.defaultModel()
         guard Executors.strong(model) else { failed(newCodexRefusal(model) ?? ""); return }
         begin("")
@@ -515,25 +511,11 @@ enum Watch {
 /// Clodex's built-in rules (Watch.DEFAULT_RULES), kept in Application Support/Clodex/watch.md; none — the built-in alone.
 enum WatchPrompt {
     static let MAX = 8000
-    static var url: URL { Paths.root.appendingPathComponent("watch.md") }
+    /// Lines of a built-in default (current or before the split) are dropped from the file once.
+    static let own = OwnPrompt(title: "Watching Prompt", file: "watch.md", max: MAX,
+                               builtIn: { Array(Watch.OLD_DEFAULT_LINES) + [Watch.DEFAULT_RULES] })
+    static var url: URL { own.url }
     static var custom: Bool { !text.isEmpty }
-    /// The user's own lines; lines of a built-in default (current or before the split) are dropped from the file once.
-    static var text: String {
-        guard let file = try? String(contentsOf: url, encoding: .utf8) else { return "" }
-        let builtIn = Watch.OLD_DEFAULT_LINES.union(Watch.DEFAULT_RULES.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) })
-        let own = file.components(separatedBy: "\n").filter { !builtIn.contains($0.trimmingCharacters(in: .whitespaces)) }
-            .joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-        if own != file.trimmingCharacters(in: .whitespacesAndNewlines) {
-            if own.isEmpty { try? FileManager.default.removeItem(at: url) } else { try? (own + "\n").write(to: url, atomically: true, encoding: .utf8) }
-        }
-        return own
-    }
-
-    static func save(_ text: String) throws {
-        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard clean.count <= MAX else { throw SelfSettings.Failure(description: "the Watching Prompt is at most \(MAX) characters: shorten it") }
-        Log.info("settings", "watching prompt", ["chars_before": self.text.count, "chars": clean.count])
-        if clean.isEmpty { try? FileManager.default.removeItem(at: url); return }
-        try (clean + "\n").write(to: url, atomically: true, encoding: .utf8)
-    }
+    static var text: String { own.text }
+    static func save(_ text: String) throws { try own.save(text) }
 }

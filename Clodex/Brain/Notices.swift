@@ -188,6 +188,16 @@ final class Notices {
         if nextAt > Date(), Date() >= namedUntil { nextAt = Date() }
     }
 
+    /// Marks waiting notices told: said (no reason), or closed unsaid with why (closedUnsaid lists those). The one way a
+    /// single notice is closed (review 02.12.2026: nine statements differed, and some closed unsaid ones had no reason).
+    func markTold(_ ids: [Int64], unsaid reason: String? = nil) {
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        for id in ids {
+            if let reason { Database.shared.run("UPDATE notices SET told_at = ?, reason = ? WHERE id = ? AND told_at IS NULL", [now, reason, id]) }
+            else { Database.shared.run("UPDATE notices SET told_at = ? WHERE id = ? AND told_at IS NULL", [now, id]) }
+        }
+    }
+
     /// Closes the waiting notices of a cause, untold, once what they ask for is done (a dispatcher set while «dispatcher
     /// missing» still waited, 01.12.2026: Clodex would have offered to make one again); how many.
     @discardableResult
@@ -265,7 +275,7 @@ final class Notices {
             }
         }
         if !stale.isEmpty {
-            for n in stale { Database.shared.run("UPDATE notices SET told_at = ? WHERE id = ?", [Int64(Date().timeIntervalSince1970 * 1000), n.id]) }
+            markTold(stale.map(\.id), unsaid: "not asked: its questions are closed")
             Log.info("notices", "dropped: their questions are closed", ["count": stale.count])
         }
         return list.filter { n in
@@ -317,10 +327,7 @@ final class Notices {
             Log.info("notices", "question not said: the turn failed")
             return
         }
-        let now = Int64(Date().timeIntervalSince1970 * 1000)
-        for id in askedIds {
-            Database.shared.run("UPDATE notices SET told_at = ?, reason = ? WHERE id = ? AND told_at IS NULL", [now, "not asked: settled", id])
-        }
+        markTold(askedIds, unsaid: "not asked: settled")
         let left = waiting().count
         nextAt = Date().addingTimeInterval(left > 0 ? 30 : Self.AGAIN_S)
         startedConversation = false
@@ -345,8 +352,7 @@ final class Notices {
         guard !words.isEmpty, words.count <= 4, yes == words.count || (yes >= 2 && words.count - yes == 1) else { return nil }
         let told = Self.first(waiting())
         guard told.map(\.id) == askedIds else { return nil }   // another came first meanwhile: the model tells it
-        let now = Int64(Date().timeIntervalSince1970 * 1000)
-        for id in askedIds { Database.shared.run("UPDATE notices SET told_at = ? WHERE id = ?", [now, id]) }
+        markTold(askedIds)
         toldAts = told.map(\.at)
         toldLinks = told.map(\.link)
         prepared = nil
@@ -401,8 +407,7 @@ final class Notices {
     /// The answer that carried them was said: told.
     func toldInReply(_ ids: [Int64]) {
         guard !ids.isEmpty else { return }
-        let now = Int64(Date().timeIntervalSince1970 * 1000)
-        for id in ids { Database.shared.run("UPDATE notices SET told_at = ? WHERE id = ? AND told_at IS NULL", [now, id]) }
+        markTold(ids)
         Log.info("notices", "told at the end of a reply", ["ids": ids.map(String.init).joined(separator: ","), "left": waiting().count])
     }
 
@@ -441,10 +446,7 @@ final class Notices {
             let open = Set(waiting(withMuted: true).map(\.id))
             let closing = ids.filter { open.contains($0) }
             guard !closing.isEmpty else { return "None of these ids waits: nothing closed. Call notices list for the ids." }
-            let now = Int64(Date().timeIntervalSince1970 * 1000)
-            for id in closing {
-                Database.shared.run("UPDATE notices SET told_at = ?, reason = ? WHERE id = ? AND told_at IS NULL", [now, "closed by the owner", id])
-            }
+            markTold(closing, unsaid: "closed by the owner")
             Log.info("notices", "dropped by the owner", ["count": closing.count, "left": waiting().count])
             return "Closed \(closing.count), not told; \(waiting().count) still wait. Say in a few words how many you closed."
         }
@@ -481,8 +483,8 @@ final class Notices {
         // while its question waits no order passes over it (30.11.2026: on the owner's yes the model passed «newest»,
         // the newest got marked told while the model said the asked one, and the newest went unsaid — twice)
         let asked = asking || order == "important" ? all.filter { askedIds.contains($0.id) } : []
-        let list = asked.isEmpty ? Self.first(all) : asked, now = Int64(Date().timeIntervalSince1970 * 1000)
-        for n in list { Database.shared.run("UPDATE notices SET told_at = ? WHERE id = ?", [now, n.id]) }
+        let list = asked.isEmpty ? Self.first(all) : asked
+        markTold(list.map(\.id))
         toldAts = list.map(\.at)
         toldLinks = list.map(\.link)
         Log.info("notices", "told", ["count": list.count, "left": all.count - list.count, "order": order])

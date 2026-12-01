@@ -105,7 +105,7 @@ final class DialogFeed: ObservableObject {
 /// that session»): a Claude Desktop chat by its id (local_…), opened with Claude Desktop's claude:// link, or a Codex
 /// thread by its id, opened in the Codex app. Only these two forms are kept and opened.
 enum SessionLink {
-    static func claude(_ id: String) -> Bool { id.range(of: #"^local_[A-Za-z0-9-]{1,64}$"#, options: .regularExpression) != nil }
+    static func claude(_ id: String) -> Bool { ClaudeDesktop.isChat(id) }
     static func codex(_ id: String) -> Bool {
         id.range(of: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", options: .regularExpression) != nil
     }
@@ -117,7 +117,7 @@ enum SessionLink {
 
     /// The owner's click: the chat or the thread is brought up.
     static func open(_ id: String) {
-        if claude(id), let url = URL(string: "claude://code/continue?session=" + id) { NSWorkspace.shared.open(url) }
+        if claude(id) { ClaudeDesktop.open(id, show: true) }
         else if codex(id) { CodexApp.show(id) }
         else { return }
         Log.info("dialog", "session opened", ["agent": claude(id) ? "claude" : "codex"])

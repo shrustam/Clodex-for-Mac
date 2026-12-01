@@ -41,7 +41,7 @@ enum CodexTurn {
             return status == "completed" ? 0 : 1
         }
         guard !task.isEmpty else { return finish("failed", "no task") }
-        guard let binary = CodexJobs.binary else { return finish("failed", "Codex is not installed: no codex command found.") }
+        guard let binary = CodexJobs.binary else { return finish("failed", CodexJobs.MISSING) }
         let server = Server(binary: binary, cwd: FileManager.default.fileExists(atPath: cwd) ? cwd : NSHomeDirectory())
         defer { server.stop() }
         do {

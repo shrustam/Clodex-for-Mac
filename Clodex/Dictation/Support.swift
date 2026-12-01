@@ -49,6 +49,8 @@ final class Database {
     private init() {
         let path = Paths.root.appendingPathComponent("database.db").path
         guard sqlite3_open(path, &db) == SQLITE_OK else { Log.error("database", "not opened", ["path": path]); return }
+        // other processes write here too (the edit hook, the command line): wait for their lock, as they wait for ours
+        sqlite3_busy_timeout(db, 2000)
         sqlite3_exec(db, """
             PRAGMA journal_mode = WAL;
             CREATE TABLE IF NOT EXISTS model_usage (

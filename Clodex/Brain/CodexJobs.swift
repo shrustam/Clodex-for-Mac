@@ -44,6 +44,9 @@ final class CodexJobs {
     /// What a job's end does when its starter gave nothing (or is gone): set by adopt() at launch.
     private var report: ((Int, Bool, String) -> Void)?
 
+    /// What every Codex step says when the codex command is not on this Mac.
+    static let MISSING = "Codex is not installed: install the Codex app (it brings the codex command), then ask again."
+
     static var binary: String? {
         CANDIDATES.map { ($0 as NSString).expandingTildeInPath }.first { FileManager.default.isExecutableFile(atPath: $0) }
     }
@@ -122,7 +125,7 @@ final class CodexJobs {
     /// The job's helper started and watched; an error to tell when it did not start.
     private func launch(_ job: Int, task: String, cwd: String, thread: String?, name: String?, title: String?,
                         done: @escaping (Int, Bool, String) -> Void) -> String? {
-        guard Self.binary != nil else { return "Codex is not installed: install the Codex app (it brings the codex command), then ask again." }
+        guard Self.binary != nil else { return Self.MISSING }
         let prefix = Self.dir.appendingPathComponent("job-\(job)")
         for ext in ["last.md", "thread", "status"] { try? FileManager.default.removeItem(at: Self.file(job, ext)) }
         var about: [String: Any] = ["folder": cwd]

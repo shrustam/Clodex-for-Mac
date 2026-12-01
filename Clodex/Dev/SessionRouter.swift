@@ -18,16 +18,6 @@ extension RoutingShadow {
         var ms = 0
     }
 
-    /// Why the chosen chat cannot take the task now, checked again on the main thread just before sending: refusing,
-    /// archived, held by its question form. nil: it can (a closed one goes through the outbox).
-    @MainActor static func blockedNow(_ id: String) -> String? {
-        if let b = SessionState.Blocked.of(claude: id) { return b.short }
-        guard let r = ClaudeDesktop.record(id) else { return "no Claude Desktop record of it" }
-        if r["isArchived"] as? Bool == true { return "archived" }
-        if SessionState.open(host: id)?.kind == .form { return "held by its question form" }
-        return nil
-    }
-
     /// The decision's row, for every user: the row's reach of the session the task went to is read
     /// off the main thread.
     static func record(route r: Route, tool: String = "give_task", task: String, routed: Routed?, result: String, probe: Probe) {

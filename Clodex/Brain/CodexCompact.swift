@@ -130,7 +130,7 @@ enum CodexCompact {
     /// The compaction itself, waiting for its end (at most LIMIT): the context's tokens before and after, as Codex
     /// counts them (the last turn's total, then the compaction's). Throws when it did not complete.
     static func run(thread: String, cwd: String, say: @escaping (String) -> Void) throws -> (before: Int?, after: Int?) {
-        guard let binary = CodexJobs.binary else { throw CodexTurn.Failure(description: "Codex is not installed") }
+        guard let binary = CodexJobs.binary else { throw CodexTurn.Failure(description: CodexJobs.MISSING) }
         let server = CodexTurn.Server(binary: binary, cwd: NSHomeDirectory())
         defer { server.stop() }
         var before: Int?, after: Int?, turn = "", compacted = false

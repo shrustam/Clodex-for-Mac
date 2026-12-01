@@ -60,6 +60,16 @@ struct SessionState: Equatable {
         s.kind == .claude ? Blocked.of(claude: s.id)?.why : of(s, p).refusal(.codex)
     }
 
+    /// Why a Claude chat cannot take a task now, checked on the main thread just before sending (the dispatcher's
+    /// choice): refusing, archived, held by its question form. nil: it can (a closed one goes through the outbox).
+    @MainActor static func blockedNow(claude id: String) -> String? {
+        if let b = Blocked.of(claude: id) { return b.short }
+        guard let r = ClaudeDesktop.record(id) else { return "no Claude Desktop record of it" }
+        if r["isArchived"] as? Bool == true { return "archived" }
+        if open(host: id)?.kind == .form { return "held by its question form" }
+        return nil
+    }
+
     // MARK: what a session is made to refuse
 
     /// Why Clodex can never write into a session, whatever its state (owner 29.11.2026: Clodex kept switching Claude

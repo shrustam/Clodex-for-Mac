@@ -43,23 +43,14 @@ enum Corrector {
         Names the owner uses: Claude, Codex, Clodex. Write them so even when the recognizer heard similar words.
         """]
 
-    static var url: URL { Paths.root.appendingPathComponent("corrector.md") }
+    static let own = OwnPrompt(title: "Corrector Prompt", file: "corrector.md", max: nil, builtIn: { [DEFAULT] + OLD_DEFAULTS })
+    static var url: URL { own.url }
 
     /// The user's own notes (corrector.md), read after the built-in DEFAULT, as the Assistant Prompt follows Clodex's
     /// own rules (owner 30.11.2026: «the general rules built in and hidden, the settings show only mine»; a corrector.md
     /// holding a whole old default kept the built-in lines from ever reaching the user). Lines of a default, current or
     /// earlier, are dropped from the file once.
-    static var prompt: String {
-        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return "" }
-        let builtIn = Set(([DEFAULT] + OLD_DEFAULTS).flatMap { $0.components(separatedBy: "\n") }
-            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty })
-        let mine = text.components(separatedBy: "\n").filter { !builtIn.contains($0.trimmingCharacters(in: .whitespaces)) }
-            .joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-        if mine != text.trimmingCharacters(in: .whitespacesAndNewlines) {
-            try? (mine.isEmpty ? "" : mine + "\n").write(to: url, atomically: true, encoding: .utf8)
-        }
-        return mine
-    }
+    static var prompt: String { own.text }
 
     /// What the corrector reads: the built-in rules, then the user's own notes.
     static var full: String {

@@ -117,7 +117,7 @@ enum Dispatcher {
             let folder = String(t.dropFirst(6)).trimmingCharacters(in: .whitespaces)
             return folder.isEmpty || folder.contains("\n") ? nil : .codex(folder)
         }
-        if t.range(of: #"^local_[A-Za-z0-9-]{1,64}$"#, options: .regularExpression) != nil { return .session(t) }
+        if ClaudeDesktop.isChat(t) { return .session(t) }
         if t.range(of: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", options: .regularExpression) != nil { return .session(t) }
         return nil
     }
@@ -207,7 +207,7 @@ enum Dispatcher {
     @MainActor static func refusal(_ s: AgentSession) -> String? {
         guard s.strong else { return "«\(s.title)» runs \(s.model.isEmpty ? "an unknown model" : Executors.short(s.model)), not a strong model" }
         if !s.blocked.isEmpty { return "«\(s.title)» can't take messages: \(s.blocked)" }
-        if s.kind == .claude, let why = RoutingShadow.blockedNow(s.id) { return "«\(s.title)» can't take messages: \(why)" }
+        if s.kind == .claude, let why = SessionState.blockedNow(claude: s.id) { return "«\(s.title)» can't take messages: \(why)" }
         return nil
     }
 
@@ -330,7 +330,7 @@ enum Dispatcher {
     /// (single use, compared in constant time; any other session or key is refused).
     @MainActor static func register(key: String, session: String) {
         let want = UserDefaults.standard.string(forKey: OFFER_KEY) ?? ""
-        guard !want.isEmpty, same(want, key), session.range(of: #"^local_[A-Za-z0-9-]{1,64}$"#, options: .regularExpression) != nil else {
+        guard !want.isEmpty, same(want, key), ClaudeDesktop.isChat(session) else {
             Log.warn("dispatcher", "register refused", ["session": session]); return
         }
         UserDefaults.standard.removeObject(forKey: OFFER_KEY)
@@ -353,7 +353,7 @@ enum Dispatcher {
     /// next turn, its end not told); how it went: "", "queued" or "outbox". Throws when not sent.
     @MainActor private static func send(_ text: String, to s: AgentSession, line: String) throws -> String {
         if s.kind == .codex {
-            guard CodexJobs.binary != nil else { throw Executors.Failure(description: "Codex is not installed") }
+            guard CodexJobs.binary != nil else { throw Executors.Failure(description: CodexJobs.MISSING) }
             let busy = CodexJobs.busy(thread: s.cli)
             _ = try CodexJobs.shared.follow(task: text, thread: s.cli, folder: s.cwd, title: s.title, quiet: true) { _, ok, last in
                 DispatchQueue.main.async { Task { @MainActor in await codexEnded(ok, last) } }
@@ -522,7 +522,7 @@ enum Dispatcher {
     /// A session that can watch: found, a strong model, taking messages.
     @MainActor private static func usable(_ id: String) -> AgentSession? {
         guard !id.isEmpty, let s = Executors.find(id), s.strong, s.blocked.isEmpty else { return nil }
-        if s.kind == .claude, RoutingShadow.blockedNow(s.id) != nil { return nil }
+        if s.kind == .claude, SessionState.blockedNow(claude: s.id) != nil { return nil }
         return s
     }
 
@@ -545,7 +545,7 @@ enum Dispatcher {
                 var why = p.how == "queued" ? " (its chat was busy: the request waited in its queue)"
                     : p.how == "outbox" ? " (its chat was closed: Clodex opened it for the request)"
                     : p.how == "waiting" ? " (the dispatcher was still being made)" : ""
-                if let blocked = RoutingShadow.blockedNow(Settings.shared.dispatcherId) { why += " (now: \(blocked))" }
+                if let blocked = SessionState.blockedNow(claude: Settings.shared.dispatcherId) { why += " (now: \(blocked))" }
                 ask(p, why: " within \(Int(TASK_S / 60)) minutes" + why)
             }
         }
@@ -1054,7 +1054,8 @@ enum Dispatcher {
 /// top, so an edit counts from the next request.
 enum DispatcherPrompt {
     static let MAX = 8000
-    static var url: URL { Paths.root.appendingPathComponent("dispatcher.md") }
+    static let own = OwnPrompt(title: "Dispatcher Prompt", file: "dispatcher.md", max: MAX)
+    static var url: URL { own.url }
 
     static let BUILT_IN = """
         You are the dispatcher of Clodex for Mac, the user's voice secretary. Clodex sends you a request each time a task \
@@ -1090,15 +1091,6 @@ enum DispatcherPrompt {
     static var full: String { compose(own: text) }
 
     /// The user's own lines.
-    static var text: String {
-        ((try? String(contentsOf: url, encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    static func save(_ text: String) throws {
-        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard clean.count <= MAX else { throw SelfSettings.Failure(description: "the Dispatcher Prompt is at most \(MAX) characters: shorten it") }
-        Log.info("settings", "dispatcher prompt", ["chars_before": self.text.count, "chars": clean.count])
-        if clean.isEmpty { try? FileManager.default.removeItem(at: url); return }
-        try (clean + "\n").write(to: url, atomically: true, encoding: .utf8)
-    }
+    static var text: String { own.text }
+    static func save(_ text: String) throws { try own.save(text) }
 }

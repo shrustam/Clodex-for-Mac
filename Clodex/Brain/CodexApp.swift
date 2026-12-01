@@ -16,20 +16,15 @@ enum CodexApp {
 
     static var running: Bool { !NSRunningApplication.runningApplications(withBundleIdentifier: BUNDLE).isEmpty }
 
-    /// Queues the message for the thread; throws with Codex's own words when it refuses.
+    /// Queues the message for the thread; throws with Codex's own words when it refuses, and when it does not answer
+    /// within QUEUE_S (review 02.12.2026: it was waited for without a limit, so a stuck `codex queue` held the job).
+    static let QUEUE_S = 60.0
     static func queue(thread: String, message: String) throws {
-        guard let binary = CodexJobs.binary else { throw CodexTurn.Failure(description: "Codex is not installed: install the Codex app (it brings the codex command), then ask again.") }
-        let p = Process(), out = Pipe()
-        p.executableURL = URL(fileURLWithPath: binary)
-        p.arguments = ["queue", "--thread", thread, "--message", message]
-        p.standardOutput = out
-        p.standardError = out
-        p.standardInput = FileHandle.nullDevice
-        try p.run()
-        let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        p.waitUntilExit()
-        guard p.terminationStatus == 0 else {
-            throw CodexTurn.Failure(description: "codex queue: " + text.trimmingCharacters(in: .whitespacesAndNewlines).suffix(300))
+        guard let binary = CodexJobs.binary else { throw CodexTurn.Failure(description: CodexJobs.MISSING) }
+        let r = Shell.run(binary, ["queue", "--thread", thread, "--message", message], errors: true, timeout: QUEUE_S,
+                          what: "codex queue", log: "codex")
+        guard r.status == 0 else {
+            throw CodexTurn.Failure(description: "codex queue: " + r.out.trimmingCharacters(in: .whitespacesAndNewlines).suffix(300))
         }
     }
 

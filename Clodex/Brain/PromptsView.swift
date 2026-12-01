@@ -58,10 +58,7 @@ struct PromptKind: Identifiable {
                    example: "e.g. «Names: Alex, Clodex. “cloud ex” is Clodex.»",
                    url: { Corrector.url }, max: nil,
                    read: { Corrector.prompt },
-                   save: { text in
-                       let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                       try (clean.isEmpty ? "" : clean + "\n").write(to: Corrector.url, atomically: true, encoding: .utf8)
-                       return Corrector.prompt }),
+                   save: { try Corrector.own.save($0); return Corrector.prompt }),
         PromptKind(id: "watching", short: "Watching", title: "Watching Prompt",
                    about: "The session you choose in the menu's «Watch Clodex» reads them at the start of each watching: what it may fix itself, where to commit, what else to look for.",
                    example: "e.g. «Fix small mistakes yourself; ask before changing the prompts.»",
