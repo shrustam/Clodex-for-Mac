@@ -969,17 +969,6 @@ enum Dispatcher {
         check(watchFallback(codexInstalled: true, refusal: Watch.newCodexRefusal("gpt-5-mini")) == .notice
               && watchFallback(codexInstalled: false, refusal: nil) == .notice, "a weak Codex model or no Codex: a notice")
 
-        // the migration of the old executors' list into the prompt's own part
-        let sample = """
-            {"version": 1, "executors": {
-              "site": {"title": "Site", "about": "the web site", "paths": ["~/Projects/Site", "~/Projects/Site-api"], "session": {"agent": "claude", "id": "local_s"}},
-              "general": {"title": "Everything else", "about": "", "paths": ["~"], "session": {"agent": "codex", "id": "019a2b3c-4d5e-6f70-8192-a3b4c5d6e7f8"}}}}
-            """
-        let lines = DispatcherPrompt.migrated(ExecutorMap.legacy(Data(sample.utf8)))
-        check(lines == "~ → «Everything else» (codex, id 019a2b3c-4d5e-6f70-8192-a3b4c5d6e7f8)\n~/Projects/Site, ~/Projects/Site-api → «Site» (claude, id local_s): the web site",
-              "the migrated lines: \(lines)")
-        check(DispatcherPrompt.migrated([]).isEmpty, "nothing to migrate")
-
         // the hook: the session's id always; the dispatcher only when one is set
         let plain = ExecutorMap.context(agent: "claude", sessionId: "local_me", dispatcher: nil)
         check(plain.contains("local_me") && plain.contains("--ask local_me") && plain.contains("--message --session local_me") && !plain.contains("dispatcher"),
@@ -1049,7 +1038,6 @@ enum Dispatcher {
 enum DispatcherPrompt {
     static let MAX = 8000
     static var url: URL { Paths.root.appendingPathComponent("dispatcher.md") }
-    static let MIGRATED = "dispatcher_prompt_migrated"
 
     static let BUILT_IN = """
         You are the dispatcher of Clodex for Mac, the user's voice secretary. Clodex sends you a request each time a task \
@@ -1094,26 +1082,5 @@ enum DispatcherPrompt {
         Log.info("settings", "dispatcher prompt", ["chars_before": self.text.count, "chars": clean.count])
         if clean.isEmpty { try? FileManager.default.removeItem(at: url); return }
         try (clean + "\n").write(to: url, atomically: true, encoding: .utf8)
-    }
-
-    /// The old executors' entries as the own part's lines: `<paths> → «<title>» (<agent>, id <session>): <about>`.
-    static func migrated(_ list: [Executor]) -> String {
-        list.filter { !$0.session.isEmpty }.map { e in
-            e.paths.map(ExecutorMap.tilde).joined(separator: ", ") + " → «\(e.title)» (\(e.agent), id \(e.session))"
-                + (e.about.isEmpty ? "" : ": \(e.about)")
-        }.joined(separator: "\n")
-    }
-
-    /// Once (owner 01.12.2026): an empty own part gets the old executors' list, so that knowledge stays and can be
-    /// edited; executors.json itself is left as it is.
-    static func migrate() {
-        let d = UserDefaults.standard
-        guard !d.bool(forKey: MIGRATED) else { return }
-        d.set(true, forKey: MIGRATED)
-        guard text.isEmpty else { return }
-        let lines = migrated(ExecutorMap.legacy())
-        guard !lines.isEmpty else { return }
-        do { try save(lines); Log.info("dispatcher", "prompt: the executors' list carried over", ["lines": lines.split(separator: "\n").count]) }
-        catch { Log.warn("dispatcher", "prompt: migration not saved", ["error": "\(error)"]) }
     }
 }

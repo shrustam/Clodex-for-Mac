@@ -125,8 +125,8 @@ permissions across updates: every build is signed with the same certificate, Clo
    and the time only, in Clodex's database): the dispatcher's request names the session editing the task's folder (one
    writer per folder). Each delivery the dispatcher chose is kept on this Mac in `routing_shadow`
    (`Clodex --routing-shadow`). Switching the hook off, no dispatcher, or the app in the Trash takes out only Clodex's
-   own entries. The executors' list of earlier versions (`executors.json`) is no longer read: once, its entries are
-   copied into the Dispatcher Prompt's own part.
+   own entries. The executors' list of earlier versions (`executors.json`) is not read at all: you may delete it;
+   which session leads which project belongs in the Dispatcher Prompt's own part.
 8. **Codex tasks** need the Codex CLI: the ChatGPT app for Mac brings it, or install `codex` so that it is on the
    PATH (`/opt/homebrew/bin` or `/usr/local/bin`). Clodex runs them through `codex app-server` as threads of the Codex
    app's own kind, so the new threads and the turns it adds show in the Codex app's list (threads an earlier Clodex

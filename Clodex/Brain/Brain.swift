@@ -531,7 +531,6 @@ final class Brain {
             Task { done(try? await Corrector.correct(text, context: Corrector.recentDialog())) }
         }
         // before the inbox is read: an answer of the dispatcher's may wait in it (owner 01.12.2026)
-        DispatcherPrompt.migrate()
         Dispatcher.resume()
         Dispatcher.adopt()
         Inbox.shared.start { [weak self] from, text, session in

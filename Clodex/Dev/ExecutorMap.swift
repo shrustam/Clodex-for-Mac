@@ -1,36 +1,10 @@
 import Foundation
 
-/// The executors' list (owner 27.11.2026) is gone (owner 01.12.2026: «only the dispatcher chooses and distributes»):
-/// Clodex no longer reads ~/Library/Application Support/Clodex/executors.json (it is left on disk), except once, to
-/// carry its entries into the Dispatcher Prompt's own part (DispatcherPrompt.migrate). What stays here: the paths'
-/// helpers, the project folder of a task, and the SessionStart hook that tells each session its id for Clodex and,
-/// with a dispatcher set, whom to ask where another project's task goes.
-struct Executor: Identifiable, Hashable {
-    var key: String
-    var title: String
-    var about: String
-    var paths: [String]
-    var agent: String       // claude | codex
-    var session: String     // Claude: the Desktop chat's id (local_…); Codex: the thread's id
-
-    var id: String { key }
-}
-
+/// The executors' list is gone (owner 01.12.2026: «only the dispatcher chooses and distributes»; 02.12.2026: «the
+/// JSON file is an outdated way of routing: no one uses it any more» — executors.json is not read at all). What stays
+/// here: the paths' helpers, the project folder of a task, and the SessionStart hook that tells each session its id for
+/// Clodex and, with a dispatcher set, whom to ask where another project's task goes.
 enum ExecutorMap {
-    static var file: URL { Paths.root.appendingPathComponent("executors.json") }
-
-    /// The old list's entries, for the one-time migration only:
-    ///   {"executors": {"<key>": {"title", "about", "paths": […], "session": {"agent", "id"}}}}
-    static func legacy(_ data: Data? = try? Data(contentsOf: file)) -> [Executor] {
-        guard let data, let json = JSON.object(data), let all = json["executors"] as? [String: Any] else { return [] }
-        return all.compactMap { key, value -> Executor? in
-            guard let e = value as? [String: Any] else { return nil }
-            let s = e["session"] as? [String: Any] ?? [:]
-            return Executor(key: key, title: e["title"] as? String ?? key, about: e["about"] as? String ?? "",
-                            paths: e["paths"] as? [String] ?? [], agent: s["agent"] as? String ?? "claude", session: s["id"] as? String ?? "")
-        }.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
-    }
-
     static func expand(_ path: String) -> String {
         let p = path.hasPrefix("~") ? NSHomeDirectory() + path.dropFirst() : path
         return p.count > 1 && p.hasSuffix("/") ? String(p.dropLast()) : p
