@@ -12,7 +12,9 @@ import Foundation
 /// Checked against Claude Code 2.1.330's settings schema.
 ///
 /// Codex: `model_auto_compact_token_limit` in ~/.codex/config.toml — the tokens at which a thread compacts. Codex reads
-/// its config when a thread starts or resumes: a thread already open keeps the old limit until then.
+/// its config when its process starts: the Codex app's app-server keeps the old limit for its threads until the app is
+/// started again (01.12.2026: a thread of the owner's went past 330 000 with 300 000 set, the app's server running since
+/// 29.11), while a Codex job Clodex starts reads it at once.
 enum CompactLimits {
     static let CLAUDE_MIN = 100_000
     static let CODEX_MIN = 10_000

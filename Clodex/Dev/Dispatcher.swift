@@ -933,6 +933,7 @@ enum Dispatcher {
         } else { check(false, "the prompt lacks a part") }
         check(DispatcherPrompt.BUILT_IN.contains("--route") && DispatcherPrompt.BUILT_IN.contains("never try to start a Claude chat")
               && DispatcherPrompt.BUILT_IN.contains("codex:<folder>"), "the built-in rules: --route, no new Claude chat, codex:<folder>")
+        check(DispatcherPrompt.BUILT_IN.contains("asks for Claude or for Codex, choose a session of that kind"), "the built-in rules: the kind the task asks for")
 
         // the request: the prompt first, id and key, the command, no executor's trailer (its id would be the dispatcher's)
         let r = request(p, prompt: composed, app: "~/A/Clodex", holder: "«Web» id local_w, 2 files edited")
@@ -1051,6 +1052,8 @@ enum DispatcherPrompt {
         session that leads that project or whose work the task continues. Look with ListAgents or list_sessions, the \
         sessions' transcripts and the projects' memory; `Clodex --sessions --json` (the binary the request's command \
         names) lists them for any dispatcher, Codex too.
+        - When the task asks for Claude or for Codex, choose a session of that kind; when none of that kind fits, answer \
+        `ask` (a new Claude chat cannot be started; codex:<folder> only when Codex was asked for or the kind is not named).
         - One writer per folder: when the request names a session editing the task's folder now, a task that changes \
         files there goes to that session.
         - Never do the task yourself and never forward it: Clodex delivers the original text itself, so the session \

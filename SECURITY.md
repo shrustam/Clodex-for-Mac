@@ -154,7 +154,7 @@ removes only Clodex's entries.
 - **Compaction limits** (Settings → AI, under each provider, or by voice): only when you set one, Clodex writes
   `autoCompactWindow` into `~/.claude/settings.json` (taking out `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` in its `env` and
   the per-model windows of `/autocompact`, which would move the point) or `model_auto_compact_token_limit` into
-  `~/.codex/config.toml`; nothing else in those files changes.
+  `~/.codex/config.toml` (the Codex app reads it when it starts); nothing else in those files changes.
 
 ## Local messages
 
