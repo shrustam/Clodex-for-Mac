@@ -149,6 +149,7 @@ enum Watch {
     private static func begin(_ session: String) {
         let d = UserDefaults.standard
         d.set(Date().timeIntervalSince1970 + HOUR_S, forKey: UNTIL)
+        DispatchQueue.main.async { schedule(Date().addingTimeInterval(HOUR_S)) }
         d.set(session, forKey: SESSION)
         d.set(session, forKey: LAST)
         d.removeObject(forKey: CODEX)
@@ -163,13 +164,49 @@ enum Watch {
     /// The watching session's id, while on.
     static var session: String? { on ? UserDefaults.standard.string(forKey: SESSION).flatMap { $0.isEmpty ? nil : $0 } : nil }
 
+    /// The reason the owner's own stop gives (the menu): he knows, so no notice follows.
+    static let BY_OWNER = "menu"
+
     static func stop(_ why: String) {
         guard UserDefaults.standard.object(forKey: UNTIL) != nil else { return }
+        let session = UserDefaults.standard.string(forKey: SESSION) ?? ""
         UserDefaults.standard.removeObject(forKey: UNTIL)
         UserDefaults.standard.removeObject(forKey: CODEX)
         UserDefaults.standard.removeObject(forKey: SESSION)
         pump.stop()
+        endTimer?.invalidate(); endTimer = nil
         Log.info("watch", "stopped", ["why": why])
+        if why != BY_OWNER { DispatchQueue.main.async { ended(why, session: session) } }
+    }
+
+    /// The end of a watching the owner did not stop himself, told as a notice offering another hour (owner 01.12.2026:
+    /// «when the monitoring ends, a notice offering to go on»); the model starts it again with watch_clodex on his yes.
+    @MainActor static func ended(_ why: String, session: String) {
+        let title = session.isEmpty ? "" : Executors.find(session)?.title ?? ""
+        let text = endNotice(why, title: title)
+        Notices.shared.add(text, cause: "watching ended", session: session.isEmpty ? nil : session, priority: 1)
+        Log.info("watch", "end told", ["why": why, "session": session])
+    }
+
+    /// The notice's text: why it ended, in which session, and the offer.
+    static func endNotice(_ why: String, title: String) -> String {
+        "Watching Clodex ended (\(why))" + (title.isEmpty ? "" : " in «\(title)»")
+            + ". Offer the owner to watch for another hour; on his yes call watch_clodex."
+    }
+
+    /// The hour's end on time while Clodex runs (a Claude session's watching has no pump to see it), and a watching
+    /// whose hour passed while Clodex was off, told once at launch.
+    private static var endTimer: Timer?
+    @MainActor private static func resumeEnd() {
+        guard UserDefaults.standard.object(forKey: UNTIL) != nil else { return }
+        guard let until else { stop("the hour passed while Clodex was not running"); return }
+        schedule(until)
+    }
+    @MainActor private static func schedule(_ at: Date) {
+        endTimer?.invalidate()
+        endTimer = Timer.scheduledTimer(withTimeInterval: max(1, at.timeIntervalSinceNow + 1), repeats: false) { _ in
+            DispatchQueue.main.async { if UserDefaults.standard.object(forKey: UNTIL) != nil, !on { stop("the hour passed") } }
+        }
     }
 
     /// What the watcher does with each event, for a Claude and a Codex session alike. Owner 30.11.2026, from an hour's
@@ -352,8 +389,10 @@ enum Watch {
 
     // MARK: a Codex session: Clodex watches and sends
 
-    /// At launch: a Codex session's watching that was on goes on (its ids kept), in Developer Mode.
+    /// At launch: the hour's end is watched (resumeEnd), and a Codex session's watching that was on goes on (its ids
+    /// kept), in Developer Mode.
     @MainActor static func resume() {
+        resumeEnd()
         guard on, let thread = UserDefaults.standard.string(forKey: CODEX) else { return }
         guard DevMode.shared.enabled else { stop("Developer Mode off"); return }
         guard let s = Executors.find(thread) else { stop("the watching session is gone"); return }

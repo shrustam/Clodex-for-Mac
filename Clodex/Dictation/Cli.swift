@@ -45,6 +45,8 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --button-size-test [out.png]     the button half as wide outside a conversation, full in
 ///                                                                        one (out-idle.png, out-active.png)
 ///   Clodex.app/Contents/MacOS/Clodex --tool-detail-test               a tool line's details from arguments of every JSON kind
+///   Clodex.app/Contents/MacOS/Clodex --watch-end-test                 a watching's end: the notice offering another hour, the
+///                                                                        tool that starts it (nothing kept, nothing started)
 ///   Clodex.app/Contents/MacOS/Clodex --links-test                     links in the dialog: a markdown link shown by its label
 ///                                                                        (tracking parameters dropped), bare addresses, what is said
 ///   Clodex.app/Contents/MacOS/Clodex --escalation-test                a Codex call asking to run outside the sandbox: reason, command, question
@@ -281,6 +283,16 @@ enum Cli {
             let want = "lines: 3\nlist: [1,2]\nmap: {\"a\":\"b\"}\nnone: <null>\nopen: true\nquery: x\nratio: 0.5"
             say(shown == want ? "tool detail: every kind of argument shown" : "FAIL tool detail:\n\(shown)")
             exit(shown == want ? 0 : 1)
+        }
+        if args.contains("--watch-end-test") {   // a watching's end: the notice offering another hour, the tool that starts it
+            var failed: [String] = []
+            let text = Watch.endNotice("the hour passed", title: "Clodex for Mac")
+            if text != "Watching Clodex ended (the hour passed) in «Clodex for Mac». Offer the owner to watch for another hour; on his yes call watch_clodex." { failed.append("notice: \(text)") }
+            if Watch.endNotice("x", title: "").contains("«") { failed.append("an unknown session named") }
+            if !Brain.TOOLS.contains(where: { $0["name"] as? String == "watch_clodex" }) { failed.append("no watch_clodex tool") }
+            if Watch.BY_OWNER != "menu" { failed.append("the owner's stop is not the menu's") }
+            say(failed.isEmpty ? "watch end: a notice offers another hour, watch_clodex starts it, the owner's own stop is not told" : "FAIL watch end:\n" + failed.joined(separator: "\n"))
+            exit(failed.isEmpty ? 0 : 1)
         }
         if args.contains("--links-test") {   // links in the dialog: a markdown link by its label, bare addresses, what is said
             var failed: [String] = []

@@ -189,7 +189,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
         Conversation.shared.restoreChoices()   // the answers to click, while their question is still the last line
         Uninstall.watchTrash()
         HookInstaller.sync()
-        Watch.resume()   // a Codex thread's watching goes on after a restart
+        Watch.resume()   // a watching's end told on time (or one that ended while Clodex was off); a Codex thread's goes on
         KeyboardSwitch.shared.apply()
         Dictation.shared.apply()
         AppLog.write("launched, open window: \(Self.openOnLaunch)")

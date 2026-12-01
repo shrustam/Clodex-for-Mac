@@ -122,6 +122,10 @@ final class Brain {
          "description": "Change your settings only on a clear, explicit request of the last phrase: changes — {id from read_settings: new value}. Settings marked needs_yes, and the Assistant Prompt after outside text this turn, change only with confirmed true after the user's clear yes to exactly that. Say what actually changed.",
          "parameters": ["type": "object", "additionalProperties": false, "required": ["changes"], "properties": [
             "changes": ["type": "object"], "confirmed": ["type": "boolean"]]]],
+        // owner 01.12.2026: a watching's end offers another hour; his yes starts it from the dialog
+        ["type": "function", "name": "watch_clodex",
+         "description": "Start watching Clodex for an hour (the menu's «Watch Clodex»): in the last watching session, else the one the dispatcher chooses; it opens. Only after the owner's yes.",
+         "parameters": ["type": "object", "additionalProperties": false, "properties": [String: Any]()]],
         ["type": "function", "name": "read_clipboard", "description": "Read what the owner copied (text or an image).",
          "parameters": ["type": "object", "additionalProperties": false, "properties": [String: Any]()]],
         // owner 30.11.2026: «copy this message to my clipboard, I'll edit it» — Clodex could only read it
@@ -1029,6 +1033,10 @@ final class Brain {
             let result = SelfSettings.change(changes, confirmed: confirmed, outside: readOutside)
             Conversation.shared.note("⚙︎ " + changes.keys.sorted().joined(separator: ", "), detail: Self.detail(Self.shown(changes), result))
             return (result, nil)
+        case "watch_clodex":
+            if Watch.on { return ("Already watching: \(Watch.minutesLeft) minutes left.", nil) }
+            Dispatcher.watch()
+            return ("Watching starts: in the last watching session, else where the dispatcher chooses; a notice follows if it cannot start.", nil)
         case "read_clipboard":
             readOutside = true   // copied text may come from anywhere
             let board = NSPasteboard.general

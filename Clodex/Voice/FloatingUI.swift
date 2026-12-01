@@ -540,7 +540,7 @@ final class FloatingUI {
         items.append(("bell.fill", "Notices: read them out", "\(notices)", { Brain.shared.clicked(.notices) }))
         items.append(("questionmark", "Open questions: read them out", "\(questions)", { Brain.shared.clicked(.questions) }))
         // owner 30.11.2026: watching back in this menu, for everyone (it was in Developer Mode only since 29.11)
-        items.append(Watch.on ? ("eye.slash", "Stop watching Clodex (\(Watch.minutesLeft) min left)", nil, { Watch.stop("menu") })
+        items.append(Watch.on ? ("eye.slash", "Stop watching Clodex (\(Watch.minutesLeft) min left)", nil, { Watch.stop(Watch.BY_OWNER) })
                               : ("eye", "Watch Clodex for an hour: a session sees each line and fixes Clodex's faults", nil, { MainActor.assumeIsolated { Dispatcher.watch() } }))
         Log.info("menu", "opened", ["notices": notices, "questions": questions])
         for (symbol, title, count, action) in items {
