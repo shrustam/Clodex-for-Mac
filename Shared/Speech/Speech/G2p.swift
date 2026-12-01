@@ -6,9 +6,8 @@ protocol G2pModel: AnyObject {
     func best(_ ids: [Int64]) throws -> [Int]
 }
 
-/// Own G2P instead of espeak-ng (GPL): words to the espeak phonemes the Piper voices are trained on. A copy of the
-/// Kotlin G2p.kt, itself a copy of the reference server's g2p.py (its tests/g2p_golden_*.tsv is the shared check):
-/// change them together.
+/// Own G2P instead of espeak-ng (GPL): words to the espeak phonemes the Piper voices are trained on. A port of a
+/// Python g2p.py (its g2p_golden_*.tsv files are the shared check): change them together.
 ///
 /// A language pack is a folder <lang>/:
 ///   pack.json      {"lang", "version", "source", "license", "attribution"}
@@ -235,7 +234,7 @@ struct Clause: Equatable {
 /// text into sentences and clauses as espeak-ng does for Piper: a clause is its words' phonemes joined by spaces,
 /// then its mark; , : ; add a space; . ! ? end a sentence; a dash makes a clause of its own. "..." inside a sentence
 /// ends it with a comma and no space (owner 23.11.2026: espeak gave it no mark, so the words around it ran together);
-/// the voice says the part with an unfinished tone and pauses after it (PiperVoice, the reference server voices.py). At the
+/// the voice says the part with an unfinished tone and pauses after it (as the Python reference does). At the
 /// end of the text or a sentence it adds nothing.
 final class G2p {
     private let folder: (String) -> URL?
@@ -436,7 +435,7 @@ final class OrtG2pModel: G2pModel {
 }
 
 /// Abbreviations are said by their letters (owner 28.11.2026: "MCP" was "мэкп", "TTS" "титс", "МГУ" "мгу"), as
-/// the reference server g2p.py (hg a13d4108e21d) and espeak, whose phonemes the voices learned, did: the model reads lower case
+/// the Python g2p.py and espeak whose phonemes the voices learned, did: the model reads lower case
 /// words, so a word in capitals lost its sign. A word of two or more capitals (a "+" aside) is spelled when it is
 ///   - not in SAID_AS_WORDS (НАТО, ООН, NASA, JSON; short common words written in capitals: НЕ, NOT),
 ///   - and of up to four letters, or longer with fewer than two vowels (ГИБДД, HTTPS); longer ones are words (ЮНЕСКО),

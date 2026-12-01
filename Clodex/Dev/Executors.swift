@@ -511,14 +511,14 @@ enum ClaudeDesktop {
     }
 }
 
-/// A write into a chat's channel is no proof the message arrived (as a delivery worker has it: done only when
+/// A write into a chat's channel is no proof the message arrived (done only when
 /// its uuid shows in the session's transcript). After each write the transcript is watched off the main thread, from
 /// where it ended before the write. Claude Code records the message as soon as it reads it: a queue row (type
 /// queue-operation, operation enqueue) with its text, at once when idle or busy. It writes our uuid (origin.msg_id; older
 /// versions: the row's own uuid) when the chat takes it: at once when idle; a busy chat takes it at its next tool result
 /// (a queued_command attachment) or after its turn, which can be long. So: the uuid seen — received; only the queue row
-/// — it arrived and waits, never an alarm however long the turn; neither in RECEIPT_S (the worker's RECEIPT_SEC) — a
-/// notice that it may not have arrived. Looks at FIRST_S, then every EVERY_S (the worker's 15 s).
+/// — it arrived and waits, never an alarm however long the turn; neither in RECEIPT_S — a
+/// notice that it may not have arrived. Looks at FIRST_S, then every EVERY_S.
 enum DeliveryReceipt {
     static let FIRST_S = 5.0, EVERY_S = 15.0, RECEIPT_S = 600.0
     private static let queue = DispatchQueue(label: "clodex.delivery-receipt", qos: .utility)

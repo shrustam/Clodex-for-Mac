@@ -10,16 +10,15 @@ protocol RuAccentModels {
     func omograph(_ ids: [[Int64]], _ mask: [[Int64]]) throws -> [[Float]]
 }
 
-/// Russian stress marks for the Piper voices: "+" before each stressed vowel, as the reference server on the server and the device
-/// puts them (the reference server's stress.py; the owner's voices are trained on them). A copy of the Kotlin
-/// RuAccent.kt: change them together.
+/// Russian stress marks for the Piper voices: "+" before each stressed vowel, as the Python reference
+/// puts them (its stress.py; the voices are trained on them): change them together.
 ///
 /// A port of RUAccent 1.5.8.3 in its tiny mode (github.com/Den4ikAI/ruaccent, MIT, Copyright 2026 Denis Petrov; models
 /// and dictionaries ruaccent/accentuator, MIT): yo words by a dictionary and a token model, homographs by the tiny2.1
 /// model choosing among the dictionary's variants, the stress of other words by a dictionary or, for words it lacks,
 /// by a character model. Kept as RUAccent does it, its quirks too (a batch of homographs paired two by two, the
-/// sentence's yo labels indexed by RUAccent's own words), so the stresses are those of the device and of the voices'
-/// training (the Kotlin tools/ruaccent_fixtures.py records RUAccent's model calls and results). Then stress.py's rules:
+/// sentence's yo labels indexed by RUAccent's own words), so the stresses are those of the voices'
+/// training (a fixtures script records RUAccent's model calls and results). Then stress.py's rules:
 /// the first word of each sentence lowered for RUAccent, and its marks merged into the original text word by word
 /// (RUAccent drops characters it does not know).
 ///

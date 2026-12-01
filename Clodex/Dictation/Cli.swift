@@ -25,7 +25,7 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --transcript-search "<words>" [--from T --to T]   the kept history searched
 ///   Clodex.app/Contents/MacOS/Clodex --crash-test exception|trap   a crash's records (last-crash.txt, its .signal file)
 ///   Clodex.app/Contents/MacOS/Clodex --hold-sign-ins | --restore-sign-ins   sign-ins aside in the secrets file and back
-///   Clodex.app/Contents/MacOS/Clodex --tts-golden <tests folder>   TextNorm and G2p against the shared golden files
+///   Clodex.app/Contents/MacOS/Clodex --tts-golden <tests folder>      TextNorm and G2p against the shared golden files
 ///   Clodex.app/Contents/MacOS/Clodex --say-to-file "text" out.wav [--show-phonemes]   the chosen voice into a file
 ///   Clodex.app/Contents/MacOS/Clodex --session-start-hook claude|codex   the agents' SessionStart hook (ExecutorMap)
 ///   Clodex.app/Contents/MacOS/Clodex --edit-hook claude                  Claude's PostToolUse hook of file edits (AreaClaims)
@@ -1255,7 +1255,7 @@ enum Cli {
     }
 
     /// Clodex's voice into a WAV file, silently (the voice, its pronunciation pack and RUAccent download first).
-    /// the reference server's shared golden files (tests/textnorm_golden_*.tsv, g2p_golden_*.tsv: text<TAB>expected, \n for a
+    /// The shared golden files (a folder of textnorm_golden_*.tsv, g2p_golden_*.tsv: text<TAB>expected, \n for a
     /// line break) against TextNorm and G2p; the G2P ones need the downloaded pronunciation packs.
     private static func ttsGolden(_ dir: String) -> Int32 {
         var failed = 0, passed = 0

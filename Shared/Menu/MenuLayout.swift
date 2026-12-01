@@ -19,7 +19,7 @@ import Foundation
 ///   a later one, a hidden bubble moves nobody. Camera and to-do come last, so the common bubbles stand alike.
 /// - A bubble out of the screen (a big one near an edge, landscape's short height) tries its direction turned by 15°,
 ///   30°, 45° towards the screen's middle; none inside — the first, clamped.
-/// - Plain Double arithmetic and sqrt (identical in Swift and Kotlin), rounded to 0.5 pt.
+/// - Plain Double arithmetic and sqrt (identical on every platform), rounded to 0.5 pt.
 enum MenuLayout {
     struct Bubble { let id: String; let size: Double; let anchor: (x: Double, y: Double) }
     /// The order is the placing order (todo (70, −4) 36 last).

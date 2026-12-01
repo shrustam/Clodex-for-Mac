@@ -1,6 +1,6 @@
 import Foundation
 
-/// Tasks for a Claude chat that cannot take a message now (owner 28.11.2026: «the reference executor chat is not open»):
+/// Tasks for a Claude chat that cannot take a message now (owner 28.11.2026: «the executor's chat is not open»):
 /// kept in the database (table outbox) and sent once the chat is open, instead of being lost. Clodex opens the chat
 /// itself with Claude Desktop's link claude://code/continue?session=<id> (owner 28.11.2026: «yes, I allow opening»;
 /// Claude Desktop's window switches to that chat) only in the owner's own turn — the task or answer he just gave —

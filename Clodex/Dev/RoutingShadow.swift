@@ -954,7 +954,7 @@ extension RoutingShadow {
         daily.requests = ["tell me what I did today", "what did we do yesterday"]
         let holderChat = c("local_holder")
         let f1 = fit(task: "Tell me what I did today", title: "What we did", requests: daily.requests)
-        let f2 = fit(task: "Tell me what I did today", title: "Executor: Notes", requests: ["tell the device to fix the index"])
+        let f2 = fit(task: "Tell me what I did today", title: "Executor: Notes", requests: ["tell the site to fix the index"])
         check(madeFor(f1) && !madeFor(f2), "a chat made for the request, by its title and requests")
         check(!madeFor(fit(task: "Check the menu order", title: "Daily check: board and notes", requests: [])), "one shared word of a long title")
         daily.fit = f1.total

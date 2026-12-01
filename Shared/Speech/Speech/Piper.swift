@@ -2,10 +2,10 @@ import AVFoundation
 import Foundation
 
 /// A Piper voice (VITS) run by ONNX Runtime with phonemes from the own G2P
-/// and the reference server's voices.py run it. Its description is Piper's <model>.onnx.json (phoneme_id_map,
+/// and the Python reference run it. Its description is Piper's <model>.onnx.json (phoneme_id_map,
 /// audio.sample_rate, inference scales, num_speakers, espeak.voice, vowel_clusters of the voices trained since
-/// November 2026). The Android app also takes a sherpa-onnx build's tokens.txt with the model's metadata; these
-/// voices all come with their .onnx.json (the catalog, the owner's voices).
+/// November 2026). These voices all come with
+/// their .onnx.json (the catalog's and the user's own).
 final class PiperModel {
     /// The language of the voice's phonemes: the language pack it needs ("ru", "en").
     let onnx: URL
@@ -99,8 +99,8 @@ final class PiperModel {
     }
 }
 
-/// A Piper VITS voice of the app's own (a folder with its *.onnx and *.onnx.json) run by ONNX Runtime, as the Android app's
-/// PiperVoice and the reference server run their voices: numbers and symbols as words (TextNorm), a Russian voice's
+/// A Piper VITS voice of the app's own (a folder with its *.onnx and *.onnx.json) run by ONNX Runtime, as the
+/// Python reference runs its voices: numbers and symbols as words (TextNorm), a Russian voice's
 /// stress from RUAccent (RuStress), phonemes from the own G2P (G2pPacks; no espeak-ng, GPL). synthesize() hands the
 /// sound sentence by sentence while the rest is synthesized; the first sentence clause by clause, so its first sound
 /// does not wait for the whole of it (owner's limit: 0.5 s). Not thread-safe: one caller at a time.
@@ -183,7 +183,7 @@ final class PiperVoice {
     /// Synthesizes text and hands its sound part by part (float PCM, mono, at the voice's rate) as each is ready,
     /// until alive() turns false. first: the text begins an answer (nothing plays yet) — its first sentence goes
     /// clause by clause: its first clause at once, then as many clauses as are synthesized while the sound already
-    /// handed plays (the speed measured on the parts before), as the reference server does; otherwise a sentence goes in
+    /// handed plays (the speed measured on the parts before), as the Python reference does; otherwise a sentence goes in
     /// as few parts as fit MAX_PHONEMES. Each sentence at full scale, its later parts never louder than the first; a
     /// sentence ending in "..." (",") is followed by a pause of ELLIPSIS_S. False when nothing was synthesized.
     @discardableResult
@@ -223,7 +223,7 @@ final class PiperVoice {
                 workN += Int64(chunk.count)
                 if !alive() { break }
                 if samples.isEmpty { continue }
-                // as Piper 1.2 and the reference server: each sentence at full scale, its later parts never louder than the first
+                // as Piper 1.2 and the Python reference: each sentence at full scale, its later parts never louder than the first
                 gain = min(gain, 1 / max(0.01, samples.reduce(0) { max($0, abs($1)) }))
                 for i in samples.indices { samples[i] = min(1, max(-1, samples[i] * gain)) }
                 if sentAt == 0 {
@@ -273,7 +273,7 @@ final class PiperVoice {
     static let CLAUSE_MIN = 12   // phonemes: «Да,» is too short to be a part of its own
     static let READY_MARGIN_NS: Int64 = 150_000_000
     /// After "..." inside a sentence (owner 23.11.2026; g2p ends that part with "," and no space): longer than
-    /// between sentences, where the voice's own tail is the only pause here. the reference server: 1.5 x its sentence pause,
+    /// between sentences, where the voice's own tail is the only pause here. The Python reference: 1.5 x its sentence pause,
     /// at least this.
     static let ELLIPSIS_S = 0.6
     /// The most phonemes synthesized at once: the voice's memory grows with the length (on an Android phone, 22.11.2026:
@@ -316,7 +316,7 @@ final class PiperVoice {
     }
 
     /// A sentence's phonemes cut after each clause mark (, : ;); parts shorter than CLAUSE_MIN join their
-    /// neighbour (the reference server voices.clauses).
+    /// neighbour (the Python reference's clauses).
     static func clauses(_ phonemes: [String]) -> [[String]] {
         var parts: [[String]] = []
         var current: [String] = []

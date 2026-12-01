@@ -1,7 +1,7 @@
 import Accelerate
 import Foundation
 
-/// Kaldi's fbank as kaldi-native-fbank computes it for the speech models (the reference reference features, sherpa-onnx):
+/// Kaldi's fbank as kaldi-native-fbank computes it for the speech models (as sherpa-onnx does):
 /// 16 kHz, frames of 25 ms every 10 ms, snip_edges false (the first frame centred on the first shift, reflected at the
 /// edges), a Hann window, no pre-emphasis, no DC removal, a 400-point DFT (not rounded to a power of two), the power
 /// spectrum on `bins` triangular mel bands from low to high Hz, the natural log floored at FLT_EPSILON.
@@ -83,7 +83,7 @@ struct Fbank {
 
 /// A NeMo transducer of sherpa-onnx's layout (encoder, decoder with LSTM states, joiner, tokens.txt): GigaAM v3 and
 /// Parakeet, the models of the catalog (Settings → Speech → More models). Greedy decoding with at most 10 tokens a
-/// step, as sherpa and the reference reference transcribe.
+/// step, as sherpa does.
 final class Transducer {
     let encoder: OrtNet, decoder: OrtNet, joiner: OrtNet
     let tokens: [String]

@@ -1,13 +1,13 @@
 import Foundation
 
 /// Text to speakable words before stress and phonemes: numbers, dates, times, money, percent, a few symbols and
-/// abbreviations, Russian and English. A copy of the Kotlin TextNorm.kt, itself a copy of the reference server's
-/// textnorm.py (the shared check is tests/textnorm_golden_*.tsv there): change them together.
+/// abbreviations, Russian and English. A port of a Python
+/// textnorm.py (the shared check is its textnorm_golden_*.tsv files): change them together.
 ///
 /// Russian words come with '+' before the stressed vowel: a '+' in the text wins over RUAccent, so numbers keep their
 /// stress. A '+' of the text is a stress mark, never "плюс", except between digits (2+2). Cases beyond the nominative
 /// (в 5 часов -> пяти) are not made, as espeak did not. The regular expressions are ICU's (NSRegularExpression), as
-/// the Kotlin one on Android: Unicode \w, \d, \s and \b, as Python 3 has them.
+/// other ports use: Unicode \w, \d, \s and \b, as Python 3 has them.
 enum TextNorm {
     // ---------------------------------------------------------------- Russian
     private static let RU_UNITS_M = ["н+оль", "од+ин", "дв+а", "тр+и", "ч+етыре", "п+ять", "ш+есть", "с+емь", "в+осемь", "д+евять"]
@@ -603,8 +603,8 @@ enum TextNorm {
         return symbols(t, EN_SYMBOLS)
     }
 
-    /// A sentence of the other language is normalized by that language's rules (the reference server textnorm.normalize, hg
-    /// b9835d344614): a bilingual voice may be a Russian one, and "I have 3 apples." must say "three", not «тр+и»
+    /// A sentence of the other language is normalized by that language's rules (as the Python
+    /// reference does): a bilingual voice may be a Russian one, and "I have 3 apples." must say "three", not «тр+и»
     /// (owner 27.11.2026). A sentence is of the other language when it has letters of that script and none of the
     /// voice's own («Открой Telegram на 5 минут» stays Russian); a sentence without letters goes with the one before
     /// it, else the first known after it. Sentences end at . ! ? … before a space and at a line break; a text of one
@@ -641,7 +641,7 @@ enum TextNorm {
 
     /// Latin letters glued to digits go apart after units (64GB stays a unit): 5G -> 5 G, H200 -> H 200, MP3 -> MP 3;
     /// the letters are then spelled (Spelling), the number said (owner 28.11.2026: "H200" was "Hдв+ести", its H lost).
-    /// English ordinals stay whole (1st). the reference server textnorm.py's _LATIN_DIGITS.
+    /// English ordinals stay whole (1st). The Python reference's _LATIN_DIGITS.
     private static let LATIN_DIGITS = re(#"(?<=[A-Za-z])(?=\d)|(?<=\d)(?=[A-Za-z])(?!(?:st|nd|rd|th)(?![A-Za-z]))"#)
     private static let SENTENCE_END = re("((?<=[.!?…])\\s+|\\s*\\n\\s*)")
     private static let SCRIPT = ["ru": re("[а-яё]", true), "en": re("[a-z]", true)]

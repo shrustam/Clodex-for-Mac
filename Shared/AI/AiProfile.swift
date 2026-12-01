@@ -4,7 +4,7 @@ import Foundation
 /// OpenAI API Key, OpenAI Subscription (ChatGPT sign-in), Custom Provider — each with its own Auto, Model and Effort.
 /// The ids: ai_provider (chatgpt_key | chatgpt_subscription | custom), <id>_auto, <id>_model_id,
 /// <id>_effort, custom_url, assistant_prompt, context_minutes, mcp_servers — rows of the app's settings table. Keys are in
-/// the Keychain: "OpenAI" (the reference openai.key), "custom_key", "mcp:<server id>"; the ChatGPT session too.
+/// the Keychain: "OpenAI", "custom_key", "mcp:<server id>"; the ChatGPT session too.
 enum AiProvider: String, CaseIterable, Identifiable {
     case chatgpt_key, chatgpt_subscription, custom
     var id: String { rawValue }

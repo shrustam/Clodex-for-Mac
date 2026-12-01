@@ -1,8 +1,8 @@
 import CryptoKit
 import Foundation
 
-/// A voice of the app's own, downloaded from the catalog or by a link (Settings → Speech → More voices), as the Android app's
-/// VoicePack. Its description is model.json: {"id", "name", "language" (a language code: "ru"), "license",
+/// A voice of the app's own, downloaded from the catalog or by a link (Settings → Speech → More voices).
+/// Its description is model.json: {"id", "name", "language" (a language code: "ru"), "license",
 /// "attribution", "type": "vits" (a Piper voice run by ONNX Runtime, PiperVoice), "files": [{"url", "sha256", "size",
 /// "mirror"}]}, and, optional: "region" ("GB": English (United Kingdom)), "quality" (Piper's: low, medium, high),
 /// "sample" (a file: a recording of the voice, ▶ before downloading), "gender" ("male" or "female": the grammatical
@@ -24,7 +24,7 @@ struct VoicePack: Equatable {
 
     static func == (a: VoicePack, b: VoicePack) -> Bool { a.id == b.id && a.files == b.files }
 
-    /// model.json as the Android app writes it.
+    /// model.json as the catalog writes it.
     var json: [String: Any] {
         func file(_ f: SpeechModel.File) -> [String: Any] {
             var out: [String: Any] = ["url": f.url, "sha256": f.sha256, "size": NSNumber(value: f.size)]
@@ -198,7 +198,7 @@ enum G2pPacks {
     static func supported(_ lang: String) -> Bool { catalog[lang] != nil }
 
     /// The packs voices of these languages need: their own, and English for the Latin words in any text (iPhone,
-    /// Telegram), as the reference server reads them.
+    /// Telegram).
     static func needed(_ languages: [String]) -> [String] {
         if languages.isEmpty { return [] }
         var out: [String] = []
