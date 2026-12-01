@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// Settings → Prompts (owner 30.11.2026: «a Prompts tab: the Assistant Prompt and the corrector's prompt there, and
@@ -40,7 +41,7 @@ struct PromptKind: Identifiable {
     let title: String           // the section's title, also what show_settings names
     let about: String           // who reads it and when
     let example: String         // shown in an empty editor
-    let file: String
+    let url: () -> URL          // the file the text is read from and saved to
     let max: Int?
     let read: () -> String
     let save: (String) throws -> String   // what is kept now
@@ -49,13 +50,13 @@ struct PromptKind: Identifiable {
         PromptKind(id: "assistant", short: "Assistant", title: "Assistant Prompt",
                    about: "Clodex reads them before every answer: how to speak, what to call you, what to remember. Clodex adds to them when you ask for a lasting change («answer shorter»), after your yes.",
                    example: "e.g. «Call me Alex. Answer in two sentences at most.»",
-                   file: "assistant.md", max: AssistantPrompt.MAX,
+                   url: { AssistantPrompt.url }, max: AssistantPrompt.MAX,
                    read: { AssistantPrompt.text },
                    save: { try AssistantPrompt.save($0); return AssistantPrompt.text }),
         PromptKind(id: "corrector", short: "Corrector", title: "Corrector Prompt",
                    about: "The corrector reads them before every phrase it fixes: the names you use, words the recognizer mishears. Clodex adds to them when you fix a word. Whether it runs on every request: the bubble's auto-correct button.",
                    example: "e.g. «Names: Alex, Clodex. “cloud ex” is Clodex.»",
-                   file: "corrector.md", max: nil,
+                   url: { Corrector.url }, max: nil,
                    read: { Corrector.prompt },
                    save: { text in
                        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -64,20 +65,22 @@ struct PromptKind: Identifiable {
         PromptKind(id: "watching", short: "Watching", title: "Watching Prompt",
                    about: "The session you choose in the menu's «Watch Clodex» reads them at the start of each watching: what it may fix itself, where to commit, what else to look for.",
                    example: "e.g. «Fix small mistakes yourself; ask before changing the prompts.»",
-                   file: "watch.md", max: WatchPrompt.MAX,
+                   url: { WatchPrompt.url }, max: WatchPrompt.MAX,
                    read: { WatchPrompt.text },
                    save: { try WatchPrompt.save($0); return WatchPrompt.text }),
         PromptKind(id: "dispatcher", short: "Dispatcher", title: "Dispatcher Prompt",
                    about: "The dispatcher reads them with every request Clodex sends it: which session leads which project, what goes where.",
                    example: "e.g. «Website tasks go to the session in ~/Projects/Site.»",
-                   file: "dispatcher.md", max: DispatcherPrompt.MAX,
+                   url: { DispatcherPrompt.url }, max: DispatcherPrompt.MAX,
                    read: { DispatcherPrompt.text },
                    save: { try DispatcherPrompt.save($0); return DispatcherPrompt.text }),
     ]
 }
 
 /// The chosen prompt: the editor, Save and Revert, one line on who reads it, its length and its file — the same for
-/// every prompt. Read again when shown: Clodex changes the Assistant and Corrector prompts by voice too.
+/// every prompt. Read again when shown, and when Clodex comes to the front with nothing typed here unsaved: Clodex
+/// changes the Assistant and Corrector prompts by voice, and the file can be edited outside (owner 02.12.2026: «a link
+/// to the file itself»; the file opens in the Mac's editor for its kind).
 struct PromptEditor: View {
     let kind: PromptKind
     @State private var text = ""
@@ -106,11 +109,31 @@ struct PromptEditor: View {
                     .font(.caption).monospacedDigit()
                     .foregroundStyle(kind.max.map { text.count > $0 } == true ? Color.red : Color.secondary)
             }
-            Text("Your own rules, read after Clodex's built-in ones (those come with each update). " + kind.about
-                 + " Kept in ~/Library/Application Support/Clodex/\(kind.file).")
+            Text("Your own rules, read after Clodex's built-in ones (those come with each update). " + kind.about)
                 .font(.caption).foregroundStyle(.secondary)
+            HStack(spacing: 12) {
+                Text("File:").font(.caption).foregroundStyle(.secondary)
+                Button((kind.url().path as NSString).abbreviatingWithTildeInPath) { openFile() }
+                    .buttonStyle(.link).font(.caption)
+                    .help("Open it in your text editor; Clodex reads it again when you come back")
+                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([kind.url()]) }
+                    .buttonStyle(.link).font(.caption)
+                    .disabled(!FileManager.default.fileExists(atPath: kind.url().path))
+            }
         }
-        .onAppear { text = kind.read(); saved = text }
+        .onAppear { reload() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            if text == saved { reload() }
+        }
+    }
+
+    private func reload() { text = kind.read(); saved = text }
+
+    /// The file in the Mac's editor; an empty one is made first, so there is something to open.
+    private func openFile() {
+        let url = kind.url()
+        if !FileManager.default.fileExists(atPath: url.path) { try? "".write(to: url, atomically: true, encoding: .utf8) }
+        NSWorkspace.shared.open(url)
     }
 
     private func save() {
