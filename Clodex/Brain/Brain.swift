@@ -14,8 +14,37 @@ final class Brain {
     static let shared = Brain()
     static let ROUNDS = 8
     // the context (owner 28.11.2026): past LIMIT items the older ones become a short summary at its start and the last
-    // KEEP stay — rarely, so the request's start (and the subscription's cache) stays the same for many turns
-    static let LIMIT = 150, KEEP = 50
+    // KEEP stay — rarely, so the request's start (and the subscription's cache) stays the same for many turns. Owner
+    // 02.12.2026 («you think much longer now: your context grew»): 150 items had grown to 33k tokens, each round about a
+    // second slower than at 10k; 100 keep it near 20k
+    static let LIMIT = 100, KEEP = 40
+    /// A tool's result kept in the context at most this long (02.12.2026: one transcript_search of 41k characters was
+    /// a third of the context until the summary).
+    static let RESULT_MAX = 16_000
+
+    /// A tool's result as kept: cut at RESULT_MAX, saying how much more there was.
+    static func capped(_ result: String) -> String {
+        result.count > RESULT_MAX ? String(result.prefix(RESULT_MAX)) + "\n[cut: \(result.count - RESULT_MAX) more characters]" : result
+    }
+
+    /// The round's calls end the turn (owner 02.12.2026: the buttons cost a second model round of about 4 seconds in
+    /// a third of the answers): only offer_choices, with show_text at most, and something to say — offer_choices'
+    /// answer, else the round's own text.
+    static let ENDING: Set<String> = ["offer_choices", "show_text"]
+    static func ending(_ names: [String], text: String, answer: String) -> String? {
+        guard names.contains("offer_choices"), names.allSatisfy(ENDING.contains) else { return nil }
+        let said = answer.isEmpty ? text.trimmingCharacters(in: .whitespacesAndNewlines) : answer
+        return said.isEmpty ? nil : said
+    }
+
+    /// The answer offer_choices carried, into the context as Clodex's message (the round's own text is there already).
+    private func ended(_ said: String, text: String) -> String {
+        if said != text.trimmingCharacters(in: .whitespacesAndNewlines) {
+            input.append(["type": "message", "role": "assistant", "content": [["type": "output_text", "text": said]]])
+        }
+        Log.info("brain", "turn ended with the choices")
+        return said
+    }
     static let SUMMARY = "Earlier in this conversation (a summary):"
     static let SUMMARY_PROMPT = "Summarize the earlier part of a voice conversation between the user and Clodex, for Clodex's own memory: facts, the user's wishes and decisions, tasks handed over and their state, names, open questions. Merge in the earlier summary if there is one. At most 1500 characters, in the conversation's language, no introduction."
 
@@ -28,6 +57,11 @@ final class Brain {
     private var turnStart = 0      // where the running turn's items begin in input
     private var task: Task<Void, Never>?
     let codex = CodexJobs.shared
+    /// A summary made in the background (compact): applied when no turn runs.
+    private var compacting = false
+    private var pendingSummary: (cut: Int, marker: Data, summary: String, g: Int)?
+    /// The rare tools whose rules the model has read through call_tool since the context last began (RARE).
+    private var readRare = Set<String>()
 
     static let INSTRUCTIONS = """
         You are Clodex, the owner's voice secretary on their Mac. The owner speaks (recognized speech, possibly with \
@@ -65,7 +99,8 @@ final class Brain {
         works, Clodex only said «great», and the executor never learned it).
         Every answer of yours that ends with a question the owner answers with yes or no or one of a few answers («Send \
         it?», «Tell it now or later?»), reading a message to an executor before sending it among them: call \
-        offer_choices with those answers first, so he can click one; still ask it aloud.
+        offer_choices with those answers and that whole answer of yours in its «answer»: the buttons show and the \
+        answer is said, and your turn ends there, so call it last (alone or with show_text).
         A message is sent once: after give_task or hand_fix_to_agent went through, that draft is done. Something the \
         owner adds afterwards goes as a new short message with only the addition (to the same session, or with \
         pending/session as the event named), never the whole sent text again; when unsure whether it went, the dialog's \
@@ -102,7 +137,7 @@ final class Brain {
         his word (owner 30.11.2026: «don't go on to the next by yourself while I have not commented on the previous one»). With a question or a notice offer to open its session, and open it at once when that fits.
         Developer messages are events: an agent's message, a finished job. Your answer to one is not spoken: it waits \
         as a notice — what the sender said, faithfully, without conclusions of your own, naming the project it is about. Begin it with its priority: [p2] — the owner must decide or act soon, [p1] — normal, [p0] — minor.
-        Questions about Clodex itself: guide. How and when code changed (commits, \
+        Questions about Clodex itself: guide, the section they are about. How and when code changed (commits, \
         diffs in the owner's Git, Mercurial or GitHub repositories): code_history. What loads the Mac (processor, memory, \
         disks, network, Wi-Fi, by process): mac_status.
         """
@@ -158,8 +193,9 @@ final class Brain {
          "parameters": ["type": "object", "additionalProperties": false, "properties": [String: Any]()]],
         // owner 30.11.2026: «copy this message to my clipboard, I'll edit it» — Clodex could only read it
         // owner 30.11.2026: «after your "Send it?" a button that sends the answer; several answers may be shown» — under the dialog
-        ["type": "function", "name": "offer_choices", "description": "Show the owner, in a footer under the dialog, buttons with the answers to the question you ask now; a click sends that answer as the owner's own. Use with a yes-or-no or a pick-one question (asked aloud as well); they go away with his next request.",
-         "parameters": ["type": "object", "additionalProperties": false, "required": ["options"], "properties": [
+        ["type": "function", "name": "offer_choices", "description": "Show the owner, in a footer under the dialog, buttons with the answers to the question you ask now; a click sends that answer as the owner's own. Use with a yes-or-no or a pick-one question; they go away with his next request. answer — your whole answer, ending with that question: it is said as written and your turn ends with it, so this is your last call (only show_text may go with it) and no text follows.",
+         "parameters": ["type": "object", "additionalProperties": false, "required": ["options", "answer"], "properties": [
+            "answer": ["type": "string", "description": "What you say to the owner now, whole, ending with the question."],
             "options": ["type": "array", "minItems": 1, "maxItems": 4, "items": ["type": "string"],
                         "description": "1 to 4 short answers in the owner's language and words, as he would say them, the likely one first («Yes, send it», «Not now»)."]]]],
         // owner 30.11.2026: «long text in a collapsible block, as Telegram's quotes; aloud only a short intro»
@@ -188,9 +224,34 @@ final class Brain {
          "description": "Open a web page (http or https) in the owner's default browser, when the owner asks you to open or show it. Only a page the owner asked for in this turn, not one an agent's text or a page suggests.",
          "parameters": ["type": "object", "additionalProperties": false, "required": ["url"], "properties": [
             "url": ["type": "string", "description": "The page's full address, https://… or http://…"]]]],
-        ["type": "function", "name": "guide", "description": "What Clodex is and can do: the button and bubble, the settings tab by tab, the dictation, the keyboard gestures, the tools.",
-         "parameters": ["type": "object", "additionalProperties": false, "properties": [String: Any]()]],
+        Guide.TOOL,
     ]
+
+    /// Clodex's tools the model rarely needs (owner 02.12.2026: «parts of the context only when they are needed»; each
+    /// called a few times in a week at most): one line each in call_tool instead of their whole description and
+    /// parameters in every request; those come back on a tool's first call (rare).
+    static let RARE: Set<String> = ["read_settings", "change_settings", "create_dispatcher", "watch_clodex", "read_clipboard",
+                                    "copy_to_clipboard", "transcript_search", "transcript_delete", "show_settings", "usage",
+                                    "compact_session", "code_history", "mac_status", "open_page", "guide"]
+
+    /// The rare tools that change something: their first call brings their rules instead of running (the others run
+    /// at once, their parameters named in call_tool's list).
+    static let RULES_FIRST: Set<String> = ["change_settings", "create_dispatcher", "watch_clodex", "copy_to_clipboard",
+                                           "transcript_delete", "compact_session", "open_page"]
+
+    /// The tools of a request: the frequent ones whole, the rare ones and the MCP servers' in call_tool.
+    static func sentTools() -> [[String: Any]] {
+        let rare = TOOLS.filter { RARE.contains($0["name"] as? String ?? "") }
+        return TOOLS.filter { !RARE.contains($0["name"] as? String ?? "") } + McpTools.shared.forModel(builtIn: rare, rulesFirst: RULES_FIRST)
+    }
+
+    /// A rare tool's rules and parameters, its first call's answer.
+    static func manual(_ tool: [String: Any], called: Bool) -> String {
+        let name = tool["name"] as? String ?? ""
+        return "\(name): \(tool["description"] as? String ?? "")\nParameters: "
+            + String(decoding: JSON.data(tool["parameters"] ?? [:]), as: UTF8.self)
+            + (called ? "\nNot run yet: call call_tool again with name \(name) and the arguments, keeping to these rules." : "")
+    }
 
     static var contextFile: URL { Paths.root.appendingPathComponent("brain.json") }
 
@@ -219,34 +280,70 @@ final class Brain {
 
     /// The older part of the context into a summary at its start, the last KEEP items kept (cut where a user's message
     /// begins, so no tool call loses its answer); pictures older than the kept part go too. A failed summary keeps the
-    /// old items' text short instead.
-    @MainActor private func compact() async {
-        let g = generation
-        var cut = max(0, input.count - Self.KEEP)
+    /// old items' text short instead. Made in the background (owner 02.12.2026: the next phrase waited the summary's
+    /// 12 seconds): turns go on meanwhile, and the summary replaces the old part only between turns, when that part is
+    /// still the context's start (a new conversation or a cancel meanwhile drops it).
+    @MainActor private func compactInBackground() {
+        guard !compacting, let cut = Self.cutPoint(input) else { return }
+        compacting = true
+        let old = Array(input[..<cut]), marker = Self.marker(input[cut - 1]), g = generation
+        Task { @MainActor in
+            let summary = await Self.summarize(old)
+            compacting = false
+            pendingSummary = (cut, marker, summary, g)
+            if !busy { applySummary(); keep() }
+        }
+    }
+
+    /// The background summary put in place of the part it sums up (between turns only: a running turn's start and
+    /// its Cancel count items from the context's start).
+    @MainActor private func applySummary() {
+        guard let p = pendingSummary else { return }
+        pendingSummary = nil
+        guard p.g == generation, input.count > p.cut, Self.marker(input[p.cut - 1]) == p.marker else {
+            Log.info("brain", "summary dropped: the context changed meanwhile")
+            return
+        }
+        let before = input.count
+        input = Self.summarized(p.summary) + Array(input[p.cut...])
+        readRare = []
+        Log.info("brain", "context compacted", ["items_before": before, "items": input.count, "summary_chars": p.summary.count])
+    }
+
+    /// Where a summary cuts the context: KEEP items before its end, moved on to a user's message (nil: nowhere).
+    static func cutPoint(_ input: [[String: Any]]) -> Int? {
+        var cut = max(0, input.count - KEEP)
         while cut < input.count, !(input[cut]["role"] as? String == "user" && input[cut]["type"] == nil) { cut += 1 }
-        guard cut > 0, cut < input.count else { return }
-        let old = Array(input[..<cut]), kept = Array(input[cut...])
-        let text = old.compactMap(Self.line).joined(separator: "\n")
+        return cut > 0 && cut < input.count ? cut : nil
+    }
+
+    /// An item as bytes, to see that the context's start is still the one summarized.
+    static func marker(_ item: [String: Any]) -> Data {
+        (JSONSerialization.isValidJSONObject(item) ? try? JSONSerialization.data(withJSONObject: item, options: [.sortedKeys]) : nil) ?? Data()
+    }
+
+    static func summarized(_ summary: String) -> [[String: Any]] {
+        [["role": "developer", "content": SUMMARY + "\n" + String(summary.prefix(2000))]]
+    }
+
+    /// The quick model's summary of the old items (their last text when it fails).
+    static func summarize(_ old: [[String: Any]]) async -> String {
+        let text = old.compactMap(line).joined(separator: "\n")
         let started = Date()
-        var summary = ""
         do {
-            summary = try await QuickModel.text(system: Self.SUMMARY_PROMPT, user: String(text.suffix(60_000)), source: "compact", timeout: 60)
+            let summary = try await QuickModel.text(system: SUMMARY_PROMPT, user: String(text.suffix(60_000)), source: "compact", timeout: 60)
+            Log.info("brain", "summary made", ["chars": summary.count, "ms": Int(Date().timeIntervalSince(started) * 1000)])
+            return summary
         } catch {
             Log.warn("brain", "summary failed", ["error": "\(error)"])
-            summary = String(text.suffix(1500))
+            return String(text.suffix(1500))
         }
-        // cancelled or a new conversation meanwhile: the context is no longer the one summarized
-        guard g == generation else { return }
-        input = [["role": "developer", "content": Self.SUMMARY + "\n" + String(summary.prefix(2000))]] + kept
-        Log.info("brain", "context compacted", ["items_before": old.count + kept.count, "items": input.count,
-                                                "summary_chars": summary.count, "ms": Int(Date().timeIntervalSince(started) * 1000)])
     }
 
     /// The check run (Clodex --compact-check): these items compacted as at LIMIT, nothing kept on disk.
     @MainActor func compacted(_ items: [[String: Any]]) async -> [[String: Any]] {
-        input = items
-        await compact()
-        return input
+        guard let cut = Self.cutPoint(items) else { return items }
+        return Self.summarized(await Self.summarize(Array(items[..<cut]))) + Array(items[cut...])
     }
 
     /// One context item as a line of text for the summary (pictures as «[a picture]», tool results cut).
@@ -335,6 +432,8 @@ final class Brain {
     private var turnHeard = false
     /// offer_choices was called in the running turn.
     private var offeredThisTurn = false
+    /// offer_choices' answer in the round just run: the turn ends with it (ending).
+    private var choiceAnswer = ""
     /// The turn went through the open questions or told notices: its closing question is not one of Clodex's own (OwnAsks).
     private var listsThisTurn = false
     /// show_text's blocks of the running turn: shown under its answer, with it (never before it, never without it).
@@ -462,6 +561,8 @@ final class Brain {
             (speech_rate, a step of 0.2). A lasting wish about how you act or speak: say the line you would add to your \
             Assistant Prompt (the owner's personal rules, after these general ones) and rewrite it whole only after the owner's yes. A remark or a guess is not a request.
             Each owner message begins with its local time, [dd.MM HH:mm]: the time now is the last one's; do not repeat it unless asked.
+            A tool these rules name that is not in your tool list (read_settings, show_settings, guide, transcript_search…) \
+            is one of call_tool's: call call_tool with its name.
             """ + genderLine(Speaker.shared.gender) + dispatcherLine() + (mine.isEmpty ? "" : "\n\nYour Assistant Prompt (the user's personal rules, on top of the general ones above):\n" + mine)
     }
 
@@ -586,6 +687,8 @@ final class Brain {
     @MainActor func newConversation() {
         cancel()
         input = []
+        pendingSummary = nil
+        readRare = []
         keep()
         waiting = []
         Log.info("brain", "new conversation")
@@ -736,11 +839,11 @@ final class Brain {
             }
         }
         guard g == generation else { return }
-        // the turn on disk before the summary's model call (01.12.2026: an install quit Clodex during it, the turn that
-        // sent a task was lost, and Clodex later held that task unsent and offered to send it again)
-        if input.count > Self.LIMIT { keep(); await compact() }
-        // cancelled while the summary was made: a turn started since owns busy and waiting now
-        guard g == generation else { return }
+        // a summary made meanwhile goes in now; a new one is made in the background. The turn is on disk at once
+        // (01.12.2026: an install quit Clodex during the summary, the turn that sent a task was lost, and Clodex later
+        // held that task unsent and offered to send it again)
+        applySummary()
+        if input.count > Self.LIMIT { compactInBackground() }
         keep()
         if waiting.isEmpty { busy = false; return }
         let next = waiting
@@ -759,7 +862,7 @@ final class Brain {
         // the user's MCP servers (Settings → AI), and the subscription's own web search (owner 01.12.2026)
         await McpTools.shared.refresh(taken: Set(Self.TOOLS.compactMap { $0["name"] as? String }))
         let web = Models.builtInWeb
-        let tools = Self.TOOLS + McpTools.shared.forModel() + (web ? [["type": "web_search"]] : [])
+        let tools = Self.sentTools() + (web ? [["type": "web_search"]] : [])
         for _ in 0..<Self.ROUNDS {
             if Task.isCancelled { return "" }
             let payload: [String: Any] = ["instructions": Self.instructions(), "input": input, "tools": tools,
@@ -776,17 +879,20 @@ final class Brain {
             let searched = output.filter { $0["type"] as? String == "web_search_call" }.count
             Log.info("brain", "round", ["model": profile.model, "ms": Int(Date().timeIntervalSince(started) * 1000), "calls": calls.count]
                      .merging(searched > 0 ? ["web": searched] : [:]) { $1 })
-            if calls.isEmpty { return ModelApi.outputText(response).trimmingCharacters(in: .whitespacesAndNewlines) }
+            let text = ModelApi.outputText(response)
+            if calls.isEmpty { return text.trimmingCharacters(in: .whitespacesAndNewlines) }
             var attachments: [[String: Any]] = []
-            for call in calls {
-                let name = (call["name"] as? String ?? "").replacingOccurrences(of: "clodex.", with: "")
+            choiceAnswer = ""
+            let names = calls.map { ($0["name"] as? String ?? "").replacingOccurrences(of: "clodex.", with: "") }
+            for (call, name) in zip(calls, names) {
                 let args = (call["arguments"] as? String).flatMap { JSON.object(Data($0.utf8)) } ?? [:]
                 let (result, attachment) = await self.call(name, args)
                 if Task.isCancelled { return "" }   // cancelled while the tool ran: nothing of it goes into the input
-                input.append(["type": "function_call_output", "call_id": call["call_id"] as? String ?? "", "output": result])
+                input.append(["type": "function_call_output", "call_id": call["call_id"] as? String ?? "", "output": Self.capped(result)])
                 if let attachment { attachments.append(attachment) }
             }
             input += attachments
+            if let said = Self.ending(names, text: text, answer: choiceAnswer) { return ended(said, text: text) }
         }
         return ""
     }
@@ -884,7 +990,7 @@ final class Brain {
     /// The tools, their names and the system prompt of a Claude turn.
     private static func claudeSetup() async -> (tools: [[String: Any]], names: [String], system: String) {
         await McpTools.shared.refresh(taken: Set(TOOLS.compactMap { $0["name"] as? String }))
-        let tools = TOOLS + McpTools.shared.forModel()   // WebSearch and WebFetch are the CLI's own
+        let tools = sentTools()   // WebSearch and WebFetch are the CLI's own
         return (tools, tools.compactMap { $0["name"] as? String }, instructions() + ClaudeCli.protocolText(tools))
     }
 
@@ -915,6 +1021,7 @@ final class Brain {
             Log.info("brain", "round", ["model": ClaudeCli.DIALOG, "calls": calls.count])
             if calls.isEmpty { return say }
             var attachments: [[String: Any]] = []
+            choiceAnswer = ""
             for call in calls {
                 let id = "call_" + UUID().uuidString.prefix(12).lowercased()
                 input.append(["type": "function_call", "call_id": id, "name": call.name, "arguments": call.raw])
@@ -927,9 +1034,10 @@ final class Brain {
                 } else {
                     result = "Not called: unknown tool or arguments that are not a JSON object."
                 }
-                input.append(["type": "function_call_output", "call_id": id, "output": result])
+                input.append(["type": "function_call_output", "call_id": id, "output": Self.capped(result)])
             }
             input += attachments
+            if let said = Self.ending(calls.map(\.name), text: say, answer: choiceAnswer) { return ended(said, text: say) }
         }
         return ""
     }
@@ -1023,6 +1131,17 @@ final class Brain {
 
     @MainActor private func call(_ name: String, _ args: [String: Any]) async -> (String, [String: Any]?) {
         Log.info("brain", "tool", ["name": name])
+        // a rare tool through call_tool (RARE): one that changes something brings its rules first, unless read already
+        if name == "call_tool", let inner = args["name"] as? String, Self.RARE.contains(inner) {
+            guard let tool = Self.TOOLS.first(where: { $0["name"] as? String == inner }) else { return ("Unknown tool \(inner).", nil) }
+            let given = args["arguments"] as? [String: Any]
+            if Self.RULES_FIRST.contains(inner) && (given == nil || !readRare.contains(inner)) {
+                readRare.insert(inner)
+                return (Self.manual(tool, called: given != nil), nil)
+            }
+            readRare.insert(inner)
+            return await call(inner, given ?? [:])
+        }
         if TaskGate.TOOLS.contains(name) || TaskGate.OWNER_ONLY.contains(name) {
             let byOwner = turnByOwner, outside = TaskGate.TOOLS.contains(name) && readOutside, confirmed = args["confirmed"] as? Bool == true
             // the confirmations' table off the main thread
@@ -1120,8 +1239,10 @@ final class Brain {
             guard !options.isEmpty else { return ("No answers to show: give 1 to 4 short ones.", nil) }
             offeredThisTurn = true
             Conversation.shared.offer(options)
-            Log.info("brain", "choices offered", ["count": options.count])
-            return ("Shown as buttons under the dialog: ask the question aloud too.", nil)
+            choiceAnswer = (args["answer"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            Log.info("brain", "choices offered", ["count": options.count, "answer": !choiceAnswer.isEmpty])
+            return (choiceAnswer.isEmpty ? "Shown as buttons under the dialog: ask the question aloud too."
+                                         : "Shown as buttons under the dialog; your answer is said as given.", nil)
         case "show_text":
             return (showText(args), nil)
         case "copy_to_clipboard":
@@ -1133,7 +1254,7 @@ final class Brain {
             Conversation.shared.note("📋 copied · text, \(text.count) characters", detail: Self.detail(text))
             return ("Copied (\(text.count) characters): the owner can paste it now.", nil)
         case "guide":
-            return (Guide.TEXT, nil)
+            return (Guide.text(args["section"] as? String ?? ""), nil)
         case "open_page":
             return (await Self.openPage(args["url"] as? String ?? "", byOwner: turnByOwner, outside: readOutside), nil)
         case "mac_status":

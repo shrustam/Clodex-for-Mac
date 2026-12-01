@@ -277,22 +277,41 @@ final class McpTools {
         return "\(tool["name"] ?? "")(\(args)) — \(tool["summary"] as? String ?? "")"
     }
 
-    /// The tools sent to the model as Responses function tools: those set to Always in full, the rest in call_tool.
-    func forModel() -> [[String: Any]] {
+    /// The tools sent to the model as Responses function tools: those set to Always in full, the rest in call_tool,
+    /// with Clodex's own rare tools (builtIn, Brain.RARE: their rules come with their first call).
+    func forModel(builtIn: [[String: Any]] = [], rulesFirst: Set<String> = []) -> [[String: Any]] {
         let catalog = lock.withLock { self.catalog }
         let frequent = catalog.filter { $0["full"] as? Bool == true }
         let rare = catalog.filter { $0["full"] as? Bool != true }
         var sent = frequent.map { ["type": "function", "name": $0["name"] ?? "", "description": $0["description"] ?? "",
                                    "parameters": $0["inputSchema"] ?? ["type": "object"], "strict": false] as [String: Any] }
-        if !rare.isEmpty {
-            sent.append(["type": "function", "name": "call_tool", "strict": false,
-                         "description": "More tools of the user's MCP servers, by name: name — the tool, arguments — its parameters. Wrong parameters bring back its description and schema.\n"
-                            + rare.map(signature).joined(separator: "\n"),
-                         "parameters": ["type": "object", "properties": ["name": ["type": "string", "enum": rare.compactMap { $0["name"] }],
+        let own = builtIn.map { tool -> [String: Any] in
+            ["name": tool["name"] ?? "", "inputSchema": tool["parameters"] ?? ["type": "object"],
+             "summary": (rulesFirst.contains(tool["name"] as? String ?? "") ? "* " : "") + Self.firstSentence(tool["description"] as? String ?? "")]
+        }
+        if !rare.isEmpty || !own.isEmpty {
+            var about = "More tools, by name: name — the tool, arguments — its parameters."
+            if !own.isEmpty {
+                about += "\nClodex's own (the first call of one marked * returns its rules and parameters instead of running it; then call it again):\n"
+                    + own.map(signature).joined(separator: "\n")
+            }
+            if !rare.isEmpty {
+                about += "\nThe user's MCP servers' (wrong parameters bring back the tool's description and schema):\n"
+                    + rare.map(signature).joined(separator: "\n")
+            }
+            sent.append(["type": "function", "name": "call_tool", "strict": false, "description": about,
+                         "parameters": ["type": "object", "properties": ["name": ["type": "string", "enum": (own + rare).compactMap { $0["name"] }],
                                                                          "arguments": ["type": "object"]],
                                         "required": ["name"], "additionalProperties": false]])
         }
         return sent
+    }
+
+    /// A description's first sentence (a catalog line), at most 160 characters.
+    static func firstSentence(_ text: String) -> String {
+        let end = text.range(of: ". ")?.lowerBound ?? text.endIndex
+        let first = String(text[..<end])
+        return first.count > 160 ? String(first.prefix(159)) + "…" : first
     }
 
     /// Whether the model's call is an MCP tool's; its result for the model (cut at RESULT_CHARS).

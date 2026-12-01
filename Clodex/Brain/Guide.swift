@@ -1,9 +1,12 @@
 import Foundation
 
-/// The tool guide: what Clodex is and can do, read by the model when the owner asks about
-/// Clodex itself, so the instructions stay short. Change it together with what Clodex can do.
+/// The tool guide: what Clodex is and can do, read by the model when the owner asks about Clodex itself, so the
+/// instructions stay short. One section per call (owner 02.12.2026: «the huge help text in sections, the tool giving
+/// only the one asked for»): the whole text was 12k characters in the context for one question. Change it together
+/// with what Clodex can do.
 enum Guide {
-    static let TEXT = """
+    static let SECTIONS: [(id: String, about: String, text: String)] = [
+        ("button", "the floating button, the bubble and the dialog, the menu, sending and stopping", """
         Clodex for Mac is a voice secretary for the owner's Claude and Codex sessions: it hears the owner, shows what \
         it heard as subtitles, passes tasks to the agents and answers briefly by voice.
 
@@ -28,17 +31,23 @@ enum Guide {
         that; Cancel stops a request while Clodex thinks; a picture pasted into it (⌘V) goes with the request; × clears \
         it. The bubble hides after a few seconds without anything new, not while the cursor is in it or the pointer over \
         it. Talking over Clodex (two words, or the stop word) stops his speech.
-
-        Settings, tab by tab:
-        - General: the floating button, start at login, Conversation (stop words, the metronome while Clodex thinks), updates (Clodex says when a GitHub release is out; it installs one on Check now, or by itself when that is turned on).
-        - AI: Voice assistant — who answers Clodex's voice assistant (only it; the user's Claude and Codex sessions are not changed): Claude and ChatGPT, each by its own sign-in (Continue with ChatGPT; Sign in to Claude Code — Claude Code's own sign-in, in Terminal when the browser cannot return it) or the user's own API key (used only while not signed in), a ✓ on the one answering (the one set up last; «Use» picks the other); Session compaction — the compaction limits of Codex and Claude Code sessions (the context size at which a session sums up its conversation; written into the agent's own settings, taken by a new Claude chat or the Codex app started again; Set says whether it was set); the dispatcher; the agents' hook (switch «Tell Claude and Codex sessions about Clodex», on by default, working only while a dispatcher is set: a SessionStart hook in ~/.claude/settings.json and ~/.codex/hooks.json gives every session, at its start, resume, /clear and compaction, its own id for Clodex, how to ask the user and report back through Clodex, and which dispatcher tells who leads another project; a PostToolUse hook in Claude's settings notes which session edits files in which folder, the path and time only, kept on this Mac; the user's other hooks stay; off, or Clodex in the Trash, takes out only Clodex's entry); the MCP servers, each tool Off, On demand (the assistant sees its name and a line, and gets the rest when it uses it) or Always (its whole description in every request), and each server with a switch (off: Clodex neither asks it for its tools nor calls them, its address, key and tool switches stay; on again: its tools come back on the next request; Clodex turns one on or off by voice too).
-        - Prompts: a switch on top picks one prompt to edit (Assistant, Corrector, Watching, Dispatcher), each the same \
+        """),
+        ("general", "Settings → General: the button, start at login, the conversation, updates", """
+        General: the floating button, start at login, Conversation (stop words, the metronome while Clodex thinks), updates (Clodex says when a GitHub release is out; it installs one on Check now, or by itself when that is turned on).
+        """),
+        ("ai", "Settings → AI: who answers, session compaction, MCP servers", """
+        AI: Voice assistant — who answers Clodex's voice assistant (only it; the user's Claude and Codex sessions are not changed): Claude and ChatGPT, each by its own sign-in (Continue with ChatGPT; Sign in to Claude Code — Claude Code's own sign-in, in Terminal when the browser cannot return it) or the user's own API key (used only while not signed in), a ✓ on the one answering (the one set up last; «Use» picks the other); Session compaction — the compaction limits of Codex and Claude Code sessions (the context size at which a session sums up its conversation; written into the agent's own settings, taken by a new Claude chat or the Codex app started again; Set says whether it was set); the dispatcher; the agents' hook (switch «Tell Claude and Codex sessions about Clodex», on by default, working only while a dispatcher is set: a SessionStart hook in ~/.claude/settings.json and ~/.codex/hooks.json gives every session, at its start, resume, /clear and compaction, its own id for Clodex, how to ask the user and report back through Clodex, and which dispatcher tells who leads another project; a PostToolUse hook in Claude's settings notes which session edits files in which folder, the path and time only, kept on this Mac; the user's other hooks stay; off, or Clodex in the Trash, takes out only Clodex's entry); the MCP servers, each tool Off, On demand (the assistant sees its name and a line, and gets the rest when it uses it) or Always (its whole description in every request), and each server with a switch (off: Clodex neither asks it for its tools nor calls them, its address, key and tool switches stay; on again: its tools come back on the next request; Clodex turns one on or off by voice too).
+        """),
+        ("prompts", "Settings → Prompts: the four prompts the user edits", """
+        Prompts: a switch on top picks one prompt to edit (Assistant, Corrector, Watching, Dispatcher), each the same \
         way: an editor, Save and Revert, its length and file. Each holds only the user's own lines, read after Clodex's \
         built-in rules, which come with each update and are not shown: the Assistant Prompt the owner's personal rules \
         (Clodex rewrites it on request), the Corrector Prompt names and words the recognizer mishears, the Watching \
         Prompt what a watching session may fix itself and where it commits, the Dispatcher Prompt which session leads \
         which project (it heads every request to the dispatcher).
-        - Speech: Dictation — Replace macOS dictation (🎤 and macOS's dictation shortcut), Stop after silence (10 s … 10 \
+        """),
+        ("speech", "Settings → Speech: dictation, speech to text, text to speech, the two modes", """
+        Speech: Dictation — Replace macOS dictation (🎤 and macOS's dictation shortcut), Stop after silence (10 s … 10 \
         min or Infinite, 30 s by default), the pointer colored while dictating, a link to macOS's Dictation (the bottom of its Keyboard settings); without \
         Accessibility it says Paused with a button to allow Clodex again; \
         Speech to text — macOS | Custom (macOS: its own recognizer in the system language by default, with options to follow the keyboard layout or choose a language; Custom: a speech \
@@ -51,13 +60,17 @@ enum Guide {
         Two modes: the dictation (the button's crescents side by side) and the dialog (top and bottom). A click on the \
         button during the dictation switches to the dialog; in the dialog a click ends it. The dictation key during the \
         dialog dictates, and the dialog comes back when the dictation stops.
-        - Corrector: correct every request before sending (its prompt is on Prompts; its model is always the \
+        """),
+        ("keyboard", "the corrector and Settings → Keyboard: the Shift and Fn gestures", """
+        Corrector: correct every request before sending (its prompt is on Prompts; its model is always the \
         provider's light one); it keeps line breaks.
         - Keyboard: the right Shift twice retypes the selected text, or the last word before the cursor, in the other \
         keyboard layout and switches to it (needs Accessibility access, asked on this tab); the left Shift twice has the \
         corrector fix the selection or the line before the cursor — handy right after dictating — with a spinning \
         Clodex icon by the cursor; a Fn tap (off by default) switches the layout.
-        - Dispatcher: a separate session that chooses where each task and fix goes (Clodex then sends it itself). Claude \
+        """),
+        ("dispatcher", "the dispatcher, the agents' hook, how tasks find their session", """
+        Dispatcher: a separate session that chooses where each task and fix goes (Clodex then sends it itself). Claude \
         or Codex alike, it sees both kinds of session (`Clodex --sessions`) and may choose either: a task that asks for \
         Claude goes to a Claude chat, for Codex to a Codex session, and it asks the owner when none of that kind fits; no \
         dispatcher can start a new Claude chat, only a new Codex session. It lives in Settings → AI. A chat \
@@ -81,22 +94,28 @@ enum Guide {
         few chats loaded) is forwarded unchanged by a Claude dispatcher with Claude Desktop's send_message, which starts \
         the chat (owner 02.12.2026); the executor still reports to Clodex; a dispatcher that cannot (a Codex one, its own \
         chat not loaded, no answer in 3 minutes) leaves a notice saying why.
-        - Developer: Developer Mode — Clodex changes its own code with the owner in the loop: fixes its faults, changes \
+        """),
+        ("developer", "Settings → Developer: Developer Mode", """
+        Developer: Developer Mode — Clodex changes its own code with the owner in the loop: fixes its faults, changes \
         how it behaves, builds the owner's ideas, and with their yes sends each change as a pull request. It turns on \
         after three steps: the Command Line Tools, Clodex's source (Download clones it), «Run Clodex from its source». \
         Then fixes of Clodex go to the session the dispatcher chooses (a strong model), and the owner's pull requests \
         show as badges.
-        - Permissions: every macOS permission Clodex uses, its state and what it is for — the microphone (talking and \
+        """),
+        ("permissions", "Settings → Permissions: what each macOS permission is for", """
+        Permissions: every macOS permission Clodex uses, its state and what it is for — the microphone (talking and \
         dictating), Speech Recognition (macOS's own recognizer), Accessibility (🎤, pasting, the Shift and Fn gestures), \
         Personal Voice (speaking in the owner's own voice); each asked only when first needed.
-
+        """),
+        ("tools", "what Clodex's tools do", """
         Clodex can open its settings on any tab and make a section blink to show where a setting is.
 
         Tools: tasks to the owner's agent sessions and Codex, compacting a Codex thread the owner names (not one open in \
         the Codex app; a Claude chat only by /compact typed in it), fixes of Clodex itself, the clipboard, a search of past \
         conversations (everything said is kept on this Mac; a period of it is deleted on request, after a yes), its own settings by voice, messages from other sessions, \
         and the tools of the owner's MCP servers (web search, pages and more).
-
+        """),
+        ("notices", "notices and open questions: when they are told, how answers go back", """
         Notices (a session's message, an agent's result, a failure) are not spoken at once: Clodex first asks in a short \
         sentence whether to tell them and what they are about, and listens for the answer. Later or no answer — they \
         wait (kept on this Mac) and it asks again in 10 minutes; while the screen is locked it does not ask.
@@ -112,5 +131,19 @@ enum Guide {
         session's conversation (only the dispatcher's, those it delivered tasks to, and those a question or notice came from). Before gathering \
         Clodex can estimate how many sessions it would read and how long it takes. An answer a scheduled task's chat \
         cannot take can go, on the owner's yes, to the dispatcher, which chooses the session for it.
-        """
+        """),
+    ]
+
+    static let TOOL: [String: Any] = [
+        "type": "function", "name": "guide",
+        "description": "What Clodex is and can do, one section at a time; no section — the list of sections. Sections: "
+            + SECTIONS.map { $0.id + " (" + $0.about + ")" }.joined(separator: "; ") + ".",
+        "parameters": ["type": "object", "additionalProperties": false, "properties": [
+            "section": ["type": "string", "enum": SECTIONS.map(\.id)]]]]
+
+    /// A section's text, or the list of sections for an unknown or empty one.
+    static func text(_ section: String) -> String {
+        if let s = SECTIONS.first(where: { $0.id == section }) { return s.text }
+        return "Sections of the guide (call it again with one):\n" + SECTIONS.map { "- \($0.id): \($0.about)" }.joined(separator: "\n")
+    }
 }

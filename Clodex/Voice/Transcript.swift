@@ -37,7 +37,10 @@ enum History {
     /// detail, title — the text block shown under Clodex's answer (TextBlock): searched too, so «copy that prompt
     /// again» finds it; given whole with the matching line only.
     struct Line { let start: Int64; let source: String; let text: String; var detail = ""; var title = "" }
-    static let BLOCK_MAX = 20_000
+    static let BLOCK_MAX = 12_000
+    /// The excerpts given at most this long, best first; the first always (owner 02.12.2026: one search of 41k
+    /// characters was a third of Clodex's context until its summary, and every answer slower for it).
+    static let OUT_MAX = 12_000
     struct Failure: Error, CustomStringConvertible { let description: String }
 
     static let TOOL: [String: Any] = [
@@ -113,10 +116,10 @@ enum History {
         }
         let found = kept.count
         kept.sort { greater($0.2.rank, $1.2.rank) }
-        let excerpts: [[String: Any]] = kept.prefix(MAX_RESULTS).map { name, rows, g in
+        let all: [[String: Any]] = kept.prefix(MAX_RESULTS).map { name, rows, g in
             ["day": name, "time": Times.local(rows[g.index].start, "HH:mm:ss"), "start_ms": rows[g.index].start,
              "lines": (g.first...g.last).map { i -> [String: Any] in
-                 var line: [String: Any] = ["time": Times.local(rows[i].start, "HH:mm:ss"), "start_ms": rows[i].start,
+                 var line: [String: Any] = ["time": Times.local(rows[i].start, "HH:mm:ss"),
                                             "source": rows[i].source, "text": rows[i].text, "match": i == g.index]
                  if !rows[i].detail.isEmpty {
                      line["block"] = i == g.index
@@ -126,7 +129,17 @@ enum History {
                  return line
              }]
         }
-        return ["found": found, "excerpts": excerpts]
+        var excerpts: [[String: Any]] = [], size = 0
+        for excerpt in all {
+            let chars = JSON.data(excerpt).count
+            if !excerpts.isEmpty && size + chars > OUT_MAX { break }
+            excerpts.append(excerpt); size += chars
+        }
+        var result: [String: Any] = ["found": found, "excerpts": excerpts]
+        if found > excerpts.count {
+            result["more"] = "\(found - excerpts.count) more not shown: add a word or narrow the period to see others"
+        }
+        return result
     }
 
     /// The model's call; `before` — the current request's time: it never finds itself.

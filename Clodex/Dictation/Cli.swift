@@ -115,6 +115,8 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --echo-test                          the microphone with echo cancellation, 2 s
 ///   Clodex.app/Contents/MacOS/Clodex --fragments "text"                   the subtitle pieces an answer is said in
 ///   Clodex.app/Contents/MacOS/Clodex --compact-check                      the saved context compacted (not kept)
+///   Clodex.app/Contents/MacOS/Clodex --context-test                       what every request carries (its sizes), the turn
+///                                                                        ended by offer_choices, results cut, the summary's cut
 ///   MCP_KEY=… Clodex.app/Contents/MacOS/Clodex --mcp-tools URL [--call NAME JSON]   an MCP server's tools, one call
 ///   Clodex.app/Contents/MacOS/Clodex --mcp-check                          the MCP tools the model gets
 ///   Clodex.app/Contents/MacOS/Clodex --mcp-switch-test                    a server turned off and on: by name, old rows on;
@@ -351,6 +353,55 @@ enum Cli {
             if !FloatingUI.dialogShown(peek: false, dismissed: true, spoke: false, pinned: true, held: false) { failed.append("a pinned dialog gone") }
             if !FloatingUI.dialogShown(peek: false, dismissed: false, spoke: true, pinned: false, held: false) { failed.append("a new answer does not show it") }
             say(failed.isEmpty ? "outside click: an unpinned dialog hides, a pinned one stays, the pointer or a new answer brings it back" : "FAIL outside click:\n" + failed.joined(separator: "\n"))
+            exit(failed.isEmpty ? 0 : 1)
+        }
+        if args.contains("--context-test") {   // what every request carries, and the rules that keep it small
+            var failed: [String] = []
+            func expect(_ ok: Bool, _ what: String) { if !ok { failed.append(what) } }
+            func chars(_ v: Any) -> Int { JSON.data(v).count }
+            let names = Set(Brain.TOOLS.compactMap { $0["name"] as? String })
+            expect(Brain.RARE.isSubset(of: names), "a rare tool that is not Clodex's: \(Brain.RARE.subtracting(names))")
+            let sent = Brain.sentTools()
+            let sentNames = Set(sent.compactMap { $0["name"] as? String })
+            expect(sentNames.isDisjoint(with: Brain.RARE), "a rare tool sent whole")
+            let catalog = sent.first { $0["name"] as? String == "call_tool" }
+            let listed = Set(((catalog?["parameters"] as? [String: Any]).flatMap { $0["properties"] as? [String: Any] }
+                .flatMap { $0["name"] as? [String: Any] }?["enum"] as? [String]) ?? [])
+            expect(Brain.RARE.isSubset(of: listed), "a rare tool missing from call_tool: \(Brain.RARE.subtracting(listed))")
+            say("instructions: \(Brain.instructions().count) characters")
+            say("tools sent: \(chars(sent)) characters (all whole: \(chars(Brain.TOOLS + McpTools.shared.forModel())))")
+            say("largest: " + sent.map { ($0["name"] as? String ?? "?", chars($0)) }.sorted { $0.1 > $1.1 }.prefix(8)
+                .map { "\($0.0) \($0.1)" }.joined(separator: ", "))
+            // the buttons end the turn
+            expect(Brain.ending(["offer_choices"], text: "", answer: "Send it?") == "Send it?", "offer_choices' answer ends the turn")
+            expect(Brain.ending(["offer_choices", "show_text"], text: "Here it is. Send it?", answer: "") == "Here it is. Send it?", "the round's text ends it")
+            expect(Brain.ending(["offer_choices", "give_task"], text: "", answer: "Sent?") == nil, "another tool's result is read first")
+            expect(Brain.ending(["offer_choices"], text: " ", answer: "") == nil, "nothing to say: another round")
+            expect(Brain.ending(["show_text"], text: "x", answer: "") == nil, "show_text alone does not end it")
+            // a tool's result cut, the search's excerpts limited
+            let long = String(repeating: "a", count: Brain.RESULT_MAX + 10)
+            expect(Brain.capped(long).hasSuffix("[cut: 10 more characters]") && Brain.capped("ok") == "ok", "a result cut")
+            let t0: Int64 = 1_796_000_000_000
+            let lines = (0..<400).map { i in History.Line(start: t0 + Int64(i) * 120_000, source: i % 2 == 0 ? "owner" : "clodex",
+                                                           text: "word \(i) " + String(repeating: "lorem ipsum ", count: 20)) }
+            if let found = try? History.search("word", since: nil, until: nil, before: nil, given: lines) {
+                let shown = (found["excerpts"] as? [[String: Any]]) ?? []
+                expect(chars(shown) <= History.OUT_MAX && !shown.isEmpty, "the search's excerpts within OUT_MAX: \(chars(shown))")
+                expect(found["more"] is String, "the search says more were found")
+            } else { failed.append("the search failed") }
+            // where a summary cuts, and that the context's start is checked
+            let items: [[String: Any]] = (0..<120).map { i in i % 3 == 0 ? ["role": "user", "content": "q\(i)"] : ["type": "message", "role": "assistant", "content": "a\(i)"] }
+            let cut = Brain.cutPoint(items)
+            expect(cut.map { $0 >= items.count - Brain.KEEP && items[$0]["role"] as? String == "user" && items[$0]["type"] == nil } == true, "the cut at a user's message")
+            expect(Brain.marker(items[0]) == Brain.marker(["content": "q0", "role": "user"]) && Brain.marker(items[0]) != Brain.marker(items[3]), "the marker")
+            expect(Brain.manual(Brain.TOOLS.first { $0["name"] as? String == "change_settings" }!, called: true).contains("Not run yet"), "a rare tool's rules first")
+            expect(Brain.RULES_FIRST.isSubset(of: Brain.RARE), "a rules-first tool that is not rare")
+            // the guide by sections: each short, the list for none
+            let longest = Guide.SECTIONS.map(\.text.count).max() ?? 0
+            expect(Guide.SECTIONS.count >= 8 && longest < 6_000, "the guide's sections: \(Guide.SECTIONS.count), the longest \(longest)")
+            expect(Guide.text("").hasPrefix("Sections of the guide") && Guide.text("ai").contains("Voice assistant"), "the guide's list and a section")
+            say("guide: \(Guide.SECTIONS.count) sections, whole \(Guide.SECTIONS.map(\.text.count).reduce(0, +)) characters, the longest \(longest)")
+            say(failed.isEmpty ? "context: ok" : "FAIL context:\n" + failed.joined(separator: "\n"))
             exit(failed.isEmpty ? 0 : 1)
         }
         if args.contains("--watch-end-test") {   // a watching's end: the notice offering another hour, the tool that starts it
