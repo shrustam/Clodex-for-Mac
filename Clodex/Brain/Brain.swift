@@ -145,8 +145,9 @@ final class Brain {
          "parameters": ["type": "object", "additionalProperties": false, "required": ["agent"], "properties": [
             "agent": ["type": "string", "enum": ["claude", "codex"]]]]],
         ["type": "function", "name": "watch_clodex",
-         "description": "Start watching Clodex for an hour (the menu's «Watch Clodex»): in the last watching session, else the one the dispatcher chooses; it opens. Only after the owner's yes.",
-         "parameters": ["type": "object", "additionalProperties": false, "properties": [String: Any]()]],
+         "description": "Start watching Clodex for an hour (the menu's «Watch Clodex»): in the last watching session, else the one the dispatcher chooses; it opens. Only after the owner's yes. stop: true — stop the watching now, when the owner asks (also the menu's «Stop watching Clodex»); no yes needed, then say in a few words that you stopped it.",
+         "parameters": ["type": "object", "additionalProperties": false, "properties": [
+            "stop": ["type": "boolean", "description": "true — stop the watching instead of starting it."]]]],
         ["type": "function", "name": "read_clipboard", "description": "Read what the owner copied (text or an image).",
          "parameters": ["type": "object", "additionalProperties": false, "properties": [String: Any]()]],
         // owner 30.11.2026: «copy this message to my clipboard, I'll edit it» — Clodex could only read it
@@ -797,6 +798,22 @@ final class Brain {
         Conversation.shared.request(Greeting.counter())
     }
 
+    /// The menu's «Stop watching Clodex»: asked in the dialog, the model stops it (watch_clodex stop) and says so (owner
+    /// 01.12.2026). Should the turn not get there (no network, a failed turn), the watching stops all the same after
+    /// STOP_FALLBACK_S: the owner asked for it.
+    static let STOP_FALLBACK_S = 90.0
+    func stopWatchClicked() {
+        Log.info("brain", "stop watching clicked", ["left_min": Watch.minutesLeft])
+        Conversation.shared.request(Greeting.stopWatching())
+        let until = Watch.until
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.STOP_FALLBACK_S) {
+            guard Watch.on, Watch.until == until else { return }
+            Watch.stop(Watch.BY_OWNER)
+            Conversation.shared.note("👁 watching Clodex stopped (the menu's request was not answered)")
+            Log.warn("brain", "watching stopped without the dialog")
+        }
+    }
+
     /// The owner listens to the notices one after another (Notices.reading): the next one is told, spoken.
     /// An update on the owner's latest task, told at once at the first quiet moment (Notices.isLatest).
     static let LATEST_HEAD = "An update on the owner's latest task"
@@ -1070,6 +1087,13 @@ final class Brain {
         case "create_dispatcher":
             return (Dispatcher.create(args["agent"] as? String == "codex" ? "codex" : "claude"), nil)
         case "watch_clodex":
+            if args["stop"] as? Bool == true {
+                guard Watch.on else { return ("Not watching now: nothing to stop.", nil) }
+                let left = Watch.minutesLeft
+                Watch.stop(Watch.BY_OWNER)
+                Conversation.shared.note("👁 watching Clodex stopped, \(left) min were left")
+                return ("Stopped: \(left) minutes of the hour were left. Say so in a few words.", nil)
+            }
             if Watch.on { return ("Already watching: \(Watch.minutesLeft) minutes left.", nil) }
             Dispatcher.watch()
             return ("Watching starts: in the last watching session, else where the dispatcher chooses; a notice follows if it cannot start.", nil)

@@ -13,7 +13,7 @@ enum Guide {
         a session read, an answer telling its message, notice or question — has a small arrow at its bottom right that \
         opens that Claude chat or Codex thread; a long text Clodex shows — a prompt, a document, code — is a block under \
         his answer, collapsed to its first lines and never read aloud: a click opens or closes it, its copy button copies \
-        the text alone); right click — the menu (Settings, one counter of the notices and open questions together, «Watch Clodex» for an hour with a countdown of what is left, Quit Clodex; the last watching session goes on, else \
+        the text alone); right click — the menu (Settings, one counter of the notices and open questions together, «Watch Clodex» for an hour with a countdown of what is left — while it runs, «Stop watching» asks Clodex in the dialog and Clodex stops it — Quit Clodex; the last watching session goes on, else \
         the dispatcher chooses one (or a new Codex session), and it watches each line and fixes Clodex's faults; anyone can start it: a Claude session follows the lines itself with \
         its Monitor tool; Codex has none, so Clodex sends a Codex session each line as a message while it is idle, and \
         while it works keeps them and sends them together after its turn), the conversation \
