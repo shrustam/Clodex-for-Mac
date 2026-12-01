@@ -194,7 +194,9 @@ enum Watch {
     @MainActor static func ended(_ why: String, session: String) {
         let title = session.isEmpty ? "" : Executors.find(session)?.title ?? ""
         let text = endNotice(why, title: title)
-        Notices.shared.add(text, cause: ENDED, session: session.isEmpty ? nil : session, priority: 1)
+        // ahead of the ordinary notices: the offer is worth something only soon after the end (02.12.2026: it waited
+        // seventh in the queue while the owner talked, and the owner started the watching again himself)
+        Notices.shared.add(text, cause: ENDED, session: session.isEmpty ? nil : session, priority: 2)
         Log.info("watch", "end told", ["why": why, "session": session])
     }
 
