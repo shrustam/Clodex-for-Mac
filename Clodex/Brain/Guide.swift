@@ -63,8 +63,16 @@ enum Guide {
         chat opens with its first message filled in (the owner presses Send, it registers itself), in Codex Clodex makes \
         it; also the buttons there. Its rules: Prompts → Dispatcher Prompt. There is no executors' list any more: Clodex no longer \
         reads executors.json (left on disk; its entries were carried once into the Dispatcher Prompt's own part, which says \
-        which session leads which project), and Settings has no Executors tab. «Tell Claude and Codex sessions about Clodex»: while a dispatcher \
-        is set, every session learns its id for Clodex and whom to ask where another project's task goes. A task the \
+        which session leads which project), and Settings has no Executors tab; executors.json is never read to choose a \
+        session — only the dispatcher chooses. Settings → AI → Agents' hook, «Tell Claude and Codex sessions about Clodex» \
+        (on by default; it is in place only while a dispatcher is set): a SessionStart hook in ~/.claude/settings.json \
+        and ~/.codex/hooks.json runs `Clodex --session-start-hook` at each session's start, resume, /clear and \
+        compaction, and adds to the session's context: its own id for Clodex, how to ask the owner through Clodex \
+        (`--ask`, then end the turn without a question form) and how to report (`--message`), and the dispatcher's name \
+        and id to ask which session leads another project. A PostToolUse hook in Claude's settings (`--edit-hook`) \
+        notes which session edits files in which folder (path and time only, on this Mac), so the dispatcher keeps one \
+        writer per folder. The owner's other hooks stay; switching it off or moving Clodex to the Trash takes out only \
+        Clodex's own entries. A task the \
         dispatcher has not placed in 3 minutes becomes an open question: send it to a session the owner names, wait, \
         or cancel it.
         - Developer: Developer Mode — Clodex changes its own code with the owner in the loop: fixes its faults, changes \
