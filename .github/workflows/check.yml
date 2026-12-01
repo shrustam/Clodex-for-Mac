@@ -1,8 +1,24 @@
 name: check
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
 jobs:
   public:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - run: python3 -B tools/check_public.py --all
+      # each new commit's author, committer and message (a personal email reached the history through them)
+      - if: github.event_name == 'pull_request'
+        run: python3 -B tools/check_public.py --range "${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}"
+      - if: github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000'
+        run: python3 -B tools/check_public.py --range "${{ github.event.before }}..${{ github.event.after }}"
+      # the pull request's own title and description
+      - if: github.event_name == 'pull_request'
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          BODY: ${{ github.event.pull_request.body }}
+        run: printf '%s\n%s\n' "$TITLE" "$BODY" | python3 -B tools/check_public.py --text

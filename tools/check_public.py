@@ -8,8 +8,14 @@
                                              message, author and committer, and its added lines
   python3 -B tools/check_public.py --text    a text on stdin, e.g. a pull request's title and description before
                                              `gh pr create` or `gh pr edit`
+  python3 -B tools/check_public.py --range A..B   the commits of a range as --push checks them (CI: a pull
+                                             request's commits, a push's)
+  python3 -B tools/check_public.py --gh-hook the Claude Code PreToolUse hook (.claude/settings.json): a `gh` command's
+                                             title, body, comment and fields (pull requests, issues, `gh api`) checked
+                                             as --text before it runs; refused, the command does not run
 
 Refused: paths under Private/ and Local.xcconfig (local only), common secret formats (API keys, tokens, private keys),
+a personal email address or a Mac's home folder (/Users/<name>/: CI refuses them too),
 any word of the local deny list ~/.config/clodex/public-denylist — one case-insensitive regular expression per
 line, # for comments (the deny list stays on your Mac: it would publish what it guards) — and Cyrillic letters outside
 the language data (owner 28.11.2026: code, comments, docs and the interface in English; the words a spoken language
@@ -35,6 +41,14 @@ SECRETS = [
         r"\bgh[pousr]_[A-Za-z0-9]{30,}", r"github_pat_[A-Za-z0-9_]{30,}", r"\bAKIA[0-9A-Z]{16}\b",
         r"\bxox[abprs]-[A-Za-z0-9-]{10,}", r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
     )
+]
+# what is personal in anyone's repository, so CI refuses it too (the deny list stays local): a personal email
+# address, a Mac's home folder
+PERSONAL = [
+    (re.compile(r"\b[A-Za-z0-9._%+-]+@(?!(users\.noreply\.)?github\.com\b|anthropic\.com\b|example\.(com|org)\b)"
+                r"[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.(com|net|org|ru|io|me|dev|app|ae|co|uk|de|eu)\b", re.IGNORECASE),
+     "a personal email address"),
+    (re.compile(r"/Users/(?!Shared\b)[a-z][a-z0-9._-]*/"), "a Mac's home folder (write ~ instead)"),
 ]
 DENYLIST = Path.home() / ".config/clodex/public-denylist"
 CYRILLIC = re.compile("[\u0400-\u04FF]")
@@ -105,6 +119,9 @@ def line_problems(path, n, line, words, data_ok=False):
     for pattern in SECRETS:
         if pattern.search(line):
             out.append(f"{path}:{n}: looks like a secret ({pattern.pattern[:20]}…)")
+    for pattern, what in PERSONAL:
+        if pattern.search(line):
+            out.append(f"{path}:{n}: {what}")
     for pattern in words:
         if pattern.search(line):
             out.append(f"{path}:{n}: matches the local deny list")
@@ -147,6 +164,77 @@ def commit_problems(sha, words):
     return out
 
 
+GH_TEXT_FLAGS = {"--title", "-t", "--body", "-b", "--field", "-f", "--raw-field", "--message", "-m"}
+GH_FILE_FLAGS = {"--body-file", "-F", "--input"}
+
+
+def gh_texts(command):
+    """The texts a shell command's `gh` calls would publish: their title, body, comment and field values, and the
+    files they read them from (owner 02.12.2026: a pull request's description had carried the Macs' names)."""
+    import shlex
+    try:
+        tokens = shlex.split(command, posix=True)
+    except ValueError:
+        return [command]   # unparsable: the whole command is checked
+    out, i, in_gh = [], 0, False
+    while i < len(tokens):
+        t = tokens[i]
+        if t in ("&&", "||", ";", "|"):
+            in_gh = False
+        elif t == "gh" or t.endswith("/gh"):
+            in_gh = True
+        elif in_gh:
+            flag, eq, value = t.partition("=")
+            if flag in GH_TEXT_FLAGS | GH_FILE_FLAGS and not eq and i + 1 < len(tokens):
+                value, eq = tokens[i + 1], "="
+                i += 1
+            if eq and flag in GH_TEXT_FLAGS:
+                out.append(value.split("=", 1)[1] if flag in ("--field", "-f", "--raw-field") and "=" in value else value)
+            elif eq and flag in GH_FILE_FLAGS:
+                if flag == "-F" and "=" in value:   # gh api's typed field: key=value, key=@file
+                    value = value.split("=", 1)[1]
+                path = Path(value.lstrip("@")).expanduser()
+                out.append(path.read_text(encoding="utf-8", errors="replace") if path.is_file() else value)
+        i += 1
+    return out
+
+
+def ours(command):
+    """The command publishes in this repository: no --repo/-R naming another one, and a `gh api` call names this
+    one's path (another repository may be in another language, private, or the owner's own tracker)."""
+    try:
+        url = git("remote", "get-url", "origin").strip()
+    except subprocess.CalledProcessError:
+        return True
+    name = re.sub(r"\.git$", "", re.sub(r"^.*github\.com[:/]", "", url))
+    other = re.search(r"(?:--repo|-R)[= ]+['\"]?([\w.-]+/[\w.-]+)", command)
+    if other and other.group(1).lower() != name.lower():
+        return False
+    if re.search(r"\bgh\s+api\b", command):
+        return f"repos/{name}".lower() in command.lower() or "graphql" in command
+    return True
+
+
+def gh_hook(stdin):
+    """Claude Code's PreToolUse hook: exit 2 (the command is refused, the reason shown to the agent) when a `gh`
+    command would publish what --text refuses."""
+    import json
+    try:
+        command = (json.loads(stdin).get("tool_input") or {}).get("command") or ""
+    except ValueError:
+        return 0
+    if not re.search(r"(^|[\s;&|/])gh\s", command) or not ours(command):
+        return 0
+    words = denied()
+    problems = [p for text in gh_texts(command) for n, line in enumerate(text.splitlines(), 1)
+                for p in line_problems("gh text", n, line, words)]
+    if problems:
+        print("check_public: this gh command would publish private or non-English text; rewrite it —\n  "
+              + "\n  ".join(problems), file=sys.stderr)
+        return 2
+    return 0
+
+
 def report(problems):
     if problems:
         print("check_public: refused —\n  " + "\n  ".join(problems), file=sys.stderr)
@@ -158,6 +246,11 @@ def main():
     words = denied()
     if "--push" in sys.argv[1:]:
         return report([p for sha in pushed(sys.stdin.read()) for p in commit_problems(sha, words)])
+    if "--gh-hook" in sys.argv[1:]:
+        return gh_hook(sys.stdin.read())
+    if "--range" in sys.argv[1:]:
+        span = sys.argv[sys.argv.index("--range") + 1]
+        return report([p for sha in git("rev-list", span).split() for p in commit_problems(sha, words)])
     if "--text" in sys.argv[1:]:
         return report([p for n, line in enumerate(sys.stdin.read().splitlines(), 1) for p in line_problems("text", n, line, words)])
     everything = "--all" in sys.argv[1:]
