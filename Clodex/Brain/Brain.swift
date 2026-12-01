@@ -77,7 +77,7 @@ final class Brain {
         his word (owner 30.11.2026: «don't go on to the next by yourself while I have not commented on the previous one»). With a question or a notice offer to open its session, and open it at once when that fits.
         Developer messages are events: an agent's message, a finished job. Your answer to one is not spoken: it waits \
         as a notice — what the sender said, faithfully, without conclusions of your own, naming the project it is about. Begin it with its priority: [p2] — the owner must decide or act soon, [p1] — normal, [p0] — minor.
-        Questions about Clodex itself: guide. Fresh facts: web_search; a page: web_fetch. How and when code changed (commits, \
+        Questions about Clodex itself: guide. How and when code changed (commits, \
         diffs in the owner's Git, Mercurial or GitHub repositories): code_history. What loads the Mac (processor, memory, \
         disks, network, Wi-Fi, by process): mac_status. A messenger server may give \
         you an account of your own and the owner's: write from yours unless the owner asks otherwise.
@@ -486,7 +486,7 @@ final class Brain {
     /// The instructions with the user's Assistant Prompt after them (owner 28.11.2026).
     static func instructions() -> String {
         let mine = AssistantPrompt.text
-        return INSTRUCTIONS + """
+        return INSTRUCTIONS + "\n" + Models.webLine(builtIn: Models.builtInWeb, claude: Models.usesClaude) + """
 
 
             Settings change only on the owner's clear request in the last phrase; «speak faster» or «slower» is one \
@@ -773,7 +773,9 @@ final class Brain {
         defer { Cues.shared.thinkStop() }
         // the user's MCP servers (Settings → AI): web_search and web_fetch instead of paid OpenAI calls (owner 27.11.2026)
         await McpTools.shared.refresh(taken: Set(Self.TOOLS.compactMap { $0["name"] as? String }))
-        let tools = Self.TOOLS + McpTools.shared.forModel()
+        // the subscription's own web search instead of the MCP servers' (owner 01.12.2026)
+        let web = Models.builtInWeb
+        let tools = Self.TOOLS + McpTools.shared.forModel(web: !web) + (web ? [["type": "web_search"]] : [])
         for _ in 0..<Self.ROUNDS {
             if Task.isCancelled { return "" }
             let payload: [String: Any] = ["instructions": Self.instructions(), "input": input, "tools": tools,
@@ -787,7 +789,9 @@ final class Brain {
             let output = response["output"] as? [[String: Any]] ?? []
             let calls = output.filter { $0["type"] as? String == "function_call" }
             input += output.map { var copy = $0; copy.removeValue(forKey: "status"); return copy }
-            Log.info("brain", "round", ["model": profile.model, "ms": Int(Date().timeIntervalSince(started) * 1000), "calls": calls.count])
+            let searched = output.filter { $0["type"] as? String == "web_search_call" }.count
+            Log.info("brain", "round", ["model": profile.model, "ms": Int(Date().timeIntervalSince(started) * 1000), "calls": calls.count]
+                     .merging(searched > 0 ? ["web": searched] : [:]) { $1 })
             if calls.isEmpty { return ModelApi.outputText(response).trimmingCharacters(in: .whitespacesAndNewlines) }
             var attachments: [[String: Any]] = []
             for call in calls {
@@ -882,7 +886,7 @@ final class Brain {
     /// The tools, their names and the system prompt of a Claude turn.
     private static func claudeSetup() async -> (tools: [[String: Any]], names: [String], system: String) {
         await McpTools.shared.refresh(taken: Set(TOOLS.compactMap { $0["name"] as? String }))
-        let tools = TOOLS + McpTools.shared.forModel()
+        let tools = TOOLS + McpTools.shared.forModel(web: !Models.builtInWeb)   // WebSearch and WebFetch are the CLI's own
         return (tools, tools.compactMap { $0["name"] as? String }, instructions() + ClaudeCli.protocolText(tools))
     }
 

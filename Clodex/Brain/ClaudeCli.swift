@@ -202,15 +202,22 @@ final class ClaudeProcess: @unchecked Sendable {
     /// A message written just as the process ends must not end Clodex: the write fails instead.
     private static let pipeSignal: Void = { signal(SIGPIPE, SIG_IGN) }()
 
-    init(system: String, schema: [String: Any]?, model: String = ClaudeCli.MODEL, effort: String = "low") throws {
+    /// `web`: the CLI's own WebSearch and WebFetch (Models.builtInWeb), the only built-in tools it gets; pages of this
+    /// Mac and its local network are refused (a page read could otherwise reach the Mac's own services).
+    static let WEB = ["WebSearch", "WebFetch"]
+    static let WEB_DENIED = ["localhost", "127.0.0.1", "0.0.0.0", "[::1]", "*.local", "*.localhost", "*.internal"]
+        .map { "WebFetch(domain:\($0))" }
+
+    init(system: String, schema: [String: Any]?, model: String = ClaudeCli.MODEL, effort: String = "low", web: Bool = false) throws {
         _ = Self.pipeSignal
         let signIn = ClaudeSignIn.shared
         guard signIn.signedIn else { throw ClaudeCli.Failure(description: "Sign in to Claude in Settings → AI.", signIn: true) }
         guard let binary = ClaudeCli.binary else { throw ClaudeCli.Failure(description: "Claude Code CLI not found: open the Claude app once.") }
         key = ClaudeCli.key(system: system, schema: schema, credential: signIn.credential)
         var args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-                    "--tools", "", "--setting-sources", "", "--strict-mcp-config", "--no-session-persistence",
-                    "--model", model, "--effort", effort, "--system-prompt", system]
+                    "--tools", web ? Self.WEB.joined(separator: ",") : "", "--setting-sources", "", "--strict-mcp-config",
+                    "--no-session-persistence", "--model", model, "--effort", effort, "--system-prompt", system]
+        if web { args += ["--allowedTools", Self.WEB.joined(separator: ","), "--disallowedTools", Self.WEB_DENIED.joined(separator: ",")] }
         if let schema { args += ["--json-schema", String(decoding: JSON.data(schema), as: UTF8.self)] }
         process.executableURL = URL(fileURLWithPath: binary)
         process.arguments = args
@@ -263,7 +270,13 @@ final class ClaudeProcess: @unchecked Sendable {
     private var native: [[String: Any]] = []
     private func noteNative(_ event: [String: Any]) {
         let content = (event["message"] as? [String: Any])?["content"] as? [[String: Any]] ?? []
-        let calls = content.filter { $0["type"] as? String == "tool_use" && $0["name"] as? String != "StructuredOutput" }
+        // the CLI's own web tools run in it: only noted
+        for use in content where use["type"] as? String == "tool_use" && Self.WEB.contains(use["name"] as? String ?? "") {
+            let input = use["input"] as? [String: Any] ?? [:]
+            Log.info("claude", "web", ["tool": use["name"] as? String ?? "", "what": String(describing: input["query"] ?? input["url"] ?? "").prefix(120)])
+        }
+        let calls = content.filter { $0["type"] as? String == "tool_use" && $0["name"] as? String != "StructuredOutput"
+            && !Self.WEB.contains($0["name"] as? String ?? "") }
             .map { ["name": $0["name"] as? String ?? "", "arguments": String(decoding: JSON.data($0["input"] ?? [String: Any]()), as: UTF8.self)] }
         if !calls.isEmpty { lock.withLock { native += calls } }
     }
@@ -335,7 +348,8 @@ actor ClaudeDialog {
             return p
         }
         stop()
-        let p = try ClaudeProcess(system: system, schema: schema, model: ClaudeCli.DIALOG)
+        // the instructions name the web tools (Models.webLine), so a change of them changes the process's key too
+        let p = try ClaudeProcess(system: system, schema: schema, model: ClaudeCli.DIALOG, web: Models.builtInWeb)
         process = p
         Log.info("claude", "process started", ["for": "dialog"])
         return p

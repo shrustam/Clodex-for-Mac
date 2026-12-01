@@ -28,6 +28,9 @@ final class Speaker: ObservableObject {
     /// markdown and other signs left out, an apostrophe inside a word and the dashes kept; the bubble still shows them.
     static func speakable(_ text: String) -> String {
         var s = text
+        // a link is said by its site (01.12.2026: the built-in web search cites pages as markdown links)
+        s = s.replacingOccurrences(of: #"\[([^\]]*)\]\(https?://[^)\s]*\)"#, with: "$1", options: .regularExpression)
+        s = s.replacingOccurrences(of: #"https?://(?:www\.)?([^/\s)?#]+)[^\s)]*"#, with: "$1", options: .regularExpression)
         // an apostrophe between letters stays (don't, O'Neill); any other quote goes
         s = s.replacingOccurrences(of: #"(?<!\p{L})['’‘]|['’‘](?!\p{L})"#, with: "", options: .regularExpression)
         s = s.replacingOccurrences(of: #"[«»"“”„‟‹›`*_#~|\\^{}\[\]<>]"#, with: "", options: .regularExpression)

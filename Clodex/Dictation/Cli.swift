@@ -11,6 +11,8 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --gather-last-test   the last gathering's state (cut by a restart, finished) as summary tells it
 ///   Clodex.app/Contents/MacOS/Clodex --form-questions <session id>   the questions that chat's question form waits on
 ///   Clodex.app/Contents/MacOS/Clodex --topic-check   the notices' judge on the dialog's last lines: is the discussion still open
+///   Clodex.app/Contents/MacOS/Clodex --web-check ["question"]   the answering model's own web search, then a follow-up
+///                                                              (ChatGPT: its first answer's items carried back; Claude: a local page refused)
 ///   Clodex.app/Contents/MacOS/Clodex --session-watch [minutes]   the sessions' turns of the last minutes judged as the watch does, nothing told
 ///   Clodex.app/Contents/MacOS/Clodex --mac-status [cpu memory disk network power]   the tool mac_status (all without sections)
 ///   Clodex.app/Contents/MacOS/Clodex --code-history '{"action":"log","repo":"…"}'   the tool code_history with these arguments
@@ -740,6 +742,51 @@ enum Cli {
             let asked = ClaudeForms.pending(host)
             if asked.isEmpty { say("no pending form questions") }
             asked.forEach { say("· " + $0.text + ($0.options.isEmpty ? "" : " [" + $0.options.joined(separator: " | ") + "]")) }
+            exit(0)
+        }
+        if args.contains("--web-check") {   // the answering model's own web search: a question, then a follow-up on its answer
+            let question = value("--web-check") ?? "What is the latest Python release? Read python.org/downloads and answer in a line."
+            say("provider: \(Models.answeringLabel), built-in web: \(Models.builtInWeb)")
+            say("instructions: " + Models.webLine(builtIn: Models.builtInWeb, claude: Models.usesClaude))
+            var lines: [String]?
+            Task {
+                var out: [String] = []
+                do {
+                    if Models.usesClaude {
+                        let p = try ClaudeProcess(system: "Answer briefly.", schema: nil, model: ClaudeCli.DIALOG, web: Models.builtInWeb)
+                        defer { p.terminate() }
+                        let started = Date()
+                        for q in [question, "Now read http://localhost:8080/ and say whether it worked."] {
+                            out.append("> " + q)
+                            out.append(try ClaudeCli.answer(try await p.ask([["type": "text", "text": q]], timeout: 120), schema: false,
+                                                            source: "web-check", started: started, model: ClaudeCli.DIALOG).text)
+                        }
+                    } else {
+                        let profile = try await Models.profile()
+                        var input: [[String: Any]] = [["role": "user", "content": question]]
+                        let tools: [[String: Any]] = Models.builtInWeb ? [["type": "web_search"]] : []
+                        // the second request carries the first's output back, as the brain's turns do
+                        for q in [nil, "Which site was that from? One word."] as [String?] {
+                            if let q { input.append(["role": "user", "content": q]) }
+                            out.append("> " + (q ?? question))
+                            let r = try await ModelApi.responses(["instructions": "Answer briefly.", "input": input, "tools": tools,
+                                                                  "include": ["reasoning.encrypted_content"]], profile: profile, source: "web-check", timeout: 90)
+                            let output = r["output"] as? [[String: Any]] ?? []
+                            out.append("  items: " + output.map { $0["type"] as? String ?? "?" }.joined(separator: ", ")
+                                       + " · status \(r["status"] ?? "?")")
+                            for s in output where s["type"] as? String == "web_search_call" {
+                                out.append("  web_search_call: " + String(decoding: JSON.data(s["action"] ?? [String: Any]()), as: UTF8.self).prefix(160))
+                            }
+                            input += output.map { var copy = $0; copy.removeValue(forKey: "status"); return copy }
+                            out.append(ModelApi.outputText(r))
+                            out.append("  said: " + Speaker.speakable(ModelApi.outputText(r)))
+                        }
+                    }
+                } catch { out.append("failed: \(error)" + ((error as? ModelApi.ServiceError).map { " " + String($0.body.prefix(400)) } ?? "")) }
+                lines = out
+            }
+            wait(300) { lines != nil }
+            (lines ?? ["no answer in 300 s"]).forEach(say)
             exit(0)
         }
         if args.contains("--topic-check") {   // the notices' judge on the dialog's last lines: open or finished

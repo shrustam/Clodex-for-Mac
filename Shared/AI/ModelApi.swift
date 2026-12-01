@@ -96,6 +96,7 @@ enum ModelApi {
                     throw ServiceError(description: "HTTP \(code)", body: text, code: code)
                 }
                 var completed: [String: Any]?
+                var items: [(Int, [String: Any])] = []
                 for try await line in bytes.lines {
                     guard line.hasPrefix("data:") else { continue }
                     let data = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
@@ -104,8 +105,16 @@ enum ModelApi {
                     switch event["type"] as? String {
                     case "response.output_text.delta":
                         onText?(event["output_index"] as? Int ?? 0, event["delta"] as? String ?? "")
+                    case "response.output_item.done":
+                        if let item = event["item"] as? [String: Any] { items.append((event["output_index"] as? Int ?? items.count, item)) }
                     case "response.completed":
                         completed = event["response"] as? [String: Any]
+                        // a completed response with no output (01.12.2026: the subscription's answer with a web search
+                        // came so): its items as they were streamed
+                        if var c = completed, (c["output"] as? [Any])?.isEmpty ?? true, !items.isEmpty {
+                            c["output"] = items.sorted { $0.0 < $1.0 }.map { $0.1 }
+                            completed = c
+                        }
                     case "response.failed", "error":
                         throw ServiceError(description: "The model failed", body: data, code: 0)
                     default: break

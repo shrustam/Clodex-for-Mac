@@ -20,6 +20,27 @@ enum Models {
 
     static var usesClaude: Bool { answering == "claude_subscription" }
 
+    /// The answering model's own web search and page reading (owner 01.12.2026: «through the built-in mechanisms of
+    /// Codex and Claude»): ChatGPT's web_search tool, which searches and opens pages on OpenAI's side, and Claude Code's
+    /// WebSearch and WebFetch. Only on a subscription, where they cost nothing apart: with an API key every search is
+    /// billed, and the user's MCP servers' web_search and web_fetch (Settings → MCP) do it instead.
+    static var builtInWeb: Bool {
+        switch answering {
+        case "claude_subscription": return !ClaudeSignIn.shared.usesKey
+        case "chatgpt_subscription": return !ChatGptSignIn.shared.usesKey
+        default: return false
+        }
+    }
+
+    /// The instructions' line on the web, by what the model has for it.
+    static func webLine(builtIn: Bool, claude: Bool) -> String {
+        let spoken = " Name a source by its site; never read out a link."
+        if !builtIn { return "Fresh facts: web_search; a page: web_fetch." + spoken }
+        return (claude ? "Fresh facts: search the web (WebSearch); a page: read it (WebFetch). These two are your own "
+                    + "tools: call them directly, not in «calls»."
+                : "Fresh facts and web pages: your built-in web search, which opens pages too.") + spoken
+    }
+
     /// Who answers, in words (the menu, Settings → AI).
     static var answeringLabel: String {
         switch answering {

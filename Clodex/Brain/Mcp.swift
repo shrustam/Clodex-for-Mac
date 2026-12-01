@@ -215,10 +215,11 @@ final class McpTools {
         return "\(tool["name"] ?? "")(\(args)) — \(tool["summary"] as? String ?? "")"
     }
 
-    /// The tools sent to the model as Responses function tools.
-    func forModel() -> [[String: Any]] {
+    /// The tools sent to the model as Responses function tools. `web`: false when the model has its own web search
+    /// (Models.builtInWeb): the servers' web_search and web_fetch stay out.
+    func forModel(web: Bool = true) -> [[String: Any]] {
         let catalog = lock.withLock { self.catalog }
-        let frequent = catalog.filter { Self.FREQUENT.contains($0["name"] as? String ?? "") }
+        let frequent = web ? catalog.filter { Self.FREQUENT.contains($0["name"] as? String ?? "") } : []
         let rare = catalog.filter { !Self.FREQUENT.contains($0["name"] as? String ?? "") }
         var sent = frequent.map { ["type": "function", "name": $0["name"] ?? "", "description": $0["description"] ?? "",
                                    "parameters": $0["inputSchema"] ?? ["type": "object"], "strict": false] as [String: Any] }
