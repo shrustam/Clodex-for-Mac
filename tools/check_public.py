@@ -24,6 +24,11 @@ needs live in CYRILLIC_DATA).
 A commit's author and committer email must be a GitHub noreply address (owner 02.12.2026: a personal email and the
 Macs' names reached the public history through commits' authors and messages, which the staged-lines check never saw).
 
+In a Swift file's added lines, a dated note outside a // comment: a prompt, a tool's description or a text the app
+shows reaches every user, and «(owner 02.12.2026: answers got slower…)» is one user's story there (owner 02.12.2026:
+«that part is about me; if it is the general prompt, it must not reach every user»). The reason goes in a comment
+beside it; the text says the rule alone. Lines already there are not refused until they are changed (--all skips it).
+
 Also refused: a raw JSONSerialization.data(withJSONObject:) in a Swift file outside Shared/ (the iPhone app compiles
 Shared/) without an isValidJSONObject guard on its line or the few before it. NSJSONSerialization raises an Objective-C
 exception that try? does not catch for what is not JSON, and the app dies (27.11.2026, 30.11.2026): JSON.data
@@ -64,6 +69,16 @@ SELF = "tools/check_public.py"
 RAW_JSON = re.compile(r"JSONSerialization\.data\(withJSONObject:")
 JSON_GUARD = re.compile(r"JSONSerialization\.isValidJSONObject\(")
 GUARD_LINES = 5   # how far above the call its guard may stand
+DATED = re.compile(r"\b\d{1,2}\.\d{1,2}\.20\d{2}\b")
+COMMENT = re.compile(r"(^\s*//|\s//\s).*$")   # a whole-line or trailing comment (not https://)
+
+
+def dated_note(path, n, line):
+    """A dated note in a Swift line's code or text, not in its comment (see the module's description)."""
+    if path.endswith(".swift") and DATED.search(COMMENT.sub("", line)):
+        return [f"{path}:{n}: a dated note in a text every user's app carries (a prompt, a description): say the rule "
+                f"alone there, put the date and the story in a // comment beside it"]
+    return []
 
 
 def git(*args):
@@ -163,6 +178,7 @@ def commit_problems(sha, words):
         data_ok = any(d.search(path) for d in CYRILLIC_DATA)
         for n, line in enumerate(added, 1):
             out += line_problems(f"commit {sha[:8]} {path}", n, line, words, data_ok)
+            out += dated_note(f"commit {sha[:8]} {path}", n, line) if path.endswith(".swift") else []
     return out
 
 
@@ -264,6 +280,7 @@ def main():
         data_ok = any(d.search(path) for d in CYRILLIC_DATA)
         for n, line in enumerate(text.splitlines(), 1):
             problems += line_problems(path, n, line, words, data_ok)
+            problems += [] if everything else dated_note(path, n, line)
     problems += raw_json(everything)
     return report(problems)
 
