@@ -115,7 +115,7 @@ enum Watch {
         let job = CodexJobs.shared.start(task: codexTask(nil), folder: folder, name: "Watch Clodex", quiet: true) { _, ok, text in
             if !ok { refused = text }
         }
-        if let refused { stop("not started"); failed(refused); return }
+        if let refused { stop("not started", tell: false); failed(refused); return }
         Log.info("watch", "asked a new codex session", ["job": job, "folder": folder])
         DispatchQueue.global(qos: .utility).async {
             var thread = ""
@@ -126,7 +126,7 @@ enum Watch {
             DispatchQueue.main.async {
                 guard on else { return }
                 guard !thread.isEmpty else {
-                    stop("the new codex session did not come")
+                    stop("the new codex session did not come", tell: false)
                     failed("Codex did not make the new session within a minute: see ~/Library/Logs/Clodex/app.log.")
                     return
                 }
@@ -174,7 +174,8 @@ enum Watch {
     /// The reason the owner's own stop gives (the menu): he knows, so no notice follows.
     static let BY_OWNER = "menu"
 
-    static func stop(_ why: String) {
+    /// tell: false — the watching never began (its failure is told instead), so no offer of another hour.
+    static func stop(_ why: String, tell: Bool = true) {
         guard UserDefaults.standard.object(forKey: UNTIL) != nil else { return }
         let session = UserDefaults.standard.string(forKey: SESSION) ?? ""
         UserDefaults.standard.removeObject(forKey: UNTIL)
@@ -183,7 +184,7 @@ enum Watch {
         pump.stop()
         endTimer?.invalidate(); endTimer = nil
         Log.info("watch", "stopped", ["why": why])
-        if why != BY_OWNER { DispatchQueue.main.async { ended(why, session: session) } }
+        if why != BY_OWNER && tell { DispatchQueue.main.async { ended(why, session: session) } }
     }
 
     /// The end of a watching the owner did not stop himself, told as a notice offering another hour (owner 01.12.2026:
@@ -397,11 +398,10 @@ enum Watch {
     // MARK: a Codex session: Clodex watches and sends
 
     /// At launch: the hour's end is watched (resumeEnd), and a Codex session's watching that was on goes on (its ids
-    /// kept), in Developer Mode.
+    /// kept), for everyone (it stopped at each launch without Developer Mode, though watching left it on 30.11.2026).
     @MainActor static func resume() {
         resumeEnd()
         guard on, let thread = UserDefaults.standard.string(forKey: CODEX) else { return }
-        guard DevMode.shared.enabled else { stop("Developer Mode off"); return }
         guard let s = Executors.find(thread) else { stop("the watching session is gone"); return }
         do { try Executors.requireStrong(s) } catch {
             stop("the watching session's model is too weak or unknown")

@@ -420,7 +420,8 @@ enum Dispatcher {
     @MainActor static func give(_ kind: Pending.Kind = .task, task: String, details: String, folder: String, question: Int64?) async -> String {
         let what = kind == .fix ? "fix (then hand_fix_to_agent" : "task (then give_task"
         let (dispatcher, why) = await current()
-        if dispatcher == nil {
+        // while the Codex dispatcher is being made the task waits for it (below), not refused
+        if dispatcher == nil && !making {
             Log.info("dispatcher", "none to ask", ["why": why])
             let ways = Settings.shared.dispatcherId.isEmpty ? waysHere : ""
             if !ways.isEmpty {
@@ -711,6 +712,10 @@ enum Dispatcher {
         case .codex(let given):
             let folder = given.isEmpty ? p.folder : given
             guard !folder.isEmpty else { back(p, "a new Codex session, but no folder", via: via); return }
+            // checked here: askCodex would report a job started and the task would be closed while Codex refused it
+            guard CodexJobs.project(folder) != nil else {
+                back(p, "a new Codex session in \(folder), which is not a project folder inside the home folder (not the home itself, not Library)", via: via); return
+            }
             let text = p.kind == .fix ? Executors.fixTask(problem: p.task, details: p.details) : Executors.userTask(task: p.task, details: p.details)
             let r = await Brain.askCodex(task: text, folder: folder, fresh: true, via: via)
             let told = settled(r.result, to: r.routed, p: p, why: why, probe: r.probe, tool: tool)

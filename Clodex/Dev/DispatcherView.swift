@@ -131,11 +131,21 @@ struct CompactRow: View {
         .onAppear { value = Self.shown(agent) }
     }
 
+    /// The field's text as CompactLimits reads it: thousands, unless it names its unit or is already a count of tokens
+    /// («300» and «300k» — 300 000; «300000» stays).
+    static func typed(_ t: String) -> String {
+        if t.isEmpty { return "default" }
+        let l = t.lowercased()
+        if l.hasSuffix("k") || l.hasSuffix("m") { return t }
+        if let n = Double(l.replacingOccurrences(of: " ", with: "").replacingOccurrences(of: ",", with: ".")), n >= 10_000 { return t }
+        return t + "k"
+    }
+
     static func shown(_ agent: String) -> String { CompactLimits.read(agent).map { String($0 / 1000) } ?? "" }
 
     private func apply() {
         let t = value.trimmingCharacters(in: .whitespaces)
-        let typed = t.isEmpty ? "default" : (t.lowercased().hasSuffix("k") || t.lowercased().hasSuffix("m") ? t : t + "k")
+        let typed = Self.typed(t)
         do {
             let want = try CompactLimits.set(agent, typed, why: "settings")
             let now = CompactLimits.read(agent)

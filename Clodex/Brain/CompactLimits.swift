@@ -198,6 +198,8 @@ enum CompactLimits {
         expect(codex(in: none) == nil && none.contains("[desktop]"), "Codex default")
         let added = setCodex(300_000, in: "model = \"gpt\"\n\n[desktop]\nx = 1\n")
         expect(added == "model = \"gpt\"\nmodel_auto_compact_token_limit = 300000\n\n[desktop]\nx = 1\n", "Codex added before the first table")
+        expect(CompactRow.typed("300") == "300k" && CompactRow.typed("300k") == "300k" && CompactRow.typed("300000") == "300000"
+               && CompactRow.typed("") == "default", "the Settings field's units")
         expect(setCodex(200_000, in: "") == "model_auto_compact_token_limit = 200000\n" || codex(in: setCodex(200_000, in: "")) == 200_000, "Codex into an empty file")
         return failed
     }
