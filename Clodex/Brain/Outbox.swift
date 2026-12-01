@@ -44,36 +44,51 @@ enum Outbox {
         // bring its window up (28.11.2026)
         if let why = SessionState.Blocked.of(claude: id)?.why { return why }
         if ClaudeDesktop.live().isEmpty { return "Claude Desktop is not running or not signed in: start it and sign in, and the task goes by itself" }
-        if attempts(id).count >= OPENS { return atCap(id) ? AT_CAP : "Clodex opened that session and it did not take the message; open it in Claude Desktop yourself" }
+        if attempts(id).count >= OPENS { return atCap(id) ?? "Clodex opened that session and it did not take the message; open it in Claude Desktop yourself" }
         return nil
     }
 
     /// Claude Desktop keeps only a few chats' agents running (6 on 02.12.2026); at that cap, opening a chat shows it but
     /// starts no agent until the owner writes in it (01.12.2026: «at cap=6; would evict … for warm spawn / at cap;
     /// yielding warm spawn», and two tasks for a chat Clodex had opened went nowhere).
-    static let AT_CAP = "Claude Desktop already runs as many chats as it allows, so opening this one did not start it: write anything in it, or archive an idle chat, and the task goes by itself"
-
-    /// Claude Desktop's own log says it did not start this chat after its last open, for being at its cap.
-    static func atCap(_ id: String) -> Bool {
+    /// Why, when Claude Desktop's own log says it did not start this chat after its last open for being at its cap: in
+    /// plain words and with numbers, idle chats named (01.12.2026: the owner heard «as many chats as it allows», said
+    /// «only two are running» — he counts the working ones, the cap counts the loaded ones — and the model took the
+    /// true cause back).
+    static func atCap(_ id: String) -> String? {
         let log = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Claude/main.log")
-        guard let h = try? FileHandle(forReadingFrom: log) else { return false }
+        guard let h = try? FileHandle(forReadingFrom: log) else { return nil }
         defer { try? h.close() }
         let end = (try? h.seekToEnd()) ?? 0
         try? h.seek(toOffset: end > 262_144 ? end - 262_144 : 0)
-        guard let data = try? h.readToEnd(), let text = String(data: data, encoding: .utf8) else { return false }
-        return capAfterOpen(text, id)
+        guard let data = try? h.readToEnd(), let text = String(data: data, encoding: .utf8),
+              let cap = capAfterOpen(text, id) else { return nil }
+        return capWhy(cap: cap, loaded: ClaudeDesktop.live().map { ($0["name"] as? String ?? "untitled", $0["status"] as? String ?? "idle") })
     }
 
-    /// In a stretch of Claude Desktop's log: the last «Warming session <id>» is followed, before the next warming of any
-    /// chat, by the governor's «at cap; yielding warm spawn».
-    static func capAfterOpen(_ text: String, _ id: String) -> Bool {
+    static func capWhy(cap: Int, loaded: [(name: String, status: String)]) -> String {
+        let busy = loaded.filter { $0.status != "idle" }.count
+        let list = loaded.map { "«\($0.name)» \($0.status == "idle" ? "idle" : "working")" }.joined(separator: ", ")
+        let limit = cap > 0 ? "at most \(cap) chats loaded" : "only a few chats loaded"
+        return "Claude Desktop keeps \(limit), idle ones included, and opening this one did not start it (its log says so)."
+            + (loaded.isEmpty ? "" : " Now \(loaded.count) are loaded, \(busy) of them working: \(list).")
+            + " Write anything in this chat, or archive an idle one, and the task goes by itself"
+    }
+
+    /// In a stretch of Claude Desktop's log: the last «Warming session <id>» followed, before the next warming of any
+    /// chat, by the governor's «at cap; yielding warm spawn» — the cap from its «at cap=N» (0 when not given); else nil.
+    static func capAfterOpen(_ text: String, _ id: String) -> Int? {
         let lines = text.split(separator: "\n")
-        guard let i = lines.lastIndex(where: { $0.contains("Warming session " + id) }) else { return false }
+        guard let i = lines.lastIndex(where: { $0.contains("Warming session " + id) }) else { return nil }
+        var cap = 0
         for line in lines[(i + 1)...].prefix(12) {
-            if line.contains("Warming session ") { return false }
-            if line.contains("at cap; yielding warm spawn") { return true }
+            if line.contains("Warming session ") { return nil }
+            if let r = line.range(of: #"at cap=(\d+)"#, options: .regularExpression) {
+                cap = Int(line[r].dropFirst("at cap=".count)) ?? 0
+            }
+            if line.contains("at cap; yielding warm spawn") { return cap }
         }
-        return false
+        return nil
     }
 
     /// Why a new task kept for this closed chat would only wait, or nil when keep opens it now: open's own checks, its
@@ -158,11 +173,14 @@ enum Outbox {
         x [CliGovernor] at cap=6; would evict local_cccc (idle 28213s) for warm spawn
         x [CliGovernor] at cap; yielding warm spawn
         """
-        expect(capAfterOpen(capped, a), "the cap after the chat's open is seen")
-        expect(!capAfterOpen(capped, b), "another chat's open is not this one's")
-        expect(!capAfterOpen(capped + "\nx [CCD] Warming session \(a)\nx Mapping internal session", a), "a later open that started is not at the cap")
-        expect(!capAfterOpen("x [CCD] Warming session \(a)\nx [CCD] Warming session \(b)\nx [CliGovernor] at cap; yielding warm spawn", a),
+        expect(capAfterOpen(capped, a) == 6, "the cap after the chat's open is seen, with its number")
+        expect(capAfterOpen(capped, b) == nil, "another chat's open is not this one's")
+        expect(capAfterOpen(capped + "\nx [CCD] Warming session \(a)\nx Mapping internal session", a) == nil, "a later open that started is not at the cap")
+        expect(capAfterOpen("x [CCD] Warming session \(a)\nx [CCD] Warming session \(b)\nx [CliGovernor] at cap; yielding warm spawn", a) == nil,
                "the cap of a chat opened after it is not its own")
+        let why = capWhy(cap: 6, loaded: [("Dispatcher", "idle"), ("Executor", "busy")])
+        expect(why.contains("at most 6 chats loaded, idle ones included") && why.contains("Now 2 are loaded, 1 of them working")
+               && why.contains("«Dispatcher» idle") && why.contains("«Executor» working"), "the cap's reason names the numbers and the chats")
         return failed
     }
 
