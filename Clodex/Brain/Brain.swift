@@ -732,6 +732,10 @@ final class Brain {
         guard g == generation else { return }   // cancelled meanwhile: its items never join the input
         input += items
         if let first { input.append(["role": "developer", "content": first.text]) }
+        // an important notice held through a live talk goes at the end of this answer (Notices.urgent)
+        let urgent = turnByOwner && !asks && !clicked ? Notices.shared.urgent() : []
+        let urgentLine = urgent.isEmpty ? "" : Notices.urgentLine(urgent)
+        if !urgent.isEmpty { input.append(["role": "developer", "content": urgentLine]) }
         let cause = items.compactMap { ($0["content"] as? String)?.split(separator: "\n").first.map(String.init) }
             .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: ": ")) }.joined(separator: "; ")
         do {
@@ -783,6 +787,7 @@ final class Brain {
                     self.choicesIfAsked(said)
                 } else if spoken {
                     Conversation.shared.answer(text, session: about, detail: block)
+                    Notices.shared.toldInReply(urgent.map(\.id))
                     self.choicesIfAsked(text)
                     // owner 01.12.2026: a question of Clodex's own left unanswered becomes an open question
                     if OwnAsks.remembers(text, byOwner: self.turnByOwner, throughLists: self.listsThisTurn) {
@@ -811,6 +816,7 @@ final class Brain {
             guard g == generation else { return }
             Log.warn("brain", "turn failed", ["error": "\(error)"])
             if let first { input.removeAll { $0["content"] as? String == first.text } }   // it goes with the next request
+            if !urgentLine.isEmpty { input.removeAll { $0["content"] as? String == urgentLine } }   // and the notice with it
             // no subscription signed in, or its sign-in no longer works (owner 28.11.2026): Settings open at AI with the
             // provider rows lit, and the answer says so
             let signIn = error is Models.NotSignedIn || error is ChatGptSignIn.Failure || (error as? ClaudeCli.Failure)?.signIn == true || ((error as? ModelApi.ServiceError).map { $0.code == 401 || $0.code == 403 } ?? false)

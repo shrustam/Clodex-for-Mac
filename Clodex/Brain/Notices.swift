@@ -378,6 +378,32 @@ final class Notices {
         }.joined(separator: "\n")
     }
 
+    /// An important notice (priority 2, the watching's end among them) that waited over URGENT_S while the owner kept
+    /// talking is said at the end of Clodex's next answer to him (owner 02.12.2026: the watching's end waited three
+    /// minutes through a live talk, held as «not quiet», then a watching started again closed it unsaid — «you did not
+    /// tell me anyway»). Ordinary notices still wait for a pause. A hold the owner named (later, no) still holds them.
+    static let URGENT_S = 60.0
+    func urgent() -> [Notice] {
+        guard Date() >= namedUntil else { return [] }
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        return Array(waiting().filter { $0.priority >= 2 && $0.id > heldUpTo && now - $0.at > Int64(Self.URGENT_S * 1000) }.prefix(2))
+    }
+
+    /// The line the owner's turn gets with them.
+    static func urgentLine(_ list: [Notice]) -> String {
+        "An important notice waited over a minute while you two talked. After your answer, add one short sentence " +
+            "telling it (when it came, the project, what it needs from the owner); it is marked told once your answer " +
+            "is said, so do not call notices for it:\n" + lines(list)
+    }
+
+    /// The answer that carried them was said: told.
+    func toldInReply(_ ids: [Int64]) {
+        guard !ids.isEmpty else { return }
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        for id in ids { Database.shared.run("UPDATE notices SET told_at = ? WHERE id = ? AND told_at IS NULL", [now, id]) }
+        Log.info("notices", "told at the end of a reply", ["ids": ids.map(String.init).joined(separator: ","), "left": waiting().count])
+    }
+
     /// The model's tool.
     func tool(_ args: [String: Any]) -> String {
         let w = Self.window(args)
@@ -585,6 +611,10 @@ final class Notices {
     /// Checks (--received-test) of the bubble's line, on fixed clocks around midnight, and of when a notice came.
     static func selfTest() -> [String] {
         var failed: [String] = []
+        let urgentText = urgentLine([Notice(id: 1, at: 0, cause: "watching ended", text: "Another hour?", priority: 2)])
+        if !urgentText.contains("After your answer") || !urgentText.contains("watching ended: Another hour?") {
+            failed.append("urgent line: \(urgentText)")
+        }
         let calendar = Calendar.current
         func at(_ y: Int, _ mo: Int, _ d: Int, _ h: Int, _ mi: Int) -> Date {
             calendar.date(from: DateComponents(year: y, month: mo, day: d, hour: h, minute: mi))!
