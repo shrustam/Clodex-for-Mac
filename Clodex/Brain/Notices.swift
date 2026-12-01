@@ -300,10 +300,19 @@ final class Notices {
     /// The asking turn asked nothing: the model found the notice settled (01.12.2026: an open question the owner had
     /// decided in reply to its session's report was offered again every 10 minutes, and the 18 notices behind it never
     /// came). That notice is closed untold, so the next one is asked after a short pause, not the same one again.
-    func notAsked() {
+    /// settled: false — the turn failed (no network, a refused call): nothing was judged, the notice waits and is
+    /// offered again in AGAIN_S.
+    func notAsked(settled: Bool = true) {
         guard asking else { return }
         asking = false
         prepared = nil
+        guard settled else {
+            nextAt = Date().addingTimeInterval(Self.AGAIN_S)
+            startedConversation = false
+            askedIds = []
+            Log.info("notices", "question not said: the turn failed")
+            return
+        }
         let now = Int64(Date().timeIntervalSince1970 * 1000)
         for id in askedIds {
             Database.shared.run("UPDATE notices SET told_at = ?, reason = ? WHERE id = ? AND told_at IS NULL", [now, "not asked: settled", id])

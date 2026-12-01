@@ -716,7 +716,7 @@ final class Brain {
                 // nor does the notices' question or an update on the latest task (30.11.2026: a question's turn failed and
                 // said its error aloud): the notice waits and is offered again; a click or the owner's request hears it
                 let latest = kinds.contains(.latest)
-                if asks { Notices.shared.notAsked() }
+                if asks { Notices.shared.notAsked(settled: false) }
                 if latest { Notices.shared.latestFailed() }
                 if !spoken || (!turnByOwner && (asks || latest)) { return }
                 if signIn {
