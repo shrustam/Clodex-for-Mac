@@ -1168,6 +1168,12 @@ final class Brain {
                 return (held, nil)
             }
         }
+        // owner 02.12.2026: «the dispatcher must send nothing to the watching session, nor you» — a task there stops the watching
+        if TaskGate.TOOLS.contains(name), let watching = Watch.session,
+           case let named = (args["session"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines), !named.isEmpty,
+           named == watching || Executors.named(named).first?.id == watching {
+            return ("Not sent: that session is watching Clodex and takes no tasks (the owner's rule). Leave session empty for the dispatcher to choose, or name another.", nil)
+        }
         switch name {
         case "ask_codex":
             let task = args["task"] as? String ?? "", folder = (args["folder"] as? String ?? "").trimmingCharacters(in: .whitespaces)
