@@ -670,7 +670,8 @@ enum Dispatcher {
 
     /// The dispatcher's choice for a request taken out of the book.
     @MainActor private static func handle(_ p: Pending, target: String, why given: String) async {
-        let why = String(given.trimmingCharacters(in: .whitespacesAndNewlines).prefix(160))
+        // whole: cut at 160 it lost the very part the owner asked about (02.12.2026), and no limit without his yes
+        let why = given.trimmingCharacters(in: .whitespacesAndNewlines)
         Log.info("dispatcher", "route", ["id": p.id, "kind": p.kind.rawValue, "target": String(target.prefix(80))])
         if p.kind == .watch { watchRouted(parse(target), why: why); return }
         switch parse(target) {
