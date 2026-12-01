@@ -70,11 +70,14 @@ extension Cli {
 
     /// `--prompt-parts-test`: the general rules are in the model's instructions once, whatever the personal ones say;
     /// a personal rule saved comes back on its own (the tab) and after the general ones in the instructions; the old
-    /// default in a user's file is neither shown nor given twice; empty removes the file. The user's own file is put back.
+    /// default in a user's file is neither shown nor given twice; empty removes the file. In a folder of its own: the
+    /// user's file is never touched.
     @MainActor static func promptPartsTest() -> Int32 {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("clodex-prompt-parts-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        OwnPrompt.testFolder = folder
+        defer { OwnPrompt.testFolder = nil; try? FileManager.default.removeItem(at: folder) }
         let url = AssistantPrompt.url
-        let own = try? String(contentsOf: url, encoding: .utf8)
-        defer { if let own { try? own.write(to: url, atomically: true, encoding: .utf8) } else { try? FileManager.default.removeItem(at: url) } }
         var fails: [String] = []
         let general = "Open questions (open_questions): say how many"
         func count(_ s: String, _ part: String) -> Int { s.components(separatedBy: part).count - 1 }

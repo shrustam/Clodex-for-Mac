@@ -12,7 +12,10 @@ struct OwnPrompt {
     /// are neither shown as the user's own nor given twice.
     var builtIn: () -> [String] = { [] }
 
-    var url: URL { Paths.root.appendingPathComponent(file) }
+    /// A self-test's own folder instead of Clodex's: the running app reads these files on each turn (02.12.2026: the
+    /// build's test wrote its rule into the user's assistant.md while Clodex ran).
+    nonisolated(unsafe) static var testFolder: URL?
+    var url: URL { (Self.testFolder ?? Paths.root).appendingPathComponent(file) }
 
     /// The user's own lines.
     var text: String {
