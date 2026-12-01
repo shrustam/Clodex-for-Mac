@@ -306,11 +306,11 @@ enum Dispatcher {
         if agent == "codex" {
             UserDefaults.standard.set(false, forKey: MADE)   // the owner asked for it: made again if one was before
             if let refused = makeCodex() { return "Not made: \(refused). Tell the owner in a sentence." }
-            return "Clodex is making a Codex session «\(TITLE)» as the dispatcher; it is chosen once Codex has made it (within a minute). Tell the owner in a few words."
+            return "Clodex is making a Codex session «\(TITLE)» as the dispatcher in \(ExecutorMap.tilde(homeFolder)) (~/Projects when it exists, else the home folder); it is chosen once Codex has made it (within a minute). Tell the owner in a few words."
         }
         let failed = openClaudeDraft()
         if !failed.isEmpty { return "Not opened: \(failed). Tell the owner in a sentence." }
-        return "A new chat is open in Claude Desktop with its first message filled in: the owner presses Send there; it names itself «\(TITLE)» and registers, and you get an event when it is ready. Tell him in a sentence."
+        return "A new chat is open in Claude Desktop in \(ExecutorMap.tilde(homeFolder)) (~/Projects when it exists, else the home folder) with its first message filled in: the owner presses Send there; it names itself «\(TITLE)» and registers, and you get an event when it is ready. Tell him in a sentence."
     }
 
     /// `--dispatcher-register <key>` from the new chat: its id becomes the dispatcher when the key is the draft's
