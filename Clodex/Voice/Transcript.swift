@@ -117,12 +117,18 @@ enum History {
         let found = kept.count
         kept.sort { greater($0.2.rank, $1.2.rank) }
         let all: [[String: Any]] = kept.prefix(MAX_RESULTS).map { name, rows, g in
-            ["day": name, "time": Times.local(rows[g.index].start, "HH:mm:ss"), "start_ms": rows[g.index].start,
+            // one block given whole: the matching line's, else the first whose own words were asked for (02.12.2026:
+            // «find that prompt» matched the owner's request beside it, the prompt came as a count of characters, and
+            // Clodex said its text was not kept)
+            let whole = rows[g.index].detail.isEmpty
+                ? (g.first...g.last).first { i in !rows[i].detail.isEmpty && wanted.contains { occurrences(fold(rows[i].title + "\n" + rows[i].detail), $0) > 0 } }
+                : g.index
+            return ["day": name, "time": Times.local(rows[g.index].start, "HH:mm:ss"), "start_ms": rows[g.index].start,
              "lines": (g.first...g.last).map { i -> [String: Any] in
                  var line: [String: Any] = ["time": Times.local(rows[i].start, "HH:mm:ss"),
                                             "source": rows[i].source, "text": rows[i].text, "match": i == g.index]
                  if !rows[i].detail.isEmpty {
-                     line["block"] = i == g.index
+                     line["block"] = i == whole
                          ? ["title": rows[i].title, "text": String(rows[i].detail.prefix(BLOCK_MAX))] as [String: Any]
                          : ["title": rows[i].title, "chars": rows[i].detail.count] as [String: Any]
                  }

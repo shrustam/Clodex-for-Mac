@@ -180,6 +180,12 @@ extension Cli {
         let found = (try? History.search("zebrafish", since: nil, until: nil, before: nil, given: given)) ?? [:]
         let excerpt = ((found["excerpts"] as? [[String: Any]])?.first?["lines"] as? [[String: Any]])?.first { $0["match"] as? Bool == true }
         if (excerpt?["block"] as? [String: Any])?["text"] as? String != "Refactor the zebrafish module" { failed.append("transcript_search: \(found)") }
+        // the request beside it is the excerpt's match: the block whose own words were asked for still comes whole
+        let beside = [History.Line(start: at, source: "clodex", text: "Here it is.", detail: "Refactor the zebrafish module", title: "Prompt"),
+                      History.Line(start: at + 1000, source: "owner", text: "Find that zebrafish prompt again")]
+        let near = (try? History.search("zebrafish prompt", since: nil, until: nil, before: nil, given: beside)) ?? [:]
+        let blocks = ((near["excerpts"] as? [[String: Any]])?.first?["lines"] as? [[String: Any]])?.compactMap { $0["block"] as? [String: Any] }
+        if blocks?.first?["text"] as? String != "Refactor the zebrafish module" { failed.append("transcript_search, a block beside the match: \(near)") }
 
         // the history file kept its block
         let message = Message(who: .clodex, text: "x", detail: "y", title: "z")
