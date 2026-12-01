@@ -154,7 +154,7 @@ enum Questions {
               session != OWN else { return "" }
         let rows = Database.shared.query("SELECT id, text FROM questions WHERE session = ? AND state = 'open' AND id != ? ORDER BY id", [session, id])
         guard !rows.isEmpty else { return "" }
-        return " Still open from the same session — one the owner's answer already covers, drop it now (drop, id) and do not ask it again: "
+        return " Still open from the same session: drop (drop, id) only one that asks what the owner's answer has just decided, and do not ask it again; keep the others, they are other decisions: "
             + rows.map { "id \($0["id"] as? Int64 ?? 0) · \(($0["text"] as? String ?? "").replacingOccurrences(of: "\n", with: " ").prefix(160))" }.joined(separator: "; ")
     }
 

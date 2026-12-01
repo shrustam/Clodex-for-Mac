@@ -123,7 +123,7 @@ final class Brain {
         ["type": "function", "name": "give_task",
          "description": "Pass a task of the user's on to an agent session: into a session the user names (session), else to the dispatcher, which chooses the session while Clodex delivers the task itself; where it went comes later as an event (owner 01.12.2026). Only after the user agreed. Not for fixes of Clodex itself (hand_fix_to_agent).",
          "parameters": ["type": "object", "additionalProperties": false, "required": ["task", "details"], "properties": [
-            "session": ["type": "string", "description": "Only when the user names a session to write into (a Claude or Codex session), or for an answer to a session's question or notice: its name as he said it, or its id. Several that fit or none: nothing is sent, ask him. Empty: the dispatcher chooses."],
+            "session": ["type": "string", "description": "Only when the user names a session to write into (a Claude or Codex session), or for an answer to a session's question or notice: its name as he said it, or its id. A session he only describes («the one that made the site», «the Codex that fixed X») is no name: leave session empty and put that description into details, so the dispatcher finds it. Several that fit or none: nothing is sent, ask him. Empty: the dispatcher chooses."],
             "open_chat": ["type": "boolean", "description": "With session: true only after this tool offered to open that session and the user said yes; it is brought up, nothing is sent."],
             "task": ["type": "string", "description": "What to do, concretely, in a sentence."],
             "details": ["type": "string", "description": "Everything the user said about it."],
@@ -299,7 +299,7 @@ final class Brain {
     static func namedHeld(_ name: String, _ found: [AgentSession], open: Bool, why: (AgentSession) -> String?,
                           show: (AgentSession) -> Void) -> String? {
         guard let s = found.first else {
-            return "Not sent yet: no session named «\(name)» among this Mac's Claude and Codex sessions of the last 30 days (archived ones aside). Say so and ask the owner for its name as shown there (an archived one: unarchive it first); no new session is started in its place."
+            return "Not sent yet: no session named «\(name)» among this Mac's Claude and Codex sessions of the last 30 days (archived ones aside). If the owner described the session rather than named it, give the task again with session empty and that description in details: the dispatcher finds it from those words; say so in a sentence. Else say so and ask the owner for its name as shown there (an archived one: unarchive it first); no new session is started in its place."
         }
         guard found.count == 1 else {
             return "Not sent yet: \(found.count) sessions fit «\(name)»:\n" + Executors.listed(found)
