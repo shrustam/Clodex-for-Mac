@@ -149,7 +149,11 @@ enum Watch {
     private static func begin(_ session: String) {
         let d = UserDefaults.standard
         d.set(Date().timeIntervalSince1970 + HOUR_S, forKey: UNTIL)
-        DispatchQueue.main.async { schedule(Date().addingTimeInterval(HOUR_S)) }
+        DispatchQueue.main.async {
+            schedule(Date().addingTimeInterval(HOUR_S))
+            // the last end's offer of another hour is stale now (01.12.2026: told 8 s after the menu started it again)
+            Notices.shared.close(cause: ENDED, reason: "watching started again")
+        }
         d.set(session, forKey: SESSION)
         d.set(session, forKey: LAST)
         d.removeObject(forKey: CODEX)
@@ -163,6 +167,9 @@ enum Watch {
 
     /// The watching session's id, while on.
     static var session: String? { on ? UserDefaults.standard.string(forKey: SESSION).flatMap { $0.isEmpty ? nil : $0 } : nil }
+
+    /// The cause of the notice offering another hour.
+    static let ENDED = "watching ended"
 
     /// The reason the owner's own stop gives (the menu): he knows, so no notice follows.
     static let BY_OWNER = "menu"
@@ -184,7 +191,7 @@ enum Watch {
     @MainActor static func ended(_ why: String, session: String) {
         let title = session.isEmpty ? "" : Executors.find(session)?.title ?? ""
         let text = endNotice(why, title: title)
-        Notices.shared.add(text, cause: "watching ended", session: session.isEmpty ? nil : session, priority: 1)
+        Notices.shared.add(text, cause: ENDED, session: session.isEmpty ? nil : session, priority: 1)
         Log.info("watch", "end told", ["why": why, "session": session])
     }
 
