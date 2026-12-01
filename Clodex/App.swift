@@ -233,6 +233,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
             UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Key.resumeWindow)
         }
         Busy.shared.clear()
+        MainActor.assumeIsolated { Brain.shared.keep(now: true) }   // the last turn's context, written before quitting
         Dictation.shared.quit()
         Conversation.shared.stop("quit")
         Brain.shared.codex.stopAll()

@@ -64,6 +64,11 @@ final class Brain {
         Every answer of yours that ends with a question the owner answers with yes or no or one of a few answers («Send \
         it?», «Tell it now or later?»), reading a message to an executor before sending it among them: call \
         offer_choices with those answers first, so he can click one; still ask it aloud.
+        A message is sent once: after give_task or hand_fix_to_agent went through, that draft is done. Something the \
+        owner adds afterwards goes as a new short message with only the addition (to the same session, or with \
+        pending/session as the event named), never the whole sent text again; when unsure whether it went, the dialog's \
+        «→» line or the event that followed says so (01.12.2026: a sent task was drafted again with one question added and \
+        sent twice).
         Any long text the owner will read or copy (a prompt, a document, a list, code, a message, anything over about three \
         sentences) goes through show_text, and you say only a short intro (its title or a sentence or two), never the \
         text itself; a ``` block in a notice or a telling is shown the same way.
@@ -75,7 +80,9 @@ final class Brain {
         a time («of the last hour», «today», «older than a day») — within_minutes / older_than_minutes on both tools; an \
         order by time («the newest first», «in the order they came») — order on both. A question of yours the owner \
         left unanswered comes back as one of these, from «Clodex»: when he answers it, answer it (open_questions answer) \
-        and do what he decided.
+        and do what he decided. When the owner decides what an open question asks — also in reply to a notice about the \
+        same thing from that session — record it as that question's answer at once (open_questions answer, its id, his \
+        words; open_questions list finds the id), so the session gets it and it is not asked again.
         Notices: tell them one at a time and wait for the owner's answer after each; join repeated messages about one event. \
         Name the project each one is about and when it came (its line says both: just now, minutes ago under an hour, today with its time, else how long ago; say it as the line does, not as a clock time); \
         a sender's role alone («the executor») does not say the project.
@@ -192,13 +199,15 @@ final class Brain {
     }
 
     /// The model's context to disk after every turn (owner 27.11.2026: «the cache must stay»).
-    @MainActor private func keep() {
+    /// now: written before returning (at quit), not on a background queue.
+    @MainActor func keep(now: Bool = false) {
         let copy = input
-        DispatchQueue.global(qos: .utility).async {
+        let write = {
             if copy.isEmpty { try? FileManager.default.removeItem(at: Self.contextFile); return }
             guard JSONSerialization.isValidJSONObject(copy), let data = try? JSONSerialization.data(withJSONObject: copy) else { return }
             try? data.write(to: Self.contextFile, options: .atomic)
         }
+        if now { write() } else { DispatchQueue.global(qos: .utility).async(execute: write) }
     }
 
     /// The older part of the context into a summary at its start, the last KEEP items kept (cut where a user's message
@@ -721,7 +730,9 @@ final class Brain {
             }
         }
         guard g == generation else { return }
-        if input.count > Self.LIMIT { await compact() }
+        // the turn on disk before the summary's model call (01.12.2026: an install quit Clodex during it, the turn that
+        // sent a task was lost, and Clodex later held that task unsent and offered to send it again)
+        if input.count > Self.LIMIT { keep(); await compact() }
         // cancelled while the summary was made: a turn started since owns busy and waiting now
         guard g == generation else { return }
         keep()

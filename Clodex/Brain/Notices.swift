@@ -297,13 +297,22 @@ final class Notices {
         Log.info("notices", "latest task's update not told: the turn failed")
     }
 
+    /// The asking turn asked nothing: the model found the notice settled (01.12.2026: an open question the owner had
+    /// decided in reply to its session's report was offered again every 10 minutes, and the 18 notices behind it never
+    /// came). That notice is closed untold, so the next one is asked after a short pause, not the same one again.
     func notAsked() {
         guard asking else { return }
         asking = false
         prepared = nil
-        nextAt = Date().addingTimeInterval(Self.AGAIN_S)
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        for id in askedIds {
+            Database.shared.run("UPDATE notices SET told_at = ?, reason = ? WHERE id = ? AND told_at IS NULL", [now, "not asked: settled", id])
+        }
+        let left = waiting().count
+        nextAt = Date().addingTimeInterval(left > 0 ? 30 : Self.AGAIN_S)
         startedConversation = false
-        Log.info("notices", "question not said: the turn asked nothing")
+        Log.info("notices", "question not said: the turn asked nothing", ["closed": askedIds.count, "left": left])
+        askedIds = []
     }
 
     /// The question's turn ended: its telling kept for a yes.
@@ -669,7 +678,9 @@ final class Notices {
             not how many more wait (\(list.count - one.count)) unless the owner asks. Then a line \(Self.TELL_MARK) \
             and the telling you would give on a yes (not spoken now), ending with what it needs from the owner: a decision, \
             a check (what to try) or nothing. Then: yes — notices tell; later — notices later; \
-            no — notices hold. A question in it is answered with open_questions (its id). If you were going through \
+            no — notices hold. A question in it is answered with open_questions (its id). If the owner has already \
+            decided what it asks (an open question, or its session's report of the same thing), ask nothing: record his \
+            decision with open_questions answer (its id, his words) and say nothing more. If you were going through \
             open questions, go back to the one you were on.
             """], session: Set(one.map(\.link)).count == 1 ? one[0].link : "", kind: .ask)
         // the answer is heard: the conversation listens, and ends when quiet again if it was started for this

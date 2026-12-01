@@ -126,7 +126,7 @@ struct CompactRow: View {
         }
         .padding(.leading, 26)
         .help(agent == "claude"
-              ? "autoCompactWindow in ~/.claude/settings.json, at least 100k: the window a conversation compacts in. Open sessions take it at once."
+              ? "autoCompactWindow in ~/.claude/settings.json, at least 100k: the window a conversation compacts in (about 33k before it). New chats take it; an open chat keeps the old one until Claude Desktop is started again."
               : "model_auto_compact_token_limit in ~/.codex/config.toml: the tokens at which a thread compacts. The Codex app takes it when it is started again (its open threads keep the old one); Codex jobs Clodex starts take it at once.")
         .onAppear { value = Self.shown(agent) }
     }
@@ -156,7 +156,7 @@ struct CompactRow: View {
                 return
             }
             failed = false
-            let when = agent == "claude" ? "open sessions take it at once" : "the Codex app takes it once it is started again"
+            let when = agent == "claude" ? "new chats take it, open ones after Claude Desktop starts again" : "the Codex app takes it once it is started again"
             result = "✓ Set: " + (now.map { "\(who) sessions compact at \($0 / 1000)k tokens" } ?? "\(who)'s default") + "; \(when)."
         } catch {
             failed = true

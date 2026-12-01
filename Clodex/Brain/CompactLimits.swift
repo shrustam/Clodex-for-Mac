@@ -5,8 +5,9 @@ import Foundation
 /// lives in the agents' own settings, so a change made there by hand shows here too.
 ///
 /// Claude: `autoCompactWindow` in ~/.claude/settings.json — the window a conversation compacts in, in tokens (at least
-/// 100 000; Claude Code compacts a little before it, keeping room for the answer). Claude Code reads its user settings
-/// again when they change, so open sessions take it without a restart. Setting it also takes out what would move the
+/// 100 000; Claude Code compacts about 33 000 before it, keeping room for the summary). A session takes it when its
+/// Claude Code starts: a new chat, or one Claude Desktop starts again (checked 01.12.2026: a fresh `claude -p /context`
+/// showed «29.5k / 300k», while a chat running since 30.11 went on to 383 000 uncompacted). Setting it also takes out what would move the
 /// point elsewhere in the same file: CLAUDE_AUTOCOMPACT_PCT_OVERRIDE in `env` (a percentage of the window: with 50 a
 /// 350 000 window would compact at 175 000) and the per-model windows `/autocompact` saves in `modelSettings`.
 /// Checked against Claude Code 2.1.330's settings schema.

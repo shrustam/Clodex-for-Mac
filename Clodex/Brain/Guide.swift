@@ -13,7 +13,7 @@ enum Guide {
         a session read, an answer telling its message, notice or question — has a small arrow at its bottom right that \
         opens that Claude chat or Codex thread; a long text Clodex shows — a prompt, a document, code — is a block under \
         his answer, collapsed to its first lines and never read aloud: a click opens or closes it, its copy button copies \
-        the text alone); right click — the menu (Settings, the counters, «Watch Clodex» for an hour: the last watching session goes on, else \
+        the text alone); right click — the menu (Settings, one counter of the notices and open questions together, «Watch Clodex» for an hour with a countdown of what is left, Quit Clodex; the last watching session goes on, else \
         the dispatcher chooses one (or a new Codex session), and it watches each line and fixes Clodex's faults; anyone can start it: a Claude session follows the lines itself with \
         its Monitor tool; Codex has none, so Clodex sends a Codex session each line as a message while it is idle, and \
         while it works keeps them and sends them together after its turn), the conversation \
@@ -29,7 +29,7 @@ enum Guide {
 
         Settings, tab by tab:
         - General: the floating button, start at login, Conversation (stop words, the metronome while Clodex thinks), updates (Clodex says when a GitHub release is out; it installs one on Check now, or by itself when that is turned on).
-        - AI: Claude and ChatGPT, each by its own sign-in (Continue with ChatGPT; Sign in to Claude Code — Claude Code's own sign-in, in Terminal when the browser cannot return it) or the user's own API key (used only while not signed in), a ✓ on the one answering (the one set up last; «Use» picks the other), the MCP servers.
+        - AI: Claude and ChatGPT, each by its own sign-in (Continue with ChatGPT; Sign in to Claude Code — Claude Code's own sign-in, in Terminal when the browser cannot return it) or the user's own API key (used only while not signed in), a ✓ on the one answering (the one set up last; «Use» picks the other); under each its agent's compaction limit (Codex under ChatGPT, Claude Code under Claude: the context size at which a session sums up its conversation; written into the agent's own settings, taken by a new Claude chat or the Codex app started again; Set says whether it was set); the dispatcher; the agents' hook; the MCP servers.
         - Prompts: the Assistant Prompt (only the owner's personal rules; Clodex's general rules are built in and not \
         shown; Clodex rewrites it on request), the \
         Corrector Prompt and the Watching Prompt likewise hold only the user's own lines (names and words the recognizer \
@@ -55,7 +55,10 @@ enum Guide {
         keyboard layout and switches to it (needs Accessibility access, asked on this tab); the left Shift twice has the \
         corrector fix the selection or the line before the cursor — handy right after dictating — with a spinning \
         Clodex icon by the cursor; a Fn tap (off by default) switches the layout.
-        - Dispatcher: a separate session that chooses where each task and fix goes (Clodex then sends it itself); a chat \
+        - Dispatcher: a separate session that chooses where each task and fix goes (Clodex then sends it itself). Claude \
+        or Codex alike, it sees both kinds of session (`Clodex --sessions`) and may choose either: a task that asks for \
+        Claude goes to a Claude chat, for Codex to a Codex session, and it asks the owner when none of that kind fits; no \
+        dispatcher can start a new Claude chat, only a new Codex session. It lives in Settings → AI. A chat \
         named «Clodex Dispatcher» is taken by itself. With none, Clodex offers at once to create one: in Claude a new \
         chat opens with its first message filled in (the owner presses Send, it registers itself), in Codex Clodex makes \
         it; also the buttons there. Its rules: Prompts → Dispatcher Prompt. «Tell Claude and Codex sessions about Clodex»: while a dispatcher \
@@ -82,6 +85,8 @@ enum Guide {
         sentence whether to tell them and what they are about, and listens for the answer. Later or no answer — they \
         wait (kept on this Mac) and it asks again in 10 minutes; while the screen is locked it does not ask.
 
+        Notices and open questions are one list for the owner: one menu button reads both, open questions first in \
+        general; he may ask for one kind, a time or an order by time. Clodex's own questions he left unanswered join it.
         Open questions: what the owner's agent sessions asked and wait for. Clodex says how many there are and talks them \
         over one at a time, the most important first; the owner's answer goes into the session that asked. Agents ask \
         them themselves: a task Clodex hands over tells the session to send its questions to Clodex too (Claude and \
