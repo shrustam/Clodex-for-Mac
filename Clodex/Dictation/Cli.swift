@@ -47,6 +47,8 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --tool-detail-test               a tool line's details from arguments of every JSON kind
 ///   Clodex.app/Contents/MacOS/Clodex --dispatcher-register <key>       a new Claude chat made the dispatcher (the key of the draft
 ///                                                                        Clodex opened; its id from its environment)
+///   Clodex.app/Contents/MacOS/Clodex --joint-list-test                 notices and open questions as one list: the time filter
+///                                                                        both tools share, the menu's one request
 ///   Clodex.app/Contents/MacOS/Clodex --compact-test                    the sessions' compaction limits: parsing, Claude's and
 ///                                                                        Codex's settings changed in place (nothing written)
 ///   Clodex.app/Contents/MacOS/Clodex --compact-limit <claude|codex> [tokens|default]  shows or sets an agent's limit
@@ -206,6 +208,12 @@ enum Cli {
             let i = args.firstIndex(of: "--update-check")!
             Updater.selfCheck(i + 1 < args.count ? args[i + 1] : nil).forEach { say($0) }
             exit(0)
+        }
+        if args.contains("--joint-list-test") {
+            let failed = Notices.jointListTest()
+            failed.forEach { say("FAIL \($0)") }
+            say(failed.isEmpty ? "joint list: all checks passed" : "joint list: \(failed.count) failed")
+            exit(failed.isEmpty ? 0 : 1)
         }
         if args.contains("--compact-test") {
             let failed = CompactLimits.selfTest()

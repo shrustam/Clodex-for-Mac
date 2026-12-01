@@ -48,23 +48,24 @@ enum Greeting {
     /// The owner's request a counter of the button's menu sends into the dialog (owner 30.11.2026: «a click only sends
     /// that I want to discuss the notices or the open questions»; the notices' one asks to read them out, owner 30.11.2026; the questions' one too, owner 30.11.2026: «the same fault as the notices' one»),
     /// in his language.
-    static func counter(notices: Bool) -> String {
-        let pair = COUNTER[String(Defaults.language.prefix(2)).lowercased()] ?? COUNTER["en"]!
-        return notices ? pair.0 : pair.1
+    /// The menu's one counter (owner 01.12.2026: «notices and open questions are the same thing for me: one button»),
+    /// sent as the owner's own request.
+    static func counter() -> String {
+        COUNTER[String(Defaults.language.prefix(2)).lowercased()] ?? COUNTER["en"]!
     }
 
-    static let COUNTER: [String: (String, String)] = [
-        "en": ("What notices are there for me? Read them out.", "What open questions are there for me? Read them out."),
-        "ru": ("Какие есть уведомления для меня? Зачитай уведомления.", "Какие есть открытые вопросы для меня? Зачитай вопросы."),
-        "uk": ("Які є сповіщення для мене? Зачитай сповіщення.", "Які є відкриті питання для мене? Зачитай питання."),
-        "de": ("Welche Mitteilungen gibt es für mich? Lies sie mir vor.", "Welche offenen Fragen gibt es für mich? Lies sie mir vor."),
-        "fr": ("Quelles notifications y a-t-il pour moi ? Lis-les-moi.", "Quelles questions ouvertes y a-t-il pour moi ? Lis-les-moi."),
-        "es": ("¿Qué avisos hay para mí? Léemelos.", "¿Qué preguntas abiertas hay para mí? Léemelas."),
-        "it": ("Quali notifiche ci sono per me? Leggimele.", "Quali domande aperte ci sono per me? Leggimele."),
-        "pt": ("Que avisos há para mim? Lê-mos.", "Que perguntas em aberto há para mim? Lê-mas."),
-        "pl": ("Jakie są dla mnie powiadomienia? Przeczytaj je.", "Jakie są dla mnie otwarte pytania? Przeczytaj je."),
-        "zh": ("有哪些给我的通知？请读给我听。", "有哪些给我的未解决问题？请读给我听。"),
-        "ja": ("私宛ての通知はありますか？読み上げてください。", "私宛ての未解決の質問はありますか？読み上げてください。"),
+    static let COUNTER: [String: String] = [
+        "en": "What notices and open questions are there for me? Read them out.",
+        "ru": "Какие есть уведомления и открытые вопросы для меня? Зачитай их.",
+        "uk": "Які є сповіщення та відкриті питання для мене? Зачитай їх.",
+        "de": "Welche Mitteilungen und offenen Fragen gibt es für mich? Lies sie mir vor.",
+        "fr": "Quelles notifications et questions ouvertes y a-t-il pour moi ? Lis-les-moi.",
+        "es": "¿Qué avisos y preguntas abiertas hay para mí? Léemelos.",
+        "it": "Quali notifiche e domande aperte ci sono per me? Leggimele.",
+        "pt": "Que avisos e perguntas em aberto há para mim? Lê-mos.",
+        "pl": "Jakie są dla mnie powiadomienia i otwarte pytania? Przeczytaj je.",
+        "zh": "有哪些给我的通知和未解决问题？请读给我听。",
+        "ja": "私宛ての通知と未解決の質問はありますか？読み上げてください。",
     ]
 
     static let TEXTS: [String: String] = [

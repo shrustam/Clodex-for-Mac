@@ -13,7 +13,7 @@ enum Questions {
 
     static let TOOL: [String: Any] = [
         "type": "function", "name": "open_questions",
-        "description": "Questions the owner's agent sessions asked and wait for. estimate — what a gather would read and how long it takes (no model). gather — look for new ones in the sessions active in the last days (on the owner's request). summary — how many, in how many sessions, and the last gathering: running, finished (when, what it found) or cut by a restart. list — every open one in a line (id, who, when, the question's start): to check whether something is among them. review — check every open one in its session (done, answered there, superseded, moot) and close those settled, with evidence: say how many were checked and closed, and which stay open and why. next — the most important one: who asked, when, the question, its options and context (also when the owner asks what open questions there are, to hear or discuss them; the menu's questions counter asks to read them out). answer — send the owner's answer to the session that asked: their words, and the decision in a line. later — put it off for an hour, or until a day the owner names (until). drop — settled, no longer needed: only when the owner decided so or its session shows it settled. add — put into the list a question or decision for the owner you found yourself (in a report, a session, a notice): self-contained text, its context, the session it comes from when there is one; the same question already open is not added twice. message — ask the session that asked something about it; its reply comes as a notice. route — pass an answered question its session cannot take on to the dispatcher, which chooses the session that takes it (only after the owner's yes to that).",
+        "description": "Questions the owner's agent sessions asked and wait for. estimate — what a gather would read and how long it takes (no model). gather — look for new ones in the sessions active in the last days (on the owner's request). summary — how many, in how many sessions, and the last gathering: running, finished (when, what it found) or cut by a restart. list — every open one in a line (id, who, when, the question's start): to check whether something is among them. review — check every open one in its session (done, answered there, superseded, moot) and close those settled, with evidence: say how many were checked and closed, and which stay open and why. next — the most important one: who asked, when, the question, its options and context (also when the owner asks what open questions there are, to hear or discuss them; the menu's counter asks to read the notices and open questions out). answer — send the owner's answer to the session that asked: their words, and the decision in a line. later — put it off for an hour, or until a day the owner names (until). drop — settled, no longer needed: only when the owner decided so or its session shows it settled. add — put into the list a question or decision for the owner you found yourself (in a report, a session, a notice): self-contained text, its context, the session it comes from when there is one; the same question already open is not added twice. message — ask the session that asked something about it; its reply comes as a notice. route — pass an answered question its session cannot take on to the dispatcher, which chooses the session that takes it (only after the owner's yes to that).",
         "parameters": ["type": "object", "additionalProperties": false, "required": ["action"], "properties": [
             "action": ["type": "string", "enum": ["estimate", "gather", "summary", "list", "review", "next", "answer", "later", "drop", "message", "route", "add"]],
             "days": ["type": "integer", "description": "For estimate and gather: sessions active in this many last days, 1–30; 3 when the owner names none."],
@@ -27,6 +27,7 @@ enum Questions {
             "project": ["type": "string", "description": "For add without a session: the project the question concerns (its folder's name), or «all projects» for a rule of every project."],
             "options": ["type": "array", "items": ["type": "string"], "description": "For add: the answers to choose from, if any."],
             "priority": ["type": "integer", "description": "For add: 2 — the work waits on it, 1 — normal, 0 — minor."],
+            "within_minutes": Notices.WINDOW_PARAMS["within_minutes"]!, "older_than_minutes": Notices.WINDOW_PARAMS["older_than_minutes"]!,
             "order": ["type": "string", "enum": ["important", "newest", "oldest"], "description": Self.ORDER],
             "confirmed": ["type": "boolean", "description": Brain.CONFIRMED]]]]
 
@@ -157,22 +158,31 @@ enum Questions {
             + rows.map { "id \($0["id"] as? Int64 ?? 0) · \(($0["text"] as? String ?? "").replacingOccurrences(of: "\n", with: " ").prefix(160))" }.joined(separator: "; ")
     }
 
+    /// For notices count (owner 01.12.2026: one list for him): how many open questions there are in the window.
+    static func countLine(_ w: Notices.Window) -> String {
+        let n = open().filter { w.holds($0.at) }.count
+        return n == 0 ? "No open questions" + w.line + "." : "\(n) open questions" + w.line + "."
+    }
+
     private static func act(_ args: [String: Any]) -> String {
         let action = args["action"] as? String ?? ""
+        let w = Notices.window(args)
         let id = (args["id"] as? Int64) ?? (args["id"] as? Int).map(Int64.init) ?? (args["id"] as? Double).map { Int64($0) }
         switch action {
         case "summary":
-            let list = open()
+            let list = open().filter { w.holds($0.at) }
             let last = QuestionScan.shared.lastGathering()
             let muted = Muted.projects.isEmpty ? "" : Muted.line(notices: Notices.shared.waiting(withMuted: true).count - Notices.shared.waiting().count,
                                                                  questions: open(withMuted: true).count - list.count)
-            guard !list.isEmpty else { return "No open questions." + muted + stuck() + postponed() + last }
+            let notices = Notices.shared.waiting().filter { w.holds($0.at) }.count
+            let also = notices == 0 ? " No notices wait." : " \(notices) notices wait too (notices tell)."
+            guard !list.isEmpty else { return "No open questions" + w.line + "." + also + muted + stuck() + postponed() + last }
             let sessions = Set(list.map(\.session)).count
-            return "\(list.count) open questions in \(sessions) sessions. Offer to go through them one at a time, the most important first." + muted + stuck() + postponed() + last
+            return "\(list.count) open questions in \(sessions) sessions" + w.line + "." + also + " Offer to go through them one at a time, the most important first." + muted + stuck() + postponed() + last
         case "list":
             // owner 29.11.2026: «are these problems among the open questions?» — Clodex had only the count
-            let list = open(withMuted: true)
-            guard !list.isEmpty else { return "No open questions." + stuck() + postponed() }
+            let list = open(withMuted: true).filter { w.holds($0.at) }
+            guard !list.isEmpty else { return "No open questions" + w.line + "." + stuck() + postponed() }
             return stuck().trimmingCharacters(in: .whitespaces) + (stuck().isEmpty ? "" : "\n") + list.map { q in
                 let start = q.text.replacingOccurrences(of: "\n", with: " ")
                 let muted = Muted.of(session: q.session) ? " (muted: \(Notices.project(q.session)))" : ""
@@ -183,9 +193,9 @@ enum Questions {
             if !stuck().isEmpty { return stuck().trimmingCharacters(in: .whitespaces) }
             if let o = args["order"] as? String { order = (o, Date()) }
             let by = Date().timeIntervalSince(order.at) < 1800 ? order.name : "important"
-            let all = open()
+            let all = open().filter { w.holds($0.at) }
             guard let q = by == "newest" ? all.max(by: { $0.at < $1.at }) : by == "oldest" ? all.min(by: { $0.at < $1.at }) : all.first
-            else { return "No open questions." + postponed() }
+            else { return "No open questions" + w.line + "." + (w.on ? " \(open().count) wait outside the filter." : "") + postponed() }
             Log.info("questions", "next", ["id": q.id, "left": all.count, "order": by])
             Notices.shared.showReceived(q.at, session: q.session)
             // owner 30.11.2026: a question says when it came, as a notice does («just now», «20 minutes ago», «today at 14:20», «yesterday morning»)
@@ -205,7 +215,7 @@ enum Questions {
             let check = q.session == OWN ? "It is one you added yourself"
                 : program ? "It comes from a program on this Mac, not a session: nothing to check, the answer goes to it"
                 : "Check it is still open (read_session of \(q.session))"
-            return text + "\n\(open().count - 1) more after this one. \(check), then put it so it is clear without the session, saying when it was asked (as above): what it is about, what is proposed, what the owner decides. Too little to explain it — say what is unclear and offer to put it off."
+            return text + "\n\(all.count - 1) more after this one\(w.line). \(check), then put it so it is clear without the session, saying when it was asked (as above): what it is about, what is proposed, what the owner decides. Too little to explain it — say what is unclear and offer to put it off."
         case "message":
             // owner 28.11.2026: a request about a question went to a project's executor, not to the session that asked
             guard let id, let text = (args["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty,

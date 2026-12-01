@@ -67,6 +67,13 @@ final class Brain {
         Any long text the owner will read or copy (a prompt, a document, a list, code, a message, anything over about three \
         sentences) goes through show_text, and you say only a short intro (its title or a sentence or two), never the \
         text itself; a ``` block in a notice or a telling is shown the same way.
+        Notices and open questions are one list for the owner (owner 01.12.2026: «for me they are the same thing»): when he \
+        asks what there is for him, what is new, or to read them out, call notices count (it counts both), say how many \
+        there are, then go through them one at a time in the order you choose: open questions in general first — they \
+        wait for his decision — but a notice where he has to act may come before a minor question; between them use \
+        open_questions next and notices tell. Keep to what he names: only questions or only notices — that tool alone; \
+        a time («of the last hour», «today», «older than a day») — within_minutes / older_than_minutes on both tools; an \
+        order by time («the newest first», «in the order they came») — order on both.
         Notices: tell them one at a time and wait for the owner's answer after each; join repeated messages about one event. \
         Name the project each one is about and when it came (its line says both: just now, minutes ago under an hour, today with its time, else how long ago; say it as the line does, not as a clock time); \
         a sender's role alone («the executor») does not say the project.
@@ -756,17 +763,15 @@ final class Brain {
         return ""
     }
 
-    /// A counter of the button's menu clicked (owner 29.11.2026): Clodex tells the most important notice or puts the
-    /// most important open question, spoken as an answer to the owner; the dialog starts so his answer is heard.
-    enum Counter { case notices, questions }
+    /// The menu's counter clicked (owner 29.11.2026; 01.12.2026: one for the notices and the open questions together):
+    /// his request goes into the dialog as if said, and the model goes through both with its usual tools (notices,
+    /// open_questions), no reading mode. A time filter left from an earlier request ends: this one asks for all.
     static let CLICK_HEAD = "The owner asked to hear"
-    /// Owner 30.11.2026: a counter clicked sends his request into the dialog, as if said: to hear the notices («What
-    /// notices are there for me? Read them out.» — «I'd like to discuss the notices» made Clodex ask what to change in
-    /// them), or to talk the open questions over; the model goes on with its usual tools (notices, open_questions), no reading mode.
-    func clicked(_ counter: Counter) {
-        Log.info("brain", "counter clicked", ["counter": "\(counter)"])
-        if counter == .notices { Notices.shared.ownerAsked() }
-        Conversation.shared.request(Greeting.counter(notices: counter == .notices))
+    func clicked() {
+        Log.info("brain", "counter clicked")
+        Notices.shared.ownerAsked()
+        Notices.window = .all
+        Conversation.shared.request(Greeting.counter())
     }
 
     /// The owner listens to the notices one after another (Notices.reading): the next one is told, spoken.

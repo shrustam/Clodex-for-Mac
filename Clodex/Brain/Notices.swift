@@ -27,13 +27,79 @@ final class Notices {
 
     static let TOOL: [String: Any] = [
         "type": "function", "name": "notices",
-        "description": "The notices waiting for the owner (sessions' messages, agents' results, failures). tell — their texts, marked told: tell them briefly, in order (also when the owner asks what is new, or to discuss or go through the notices — the menu's notices counter says «What notices are there for me? Read them out.»: he wants to hear them, not to change how they work). later — asked about again in 10 minutes, or in the minutes the owner names («in an hour» — 60). hold — the owner said no: not asked about again until a new one comes. away — the owner leaves or says not now to everything (good night, bye): nothing is asked or told, the latest task's news too, until the owner speaks to you again. A notice whose news you already said is passed over in silence. Which comes first is your choice (order); by default the most important, so the one told need not be the newest: never call it the newest unless you chose newest. count — how many wait and from whom (nothing marked). mute — the owner says not to bring up a project's notices and open questions until he asks (it lasts, in later conversations too; project as list names it); unmute — he asks for them again: call it first when he asks about a muted project's notices or questions. list — each waiting one with its id, when it came and its project (nothing marked), to pick the ones to close. drop — close the ones named in ids without telling them, when the owner says they no longer matter («close the old ones about X») or his words settle them — he says the work they report is finished or already in use (owner 01.12.2026: «the architecture update is finished, you already run on it» twice, and five waiting reports of its stages stayed): list first, drop those that fit, then say how many you closed.",
+        "description": "The notices waiting for the owner (sessions' messages, agents' results, failures). tell — their texts, marked told: tell them briefly, in order (also when the owner asks what is new, or to discuss or go through the notices — the menu's counter says «What notices and open questions are there for me? Read them out.»: he wants to hear them, not to change how they work). later — asked about again in 10 minutes, or in the minutes the owner names («in an hour» — 60). hold — the owner said no: not asked about again until a new one comes. away — the owner leaves or says not now to everything (good night, bye): nothing is asked or told, the latest task's news too, until the owner speaks to you again. A notice whose news you already said is passed over in silence. Which comes first is your choice (order); by default the most important, so the one told need not be the newest: never call it the newest unless you chose newest. count — how many notices wait and from whom, and how many open questions there are (nothing marked): the start of going through both. mute — the owner says not to bring up a project's notices and open questions until he asks (it lasts, in later conversations too; project as list names it); unmute — he asks for them again: call it first when he asks about a muted project's notices or questions. list — each waiting one with its id, when it came and its project (nothing marked), to pick the ones to close. drop — close the ones named in ids without telling them, when the owner says they no longer matter («close the old ones about X») or his words settle them — he says the work they report is finished or already in use (owner 01.12.2026: «the architecture update is finished, you already run on it» twice, and five waiting reports of its stages stayed): list first, drop those that fit, then say how many you closed.",
         "parameters": ["type": "object", "additionalProperties": false, "required": ["action"], "properties": [
             "action": ["type": "string", "enum": ["tell", "later", "hold", "away", "count", "list", "drop", "mute", "unmute"]],
             "project": ["type": "string", "description": "mute and unmute only: the project's name as list shows it."],
             "ids": ["type": "array", "items": ["type": "integer"], "description": "drop only: the ids (from list) to close."],
             "minutes": ["type": "integer", "description": "later only: the wait the owner named, in minutes (1 to 1440); without it 10."],
+            "within_minutes": WINDOW_PARAMS["within_minutes"]!, "older_than_minutes": WINDOW_PARAMS["older_than_minutes"]!,
             "order": ["type": "string", "enum": ["important", "newest", "oldest"], "description": "tell only: which comes first — important (the most important, then the newest; the default), newest, oldest. Choose it yourself from what the owner wants («the newest first», «in the order they came»); it stays for the following ones until he says no or later, or you pass another. The one your question named is told first anyway: the owner's yes was to it."]]]]
+
+    /// A time filter the owner named for the notices and the open questions alike (owner 01.12.2026: «if I name a time
+    /// filter or a time order, keep to it»): both tools take within_minutes / older_than_minutes, and it holds for the
+    /// calls that follow for half an hour, so going through them one at a time keeps it; 0 for both ends it, and the
+    /// menu's counter (a request for all) ends it too.
+    struct Window {
+        var since: Int64? = nil    // came at or after (ms)
+        var before: Int64? = nil   // came before (ms)
+        var at = Date.distantPast
+        static let all = Window()
+        var on: Bool { since != nil || before != nil }
+        func holds(_ t: Int64) -> Bool { (since.map { t >= $0 } ?? true) && (before.map { t < $0 } ?? true) }
+        var line: String {
+            guard on else { return "" }
+            let parts = [since.map { "came after \(Times.local($0, "dd.MM HH:mm"))" }, before.map { "came before \(Times.local($0, "dd.MM HH:mm"))" }].compactMap { $0 }
+            return " (only those that \(parts.joined(separator: " and ")), the owner's filter)"
+        }
+    }
+    static var window = Window.all
+    static let HOLD_S: TimeInterval = 1800
+
+    static let WINDOW_PARAMS: [String: Any] = [
+        "within_minutes": ["type": "integer", "description": "Only those that came in the last N minutes, when the owner names a time («the last hour» — 60, «today» — the minutes since midnight, by the time of his line). It holds for the next calls of notices and open_questions for half an hour; 0 with older_than_minutes 0 — all again."],
+        "older_than_minutes": ["type": "integer", "description": "Only those that came more than N minutes ago («older than a day» — 1440, «before today» — the minutes since midnight). Holds as within_minutes does."]]
+
+    /// The window in force after this call's arguments: set by them, or the one named in the last half hour.
+    static func window(_ args: [String: Any]) -> Window {
+        let within = (args["within_minutes"] as? NSNumber)?.int64Value, older = (args["older_than_minutes"] as? NSNumber)?.int64Value
+        if within != nil || older != nil {
+            let now = Int64(Date().timeIntervalSince1970 * 1000)
+            var w = Window(at: Date())
+            if let within, within > 0 { w.since = now - within * 60_000 }
+            if let older, older > 0 { w.before = now - older * 60_000 }
+            window = w.on ? w : .all
+            Log.info("notices", "time filter", ["within_min": within ?? 0, "older_min": older ?? 0])
+        }
+        if window.on && Date().timeIntervalSince(window.at) > HOLD_S { window = .all }
+        return window
+    }
+
+    /// `--joint-list-test`: the time filter both tools share, and the menu's one request (nothing read or written).
+    static func jointListTest() -> [String] {
+        var failed: [String] = []
+        func expect(_ ok: Bool, _ what: String) { if !ok { failed.append(what) } }
+        let saved = window
+        defer { window = saved }
+        let now = Int64(Date().timeIntervalSince1970 * 1000), minute: Int64 = 60_000
+        window = .all
+        expect(!window(["action": "tell"]).on, "no filter by default")
+        let hour = window(["within_minutes": 60])
+        expect(hour.holds(now - 30 * minute) && !hour.holds(now - 90 * minute), "the last hour")
+        expect(window(["action": "tell"]).on, "it holds for the next call")
+        let old = window(["older_than_minutes": 1440])
+        expect(!old.holds(now - 60 * minute) && old.holds(now - 2000 * minute) && old.since == nil, "older than a day replaces it")
+        let both = window(["within_minutes": 120, "older_than_minutes": 60])
+        expect(both.holds(now - 90 * minute) && !both.holds(now - 30 * minute) && !both.holds(now - 150 * minute), "between two times")
+        expect(!window(["within_minutes": 0, "older_than_minutes": 0]).on, "0 and 0 end it")
+        window = Window(since: now, at: Date().addingTimeInterval(-HOLD_S - 1))
+        expect(!window([:]).on, "it ends after half an hour")
+        expect(Window(since: now - minute).line.contains("came after"), "the filter is named in the answer")
+        let en = Greeting.COUNTER["en"] ?? ""
+        expect(en.contains("notices") && en.contains("open questions"), "the menu's request asks for both")
+        expect(Greeting.COUNTER.count >= 11, "the request in every language")
+        return failed
+    }
 
     /// link — the session the dialog's line of its telling opens (SessionLink): its session, or a Codex job's thread.
     struct Notice { let id: Int64; let at: Int64; let cause: String; let text: String; var session = ""; var link = ""; var priority = 1 }
@@ -279,20 +345,22 @@ final class Notices {
 
     /// The model's tool.
     func tool(_ args: [String: Any]) -> String {
+        let w = Self.window(args)
         if args["action"] as? String == "count" {
-            let list = waiting()
+            let list = waiting().filter { w.holds($0.at) }
             let from = Dictionary(grouping: list, by: { $0.cause }).map { "\($0.value.count) — \($0.key)" }.joined(separator: "; ")
-            let muted = Muted.projects.isEmpty ? "" : Muted.line(notices: waiting(withMuted: true).count - list.count,
+            let muted = Muted.projects.isEmpty ? "" : Muted.line(notices: waiting(withMuted: true).count - waiting().count,
                                                                  questions: Questions.open(withMuted: true).count - Questions.open().count)
-            return (list.isEmpty ? "No notices wait." : "\(list.count) notices wait: \(from).") + muted
+            // owner 01.12.2026: one list for him — the open questions are counted here too
+            return (list.isEmpty ? "No notices wait" : "\(list.count) notices wait: \(from)") + w.line + ". " + Questions.countLine(w) + muted
         }
         if let action = args["action"] as? String, action == "mute" || action == "unmute" {
             return Muted.tool(action, project: args["project"] as? String ?? "")
         }
         // owner 30.11.2026: «close the old notices about those two projects» — Clodex could only tell them or put them off
         if args["action"] as? String == "list" {
-            let list = waiting(withMuted: true)
-            guard !list.isEmpty else { return "No notices wait." }
+            let list = waiting(withMuted: true).filter { w.holds($0.at) }
+            guard !list.isEmpty else { return "No notices wait" + w.line + "." }
             return list.map { n in
                 let project = Self.project(n.session.isEmpty ? n.link : n.session)
                 let text = n.text.count > 160 ? String(n.text.prefix(160)) + "…" : n.text
@@ -336,8 +404,9 @@ final class Notices {
             return "They wait; you will ask again in \(minutes) minutes, " + (named != nil ? "not sooner, a new notice too (his own request still can)."
                 : "sooner only if a new notice comes.") + " Say so in a few words."
         }
-        let all = order == "newest" ? waiting().sorted { $0.id > $1.id } : order == "oldest" ? waiting().sorted { $0.id < $1.id } : waiting()
-        guard !all.isEmpty else { stopReading("none left"); return "No notices wait." }
+        let shown = waiting().filter { w.holds($0.at) }
+        let all = order == "newest" ? shown.sorted { $0.id > $1.id } : order == "oldest" ? shown.sorted { $0.id < $1.id } : shown
+        guard !all.isEmpty else { stopReading("none left"); return "No notices wait" + w.line + "." + (w.on ? " \(waiting().count) wait outside the filter." : "") }
         // one at a time (owner 29.11.2026: «in a voice dialog it is unclear when you pour them all out at once»)
         // the one the owner was asked about, while it still waits (29.11.2026: a newer one came meanwhile and was told instead)
         // while its question waits no order passes over it (30.11.2026: on the owner's yes the model passed «newest»,

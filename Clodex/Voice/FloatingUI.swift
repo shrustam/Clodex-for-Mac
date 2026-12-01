@@ -550,8 +550,8 @@ final class FloatingUI {
         var items: [(String, String, String?, () -> Void)] = [("gearshape.fill", "Settings", nil, { Delegate.showMain() })]
         // shown with none too, the request sent all the same (owner 30.11.2026: «show them even when there are none:
         // I want to hear how Clodex answers»)
-        items.append(("bell.fill", "Notices: read them out", "\(notices)", { Brain.shared.clicked(.notices) }))
-        items.append(("questionmark", "Open questions: read them out", "\(questions)", { Brain.shared.clicked(.questions) }))
+        // owner 01.12.2026: notices and open questions one list for him, one button with their sum
+        items.append(("bell.fill", "Notices and open questions: read them out", "\(notices + questions)", { Brain.shared.clicked() }))
         // owner 30.11.2026: watching back in this menu, for everyone (it was in Developer Mode only since 29.11)
         items.append(Watch.on ? ("eye.slash", "Stop watching Clodex (\(Watch.minutesLeft) min left)", nil, { Watch.stop(Watch.BY_OWNER) })
                               : ("eye", "Watch Clodex for an hour: a session sees each line and fixes Clodex's faults", nil, { MainActor.assumeIsolated { Dispatcher.watch() } }))
