@@ -365,6 +365,19 @@ final class Notices {
         Log.info("notices", "told by reading their session", ["count": n])
     }
 
+    /// Notices closed in the last hour without being said, and why (02.12.2026: the watching's end was closed unsaid by
+    /// a watching started again; asked whether such a notice exists, Clodex saw only the waiting ones and said «no»).
+    func closedUnsaid() -> String {
+        let since = Int64(Date().timeIntervalSince1970 * 1000) - 3_600_000
+        let rows = Database.shared.query("SELECT id, at, cause, text, reason FROM notices WHERE told_at >= ? AND reason IS NOT NULL " +
+                                         "AND reason != '' ORDER BY id DESC LIMIT 5", [since])
+        guard !rows.isEmpty else { return "" }
+        return "\nClosed unsaid in the last hour (never told to the owner):\n" + rows.compactMap { r -> String? in
+            guard let id = r["id"] as? Int64, let at = r["at"] as? Int64, let text = r["text"] as? String else { return nil }
+            return "id \(id) · came \(Self.came(at)) · \(r["cause"] as? String ?? ""): \(text.prefix(160)) — closed: \((r["reason"] as? String ?? "").prefix(120))"
+        }.joined(separator: "\n")
+    }
+
     /// The model's tool.
     func tool(_ args: [String: Any]) -> String {
         let w = Self.window(args)
@@ -374,7 +387,7 @@ final class Notices {
             let muted = Muted.projects.isEmpty ? "" : Muted.line(notices: waiting(withMuted: true).count - waiting().count,
                                                                  questions: Questions.open(withMuted: true).count - Questions.open().count)
             // owner 01.12.2026: one list for him — the open questions are counted here too
-            return (list.isEmpty ? "No notices wait" : "\(list.count) notices wait: \(from)") + w.line + ". " + Questions.countLine(w) + muted
+            return (list.isEmpty ? "No notices wait" : "\(list.count) notices wait: \(from)") + w.line + ". " + Questions.countLine(w) + muted + closedUnsaid()
         }
         if let action = args["action"] as? String, action == "mute" || action == "unmute" {
             return Muted.tool(action, project: args["project"] as? String ?? "")
@@ -382,12 +395,12 @@ final class Notices {
         // owner 30.11.2026: «close the old notices about those two projects» — Clodex could only tell them or put them off
         if args["action"] as? String == "list" {
             let list = waiting(withMuted: true).filter { w.holds($0.at) }
-            guard !list.isEmpty else { return "No notices wait" + w.line + "." }
+            guard !list.isEmpty else { return "No notices wait" + w.line + "." + closedUnsaid() }
             return list.map { n in
                 let project = Self.project(n.session.isEmpty ? n.link : n.session)
                 let text = n.text.count > 160 ? String(n.text.prefix(160)) + "…" : n.text
                 return "id \(n.id) · came \(Self.came(n.at)) · " + (project.isEmpty ? "" : "project «\(project)»" + (Muted.has(project) ? " (muted)" : "") + " · ") + "\(n.cause): \(text)"
-            }.joined(separator: "\n")
+            }.joined(separator: "\n") + closedUnsaid()
         }
         if args["action"] as? String == "drop" {
             let ids = (args["ids"] as? [Any] ?? []).compactMap { ($0 as? NSNumber)?.int64Value }
