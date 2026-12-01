@@ -36,6 +36,9 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --sessions [--json]                this Mac's Claude chats and Codex threads of the last
 ///                                                                        3 days: id, kind, title, folder, model, open, why it
 ///                                                                        can't take messages, last active (read only)
+///   Clodex.app/Contents/MacOS/Clodex --ui-check [journal] [--no-screen]  the running Clodex's button, bubble and dialog on
+///                                                                        the screen as its journal says (the window
+///                                                                        server's word); --no-screen: the reading alone
 ///   Clodex.app/Contents/MacOS/Clodex --dispatcher-test                  the dispatcher's rules: keys, time limits, targets,
 ///                                                                        the request and prompt, the watch order, the
 ///                                                                        hook, Claude Desktop's cap of running chats in
@@ -242,6 +245,16 @@ enum Cli {
             let failed = Dispatcher.selfTest() + Outbox.selfTest()
             failed.forEach { say("FAIL \($0)") }
             say(failed.isEmpty ? "dispatcher: all checks passed" : "dispatcher: \(failed.count) failed")
+            exit(failed.isEmpty ? 0 : 1)
+        }
+        if args.contains("--ui-check") {
+            // the parts that need no screen, then the running Clodex's windows against its journal
+            let i = args.firstIndex(of: "--ui-check")!
+            let path = args.count > i + 1 && !args[i + 1].hasPrefix("--") ? URL(fileURLWithPath: args[i + 1]) : AppLog.url
+            var failed = UiCheck.selfTest()
+            if !args.contains("--no-screen") { failed += UiCheck.run(journal: path) }
+            failed.forEach { say("FAIL \($0)") }
+            say(failed.isEmpty ? "ui: all checks passed" : "ui: \(failed.count) failed")
             exit(failed.isEmpty ? 0 : 1)
         }
         if args.contains("--routing-test") {

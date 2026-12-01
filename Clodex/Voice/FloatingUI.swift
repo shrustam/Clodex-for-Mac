@@ -373,6 +373,8 @@ final class FloatingUI {
             stack.alphaValue = 1
             stack.orderFrontRegardless()
             button?.orderFrontRegardless()   // the button stays over the panel's empty corner beside the bubble
+            // looked at once it stands still, also when nothing else calls layout (02.12.2026: never on screen, unseen)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in self?.layout() }
             return
         }
         keepButtonOnTop("layout")
@@ -382,13 +384,36 @@ final class FloatingUI {
         // drag stutter (owner 29.11.2026). Once each time it goes unseen: macOS keeps a panel unseen while the screen
         // is locked or asleep, and putting it in front every second then only filled the log (236 lines in 3.5 hours)
         guard Date().timeIntervalSince(movedAt) > 0.5 else { return }
-        let seen = stack.isOnActiveSpace && stack.occlusionState.contains(.visible)
-        if seen { refronted = false; return }   // seen again: a later time it goes unseen is told once more
+        // the window server's word, not AppKit's (02.12.2026: after a restart the panel was never on screen — the
+        // window list had it off at every show for minutes — while AppKit called it visible and not occluded, and the
+        // journal said «shown»)
+        let served = Self.onScreen(stack)
+        let seen = served && stack.isOnActiveSpace && stack.occlusionState.contains(.visible)
+        if seen { refronted = false; unseenTries = 0; return }   // seen again: a later time it goes unseen is told once more
         if !refronted {
             refronted = true
-            Log.warn("dialog", "panel not on screen: put in front again", ["space": stack.isOnActiveSpace])
+            Log.warn("dialog", "panel not on screen: put in front again", ["space": stack.isOnActiveSpace, "served": served])
             stack.orderFrontRegardless()
             button?.orderFrontRegardless()
+        }
+        // still off the screen on the window server's word: taken out and put back, then a new panel
+        if !served, Date().timeIntervalSince(spaceTry) > 1 {
+            spaceTry = Date()
+            unseenTries += 1
+            if unseenTries > 2 {
+                Log.warn("dialog", "panel never on screen: a new one", ["tries": unseenTries])
+                unseenTries = 0
+                stack.orderOut(nil)
+                stack.contentView = nil
+                self.stack = nil
+                refronted = false
+            } else {
+                stack.orderOut(nil)
+                stack.orderFrontRegardless()
+                button?.orderFrontRegardless()
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.1) { [weak self] in self?.layout() }
+            return
         }
         // left on another Space (30.11.2026: from 15:37 only the button showed, the bubble and the dialog stayed on the
         // Space it was shown on until a restart — putting it in front does not move it): taken out and put back, which
@@ -401,6 +426,16 @@ final class FloatingUI {
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.1) { [weak self] in self?.layout() }
     }
     private var spaceTry = Date.distantPast
+    private var unseenTries = 0
+
+    /// The window server shows the window now (its window list's «on screen»): what the screen has, whatever AppKit
+    /// believes.
+    static func onScreen(_ w: NSWindow) -> Bool {
+        guard w.windowNumber > 0,
+              let info = CGWindowListCopyWindowInfo([.optionIncludingWindow], CGWindowID(w.windowNumber)) as? [[String: Any]],
+              let row = info.first else { return false }
+        return (row[kCGWindowIsOnscreen as String] as? Bool) == true
+    }
 
     /// Neither the bubble nor the dialog: the panel fades out (owner 29.11.2026: shown fast, hidden smoothly, both
     /// together), then it is ordered out and its views let go; at once while the button is dragged. Shown again
