@@ -55,8 +55,19 @@ final class FloatingUI {
         // bubble, though Clodex spoke a moment ago, the pointer is on the panel's corner or the dialog is kept shown;
         // it is back when the pointer leaves the button and comes back, or a conversation, a notice or an answer comes
         return !dragging && !DialogFeed.shared.lines.isEmpty && !hushed && !quiet
-            && (historyPeek || spoken || thinking || (talk.active ? showsHistory : historyOpen) || held)
+            && Self.dialogShown(peek: historyPeek, dismissed: dismissed, spoke: spoken || thinking,
+                                pinned: talk.active ? showsHistory : historyOpen, held: held)
     }
+    /// Whether the dialog shows, by its causes: the pointer on the button, a recent answer or thinking (not after a click
+    /// outside hid it), its pin, or the pointer holding it.
+    static func dialogShown(peek: Bool, dismissed: Bool, spoke: Bool, pinned: Bool, held: Bool) -> Bool {
+        peek || (!dismissed && spoke) || pinned || held
+    }
+    /// Whether a click outside Clodex hides the dialog: shown, not pinned, the draft not being edited.
+    static func hidesOnOutsideClick(pinned: Bool, shown: Bool, editing: Bool) -> Bool { !pinned && shown && !editing }
+    /// A click outside Clodex hid the unpinned dialog (owner 01.12.2026: «a click outside the window hides the dialog
+    /// when it is not pinned»); it is back with the next answer, thinking, notice or the pointer on the button.
+    private var dismissed = false
     /// The whole dialog stays while its corner is dragged or the pointer is on its window (owner 30.11.2026: «the dialog
     /// must not shrink or go while the pointer is on it» — it went while its corner was dragged, as Clodex stopped
     /// speaking: the window grows under the pointer, and its hover was lost). A shrunk one is not made whole by it.
@@ -249,6 +260,8 @@ final class FloatingUI {
         let editing = editingDraft
         // a start, a notice or a new answer ends the quiet after a stop
         if talk.active || talk.notice != nil || (talk.state == .speaking && lastState != .speaking) { quiet = false }
+        if talk.notice != nil || (talk.state != lastState && (talk.state == .speaking || talk.state == .thinking)) { dismissed = false }
+        watchClicks()
         if lastState == .speaking && talk.state != .speaking {   // done speaking: the dialog a few seconds more
             spokeAt = Date()
             DispatchQueue.main.asyncAfter(deadline: .now() + Self.SPOKEN_S + 0.1) { [weak self] in self?.layout() }
@@ -826,12 +839,24 @@ final class FloatingUI {
     private func watchClicks() {
         guard clickWatch == nil else { return }
         clickWatch = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] _ in
-            guard let self, let stack = self.stack, stack.isKeyWindow else { return }
+            guard let self else { return }
+            self.outsideClick()
+            guard let stack = self.stack, stack.isKeyWindow else { return }
             stack.makeFirstResponder(nil)
             stack.resignKey()
             self.hoverChanged()
             self.layout()   // the idle hiding starts counting (owner 28.11.2026)
         }
+    }
+
+    /// A click in another app (a global monitor sees no click on Clodex's own panels): an unpinned dialog shown goes;
+    /// a pinned one stays.
+    func outsideClick() {
+        guard !dismissed, Self.hidesOnOutsideClick(pinned: shownHistory, shown: historyVisible, editing: editingDraft) else { return }
+        dismissed = true
+        historyPeek = false
+        Log.info("dialog", "hidden by a click outside")
+        layout()
     }
 
     /// The caret stands in the draft: its panel is key and the text has the focus (a click elsewhere takes the focus

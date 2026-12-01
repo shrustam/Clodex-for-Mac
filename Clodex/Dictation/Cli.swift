@@ -47,6 +47,8 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --tool-detail-test               a tool line's details from arguments of every JSON kind
 ///   Clodex.app/Contents/MacOS/Clodex --dispatcher-register <key>       a new Claude chat made the dispatcher (the key of the draft
 ///                                                                        Clodex opened; its id from its environment)
+///   Clodex.app/Contents/MacOS/Clodex --outside-click-test              a click outside Clodex: an unpinned dialog hides, a pinned
+///                                                                        one stays; back with an answer or the pointer on the button
 ///   Clodex.app/Contents/MacOS/Clodex --watch-end-test                 a watching's end: the notice offering another hour, the
 ///                                                                        tool that starts it (nothing kept, nothing started)
 ///   Clodex.app/Contents/MacOS/Clodex --links-test                     links in the dialog: a markdown link shown by its label
@@ -285,6 +287,18 @@ enum Cli {
             let want = "lines: 3\nlist: [1,2]\nmap: {\"a\":\"b\"}\nnone: <null>\nopen: true\nquery: x\nratio: 0.5"
             say(shown == want ? "tool detail: every kind of argument shown" : "FAIL tool detail:\n\(shown)")
             exit(shown == want ? 0 : 1)
+        }
+        if args.contains("--outside-click-test") {   // a click outside Clodex hides an unpinned dialog, not a pinned one
+            var failed: [String] = []
+            if !FloatingUI.hidesOnOutsideClick(pinned: false, shown: true, editing: false) { failed.append("an unpinned dialog is not hidden") }
+            if FloatingUI.hidesOnOutsideClick(pinned: true, shown: true, editing: false) { failed.append("a pinned dialog is hidden") }
+            if FloatingUI.hidesOnOutsideClick(pinned: false, shown: true, editing: true) { failed.append("hidden while the draft is edited") }
+            if FloatingUI.dialogShown(peek: false, dismissed: true, spoke: true, pinned: false, held: false) { failed.append("shown again by the same answer after the click") }
+            if !FloatingUI.dialogShown(peek: true, dismissed: true, spoke: false, pinned: false, held: false) { failed.append("not back with the pointer on the button") }
+            if !FloatingUI.dialogShown(peek: false, dismissed: true, spoke: false, pinned: true, held: false) { failed.append("a pinned dialog gone") }
+            if !FloatingUI.dialogShown(peek: false, dismissed: false, spoke: true, pinned: false, held: false) { failed.append("a new answer does not show it") }
+            say(failed.isEmpty ? "outside click: an unpinned dialog hides, a pinned one stays, the pointer or a new answer brings it back" : "FAIL outside click:\n" + failed.joined(separator: "\n"))
+            exit(failed.isEmpty ? 0 : 1)
         }
         if args.contains("--watch-end-test") {   // a watching's end: the notice offering another hour, the tool that starts it
             var failed: [String] = []
