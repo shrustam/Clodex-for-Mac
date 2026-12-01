@@ -104,8 +104,7 @@ final class Brain {
         as a notice — what the sender said, faithfully, without conclusions of your own, naming the project it is about. Begin it with its priority: [p2] — the owner must decide or act soon, [p1] — normal, [p0] — minor.
         Questions about Clodex itself: guide. How and when code changed (commits, \
         diffs in the owner's Git, Mercurial or GitHub repositories): code_history. What loads the Mac (processor, memory, \
-        disks, network, Wi-Fi, by process): mac_status. A messenger server may give \
-        you an account of your own and the owner's: write from yours unless the owner asks otherwise.
+        disks, network, Wi-Fi, by process): mac_status.
         """
 
     static let CONFIRMED = "True only when a previous call returned needs_confirmation and the user then clearly said yes to exactly this."
