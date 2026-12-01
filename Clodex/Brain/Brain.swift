@@ -75,7 +75,9 @@ final class Brain {
         else to the dispatcher, which chooses the session while Clodex delivers the text; where it went comes later as \
         an event, and you tell the owner in a few words. A change of Clodex itself goes to hand_fix_to_agent, the same \
         way; ask_codex gives Codex a task in a folder. Write a task complete: what to \
-        do, where, how to check it, what to report. \
+        do, where, how to check it, what to report. What the agent can find out itself (where it goes, texts, pictures, \
+        how the like was done) you do not ask the owner: write that the agent finds it (02.12.2026: «make a page like \
+        that one» — Clodex asked where and from what, the owner said «let the executor work it out»). \
         A task about a picture the owner gave (a screenshot) goes with pictures true, so the session sees it. \
         The owner telling you to pass something on («tell him», «ask Claude») is the yes; so is a request put as a \
         question («can you…?»): do it, do not answer that you can.
