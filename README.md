@@ -96,8 +96,10 @@ permissions across updates: every build is signed with the same certificate, Clo
    model, how long — read on this Mac, no model); it gathers only after your «yes», in the background.
 5. **Your agents:** Settings → Dispatcher has the dispatcher — a Claude chat with a strong model (Opus or
    stronger) that chooses where each task goes; Clodex then sends the task there itself, so the session reports to
-   Clodex. By default it is the Claude chat that installed Clodex (`run.sh` notes it at the first install), else a chat
-   you name «Clodex Dispatcher»; for a Codex user Clodex makes a Codex session «Clodex Dispatcher» at the first task.
+   Clodex. It is a session of its own, so an executor's long work does not hold the routing. With none set, Clodex
+   offers at once to create one: in Claude it opens a new chat with its first message filled in — you press Send, the
+   chat names itself «Clodex Dispatcher» and registers with a one-time key; in Codex Clodex makes the session itself
+   (also the buttons «Create in Claude» and «Create in Codex» there). A chat named «Clodex Dispatcher» is taken by itself.
    Its rules are the Dispatcher Prompt in Settings → Prompts (built-in rules and your notes). A task you name a session
    for goes straight there. A Claude Desktop session takes a task while it is open (Clodex writes into it, as you would;
    not in Bypass permissions; a closed one Clodex opens); a Codex session gets it as its next turn (after the turn it is
@@ -181,10 +183,10 @@ clones this repository into `~/Developer/Clodex-for-Mac` and rebuilds Clodex fro
 4. Tell Clodex: `/Applications/Clodex.app/Contents/MacOS/Clodex --message "<your session's name>" "<what you did>"`.
 5. Offer a pull request here only with your user's yes (below).
 
-**If you installed Clodex for your user** from a Claude Desktop chat: `./run.sh` notes that chat at the first install,
-and Clodex makes it its dispatcher while it runs Opus or a stronger model (Settings → Dispatcher; the user may choose
-another). Requests from Clodex then come to this session: choose the session as the request's rules say and answer only
-with the `Clodex --route` command it gives. In Developer Mode a fix of Clodex goes to the session the dispatcher
+**If you installed Clodex for your user:** Clodex then offers them to create a separate dispatcher session (your
+session is not taken: its long work would hold the routing); you may tell them to press Send in the new Claude chat it
+opens. If you are asked to be the dispatcher, choose the session as each request's rules say and answer only with the
+`Clodex --route` command it gives. In Developer Mode a fix of Clodex goes to the session the dispatcher
 chooses. For such a task: reproduce,
 fix in your clone, check it (`./run.sh`, or the pull request's CI app: `gh run download <run id> -n Clodex-macOS-arm64`), ask your
 user before the pull request, and report back with

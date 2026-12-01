@@ -6,6 +6,7 @@ import SwiftUI
 struct DispatcherView: View {
     @ObservedObject private var settings = Settings.shared
     @State private var sessions: [AgentSession] = []
+    @State private var created = ""
 
     var body: some View {
         Form {
@@ -18,6 +19,17 @@ struct DispatcherView: View {
                 if !Dispatcher.settingsHint.isEmpty {
                     Text(Dispatcher.settingsHint)
                         .font(.caption).foregroundStyle(Dispatcher.settingsHintWarns ? Color.orange : Color.secondary)
+                }
+                if settings.dispatcherId.isEmpty {
+                    HStack {
+                        if Dispatcher.claudeHere {
+                            Button("Create in Claude") { created = Dispatcher.create("claude") }
+                        }
+                        if CodexJobs.binary != nil {
+                            Button("Create in Codex") { created = Dispatcher.create("codex") }
+                        }
+                    }
+                    if !created.isEmpty { Text(created.components(separatedBy: " Tell ").first ?? created).font(.caption).foregroundStyle(.secondary) }
                 }
                 Text("Its rules: Settings → Prompts → Dispatcher Prompt.")
                     .font(.caption).foregroundStyle(.secondary)

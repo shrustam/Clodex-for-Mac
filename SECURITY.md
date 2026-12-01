@@ -109,10 +109,11 @@ removes only Clodex's entries.
   request's key (128 random bits, compared in constant time, good once); any other is refused and nothing is sent. A
   Codex dispatcher answers in its reply, which Clodex reads from its own job. A fix goes only to a session with a strong
   model. Pending tasks are kept on this Mac (the app's defaults) until delivered or cancelled; one not placed within 3
-  minutes becomes your open question. With no dispatcher Clodex sends nothing in its place: a Claude user is asked to
-  make a chat «Clodex Dispatcher»; for a Codex user Clodex makes one Codex session «Clodex Dispatcher» once, in
-  `~/Projects` or the home folder, with Codex's own defaults. The Claude chat that installed Clodex (`run.sh` keeps its
-  id in `installer.json` at the first install) is the default dispatcher while it runs a strong model.
+  minutes becomes your open question. With no dispatcher Clodex sends nothing in its place and offers to create one, on
+  your yes only: in Claude it opens Claude Desktop's new-chat link with a first message filled in (nothing is sent
+  until you press Send); that chat becomes the dispatcher only by running `Clodex --dispatcher-register` with the
+  one-time key in that message (single use, compared in constant time; its id is taken from its own environment). In
+  Codex Clodex makes one session «Clodex Dispatcher» in `~/Projects` or the home folder, with Codex's own defaults.
 - **Listing your sessions** (`Clodex --sessions [--json]`, for a dispatcher without its own list): read only — this
   Mac's Claude chats and Codex threads of the last 3 days with id, title, folder, model, whether open, why one can't
   take messages and when last active, from the same local records Clodex reads; nothing is changed or sent.

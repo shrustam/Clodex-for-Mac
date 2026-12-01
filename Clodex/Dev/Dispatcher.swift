@@ -192,18 +192,9 @@ enum Dispatcher {
 
     // MARK: which session is the dispatcher
 
-    /// The installer's record (run.sh, the first install from a Claude chat: {"agent", "id", "at"}).
-    static var installerFile: URL { Paths.root.appendingPathComponent("installer.json") }
     static let TITLE = "Clodex Dispatcher"
     /// A Codex dispatcher made by Clodex itself, once (owner 01.12.2026).
     static let MADE = "dispatcher_codex_made"
-
-    /// The Claude chat that installed Clodex, "" when not known.
-    static func installer(_ data: Data? = try? Data(contentsOf: installerFile)) -> String {
-        guard let data, let j = JSON.object(data), j["agent"] as? String == "claude", let id = j["id"] as? String,
-              id.range(of: #"^local_[A-Za-z0-9-]{1,64}$"#, options: .regularExpression) != nil else { return "" }
-        return id
-    }
 
     /// A title made for the dispatcher: «Clodex Dispatcher» as a phrase of it.
     static func titled(_ title: String) -> Bool { Executors.fit(TITLE, title) >= 2 }
@@ -217,57 +208,122 @@ enum Dispatcher {
     }
 
     /// The dispatcher (owner 01.12.2026): the user's choice in Settings always wins (unusable: none, with why); else the
-    /// Claude chat that installed Clodex when it can take messages with a strong model; else the newest chat titled
-    /// «Clodex Dispatcher» that can. nil: none, and why.
-    static func pick(setting: String, installer: String, titled: [AgentSession], find: (String) -> AgentSession?,
+    /// newest chat titled «Clodex Dispatcher» that can take messages with a strong model. nil: none, and why. The chat
+    /// that installed Clodex is not taken (owner 01.12.2026: a separate session, so an executor's long work does not
+    /// hold the routing).
+    static func pick(setting: String, titled: [AgentSession], find: (String) -> AgentSession?,
                      refusal: (AgentSession) -> String?) -> (AgentSession?, String) {
         if !setting.isEmpty {
             guard let s = find(setting) else { return (nil, "the dispatcher chosen in Settings is not found (archived or gone)") }
             if let why = refusal(s) { return (nil, "the dispatcher " + why) }
             return (s, "")
         }
-        if !installer.isEmpty, let s = find(installer), s.kind == .claude, refusal(s) == nil { return (s, "") }
         if let s = titled.filter({ $0.kind == .claude && Self.titled($0.title) && refusal($0) == nil }).max(by: { $0.updated < $1.updated }) {
             return (s, "")
         }
         return (nil, "no dispatcher is set")
     }
 
-    /// With no dispatcher: a Claude user is asked to make a chat «Clodex Dispatcher» (Clodex cannot make a Claude chat);
-    /// a Codex user gets a Codex thread Clodex makes itself; none — neither can be.
-    enum Missing: Equatable { case askClaudeChat, makeCodex, none }
-    static func missing(provider: String, claudeDesktop: Bool, codex: Bool) -> Missing {
-        if provider == "claude_subscription" { return .askClaudeChat }
-        if provider == "chatgpt_subscription" { return codex ? .makeCodex : claudeDesktop ? .askClaudeChat : .none }
-        if claudeDesktop && !codex { return .askClaudeChat }
-        if !claudeDesktop { return codex ? .makeCodex : .none }
-        return codex ? .makeCodex : .askClaudeChat
-    }
-    static var missingHere: Missing {
-        missing(provider: Settings.shared.provider, codex: CodexJobs.binary != nil)
-    }
-    static func missing(provider: String, codex: Bool) -> Missing {
-        missing(provider: provider, claudeDesktop: FileManager.default.fileExists(atPath: "/Applications/Claude.app"), codex: codex)
-    }
-    static let ASK_CLAUDE = "Clodex cannot make a Claude chat itself: create one in Claude Desktop named «\(TITLE)» with Opus or a stronger model; Clodex then takes it as the dispatcher by itself."
-
     /// The dispatcher now, read off the main thread where it can be; nil and why.
     @MainActor static func current() async -> (AgentSession?, String) {
         let setting = Settings.shared.dispatcherId
         let titledList = setting.isEmpty ? await Task.detached(priority: .userInitiated) { Executors.quickList().filter { titled($0.title) } }.value : []
-        let (s, why) = pick(setting: setting, installer: installer(), titled: titledList, find: Executors.find, refusal: refusal)
-        // owner 01.12.2026: one found by itself (the installer's chat, «Clodex Dispatcher») is saved, so the picker shows it
+        let (s, why) = pick(setting: setting, titled: titledList, find: Executors.find, refusal: refusal)
+        // owner 01.12.2026: one found by itself («Clodex Dispatcher») is saved, so the picker shows it
         if let s, Settings.shared.dispatcherId.isEmpty {
             Settings.shared.dispatcherId = s.id
-            Log.info("dispatcher", "found and saved", ["session": s.id, "installer": s.id == installer()])
+            Log.info("dispatcher", "found and saved", ["session": s.id])
         }
         return (s, why)
     }
 
-    /// At launch: a dispatcher found by itself when none is set, so the hook and the picker have it.
+    /// At launch: a dispatcher found by itself when none is set, so the hook and the picker have it; with none, the
+    /// owner is offered at once to create one (owner 01.12.2026: «if no dispatcher is set, offer to create it at once,
+    /// for Claude and Codex»).
     @MainActor static func adopt() {
         guard Settings.shared.dispatcherId.isEmpty else { return }
-        Task { @MainActor in _ = await current() }
+        Task { @MainActor in
+            let (s, _) = await current()
+            if s == nil { offer() }
+        }
+    }
+
+    // MARK: making a dispatcher
+
+    /// The one-time key a new Claude chat registers with (`Clodex --dispatcher-register <key>`): the draft Clodex opened.
+    static let OFFER_KEY = "dispatcher_offer_key"
+
+    /// How a dispatcher can be made here, for the model: Claude (a draft the owner sends) and/or Codex (Clodex makes it).
+    static func ways(claude: Bool, codex: Bool) -> String {
+        [claude ? "in Claude (create_dispatcher with agent claude: a new chat opens in Claude Desktop with its first message filled in, the owner presses Send)" : nil,
+         codex ? "in Codex (create_dispatcher with agent codex: Clodex makes the session itself)" : nil].compactMap { $0 }.joined(separator: " or ")
+    }
+    static var claudeHere: Bool { FileManager.default.fileExists(atPath: "/Applications/Claude.app") }
+    static var waysHere: String { ways(claude: claudeHere, codex: CodexJobs.binary != nil) }
+
+    /// The notice offering to make a dispatcher (none set and none found).
+    @MainActor static func offer() {
+        let ways = waysHere
+        guard !ways.isEmpty else { Log.warn("dispatcher", "none, and neither Claude Desktop nor Codex to make one"); return }
+        Notices.shared.add("No dispatcher session is set: it chooses which session takes each task, Clodex fix and watching, and tasks wait until one is. Offer the owner to create one \(ways); on his yes call create_dispatcher.",
+                           cause: "dispatcher missing", priority: 1)
+        Log.info("dispatcher", "offered to make one")
+    }
+
+    /// The first message of the new Claude chat: its role, its name and its registration.
+    static func draft(key: String, app: String) -> String {
+        """
+        You are the dispatcher of Clodex for Mac, the user's voice secretary: you only choose which agent session takes \
+        each task, Clodex fix and watching; Clodex sends you a request with your rules each time.
+        Now, once: name this chat «\(TITLE)» (set_session_title, if you have it), then run
+        \(app) --dispatcher-register \(key)
+        and reply «ready». Do nothing else until a request comes.
+        """
+    }
+
+    /// ~/Projects when it exists, else the home folder: where a new dispatcher works.
+    static var homeFolder: String {
+        var isDir: ObjCBool = false
+        let projects = NSHomeDirectory() + "/Projects"
+        return FileManager.default.fileExists(atPath: projects, isDirectory: &isDir) && isDir.boolValue ? projects : NSHomeDirectory()
+    }
+
+    /// Opens Claude Desktop's new chat with the draft filled in (Clodex cannot start a Claude chat itself: the owner
+    /// presses Send). "" when opened, else why not.
+    @MainActor static func openClaudeDraft() -> String {
+        let key = hex(16)
+        UserDefaults.standard.set(key, forKey: OFFER_KEY)
+        var c = URLComponents()
+        c.scheme = "claude"; c.host = "code"; c.path = "/new"
+        c.queryItems = [URLQueryItem(name: "q", value: draft(key: key, app: app)), URLQueryItem(name: "folder", value: homeFolder)]
+        guard let url = c.url, NSWorkspace.shared.open(url) else { return "Claude Desktop did not open a new chat (is it installed?)" }
+        Log.info("dispatcher", "claude draft opened", ["folder": homeFolder])
+        return ""
+    }
+
+    /// create_dispatcher: a Claude draft or a Codex session made by Clodex; the text for the model.
+    @MainActor static func create(_ agent: String) -> String {
+        if agent == "codex" {
+            UserDefaults.standard.set(false, forKey: MADE)   // the owner asked for it: made again if one was before
+            if let refused = makeCodex() { return "Not made: \(refused). Tell the owner in a sentence." }
+            return "Clodex is making a Codex session «\(TITLE)» as the dispatcher; it is chosen once Codex has made it (within a minute). Tell the owner in a few words."
+        }
+        let failed = openClaudeDraft()
+        if !failed.isEmpty { return "Not opened: \(failed). Tell the owner in a sentence." }
+        return "A new chat is open in Claude Desktop with its first message filled in: the owner presses Send there; it names itself «\(TITLE)» and registers, and you get an event when it is ready. Tell him in a sentence."
+    }
+
+    /// `--dispatcher-register <key>` from the new chat: its id becomes the dispatcher when the key is the draft's
+    /// (single use, compared in constant time; any other session or key is refused).
+    @MainActor static func register(key: String, session: String) {
+        let want = UserDefaults.standard.string(forKey: OFFER_KEY) ?? ""
+        guard !want.isEmpty, same(want, key), session.range(of: #"^local_[A-Za-z0-9-]{1,64}$"#, options: .regularExpression) != nil else {
+            Log.warn("dispatcher", "register refused", ["session": session]); return
+        }
+        UserDefaults.standard.removeObject(forKey: OFFER_KEY)
+        Settings.shared.dispatcherId = session
+        Log.info("dispatcher", "registered", ["session": session])
+        tell("The new dispatcher chat registered itself and is set. Tell the owner in a few words that the dispatcher is ready.")
     }
 
     /// For the hook and the model's line: the dispatcher set or found and saved; "" — none.
@@ -276,14 +332,9 @@ enum Dispatcher {
     /// Settings → Dispatcher's line under the picker; "" when one is chosen.
     @MainActor static var settingsHint: String {
         guard Settings.shared.dispatcherId.isEmpty else { return "" }
-        if !installer().isEmpty { return "None chosen: the Claude chat that installed Clodex is the dispatcher while it runs a strong model and takes messages." }
-        switch missingHere {
-        case .askClaudeChat: return "None chosen. " + ASK_CLAUDE
-        case .makeCodex: return "None chosen: at the first task Clodex makes a Codex session «\(TITLE)» for it."
-        case .none: return "None chosen: choose a Claude chat with a strong model here."
-        }
+        return "None chosen: tasks wait until one is. Create one below, or choose a chat with a strong model."
     }
-    @MainActor static var settingsHintWarns: Bool { Settings.shared.dispatcherId.isEmpty && installer().isEmpty }
+    @MainActor static var settingsHintWarns: Bool { Settings.shared.dispatcherId.isEmpty }
 
     /// The request sent to the dispatcher (a Claude chat: now, or through the outbox when closed; a Codex thread: its
     /// next turn, its end not told); how it went: "", "queued" or "outbox". Throws when not sent.
@@ -314,9 +365,7 @@ enum Dispatcher {
         guard !UserDefaults.standard.bool(forKey: MADE) else { return "Clodex made a Codex dispatcher before and it is gone" }
         guard CodexJobs.binary != nil else { return "Codex is not installed" }
         if let why = Watch.newCodexRefusal(CodexApp.defaultModel()) { return why }
-        var isDir: ObjCBool = false
-        let projects = NSHomeDirectory() + "/Projects"
-        let folder = FileManager.default.fileExists(atPath: projects, isDirectory: &isDir) && isDir.boolValue ? projects : NSHomeDirectory()
+        let folder = homeFolder
         making = true
         UserDefaults.standard.set(true, forKey: MADE)
         let job = CodexJobs.shared.start(task: DispatcherPrompt.full + "\n\nReply «ready» and wait for Clodex's requests.", folder: folder,
@@ -363,19 +412,12 @@ enum Dispatcher {
         let (dispatcher, why) = await current()
         if dispatcher == nil {
             Log.info("dispatcher", "none to ask", ["why": why])
-            switch Settings.shared.dispatcherId.isEmpty ? missingHere : .none {
-            case .makeCodex:
-                if let refused = makeCodex() {
-                    Highlight.shared.show("Dispatcher", tab: "Dispatcher")
-                    return "Not sent: \(why), and Clodex could not make a Codex one: \(refused) (Settings are open at Dispatcher). Tell the owner in a sentence and ask him to name the session for this \(what) with session) or to choose a dispatcher there."
-                }
-            case .askClaudeChat:
-                Highlight.shared.show("Dispatcher", tab: "Dispatcher")
-                return "Not sent: \(why). \(ASK_CLAUDE) Tell the owner that in a sentence or two (Settings are open at Dispatcher), and that meanwhile he can name the session for this \(what) with session)."
-            case .none:
-                Highlight.shared.show("Dispatcher", tab: "Dispatcher")
-                return "Not sent: \(why) (Settings are open at Dispatcher). Tell the owner in a sentence and ask him to name the session for this \(what) with session) or to choose a dispatcher there."
+            let ways = Settings.shared.dispatcherId.isEmpty ? waysHere : ""
+            if !ways.isEmpty {
+                return "Not sent: \(why). Offer the owner to create a dispatcher session \(ways); meanwhile he can name the session for this \(what) with session)."
             }
+            Highlight.shared.show("Dispatcher", tab: "Dispatcher")
+            return "Not sent: \(why) (Settings are open at Dispatcher). Tell the owner in a sentence and ask him to name the session for this \(what) with session) or to choose a dispatcher there."
         }
         // off the main thread: the folder's path and its holder (the edits' table, git)
         let (path, holder) = await Task.detached(priority: .userInitiated) { () -> (String, String) in
@@ -938,23 +980,20 @@ enum Dispatcher {
         let all = [inst, weak, shut, mine, titledNew, titledOld]
         func find(_ id: String) -> AgentSession? { all.first { $0.id == id } }
         func refusal(_ s: AgentSession) -> String? { !s.strong ? "weak" : !s.blocked.isEmpty ? s.blocked : nil }
-        func chosen(_ setting: String, _ installer: String, _ titledList: [AgentSession] = []) -> String? {
-            pick(setting: setting, installer: installer, titled: titledList, find: find, refusal: refusal).0?.id
+        func chosen(_ setting: String, _ titledList: [AgentSession] = []) -> String? {
+            pick(setting: setting, titled: titledList, find: find, refusal: refusal).0?.id
         }
-        check(chosen("", "local_inst") == "local_inst", "the installer's chat is the default dispatcher")
-        check(chosen("local_mine", "local_inst") == "local_mine", "the setting wins over the installer")
-        check(chosen("local_weak", "local_inst") == nil && chosen("local_gone", "local_inst") == nil, "an unusable setting: none, not the installer")
-        check(chosen("", "local_weak") == nil && chosen("", "local_shut") == nil, "a weak or blocked installer is not used")
-        check(chosen("", "local_weak", [titledOld, titledNew]) == "local_t2", "the newest «Clodex Dispatcher» when the installer can't")
-        check(chosen("", "", [session("local_tw", "Clodex Dispatcher", model: "claude-sonnet-4-5")]) == nil, "a weak «Clodex Dispatcher» is not used")
+        check(chosen("") == nil, "no setting and no «Clodex Dispatcher»: none (the installer's chat is not taken)")
+        check(chosen("local_mine", [titledNew]) == "local_mine", "the setting wins")
+        check(chosen("local_weak", [titledNew]) == nil && chosen("local_gone") == nil, "an unusable setting: none, not another")
+        check(chosen("", [titledOld, titledNew]) == "local_t2", "the newest «Clodex Dispatcher»")
+        check(chosen("", [session("local_tw", "Clodex Dispatcher", model: "claude-sonnet-4-5")]) == nil, "a weak «Clodex Dispatcher» is not used")
+        _ = (inst, shut)
+        let draftText = draft(key: "0123abcd", app: "/A/Clodex")
+        check(draftText.contains("/A/Clodex --dispatcher-register 0123abcd") && draftText.contains("«\(TITLE)»"), "the new chat's draft: its name and its registration")
+        check(ways(claude: true, codex: true).contains("agent claude") && ways(claude: true, codex: true).contains("agent codex")
+              && !ways(claude: true, codex: false).contains("codex") && ways(claude: false, codex: false).isEmpty, "the ways to make one offered")
         check(titled("Clodex Dispatcher") && titled("The Clodex dispatcher chat") && !titled("Clodex fixes") && !titled("Dispatcher"), "the title match")
-        check(installer(Data(#"{"agent":"claude","id":"local_abc-1","at":"2026-12-01T10:00:00Z"}"#.utf8)) == "local_abc-1"
-              && installer(Data(#"{"agent":"claude","id":"x; rm"}"#.utf8)).isEmpty && installer(nil).isEmpty, "the installer's record read")
-        check(missing(provider: "claude_subscription", claudeDesktop: true, codex: true) == .askClaudeChat, "a Claude user is asked to make the chat")
-        check(missing(provider: "chatgpt_subscription", claudeDesktop: true, codex: true) == .makeCodex, "a Codex user: Clodex makes a Codex dispatcher")
-        check(missing(provider: "", claudeDesktop: false, codex: true) == .makeCodex
-              && missing(provider: "", claudeDesktop: true, codex: false) == .askClaudeChat
-              && missing(provider: "", claudeDesktop: false, codex: false) == .none, "no provider: by what is installed")
 
         // a Codex dispatcher answers in its reply: the route line read, no key
         check(codexAnswer("I looked at the sessions.\nroute 0a1b2c3d local_abc The site's executor") ?? ("", "", "") == ("0a1b2c3d", "local_abc", "The site's executor"),

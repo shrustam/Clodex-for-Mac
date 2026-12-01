@@ -347,6 +347,9 @@ final class Inbox {
                                    context: item["approval"] as? Bool == true ? Questions.APPROVAL : "")
             case "approval settled":
                 Questions.approvalSettled(session: session)
+            case "register":
+                let key = item["key"] as? String ?? ""
+                Task { @MainActor in Dispatcher.register(key: key, session: session) }
             case "route":
                 let id = item["id"] as? String ?? "", nonce = item["nonce"] as? String ?? "", target = item["target"] as? String ?? ""
                 let why = text == "-" ? "" : text
@@ -388,6 +391,12 @@ final class Inbox {
     @discardableResult
     static func ask(session: String, text: String, options: [String], priority: Int = 1, approval: Bool = false) -> Bool {
         put(["kind": "question", "session": session, "text": text, "options": options, "priority": priority, "approval": approval])
+    }
+
+    /// A new dispatcher chat registering itself (`Clodex --dispatcher-register <key>`): its id from its environment.
+    @discardableResult
+    static func register(key: String, session: String) -> Bool {
+        put(["kind": "register", "key": key, "session": session, "text": "-"])
     }
 
     /// The dispatcher's answer (`Clodex --route`): checked by the running app against the request it keeps pending.

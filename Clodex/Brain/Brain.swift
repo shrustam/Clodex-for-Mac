@@ -123,6 +123,11 @@ final class Brain {
          "parameters": ["type": "object", "additionalProperties": false, "required": ["changes"], "properties": [
             "changes": ["type": "object"], "confirmed": ["type": "boolean"]]]],
         // owner 01.12.2026: a watching's end offers another hour; his yes starts it from the dialog
+        // owner 01.12.2026: with no dispatcher, offer at once to create one, for Claude and Codex
+        ["type": "function", "name": "create_dispatcher",
+         "description": "Create the dispatcher session (it chooses which session takes each task, fix and watching). claude: a new chat opens in Claude Desktop with its first message filled in, the owner presses Send; codex: Clodex makes a Codex session itself. Only after the owner's yes.",
+         "parameters": ["type": "object", "additionalProperties": false, "required": ["agent"], "properties": [
+            "agent": ["type": "string", "enum": ["claude", "codex"]]]]],
         ["type": "function", "name": "watch_clodex",
          "description": "Start watching Clodex for an hour (the menu's «Watch Clodex»): in the last watching session, else the one the dispatcher chooses; it opens. Only after the owner's yes.",
          "parameters": ["type": "object", "additionalProperties": false, "properties": [String: Any]()]],
@@ -441,13 +446,13 @@ final class Brain {
             + "and pronouns that refer to yourself, never the \(other)."
     }
 
-    /// The dispatcher give_task's tasks go to (Settings → Dispatcher, else the chat that installed Clodex), or that
-    /// there is none and what the owner can do.
+    /// The dispatcher give_task's tasks go to (Settings → Dispatcher, or a chat «Clodex Dispatcher»), or that there is
+    /// none and how the owner can make one.
     static func dispatcherLine() -> String {
         let id = Dispatcher.known
         guard !id.isEmpty else {
-            let make = Dispatcher.missingHere == .askClaudeChat ? " " + Dispatcher.ASK_CLAUDE
-                : Dispatcher.missingHere == .makeCodex ? " At the first task Clodex makes a Codex session «\(Dispatcher.TITLE)» to be it." : ""
+            let ways = Dispatcher.waysHere
+            let make = ways.isEmpty ? "" : " Offer the owner to create one \(ways)."
             return "\n\nNo dispatcher is set (Settings → Dispatcher): give_task goes into a session the owner names." + make + " ask_codex gives Codex a task in a folder."
         }
         return "\n\nThe dispatcher (give_task and hand_fix_to_agent with no session): " + (Executors.find(id).map { "«\($0.title)»" } ?? "id \(id), not found now") + "."
@@ -1033,6 +1038,8 @@ final class Brain {
             let result = SelfSettings.change(changes, confirmed: confirmed, outside: readOutside)
             Conversation.shared.note("⚙︎ " + changes.keys.sorted().joined(separator: ", "), detail: Self.detail(Self.shown(changes), result))
             return (result, nil)
+        case "create_dispatcher":
+            return (Dispatcher.create(args["agent"] as? String == "codex" ? "codex" : "claude"), nil)
         case "watch_clodex":
             if Watch.on { return ("Already watching: \(Watch.minutesLeft) minutes left.", nil) }
             Dispatcher.watch()

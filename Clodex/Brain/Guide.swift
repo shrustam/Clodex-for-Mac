@@ -55,9 +55,10 @@ enum Guide {
         keyboard layout and switches to it (needs Accessibility access, asked on this tab); the left Shift twice has the \
         corrector fix the selection or the line before the cursor — handy right after dictating — with a spinning \
         Clodex icon by the cursor; a Fn tap (off by default) switches the layout.
-        - Dispatcher: the Claude chat that chooses where each task and fix goes (Clodex then sends it itself); by default \
-        the chat that installed Clodex, or one named «Clodex Dispatcher»; for a Codex user Clodex makes a Codex session \
-        for it. Its rules: Prompts → Dispatcher Prompt. «Tell Claude and Codex sessions about Clodex»: while a dispatcher \
+        - Dispatcher: a separate session that chooses where each task and fix goes (Clodex then sends it itself); a chat \
+        named «Clodex Dispatcher» is taken by itself. With none, Clodex offers at once to create one: in Claude a new \
+        chat opens with its first message filled in (the owner presses Send, it registers itself), in Codex Clodex makes \
+        it; also the buttons there. Its rules: Prompts → Dispatcher Prompt. «Tell Claude and Codex sessions about Clodex»: while a dispatcher \
         is set, every session learns its id for Clodex and whom to ask where another project's task goes. A task the \
         dispatcher has not placed in 3 minutes becomes an open question: send it to a session the owner names, wait, \
         or cancel it.

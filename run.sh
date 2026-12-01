@@ -47,12 +47,5 @@ rm -rf "$PREVIOUS"
 [[ -d "$DEST/Clodex.app" ]] && mv "$DEST/Clodex.app" "$PREVIOUS"
 cp -R "$APP" "$DEST/"
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$DEST/Clodex.app"
-# the Claude chat that installed Clodex (owner 01.12.2026: the default dispatcher), recorded at the first install only;
-# a Codex installer is not recorded (no thread id is known to be given to its commands)
-INSTALLER="$HOME/Library/Application Support/Clodex/installer.json"
-if [[ ! -e "$INSTALLER" && "${CLAUDE_CODE_HOST_SESSION_ID:-}" =~ '^local_[A-Za-z0-9-]{1,64}$' ]]; then
-  mkdir -p "${INSTALLER:h}"
-  printf '{"agent":"claude","id":"%s","at":"%s"}\n' "$CLAUDE_CODE_HOST_SESSION_ID" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$INSTALLER"
-fi
 open -g "$DEST/Clodex.app"   # in the background: a restart does not take the user's screen (owner 28.11.2026)
 echo "Clodex: $DEST/Clodex.app"

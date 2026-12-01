@@ -45,6 +45,8 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --button-size-test [out.png]     the button half as wide outside a conversation, full in
 ///                                                                        one (out-idle.png, out-active.png)
 ///   Clodex.app/Contents/MacOS/Clodex --tool-detail-test               a tool line's details from arguments of every JSON kind
+///   Clodex.app/Contents/MacOS/Clodex --dispatcher-register <key>       a new Claude chat made the dispatcher (the key of the draft
+///                                                                        Clodex opened; its id from its environment)
 ///   Clodex.app/Contents/MacOS/Clodex --watch-end-test                 a watching's end: the notice offering another hour, the
 ///                                                                        tool that starts it (nothing kept, nothing started)
 ///   Clodex.app/Contents/MacOS/Clodex --links-test                     links in the dialog: a markdown link shown by its label
@@ -1036,6 +1038,12 @@ enum Cli {
             guard rest.count >= 2 else { say("usage: --message [--session <id>] \"<from>\" \"<text>\""); exit(2) }
             guard Inbox.send(from: rest[0], text: rest[1], session: session) else { exit(1) }
             say("sent: Clodex reads it now, or when it starts"); exit(0)
+        }
+        if let i = args.firstIndex(of: "--dispatcher-register"), i + 1 < args.count {   // a new dispatcher chat registers itself
+            let session = ProcessInfo.processInfo.environment["CLAUDE_CODE_HOST_SESSION_ID"] ?? ""
+            guard !session.isEmpty else { say("run it from the Claude Desktop chat that is to be the dispatcher"); exit(2) }
+            guard Inbox.register(key: args[i + 1], session: session) else { exit(1) }
+            say("sent to Clodex: it checks the key and sets this chat as the dispatcher"); exit(0)
         }
         if let i = args.firstIndex(of: "--route") {   // --route <id> <key> <target> ["<why>"]: the dispatcher's choice
             let rest = Array(args[(i + 1)...])
