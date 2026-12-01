@@ -144,7 +144,7 @@ removes only Clodex's entries.
   permissions mode. After each write it reads that chat's transcript on this Mac for up to 10 minutes, only to find
   the message's id (or the chat's queue row with its text) and tell you if the task may not have arrived; nothing of
   it is kept or sent anywhere.
-- **The agents' hook** (on by default; turn it off in Settings → Agents; installed only while a dispatcher is set)
+- **The agents' hook** (on by default; turn it off in Settings → AI; installed only while a dispatcher is set)
   adds one SessionStart hook to `~/.claude/settings.json` and `~/.codex/hooks.json` that tells new sessions their own
   id for Clodex and whom to ask which session leads another project, and one PostToolUse hook to
   Claude's settings for its file edits (Edit, Write, MultiEdit, NotebookEdit): it keeps only the session's id, the

@@ -288,9 +288,7 @@ struct MainView: View {
          Page(id: "Speech", symbol: "mic", view: AnyView(DictationView())),
          // owner 30.11.2026: no Corrector tab — auto-correct is turned on and off in the bubble
          Page(id: "Keyboard", symbol: "keyboard", view: AnyView(KeyboardView())),
-         // owner 01.12.2026: the dispatcher in place of the executors' list; then the dispatcher and the compaction
-         // limits moved to AI, the agents' hook stays here
-         Page(id: "Agents", symbol: "arrow.triangle.branch", view: AnyView(AgentsView())),
+         // owner 01.12.2026: no Dispatcher tab — the dispatcher, the compaction limits and the agents' hook are on AI
          // owner 29.11.2026: Clodex changing itself, for developers
          Page(id: "Developer", symbol: "hammer", view: AnyView(DeveloperView())),
          // owner 29.11.2026: every permission on one tab, before Other
@@ -417,6 +415,7 @@ struct AIView: View {
                 }
             }
             DispatcherSection()
+            AgentsHookSection()
             McpSections()
         }
         .formStyle(.grouped)

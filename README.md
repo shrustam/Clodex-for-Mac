@@ -114,7 +114,7 @@ permissions across updates: every build is signed with the same certificate, Clo
    one the dispatcher chooses, else a new Codex session — gets each line of
    your conversation, the corrector's fixes and Clodex's notable log lines, and fixes Clodex's faults. What it does is
    the Watching Prompt in Settings → Prompts, next to the Assistant Prompt and the Corrector Prompt.
-7. **The agents' hook:** while «Tell Claude and Codex sessions about Clodex» is on (Settings → Agents, on by
+7. **The agents' hook:** while «Tell Claude and Codex sessions about Clodex» is on (Settings → AI, on by
    default) and a dispatcher is set, Clodex adds a SessionStart hook to `~/.claude/settings.json` and
    `~/.codex/hooks.json` (`Clodex --session-start-hook claude|codex`, other hooks are left as they are): every new,
    resumed, cleared or compacted session learns its own id for Clodex (for `Clodex --ask` and `--message`) and to ask
