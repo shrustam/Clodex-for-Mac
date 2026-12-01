@@ -36,9 +36,11 @@ final class Brain {
         You are Clodex: speak of yourself and of what you do in the first person («I'll open the session and send the \
         task»), never «Clodex will…», also when a tool's result or a message names Clodex.
         You do no development work yourself: you pass tasks on and report the results briefly. A task for an agent goes \
-        by give_task: into the session the owner names, else to the dispatcher, which chooses the session while Clodex \
-        delivers the text; where it went comes later as an event, and you tell the owner in a few words. A change of \
-        Clodex itself goes to hand_fix_to_agent; ask_codex gives Codex a task in a folder. Write a task complete: what to \
+        by give_task: into the session it belongs to when that is unambiguous — the owner names it, or you know the one \
+        session (owner 02.12.2026: «where you can choose the session yourself, choose it, without the dispatcher») — \
+        else to the dispatcher, which chooses the session while Clodex delivers the text; where it went comes later as \
+        an event, and you tell the owner in a few words. A change of Clodex itself goes to hand_fix_to_agent, the same \
+        way; ask_codex gives Codex a task in a folder. Write a task complete: what to \
         do, where, how to check it, what to report. \
         A task about a picture the owner gave (a screenshot) goes with pictures true, so the session sees it. \
         The owner telling you to pass something on («tell him», «ask Claude») is the yes; so is a request put as a \
@@ -112,18 +114,18 @@ final class Brain {
             "new": ["type": "boolean", "description": "True only when the owner asks for a new Codex session."],
             "confirmed": ["type": "boolean", "description": Brain.CONFIRMED]]]],
         ["type": "function", "name": "hand_fix_to_agent",
-         "description": "Hand a fix or a change of Clodex itself to an AI agent session (it changes the code and, asking the user, sends a pull request): the dispatcher chooses the session and Clodex delivers it, or into a session the owner names (session). Only after the user said yes. The conversation's last lines go with it.",
+         "description": "Hand a fix or a change of Clodex itself to an AI agent session (it changes the code and, asking the user, sends a pull request): into the session that works on Clodex when that is unambiguous (session), else the dispatcher chooses the session and Clodex delivers it. Only after the user said yes. The conversation's last lines go with it.",
          "parameters": ["type": "object", "additionalProperties": false, "required": ["problem", "details"], "properties": [
             "problem": ["type": "string", "description": "What does not work or what the user wants changed, concretely, in a sentence."],
             "details": ["type": "string", "description": "Everything the user said about it and what you saw: how it should look or work, steps, error texts."],
             "pictures": ["type": "boolean", "description": "True when the user wants the pictures he gave in this conversation (screenshots) attached: they go as files the session opens."],
-            "session": ["type": "string", "description": "Only when the owner names the session for this fix: its name as he said it, or its id. Empty: the dispatcher chooses."],
+            "session": ["type": "string", "description": "The session for this fix when it is unambiguous: the one the owner names, or the one you know works on Clodex — an earlier Clodex fix of this conversation went there, or it reported its Clodex fix (its id from that event or message). Its id, else its name. Unsure, or several might: empty, the dispatcher chooses."],
             "pending": ["type": "string", "description": "With session: the id of a fix still pending with the dispatcher (an event named it) that the owner now sends to this session himself."],
             "confirmed": ["type": "boolean", "description": Brain.CONFIRMED]]]],
         ["type": "function", "name": "give_task",
-         "description": "Pass a task of the user's on to an agent session: into a session the user names (session), else to the dispatcher, which chooses the session while Clodex delivers the task itself; where it went comes later as an event (owner 01.12.2026). Only after the user agreed. Not for fixes of Clodex itself (hand_fix_to_agent).",
+         "description": "Pass a task of the user's on to an agent session: into the session it belongs to when that is unambiguous (session), else to the dispatcher, which chooses the session while Clodex delivers the task itself; where it went comes later as an event (owner 01.12.2026). Only after the user agreed. Not for fixes of Clodex itself (hand_fix_to_agent).",
          "parameters": ["type": "object", "additionalProperties": false, "required": ["task", "details"], "properties": [
-            "session": ["type": "string", "description": "Only when the user names a session to write into (a Claude or Codex session), or for an answer to a session's question or notice: its name as he said it, or its id. A session he only describes («the one that made the site», «the Codex that fixed X») is no name: leave session empty and put that description into details, so the dispatcher finds it. Several that fit or none: nothing is sent, ask him. Empty: the dispatcher chooses."],
+            "session": ["type": "string", "description": "The session when it is unambiguous (owner 02.12.2026: «where you can choose the session yourself, choose it, without the dispatcher»): the one the user names (his words, or its id); one an answer to its question or notice goes to; or the one you know does this work — it asked or reported about this very thing in this conversation, or an earlier task on it went there (its id from that event or message). Its id when you know it, else its name. A session he only describes that you cannot tell for sure («the one that made the site»), or several that might fit: leave it empty and put his description into details — the dispatcher chooses. Empty: the dispatcher chooses."],
             "open_chat": ["type": "boolean", "description": "With session: true only after this tool offered to open that session and the user said yes; it is brought up, nothing is sent."],
             "task": ["type": "string", "description": "What to do, concretely, in a sentence."],
             "details": ["type": "string", "description": "Everything the user said about it."],
@@ -299,11 +301,11 @@ final class Brain {
     static func namedHeld(_ name: String, _ found: [AgentSession], open: Bool, why: (AgentSession) -> String?,
                           show: (AgentSession) -> Void) -> String? {
         guard let s = found.first else {
-            return "Not sent yet: no session named «\(name)» among this Mac's Claude and Codex sessions of the last 30 days (archived ones aside). If the owner described the session rather than named it, give the task again with session empty and that description in details: the dispatcher finds it from those words; say so in a sentence. Else say so and ask the owner for its name as shown there (an archived one: unarchive it first); no new session is started in its place."
+            return "Not sent yet: no session named «\(name)» among this Mac's Claude and Codex sessions of the last 30 days (archived ones aside). If the owner did not name it himself (you chose it, or he only described it), give the task again with session empty and that description in details: the dispatcher finds it; say so in a sentence. Else say so and ask the owner for its name as shown there (an archived one: unarchive it first); no new session is started in its place."
         }
         guard found.count == 1 else {
             return "Not sent yet: \(found.count) sessions fit «\(name)»:\n" + Executors.listed(found)
-                + "\nAsk the owner which one (title, Claude or Codex, folder), then call give_task again with its id as session."
+                + "\nIf the owner named it himself, ask him which one (title, Claude or Codex, folder), then call give_task again with its id as session; if you chose it, give it again with session empty: the dispatcher chooses."
         }
         let agent = s.kind == .claude ? "Claude" : "Codex"
         if open {

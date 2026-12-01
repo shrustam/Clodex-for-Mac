@@ -2,7 +2,9 @@ import AppKit
 import Foundation
 
 /// The dispatcher (owner 01.12.2026, variant 2' of the dispatcher proposal: «the dispatcher chooses, Clodex
-/// delivers»; switched on at once, then «only the dispatcher chooses and distributes»: no executors' list, no
+/// delivers»; switched on at once, then «only the dispatcher chooses and distributes»; 02.12.2026: «where you can
+/// choose the session yourself, choose it, without the dispatcher» — the brain names the session when it is
+/// unambiguous, the dispatcher chooses the rest; no executors' list, no
 /// fallback route): one Claude Desktop chat the user picks (Settings → AI → Dispatcher) chooses where a task goes, and
 /// Clodex itself delivers the original text by its direct path — Outbox, receipts, the right session id in the task's
 /// trailer, notices and an own question closed. The dispatcher never forwards the text: the executor would then report

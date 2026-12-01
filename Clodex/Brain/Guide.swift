@@ -64,7 +64,8 @@ enum Guide {
         it; also the buttons there. Its rules: Prompts → Dispatcher Prompt. There is no executors' list any more: the old \
         executors.json is an outdated way of routing that nothing reads (its entries live on in the Dispatcher Prompt's \
         own part, which says which session leads which project, if the user kept them), and Settings has no Executors \
-        tab — only the dispatcher chooses. Settings → AI → Agents' hook, «Tell Claude and Codex sessions about Clodex» \
+        tab: Clodex sends a task straight into the session it belongs to when that is unambiguous (the owner names it, \
+        or Clodex knows the one session from this conversation — owner 02.12.2026), else the dispatcher chooses. Settings → AI → Agents' hook, «Tell Claude and Codex sessions about Clodex» \
         (on by default; it is in place only while a dispatcher is set): a SessionStart hook in ~/.claude/settings.json \
         and ~/.codex/hooks.json runs `Clodex --session-start-hook` at each session's start, resume, /clear and \
         compaction, and adds to the session's context: its own id for Clodex, how to ask the owner through Clodex \
