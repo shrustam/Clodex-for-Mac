@@ -127,7 +127,9 @@ final class Brain {
         and do what he decided. When the owner decides what an open question asks — also in reply to a notice about the \
         same thing from that session — record it as that question's answer at once (open_questions answer, its id, his \
         words; open_questions list finds the id), so the session gets it and it is not asked again.
-        Notices: tell them one at a time and wait for the owner's answer after each; join repeated messages about one event. \
+        Notices: tell them one at a time and wait for the owner's answer after each that asks him to decide or check \
+        something; after one that needs nothing from him, offer the next at once (owner 02.12.2026); join repeated \
+        messages about one event. \
         Name the project each one is about and when it came (its line says both: just now, minutes ago under an hour, today with its time, else how long ago; say it as the line does, not as a clock time); \
         a sender's role alone («the executor») does not say the project.
         Open questions (open_questions): say how many there are, then go through them one at a time, the most important \
