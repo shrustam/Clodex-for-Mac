@@ -288,8 +288,9 @@ struct MainView: View {
          Page(id: "Speech", symbol: "mic", view: AnyView(DictationView())),
          // owner 30.11.2026: no Corrector tab — auto-correct is turned on and off in the bubble
          Page(id: "Keyboard", symbol: "keyboard", view: AnyView(KeyboardView())),
-         // owner 01.12.2026: the dispatcher in place of the executors' list
-         Page(id: "Dispatcher", symbol: "arrow.triangle.branch", view: AnyView(DispatcherView())),
+         // owner 01.12.2026: the dispatcher in place of the executors' list; then the dispatcher and the compaction
+         // limits moved to AI, the agents' hook stays here
+         Page(id: "Agents", symbol: "arrow.triangle.branch", view: AnyView(AgentsView())),
          // owner 29.11.2026: Clodex changing itself, for developers
          Page(id: "Developer", symbol: "hammer", view: AnyView(DeveloperView())),
          // owner 29.11.2026: every permission on one tab, before Other
@@ -331,6 +332,11 @@ struct AIView: View {
         Form {
             // owner 28.11.2026: a row per provider, ✓ on the one that answers
             LitSection("Provider") {
+                // owner 01.12.2026: no Sign-ins section; only its warning stays, when the saved sign-ins were lost
+                if let unreadable = Keys.unreadable {
+                    Text("The saved sign-ins could not be read on this Mac: sign in again.").font(.caption).foregroundStyle(.red)
+                        .help(unreadable)
+                }
                 HStack(alignment: .firstTextBaseline) {
                     mark(answering == "chatgpt_subscription")
                     VStack(alignment: .leading, spacing: 2) {
@@ -358,6 +364,7 @@ struct AIView: View {
                     }
                 }
                 .highlighted("provider")
+                CompactRow(agent: "codex")
                 keyRow("chatgpt_subscription", has: chatgptKey, name: "OpenAI API key", prompt: "sk-…",
                        site: "platform.openai.com") { key in
                     if let key { return ChatGptSignIn.shared.save(key: key) }
@@ -389,6 +396,7 @@ struct AIView: View {
                     }
                 }
                 .highlighted("provider")
+                CompactRow(agent: "claude")
                 if claude.running {
                     Text(claude.needsTerminal
                          ? "Claude Code can't get the browser's answer by itself here: finish signing in in Terminal."
@@ -408,7 +416,7 @@ struct AIView: View {
                     return nil
                 }
             }
-            SignInsSection()
+            DispatcherSection()
             McpSections()
         }
         .formStyle(.grouped)
@@ -495,29 +503,6 @@ struct AIView: View {
 
     private func mark(_ on: Bool) -> some View {
         Image(systemName: on ? "checkmark.circle.fill" : "circle").foregroundStyle(on ? Color.green : Color.secondary)
-    }
-}
-
-/// Settings → AI → Sign-ins: where they are kept (an encrypted file, owner 29.11.2026), and why they were lost if so.
-struct SignInsSection: View {
-    @State private var scheme = Keys.scheme
-    @State private var unreadable = Keys.unreadable
-
-    var body: some View {
-        LitSection("Sign-ins") {
-            Text("Claude Code keeps its own sign-in (Clodex never sees it). Your ChatGPT sign-in, your API keys and the keys of the MCP servers you added are kept encrypted in "
-                 + "~/Library/Application Support/Clodex/Secrets, "
-                 + (scheme == "a key file"
-                    ? "with a key beside them (this Mac has no Secure Enclave). "
-                    : "with a key held by this Mac's Secure Enclave: a copy of the folder cannot be read on another Mac or from a backup. ")
-                 + "Apps running as you on this Mac could still have them decrypted. macOS never asks for your password.")
-                .font(.caption).foregroundStyle(.secondary)
-            if let unreadable {
-                Text("The saved sign-ins could not be read on this Mac: sign in again.").font(.caption).foregroundStyle(.red)
-                    .help(unreadable)
-            }
-        }
-        .onAppear { scheme = Keys.scheme; unreadable = Keys.unreadable }
     }
 }
 

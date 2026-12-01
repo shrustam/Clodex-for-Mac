@@ -1,43 +1,57 @@
 import AppKit
 import SwiftUI
 
-/// Settings → Dispatcher (owner 01.12.2026: in place of the Executors tab — «only the dispatcher chooses and
-/// distributes»): the Claude chat that chooses where each task and fix goes, and the agents' hook.
-struct DispatcherView: View {
+/// Settings → AI → Dispatcher (owner 01.12.2026: in place of the Executors tab — «only the dispatcher chooses and
+/// distributes»; then «move the dispatcher to the AI tab, beside the provider»): the chat that chooses where each task
+/// and fix goes.
+struct DispatcherSection: View {
     @ObservedObject private var settings = Settings.shared
     @State private var sessions: [AgentSession] = []
     @State private var created = ""
 
     var body: some View {
-        Form {
-            LitSection("Dispatcher") {
-                SessionPicker(label: "Dispatcher", sessions: sessions.filter { $0.kind == .claude || $0.id == settings.dispatcherId },
-                              selection: $settings.dispatcherId,
-                              strongOnly: true, none: "None")
-                Text("Chooses where each task goes; Clodex sends it.")
-                    .font(.caption).foregroundStyle(.secondary)
-                if !Dispatcher.settingsHint.isEmpty {
-                    Text(Dispatcher.settingsHint)
-                        .font(.caption).foregroundStyle(Dispatcher.settingsHintWarns ? Color.orange : Color.secondary)
-                }
-                if settings.dispatcherId.isEmpty {
-                    HStack {
-                        if Dispatcher.claudeHere {
-                            Button("Create in Claude") { created = Dispatcher.create("claude") }
-                        }
-                        if CodexJobs.binary != nil {
-                            Button("Create in Codex") { created = Dispatcher.create("codex") }
-                        }
-                    }
-                    if !created.isEmpty { Text(created.components(separatedBy: " Tell ").first ?? created).font(.caption).foregroundStyle(.secondary) }
-                }
-                Text("Its rules: Settings → Prompts → Dispatcher Prompt.")
-                    .font(.caption).foregroundStyle(.secondary)
+        LitSection("Dispatcher") {
+            SessionPicker(label: "Dispatcher", sessions: sessions.filter { $0.kind == .claude || $0.id == settings.dispatcherId },
+                          selection: $settings.dispatcherId,
+                          strongOnly: true, none: "None")
+            Text("Chooses where each task goes; Clodex sends it.")
+                .font(.caption).foregroundStyle(.secondary)
+            if !Dispatcher.settingsHint.isEmpty {
+                Text(Dispatcher.settingsHint)
+                    .font(.caption).foregroundStyle(Dispatcher.settingsHintWarns ? Color.orange : Color.secondary)
             }
-            CompactSection()
+            if settings.dispatcherId.isEmpty {
+                HStack {
+                    if Dispatcher.claudeHere {
+                        Button("Create in Claude") { created = Dispatcher.create("claude") }
+                    }
+                    if CodexJobs.binary != nil {
+                        Button("Create in Codex") { created = Dispatcher.create("codex") }
+                    }
+                }
+                if !created.isEmpty { Text(created.components(separatedBy: " Tell ").first ?? created).font(.caption).foregroundStyle(.secondary) }
+            }
+            Text("Its rules: Settings → Prompts → Dispatcher Prompt.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .onAppear {
+            DispatchQueue.global(qos: .userInitiated).async {
+                let all = Executors.quickList()
+                DispatchQueue.main.async { sessions = all }
+            }
+        }
+    }
+}
+
+/// Settings → Agents (owner 01.12.2026: the dispatcher and the compaction limits moved to AI): the agents' hook.
+struct AgentsView: View {
+    @ObservedObject private var settings = Settings.shared
+
+    var body: some View {
+        Form {
             LitSection("Agents' hook") {
                 Toggle("Tell Claude and Codex sessions about Clodex", isOn: $settings.executorsHook)
-                Text("While a dispatcher is set, every Claude and Codex session learns at its start its own id for Clodex, so it can ask you questions and report back through Clodex, and whom to ask which session leads another project. With no dispatcher Clodex takes its hook out.")
+                Text("While a dispatcher is set (Settings → AI), every Claude and Codex session learns at its start its own id for Clodex, so it can ask you questions and report back through Clodex, and whom to ask which session leads another project. With no dispatcher Clodex takes its hook out.")
                     .font(.caption)
                 Text("How: one SessionStart hook in ~/.claude/settings.json and ~/.codex/hooks.json gives those lines at every session's start, resume, /clear and compaction; a PostToolUse hook in Claude's settings notes which session edits files in which folder (the path and the time only, kept on this Mac). Your other hooks stay as they are; switching this off or moving Clodex to the Trash takes out only Clodex's own entry.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -48,12 +62,6 @@ struct DispatcherView: View {
             }
         }
         .formStyle(.grouped)
-        .onAppear {
-            DispatchQueue.global(qos: .userInitiated).async {
-                let all = Executors.quickList()
-                DispatchQueue.main.async { sessions = all }
-            }
-        }
     }
 }
 
@@ -92,44 +100,60 @@ struct DispatcherPromptSection: View {
     }
 }
 
-/// Settings → Dispatcher → Compaction: when Claude Code and Codex sessions compact their context (CompactLimits), in
-/// thousands of tokens; empty — the agent's default. Read from the agents' own files each time the tab opens.
-struct CompactSection: View {
-    @State private var claude = ""
-    @State private var codex = ""
-    @State private var note = ""
+/// Settings → AI, under a provider: when that agent's sessions compact their context (CompactLimits; owner 01.12.2026:
+/// «beside the provider its compaction limit», and «after Set, say whether it was set»), in thousands of tokens; empty
+/// — the agent's default. Read from the agent's own file when shown and after each Set, so the line says what the
+/// file now holds.
+struct CompactRow: View {
+    let agent: String          // "claude" or "codex"
+    @State private var value = ""
+    @State private var result = ""
+    @State private var failed = false
+
+    private var who: String { agent == "claude" ? "Claude Code" : "Codex" }
 
     var body: some View {
-        LitSection("Compaction") {
-            row("Claude", $claude, agent: "claude")
-            row("Codex", $codex, agent: "codex")
-            Text("The context size, in thousands of tokens, at which a session sums up its conversation and goes on with the summary; empty — the agent's default. Claude: ~/.claude/settings.json (autoCompactWindow, at least 100), open sessions take it at once. Codex: ~/.codex/config.toml (model_auto_compact_token_limit), a thread takes it when it starts or resumes. Clodex can change them when you ask.")
-                .font(.caption).foregroundStyle(.secondary)
-            if !note.isEmpty { Text(note).font(.caption).foregroundStyle(.orange) }
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("\(who) sessions compact at").font(.caption).foregroundStyle(.secondary)
+                TextField("", text: $value, prompt: Text("default")).labelsHidden().textFieldStyle(.roundedBorder)
+                    .frame(width: 90).onSubmit(apply)
+                Text("k tokens").font(.caption).foregroundStyle(.secondary)
+                Button("Set", action: apply).controlSize(.small)
+                Spacer()
+            }
+            if !result.isEmpty {
+                Text(result).font(.caption).foregroundStyle(failed ? Color.red : Color.green)
+            }
         }
-        .onAppear(perform: load)
+        .padding(.leading, 26)
+        .help(agent == "claude"
+              ? "autoCompactWindow in ~/.claude/settings.json, at least 100k: the window a conversation compacts in. Open sessions take it at once."
+              : "model_auto_compact_token_limit in ~/.codex/config.toml: the tokens at which a thread compacts. A thread takes it when it starts or resumes.")
+        .onAppear { value = Self.shown(agent) }
     }
 
-    private func row(_ title: String, _ value: Binding<String>, agent: String) -> some View {
-        HStack {
-            TextField(title, text: value, prompt: Text("default"))
-                .onSubmit { apply(agent, value.wrappedValue) }
-            Text("k tokens").foregroundStyle(.secondary)
-            Button("Set") { apply(agent, value.wrappedValue) }
-        }
-    }
+    static func shown(_ agent: String) -> String { CompactLimits.read(agent).map { String($0 / 1000) } ?? "" }
 
-    private func load() {
-        claude = CompactLimits.read("claude").map { String($0 / 1000) } ?? ""
-        codex = CompactLimits.read("codex").map { String($0 / 1000) } ?? ""
-    }
-
-    private func apply(_ agent: String, _ text: String) {
-        let t = text.trimmingCharacters(in: .whitespaces)
+    private func apply() {
+        let t = value.trimmingCharacters(in: .whitespaces)
+        let typed = t.isEmpty ? "default" : (t.lowercased().hasSuffix("k") || t.lowercased().hasSuffix("m") ? t : t + "k")
         do {
-            try CompactLimits.set(agent, t.isEmpty ? "default" : (t.lowercased().hasSuffix("k") || t.lowercased().hasSuffix("m") ? t : t + "k"), why: "settings")
-            note = ""
-        } catch { note = "\(error)" }
-        load()
+            let want = try CompactLimits.set(agent, typed, why: "settings")
+            let now = CompactLimits.read(agent)
+            value = Self.shown(agent)
+            guard now == want else {
+                failed = true
+                result = "Not set: \(CompactLimits.file(agent)) still says \(now.map { "\($0 / 1000)k" } ?? "default")."
+                return
+            }
+            failed = false
+            let when = agent == "claude" ? "open sessions take it at once" : "each thread takes it when it starts or resumes"
+            result = "✓ Set: " + (now.map { "\(who) sessions compact at \($0 / 1000)k tokens" } ?? "\(who)'s default") + "; \(when)."
+        } catch {
+            failed = true
+            result = "Not set: \(error)."
+            value = Self.shown(agent)
+        }
     }
 }

@@ -3,7 +3,7 @@ import Foundation
 
 /// The dispatcher (owner 01.12.2026, variant 2' of the dispatcher proposal: «the dispatcher chooses, Clodex
 /// delivers»; switched on at once, then «only the dispatcher chooses and distributes»: no executors' list, no
-/// fallback route): one Claude Desktop chat the user picks (Settings → Dispatcher) chooses where a task goes, and
+/// fallback route): one Claude Desktop chat the user picks (Settings → AI → Dispatcher) chooses where a task goes, and
 /// Clodex itself delivers the original text by its direct path — Outbox, receipts, the right session id in the task's
 /// trailer, notices and an own question closed. The dispatcher never forwards the text: the executor would then report
 /// to it instead of Clodex.
@@ -339,7 +339,7 @@ enum Dispatcher {
     /// For the hook and the model's line: the dispatcher set or found and saved; "" — none.
     static var known: String { UserDefaults.standard.string(forKey: Settings.Key.dispatcher) ?? "" }
 
-    /// Settings → Dispatcher's line under the picker; "" when one is chosen.
+    /// Settings → AI → Dispatcher's line under the picker; "" when one is chosen.
     @MainActor static var settingsHint: String {
         guard Settings.shared.dispatcherId.isEmpty else { return "" }
         return "None chosen: tasks wait until one is. Create one below, or choose a chat with a strong model."
@@ -391,7 +391,7 @@ enum Dispatcher {
                 making = false
                 guard !thread.isEmpty else {
                     Log.warn("dispatcher", "codex dispatcher not made", ["job": job])
-                    tell("Clodex could not make the Codex dispatcher within a minute. The tasks waiting for it stay pending: ask the owner to choose a dispatcher (Settings → Dispatcher) or to name a session for each.")
+                    tell("Clodex could not make the Codex dispatcher within a minute. The tasks waiting for it stay pending: ask the owner to choose a dispatcher (Settings → AI → Dispatcher) or to name a session for each.")
                     return
                 }
                 if Settings.shared.dispatcherId.isEmpty { Settings.shared.dispatcherId = thread }
@@ -426,7 +426,7 @@ enum Dispatcher {
             if !ways.isEmpty {
                 return "Not sent: \(why). Offer the owner to create a dispatcher session \(ways); meanwhile he can name the session for this \(what) with session)."
             }
-            Highlight.shared.show("Dispatcher", tab: "Dispatcher")
+            Highlight.shared.show("Dispatcher", tab: "AI")
             return "Not sent: \(why) (Settings are open at Dispatcher). Tell the owner in a sentence and ask him to name the session for this \(what) with session) or to choose a dispatcher there."
         }
         // off the main thread: the folder's path and its holder (the edits' table, git)

@@ -68,7 +68,7 @@ removes only Clodex's entries.
 ## What Clodex can make other programs do
 
 - **Agent sessions.** Clodex can pass a task to a Claude Desktop chat or a Codex thread — one you name, or the one
-  your dispatcher chooses (Settings → Dispatcher) — and start a Codex job in a project folder inside your home folder (not the home itself, not Library;
+  your dispatcher chooses (Settings → AI) — and start a Codex job in a project folder inside your home folder (not the home itself, not Library;
   the folder's Codex thread, or a new one made with the Codex app's own defaults, approvals «on request»). The task is put
   in the thread's queue (`codex queue`) and the Codex app is woken (`codex://threads/wake/…`): the app runs the turn
   itself, with its own settings, so it shows there and any approval Codex asks for is yours to give in the app. Clodex
@@ -101,7 +101,7 @@ removes only Clodex's entries.
   quotes a later line that shows it settled and the quote is found in that line; the quote is kept with the question
   on this Mac. Nothing is answered for you and nothing is sent to the session. A notice older than a few minutes is
   checked the same way, once, before Clodex offers to tell it; one shown outdated is not offered.
-- **The dispatcher** (Settings → Dispatcher): a task you agreed to pass on without naming a session, and a fix of
+- **The dispatcher** (Settings → AI): a task you agreed to pass on without naming a session, and a fix of
   Clodex in Developer Mode, go first as a short request to your dispatcher chat — the Dispatcher Prompt, the task's
   text, its folder, the session editing that folder now, and a one-time key. The dispatcher only chooses; Clodex itself
   delivers the original text to the session chosen. A Claude dispatcher answers with `Clodex --route <id> <key>
@@ -144,14 +144,14 @@ removes only Clodex's entries.
   permissions mode. After each write it reads that chat's transcript on this Mac for up to 10 minutes, only to find
   the message's id (or the chat's queue row with its text) and tell you if the task may not have arrived; nothing of
   it is kept or sent anywhere.
-- **The agents' hook** (on by default; turn it off in Settings → Dispatcher; installed only while a dispatcher is set)
+- **The agents' hook** (on by default; turn it off in Settings → Agents; installed only while a dispatcher is set)
   adds one SessionStart hook to `~/.claude/settings.json` and `~/.codex/hooks.json` that tells new sessions their own
   id for Clodex and whom to ask which session leads another project, and one PostToolUse hook to
   Claude's settings for its file edits (Edit, Write, MultiEdit, NotebookEdit): it keeps only the session's id, the
   edited file's path and the time in Clodex's database (`area_claims`), so Clodex knows which session writes in which
   folder; nothing of the edit's content is read or kept, and nothing is sent anywhere. To tell whether a session's
   edits are committed, Clodex runs `git status` (without optional locks) or `hg status` on those files.
-- **Compaction limits** (Settings → Dispatcher → Compaction, or by voice): only when you set one, Clodex writes
+- **Compaction limits** (Settings → AI, under each provider, or by voice): only when you set one, Clodex writes
   `autoCompactWindow` into `~/.claude/settings.json` (taking out `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` in its `env` and
   the per-model windows of `/autocompact`, which would move the point) or `model_auto_compact_token_limit` into
   `~/.codex/config.toml`; nothing else in those files changes.

@@ -94,7 +94,7 @@ permissions across updates: every build is signed with the same certificate, Clo
    Once, at this first answer through your subscription, Clodex says in a line what it can do and offers to gather
    the questions your Claude and Codex sessions wait on, with an estimate first (how many sessions, how many need the
    model, how long — read on this Mac, no model); it gathers only after your «yes», in the background.
-5. **Your agents:** Settings → Dispatcher has the dispatcher — a Claude chat with a strong model (Opus or
+5. **Your agents:** Settings → AI has the dispatcher — a Claude chat with a strong model (Opus or
    stronger) that chooses where each task goes; Clodex then sends the task there itself, so the session reports to
    Clodex. It is a session of its own, so an executor's long work does not hold the routing. With none set, Clodex
    offers at once to create one: in Claude it opens a new chat with its first message filled in — you press Send, the
@@ -114,7 +114,7 @@ permissions across updates: every build is signed with the same certificate, Clo
    one the dispatcher chooses, else a new Codex session — gets each line of
    your conversation, the corrector's fixes and Clodex's notable log lines, and fixes Clodex's faults. What it does is
    the Watching Prompt in Settings → Prompts, next to the Assistant Prompt and the Corrector Prompt.
-7. **The agents' hook:** while «Tell Claude and Codex sessions about Clodex» is on (Settings → Dispatcher, on by
+7. **The agents' hook:** while «Tell Claude and Codex sessions about Clodex» is on (Settings → Agents, on by
    default) and a dispatcher is set, Clodex adds a SessionStart hook to `~/.claude/settings.json` and
    `~/.codex/hooks.json` (`Clodex --session-start-hook claude|codex`, other hooks are left as they are): every new,
    resumed, cleared or compacted session learns its own id for Clodex (for `Clodex --ask` and `--message`) and to ask

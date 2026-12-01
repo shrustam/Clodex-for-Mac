@@ -17,7 +17,7 @@ enum Keys {
     /// nil until the file is read, once a process.
     private static var cache: [String: String]?
     private static var key: SymmetricKey?
-    /// Why the saved secrets could not be read in this launch, nil when they were (Settings → AI → Sign-ins).
+    /// Why the saved secrets could not be read in this launch, nil when they were (Settings → AI → Provider).
     private(set) static var unreadable: String?
     private static let INFO = Data("Clodex secrets v1".utf8)
     /// The former settings: true — the secrets were in the plain file; false or absent — in the Keychain.

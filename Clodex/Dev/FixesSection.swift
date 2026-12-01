@@ -6,9 +6,9 @@ final class Highlight: ObservableObject {
     static let shared = Highlight()
     @Published private(set) var section: String?
 
-    func show(_ section: String, tab: String = "Dispatcher") {
+    func show(_ section: String, tab: String = "AI") {
         self.section = section
-        UserDefaults.standard.set(tab, forKey: MainView.Key.tab)   // the dispatcher is on its own tab, the provider on AI
+        UserDefaults.standard.set(tab, forKey: MainView.Key.tab)   // the dispatcher and the provider are on AI
         Delegate.showMain()
         DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in if self?.section == section { self?.section = nil } }
     }

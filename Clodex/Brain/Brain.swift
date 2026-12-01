@@ -150,7 +150,7 @@ final class Brain {
         History.TOOL,
         TranscriptDelete.TOOL,
         ["type": "function", "name": "show_settings",
-         "description": "Open Clodex's settings window on a tab and make one of its sections blink, to show the owner where a setting is. Tabs and their sections: General — Mac, Conversation, Updates; AI — Provider, Sign-ins, MCP servers; Prompts — Assistant Prompt, Corrector Prompt, Watching Prompt, Dispatcher Prompt; Speech — Dictation, Speech to text, Text to speech, Licenses; Keyboard — Shift, Fn, Status; Dispatcher — Dispatcher, Agents' hook; Permissions — Microphone, Speech Recognition, Accessibility, Personal Voice, Start at login; Other — Menu bar, Welcome.",
+         "description": "Open Clodex's settings window on a tab and make one of its sections blink, to show the owner where a setting is. Tabs and their sections: General — Mac, Conversation, Updates; AI — Provider (with the compaction limits of Claude Code and Codex), Dispatcher, MCP servers; Prompts — Assistant Prompt, Corrector Prompt, Watching Prompt, Dispatcher Prompt; Speech — Dictation, Speech to text, Text to speech, Licenses; Keyboard — Shift, Fn, Status; Agents — Agents' hook; Permissions — Microphone, Speech Recognition, Accessibility, Personal Voice, Start at login; Other — Menu bar, Welcome.",
          "parameters": ["type": "object", "additionalProperties": false, "required": ["tab"], "properties": [
             "tab": ["type": "string", "description": "The tab's name as listed."],
             "section": ["type": "string", "description": "The section's title as listed; empty — only the tab."]]]],
@@ -446,14 +446,14 @@ final class Brain {
             + "and pronouns that refer to yourself, never the \(other)."
     }
 
-    /// The dispatcher give_task's tasks go to (Settings → Dispatcher, or a chat «Clodex Dispatcher»), or that there is
+    /// The dispatcher give_task's tasks go to (Settings → AI → Dispatcher, or a chat «Clodex Dispatcher»), or that there is
     /// none and how the owner can make one.
     static func dispatcherLine() -> String {
         let id = Dispatcher.known
         guard !id.isEmpty else {
             let ways = Dispatcher.waysHere
             let make = ways.isEmpty ? "" : " Offer the owner to create one \(ways)."
-            return "\n\nNo dispatcher is set (Settings → Dispatcher): give_task goes into a session the owner names." + make + " ask_codex gives Codex a task in a folder."
+            return "\n\nNo dispatcher is set (Settings → AI → Dispatcher): give_task goes into a session the owner names." + make + " ask_codex gives Codex a task in a folder."
         }
         return "\n\nThe dispatcher (give_task and hand_fix_to_agent with no session): " + (Executors.find(id).map { "«\($0.title)»" } ?? "id \(id), not found now") + "."
     }

@@ -26,6 +26,9 @@ enum CompactLimits {
     static var claudeFile: URL { Executors.claudeHome.appendingPathComponent("settings.json") }
     static var codexFile: URL { Executors.codexHome.appendingPathComponent("config.toml") }
 
+    /// The file an agent's limit is in, as the owner sees it.
+    static func file(_ agent: String) -> String { agent == "claude" ? "~/.claude/settings.json" : "~/.codex/config.toml" }
+
     static func minimum(_ agent: String) -> Int { agent == "claude" ? CLAUDE_MIN : CODEX_MIN }
 
     /// A spoken or typed limit: 350000, "350000", "350 000", "350k", "0.35m"; 0, "", "default" or "auto" — the agent's
