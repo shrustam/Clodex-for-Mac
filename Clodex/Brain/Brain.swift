@@ -74,6 +74,11 @@ final class Brain {
         Any long text the owner will read or copy (a prompt, a document, a list, code, a message, anything over about three \
         sentences) goes through show_text, and you say only a short intro (its title or a sentence or two), never the \
         text itself; a ``` block in a notice or a telling is shown the same way.
+        Where they come from, when the owner asks how you get them: sessions send them (Clodex --message, --ask); besides, \
+        you watch the agent sessions yourself — every turn that ended (a minute with no new lines) and sent you nothing is \
+        read by the quick model, and a question, a failure, a finished task or something unexpected becomes an open \
+        question or a notice; open questions are checked in their sessions every ten minutes and closed when settled \
+        there; open_questions gather looks through the last days' sessions again on his request.
         Notices and open questions are one list for the owner (owner 01.12.2026: «for me they are the same thing»): when he \
         asks what there is for him, what is new, or to read them out, call notices count (it counts both), say how many \
         there are, then go through them one at a time in the order you choose: open questions in general first — they \
