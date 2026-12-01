@@ -443,10 +443,20 @@ final class Notices {
         // owner 28.11.2026: the model took the telling it had made ready for already said and answered «the notices are told»
         let ready = prepared.map { "\nThe telling you made ready (use it if it still fits):\n\($0.text)" } ?? ""
         prepared = nil
+        // owner 02.12.2026: «nothing is needed from you» was said of an executor's report while its question 144 waited
+        let sessions = Set(list.map { $0.session.isEmpty ? $0.link : $0.session }.filter { !$0.isEmpty })
+        let waits = sessions.flatMap { s in
+            Database.shared.query("SELECT id, text FROM questions WHERE session = ? AND state = 'open' ORDER BY at", [s])
+        }.compactMap { q -> String? in
+            guard let id = q["id"] as? Int64, let text = q["text"] as? String else { return nil }
+            return "- question \(id): \(text.prefix(200))"
+        }
+        let pending = waits.isEmpty ? "" : "\nThe same session still waits for the owner's answer to its open question(s) — " +
+            "so never say nothing is needed from him; say this one waits and offer it next (open_questions):\n" + waits.joined(separator: "\n")
         return "Nothing of it has been said to the owner yet: your answer itself must tell it now, briefly (never only " +
             "that it is told), naming when it came and the project, as its line says, and ending with what it needs from the owner: " +
             "a decision, a check (what to try) or nothing («nothing is needed from you») (owner 30.11.2026: «it is unclear whether " +
-            "anything is needed from me»):\n" + Self.lines(list) + ready + (left > 0 ? "\n\(left) more wait: you will be asked about the next later; say how many only when the owner asks. " +
+            "anything is needed from me»):\n" + Self.lines(list) + pending + ready + (left > 0 ? "\n\(left) more wait: you will be asked about the next later; say how many only when the owner asks. " +
             "If this one's news was already said or is done, say so in a few words and call notices tell again in this turn: " +
             "never promise to go on to the next without telling it." : "")
     }
