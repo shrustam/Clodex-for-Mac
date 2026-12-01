@@ -54,11 +54,14 @@ final class CodexJobs {
     /// A new job: a new visible thread in a project folder, named after the task, with the task as its first turn.
     @discardableResult
     /// quiet: as follow's (a watching thread's first turn).
-    func start(task: String, folder: String, name: String? = nil, quiet: Bool = false, done: ((Int, Bool, String) -> Void)? = nil) -> Int {
+    /// own: the folder is one of Clodex's own working folders (ownFolder), for a session of Clodex's own (the Codex
+    /// dispatcher, the watching); never set from an agent's or the model's choice.
+    func start(task: String, folder: String, name: String? = nil, quiet: Bool = false, own: Bool = false,
+               done: ((Int, Bool, String) -> Void)? = nil) -> Int {
         let job = Self.take()
         if quiet { Self.quiet.insert(job) }
         let done = done ?? { [weak self] in self?.report?($0, $1, $2) }
-        guard let path = Self.project(folder) else {
+        guard let path = own ? Self.ownPath(folder) : Self.project(folder) else {
             done(job, false, "Not started: \(folder) is not a project folder inside the home folder (not the home itself, not Library).")
             return job
         }
@@ -67,6 +70,25 @@ final class CodexJobs {
             done(job, false, error)
         }
         return job
+    }
+
+    /// Clodex's own working folders, for Codex sessions of Clodex's own (owner 01.12.2026: «don't use my folders, Clodex
+    /// works on my Mac as for everyone»): a new session's folder must be one Codex may write in, and the home folder is
+    /// not (the whole home would be writable), nor ~/Projects on a Mac without it. Inside Application Support/Clodex,
+    /// nothing of the user's around them.
+    static let OWN = ["Dispatcher", "Watch"]
+    static func ownFolder(_ name: String) -> String {
+        let url = Paths.root.appendingPathComponent(name, isDirectory: true)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url.path
+    }
+    /// The folder when it is one of OWN, else nil.
+    static func ownPath(_ folder: String) -> String? {
+        let path = URL(fileURLWithPath: (folder as NSString).expandingTildeInPath).standardizedFileURL.resolvingSymlinksInPath().path
+        let allowed = OWN.map { Paths.root.appendingPathComponent($0).standardizedFileURL.resolvingSymlinksInPath().path }
+        var isDir: ObjCBool = false
+        guard allowed.contains(path), FileManager.default.fileExists(atPath: path, isDirectory: &isDir), isDir.boolValue else { return nil }
+        return path
     }
 
     /// The folder as a project's folder Codex may write in, or nil: inside the home folder, not the home itself, not

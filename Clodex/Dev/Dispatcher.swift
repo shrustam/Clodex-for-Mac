@@ -291,12 +291,11 @@ enum Dispatcher {
         """
     }
 
-    /// ~/Projects when it exists, else the home folder: where a new dispatcher works.
-    static var homeFolder: String {
-        var isDir: ObjCBool = false
-        let projects = NSHomeDirectory() + "/Projects"
-        return FileManager.default.fileExists(atPath: projects, isDirectory: &isDir) && isDir.boolValue ? projects : NSHomeDirectory()
-    }
+    /// Where a new dispatcher works (owner 01.12.2026: «don't use my folders; Clodex works on my Mac as for everyone»):
+    /// a Claude chat in the home folder (it only reads), a Codex session in Clodex's own folder (a new Codex session
+    /// may not have the home folder: all of it would be writable).
+    static var claudeFolder: String { NSHomeDirectory() }
+    static var codexFolder: String { CodexJobs.ownFolder("Dispatcher") }
 
     /// Opens Claude Desktop's new chat with the draft filled in (Clodex cannot start a Claude chat itself: the owner
     /// presses Send). "" when opened, else why not.
@@ -305,9 +304,9 @@ enum Dispatcher {
         UserDefaults.standard.set(key, forKey: OFFER_KEY)
         var c = URLComponents()
         c.scheme = "claude"; c.host = "code"; c.path = "/new"
-        c.queryItems = [URLQueryItem(name: "q", value: draft(key: key, app: app)), URLQueryItem(name: "folder", value: homeFolder)]
+        c.queryItems = [URLQueryItem(name: "q", value: draft(key: key, app: app)), URLQueryItem(name: "folder", value: claudeFolder)]
         guard let url = c.url, NSWorkspace.shared.open(url) else { return "Claude Desktop did not open a new chat (is it installed?)" }
-        Log.info("dispatcher", "claude draft opened", ["folder": homeFolder])
+        Log.info("dispatcher", "claude draft opened", ["folder": claudeFolder])
         return ""
     }
 
@@ -316,11 +315,11 @@ enum Dispatcher {
         if agent == "codex" {
             UserDefaults.standard.set(false, forKey: MADE)   // the owner asked for it: made again if one was before
             if let refused = makeCodex() { return "Not made: \(refused). Tell the owner in a sentence." }
-            return "Clodex is making a Codex session «\(TITLE)» as the dispatcher in \(ExecutorMap.tilde(homeFolder)) (~/Projects when it exists, else the home folder); it is chosen once Codex has made it (within a minute). Tell the owner in a few words."
+            return "Clodex is making a Codex session «\(TITLE)» as the dispatcher in Clodex's own folder (\(ExecutorMap.tilde(codexFolder))); it is chosen once Codex has made it (within a minute). Tell the owner in a few words."
         }
         let failed = openClaudeDraft()
         if !failed.isEmpty { return "Not opened: \(failed). Tell the owner in a sentence." }
-        return "A new chat is open in Claude Desktop in \(ExecutorMap.tilde(homeFolder)) (~/Projects when it exists, else the home folder) with its first message filled in: the owner presses Send there; it names itself «\(TITLE)» and registers, and you get an event when it is ready. Tell him in a sentence."
+        return "A new chat is open in Claude Desktop in the home folder with its first message filled in: the owner presses Send there; it names itself «\(TITLE)» and registers, and you get an event when it is ready. Tell him in a sentence."
     }
 
     /// `--dispatcher-register <key>` from the new chat: its id becomes the dispatcher when the key is the draft's
@@ -367,19 +366,19 @@ enum Dispatcher {
     /// A Codex user's dispatcher is being made: the requests waiting for it.
     private static var making = false
 
-    /// Makes the Codex dispatcher once (owner 01.12.2026): a thread «Clodex Dispatcher» in ~/Projects (else the home
-    /// folder), its first turn the Dispatcher Prompt; its id becomes the dispatcher once Codex has made it, and the
+    /// Makes the Codex dispatcher once (owner 01.12.2026): a thread «Clodex Dispatcher» in Clodex's own folder,
+    /// its first turn the Dispatcher Prompt; its id becomes the dispatcher once Codex has made it, and the
     /// requests waiting for it go then. nil: being made; else why it is not (Codex missing, its model weak, made before).
     @MainActor private static func makeCodex() -> String? {
         if making { return nil }
         guard !UserDefaults.standard.bool(forKey: MADE) else { return "Clodex made a Codex dispatcher before and it is gone" }
         guard CodexJobs.binary != nil else { return "Codex is not installed" }
         if let why = Watch.newCodexRefusal(CodexApp.defaultModel()) { return why }
-        let folder = homeFolder
+        let folder = codexFolder
         making = true
         UserDefaults.standard.set(true, forKey: MADE)
         let job = CodexJobs.shared.start(task: DispatcherPrompt.full + "\n\nReply «ready» and wait for Clodex's requests.", folder: folder,
-                                         name: TITLE, quiet: true)
+                                         name: TITLE, quiet: true, own: true)
         Log.info("dispatcher", "making a codex dispatcher", ["job": job, "folder": folder])
         DispatchQueue.global(qos: .utility).async {
             var thread = ""
@@ -934,6 +933,13 @@ enum Dispatcher {
         check(DispatcherPrompt.BUILT_IN.contains("--route") && DispatcherPrompt.BUILT_IN.contains("never try to start a Claude chat")
               && DispatcherPrompt.BUILT_IN.contains("codex:<folder>"), "the built-in rules: --route, no new Claude chat, codex:<folder>")
         check(DispatcherPrompt.BUILT_IN.contains("asks for Claude or for Codex, choose a session of that kind"), "the built-in rules: the kind the task asks for")
+        // Clodex's own working folders: a Codex session of Clodex's own works there, and only there besides projects
+        let own = CodexJobs.ownFolder("Dispatcher")
+        check(CodexJobs.ownPath(own) == own || CodexJobs.ownPath(own) == URL(fileURLWithPath: own).resolvingSymlinksInPath().path, "the dispatcher's own folder is allowed")
+        check(CodexJobs.ownPath(Paths.root.path) == nil && CodexJobs.ownPath(NSHomeDirectory()) == nil
+              && CodexJobs.ownPath(Paths.root.appendingPathComponent("Secrets").path) == nil, "nothing else of Clodex's or the home folder")
+        check(CodexJobs.project(own) == nil, "an own folder is no project for an agent's or the model's choice")
+        check(claudeFolder == NSHomeDirectory() && !codexFolder.contains("/Projects"), "no folder of the owner's")
 
         // the request: the prompt first, id and key, the command, no executor's trailer (its id would be the dispatcher's)
         let r = request(p, prompt: composed, app: "~/A/Clodex", holder: "«Web» id local_w, 2 files edited")

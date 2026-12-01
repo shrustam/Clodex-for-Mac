@@ -105,14 +105,16 @@ enum Watch {
     @MainActor static func startNewCodex(show: Bool, folder chosen: String? = nil, failed: @escaping (String) -> Void) {
         var isDir: ObjCBool = false
         let given = chosen.map(ExecutorMap.expand).flatMap { FileManager.default.fileExists(atPath: $0, isDirectory: &isDir) && isDir.boolValue ? $0 : nil }
-        // Clodex's source when it is on this Mac; else Clodex's own folder (its database, log and corrector notes)
-        let folder = given ?? DevMode.shared.clone ?? Paths.root.path
+        // Clodex's source when it is on this Mac; else Clodex's own working folder (its database, log and corrector notes
+        // are read from there; Application Support itself is no folder a Codex session may write in, so the fallback failed)
+        let own = given == nil && DevMode.shared.clone == nil
+        let folder = given ?? DevMode.shared.clone ?? CodexJobs.ownFolder("Watch")
         guard CodexJobs.binary != nil else { failed("Codex is not installed: the Codex app brings the codex command."); return }
         let model = CodexApp.defaultModel()
         guard Executors.strong(model) else { failed(newCodexRefusal(model) ?? ""); return }
         begin("")
         var refused: String?
-        let job = CodexJobs.shared.start(task: codexTask(nil), folder: folder, name: "Watch Clodex", quiet: true) { _, ok, text in
+        let job = CodexJobs.shared.start(task: codexTask(nil), folder: folder, name: "Watch Clodex", quiet: true, own: own) { _, ok, text in
             if !ok { refused = text }
         }
         if let refused { stop("not started", tell: false); failed(refused); return }

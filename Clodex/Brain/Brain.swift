@@ -108,7 +108,7 @@ final class Brain {
          "description": "Give Codex a development task in a project folder (it edits files there): it goes on in the folder's Codex session, a new session only when there is none.",
          "parameters": ["type": "object", "additionalProperties": false, "required": ["task", "folder"], "properties": [
             "task": ["type": "string", "description": "The complete task for Codex."],
-            "folder": ["type": "string", "description": "The folder holding everything the task changes (for several folders, the one that contains them all); Codex writes only there. E.g. ~/Developer/Clodex-for-Mac."],
+            "folder": ["type": "string", "description": "The folder holding everything the task changes (for several folders, the one that contains them all); Codex writes only there. E.g. ~/Developer/MyApp."],
             "new": ["type": "boolean", "description": "True only when the owner asks for a new Codex session."],
             "confirmed": ["type": "boolean", "description": Brain.CONFIRMED]]]],
         ["type": "function", "name": "hand_fix_to_agent",
@@ -1015,8 +1015,9 @@ final class Brain {
         }
         switch name {
         case "ask_codex":
-            let task = args["task"] as? String ?? "", folder = args["folder"] as? String ?? "~/Developer/Clodex-for-Mac"
+            let task = args["task"] as? String ?? "", folder = (args["folder"] as? String ?? "").trimmingCharacters(in: .whitespaces)
             guard !task.isEmpty else { return ("No task given.", nil) }
+            guard !folder.isEmpty else { return ("No folder given: ask the owner which project folder the task is for.", nil) }
             return (await Self.askCodex(task: task, folder: folder, fresh: args["new"] as? Bool == true).result, nil)
         case "hand_fix_to_agent":
             let problem = args["problem"] as? String ?? "", given = args["details"] as? String ?? ""
