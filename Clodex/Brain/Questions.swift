@@ -145,6 +145,19 @@ enum Questions {
         }
     }
 
+    /// An open question the owner decided in words said to Clodex, found by the review: kept as his answer and sent
+    /// by the kept answers' pass (never opening a chat from there); false when it no longer waits for one.
+    static func answeredToClodex(_ id: Int64, words: String, reason: String) -> Bool {
+        guard let q = Database.shared.query("SELECT session, text, context FROM questions WHERE id = ? AND state = 'open'", [id]).first,
+              q["context"] as? String != APPROVAL else { return false }
+        let session = q["session"] as? String ?? ""
+        guard session != OWN, session != TEST, !session.hasPrefix(EXTENSION), !session.hasPrefix(PENDING) else { return false }
+        let message = "The user's answer to your question, passed on by Clodex (their voice secretary). They decided it in words said to Clodex, not as a reply to it, so read them with that in mind.\n\nYour question: \(q["text"] as? String ?? "")\nThe user's words: «\(words)»"
+        Database.shared.run("UPDATE questions SET state = 'sending', answer = ?, answered_at = ?, message = ?, reason = ? WHERE id = ? AND state = 'open'",
+                            [words, now(), message, reason, id])
+        return true
+    }
+
     /// The model's tool; send — the answer into the session (gated by the brain before).
     static func tool(_ args: [String: Any]) -> String {
         let result = act(args)
