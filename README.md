@@ -100,7 +100,7 @@ permissions across updates: every build is signed with the same certificate, Clo
    offers at once to create one: in Claude it opens a new chat with its first message filled in — you press Send, the
    chat names itself «Clodex Dispatcher» and registers with a one-time key; in Codex Clodex makes the session itself
    (also the buttons «Create in Claude» and «Create in Codex» there). A chat named «Clodex Dispatcher» is taken by itself.
-   Its rules are the Dispatcher Prompt in Settings → Prompts (built-in rules and your notes). A task you name a session
+   Its rules are the Dispatcher Prompt in Settings → Prompts (your notes, read after the built-in rules). A task you name a session
    for goes straight there. A Claude Desktop session takes a task while it is open (Clodex writes into it, as you would;
    not in Bypass permissions; a closed one Clodex opens); a Codex session gets it as its next turn (after the turn it is
    busy with), and Clodex tells you when that turn ends. A task the dispatcher has not placed within 3 minutes stays

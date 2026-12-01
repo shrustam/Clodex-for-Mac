@@ -63,41 +63,6 @@ struct AgentsHookSection: View {
     }
 }
 
-/// Settings → Prompts → Dispatcher Prompt: the built-in rules shown, the user's own part edited (DispatcherPrompt).
-struct DispatcherPromptSection: View {
-    @State private var prompt = DispatcherPrompt.text
-    @State private var saved = DispatcherPrompt.text
-    @State private var note = ""
-    @State private var builtIn = false
-
-    var body: some View {
-        LitSection("Dispatcher Prompt") {
-            DisclosureGroup("Built-in rules (they come with each update)", isExpanded: $builtIn) {
-                Text(DispatcherPrompt.BUILT_IN).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-            }
-            TextEditor(text: $prompt)
-                .font(.system(size: 13))
-                .frame(minHeight: 160)
-            HStack {
-                Button("Save prompt") {
-                    do {
-                        try DispatcherPrompt.save(prompt)
-                        prompt = DispatcherPrompt.text
-                        saved = prompt
-                        note = "Saved: used from the next request."
-                    } catch { note = "Not saved: \(error)" }
-                }
-                .disabled(prompt == saved)
-                Button("Clear") { prompt = "" }
-                Text(note).font(.caption).foregroundStyle(.secondary)
-            }
-            Text("Your own rules and notes for the dispatcher (which session leads which project, what goes where), read after the built-in ones; both head every request Clodex sends it. \(prompt.count) of \(DispatcherPrompt.MAX) characters. Kept in ~/Library/Application Support/Clodex/dispatcher.md.")
-                .font(.caption).foregroundStyle(.secondary)
-        }
-        .onAppear { prompt = DispatcherPrompt.text; saved = prompt }
-    }
-}
-
 /// Settings → AI, under a provider: when that agent's sessions compact their context (CompactLimits; owner 01.12.2026:
 /// «beside the provider its compaction limit», and «after Set, say whether it was set»), in thousands of tokens; empty
 /// — the agent's default. Read from the agent's own file when shown and after each Set, so the line says what the

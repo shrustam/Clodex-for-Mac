@@ -205,32 +205,3 @@ enum AssistantPrompt {
         try clean.write(to: url, atomically: true, encoding: .utf8)
     }
 }
-
-
-/// Settings → Prompts → Assistant Prompt (owner 28.11.2026: «I don't see the assistant prompt in the settings»): the
-/// user's own rules to Clodex, which Clodex also rewrites on request; saved as typed. Only the personal part: the
-/// general rules are built in and not shown (owner 30.11.2026).
-struct AssistantPromptSection: View {
-    @State private var text = AssistantPrompt.text
-    @State private var error: String?
-
-    var body: some View {
-        LitSection("Assistant Prompt") {
-            TextEditor(text: $text)
-                .font(.callout)
-                .frame(minHeight: 90)
-                .overlay(alignment: .topLeading) {
-                    if text.isEmpty {
-                        Text("No rules of your own yet, e.g. «Call me Alex. Answer in two sentences at most.»")
-                            .font(.callout).foregroundStyle(.tertiary).padding(.top, 1).padding(.leading, 5).allowsHitTesting(false)
-                    }
-                }
-                .onChange(of: text) { _, now in
-                    do { try AssistantPrompt.save(now); error = nil } catch { self.error = "\(error)" }
-                }
-            Text(error ?? "Your own rules for Clodex: how to speak, what to call you, what to remember. Clodex's general rules are built in and not shown here; yours come after them. Clodex reads them before every answer and adds to them when you ask for a lasting change («answer shorter»), after your yes. \(text.count) of \(AssistantPrompt.MAX) characters.")
-                .font(.caption).foregroundStyle(error == nil ? Color.secondary : Color.red)
-        }
-        .onAppear { text = AssistantPrompt.text }
-    }
-}

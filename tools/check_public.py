@@ -102,6 +102,8 @@ def raw_json(everything):
     for path in paths:
         if path.startswith("Shared/") or any(b.search(path) for b in BLOCKED_PATHS):
             continue
+        if everything and not Path(path).is_file():
+            continue  # removed from the tree, not yet from the index
         text = Path(path).read_text(encoding="utf-8", errors="replace") if everything else git("show", f":{path}")
         lines = text.splitlines()
         for n, line in enumerate(lines, 1):

@@ -32,12 +32,12 @@ enum Guide {
         Settings, tab by tab:
         - General: the floating button, start at login, Conversation (stop words, the metronome while Clodex thinks), updates (Clodex says when a GitHub release is out; it installs one on Check now, or by itself when that is turned on).
         - AI: Claude and ChatGPT, each by its own sign-in (Continue with ChatGPT; Sign in to Claude Code — Claude Code's own sign-in, in Terminal when the browser cannot return it) or the user's own API key (used only while not signed in), a ✓ on the one answering (the one set up last; «Use» picks the other); under each its agent's compaction limit (Codex under ChatGPT, Claude Code under Claude: the context size at which a session sums up its conversation; written into the agent's own settings, taken by a new Claude chat or the Codex app started again; Set says whether it was set); the dispatcher; the agents' hook (switch «Tell Claude and Codex sessions about Clodex», on by default, working only while a dispatcher is set: a SessionStart hook in ~/.claude/settings.json and ~/.codex/hooks.json gives every session, at its start, resume, /clear and compaction, its own id for Clodex, how to ask the user and report back through Clodex, and which dispatcher tells who leads another project; a PostToolUse hook in Claude's settings notes which session edits files in which folder, the path and time only, kept on this Mac; the user's other hooks stay; off, or Clodex in the Trash, takes out only Clodex's entry); the MCP servers, each with a switch (off: Clodex neither asks it for its tools nor calls them, its address, key and tool switches stay; on again: its tools come back on the next request; Clodex turns one on or off by voice too).
-        - Prompts: the Assistant Prompt (only the owner's personal rules; Clodex's general rules are built in and not \
-        shown; Clodex rewrites it on request), the \
-        Corrector Prompt and the Watching Prompt likewise hold only the user's own lines (names and words the recognizer \
-        mishears; what a watching session may fix itself and where it commits), read after Clodex's built-in rules, \
-        which come with each update; the Dispatcher Prompt shows its built-in rules and holds the owner's notes for the \
-        dispatcher (which session leads which project), and heads every request to it.
+        - Prompts: a switch on top picks one prompt to edit (Assistant, Corrector, Watching, Dispatcher), each the same \
+        way: an editor, Save and Revert, its length and file. Each holds only the user's own lines, read after Clodex's \
+        built-in rules, which come with each update and are not shown: the Assistant Prompt the owner's personal rules \
+        (Clodex rewrites it on request), the Corrector Prompt names and words the recognizer mishears, the Watching \
+        Prompt what a watching session may fix itself and where it commits, the Dispatcher Prompt which session leads \
+        which project (it heads every request to the dispatcher).
         - Speech: Dictation — Replace macOS dictation (🎤 and macOS's dictation shortcut), Stop after silence (10 s … 10 \
         min or Infinite, 30 s by default), the pointer colored while dictating, a link to macOS's Dictation (the bottom of its Keyboard settings); without \
         Accessibility it says Paused with a button to allow Clodex again; \

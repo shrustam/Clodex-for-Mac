@@ -2,47 +2,126 @@ import SwiftUI
 
 /// Settings → Prompts (owner 30.11.2026: «a Prompts tab: the Assistant Prompt and the corrector's prompt there, and
 /// the monitoring prompt»; the dispatcher's, owner 01.12.2026): the texts the user can change — what Clodex's model,
-/// the corrector, a watching session and the dispatcher read.
+/// the corrector, a watching session and the dispatcher read. One at a time, chosen above (owner 02.12.2026: «the page
+/// is too long; a switch to choose the prompt, the built-in one not shown, every prompt alike»): each is only the
+/// user's own part, read after Clodex's built-in rules, which come with each update and are not shown.
 struct PromptsView: View {
+    @AppStorage("prompts_tab") private var chosen = PromptKind.all[0].id
+    @ObservedObject private var highlight = Highlight.shared
+
+    private var kind: PromptKind { PromptKind.all.first { $0.id == chosen } ?? PromptKind.all[0] }
+
     var body: some View {
         Form {
-            AssistantPromptSection()
-            CorrectorPromptSection()
-            WatchPromptSection()
-            DispatcherPromptSection()
+            Section {
+                Picker("Prompt", selection: $chosen) {
+                    ForEach(PromptKind.all) { Text($0.short).tag($0.id) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+            }
+            PromptEditor(kind: kind).id(kind.id)
         }
         .formStyle(.grouped)
+        // Clodex points at a prompt by its title (show_settings): that one is chosen, then it blinks
+        .onChange(of: highlight.section) { _, now in pick(now) }
+        .onAppear { pick(highlight.section) }
+    }
+
+    private func pick(_ section: String?) {
+        if let k = PromptKind.all.first(where: { $0.title == section }) { chosen = k.id }
     }
 }
 
-/// Settings → Prompts → Watching Prompt: the user's own rules for the session that watches Clodex, read after Clodex's
-/// built-in ones (WatchPrompt).
-struct WatchPromptSection: View {
-    @State private var prompt = WatchPrompt.text
-    @State private var saved = WatchPrompt.text
+/// A prompt of the Prompts tab: what it is for, where it is kept, how it is read and saved.
+struct PromptKind: Identifiable {
+    let id: String
+    let short: String           // the picker's word
+    let title: String           // the section's title, also what show_settings names
+    let about: String           // who reads it and when
+    let example: String         // shown in an empty editor
+    let file: String
+    let max: Int?
+    let read: () -> String
+    let save: (String) throws -> String   // what is kept now
+
+    static let all: [PromptKind] = [
+        PromptKind(id: "assistant", short: "Assistant", title: "Assistant Prompt",
+                   about: "Clodex reads them before every answer: how to speak, what to call you, what to remember. Clodex adds to them when you ask for a lasting change («answer shorter»), after your yes.",
+                   example: "e.g. «Call me Alex. Answer in two sentences at most.»",
+                   file: "assistant.md", max: AssistantPrompt.MAX,
+                   read: { AssistantPrompt.text },
+                   save: { try AssistantPrompt.save($0); return AssistantPrompt.text }),
+        PromptKind(id: "corrector", short: "Corrector", title: "Corrector Prompt",
+                   about: "The corrector reads them before every phrase it fixes: the names you use, words the recognizer mishears. Clodex adds to them when you fix a word. Whether it runs on every request: the bubble's auto-correct button.",
+                   example: "e.g. «Names: Alex, Clodex. “cloud ex” is Clodex.»",
+                   file: "corrector.md", max: nil,
+                   read: { Corrector.prompt },
+                   save: { text in
+                       let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                       try (clean.isEmpty ? "" : clean + "\n").write(to: Corrector.url, atomically: true, encoding: .utf8)
+                       return Corrector.prompt }),
+        PromptKind(id: "watching", short: "Watching", title: "Watching Prompt",
+                   about: "The session you choose in the menu's «Watch Clodex» reads them at the start of each watching: what it may fix itself, where to commit, what else to look for.",
+                   example: "e.g. «Fix small mistakes yourself; ask before changing the prompts.»",
+                   file: "watch.md", max: WatchPrompt.MAX,
+                   read: { WatchPrompt.text },
+                   save: { try WatchPrompt.save($0); return WatchPrompt.text }),
+        PromptKind(id: "dispatcher", short: "Dispatcher", title: "Dispatcher Prompt",
+                   about: "The dispatcher reads them with every request Clodex sends it: which session leads which project, what goes where.",
+                   example: "e.g. «Website tasks go to the session in ~/Projects/Site.»",
+                   file: "dispatcher.md", max: DispatcherPrompt.MAX,
+                   read: { DispatcherPrompt.text },
+                   save: { try DispatcherPrompt.save($0); return DispatcherPrompt.text }),
+    ]
+}
+
+/// The chosen prompt: the editor, Save and Revert, one line on who reads it, its length and its file — the same for
+/// every prompt. Read again when shown: Clodex changes the Assistant and Corrector prompts by voice too.
+struct PromptEditor: View {
+    let kind: PromptKind
+    @State private var text = ""
+    @State private var saved = ""
     @State private var note = ""
+    @State private var failed = false
 
     var body: some View {
-        LitSection("Watching Prompt") {
-            TextEditor(text: $prompt)
+        LitSection(kind.title) {
+            TextEditor(text: $text)
                 .font(.system(size: 13))
-                .frame(minHeight: 180)
-            HStack {
-                Button("Save prompt") {
-                    do {
-                        try WatchPrompt.save(prompt)
-                        prompt = WatchPrompt.text
-                        saved = prompt
-                        note = "Saved: used from the next watching."
-                    } catch { note = "Not saved: \(error)" }
+                .frame(minHeight: 260)
+                .overlay(alignment: .topLeading) {
+                    if text.isEmpty {
+                        Text("No rules of your own yet, " + kind.example)
+                            .font(.system(size: 13)).foregroundStyle(.tertiary).padding(.top, 1).padding(.leading, 5)
+                            .allowsHitTesting(false)
+                    }
                 }
-                .disabled(prompt == saved)
-                Button("Clear") { prompt = "" }
-                Text(note).font(.caption).foregroundStyle(.secondary)
+            HStack {
+                Button("Save") { save() }.keyboardShortcut("s").disabled(text == saved)
+                Button("Revert") { text = saved; note = "" }.disabled(text == saved)
+                Text(note).font(.caption).foregroundStyle(failed ? Color.red : Color.secondary)
+                Spacer()
+                Text(kind.max.map { "\(text.count) of \($0)" } ?? "\(text.count) characters")
+                    .font(.caption).monospacedDigit()
+                    .foregroundStyle(kind.max.map { text.count > $0 } == true ? Color.red : Color.secondary)
             }
-            Text("Your own rules for the session you choose in the menu's «Watch Clodex», read after Clodex's built-in ones (they come with each update): what it may fix itself, where to commit, what else to look for. \(prompt.count) of \(WatchPrompt.MAX) characters. Kept in ~/Library/Application Support/Clodex/watch.md.")
+            Text("Your own rules, read after Clodex's built-in ones (those come with each update). " + kind.about
+                 + " Kept in ~/Library/Application Support/Clodex/\(kind.file).")
                 .font(.caption).foregroundStyle(.secondary)
         }
-        .onAppear { prompt = WatchPrompt.text; saved = prompt }
+        .onAppear { text = kind.read(); saved = text }
+    }
+
+    private func save() {
+        do {
+            text = try kind.save(text)
+            saved = text
+            failed = false
+            note = "✓ Saved"
+        } catch {
+            failed = true
+            note = "Not saved: \(error)"
+        }
     }
 }
