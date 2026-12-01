@@ -44,8 +44,36 @@ enum Outbox {
         // bring its window up (28.11.2026)
         if let why = SessionState.Blocked.of(claude: id)?.why { return why }
         if ClaudeDesktop.live().isEmpty { return "Claude Desktop is not running or not signed in: start it and sign in, and the task goes by itself" }
-        if attempts(id).count >= OPENS { return "Clodex opened that session and it did not take the message; open it in Claude Desktop yourself" }
+        if attempts(id).count >= OPENS { return atCap(id) ? AT_CAP : "Clodex opened that session and it did not take the message; open it in Claude Desktop yourself" }
         return nil
+    }
+
+    /// Claude Desktop keeps only a few chats' agents running (6 on 02.12.2026); at that cap, opening a chat shows it but
+    /// starts no agent until the owner writes in it (01.12.2026: «at cap=6; would evict … for warm spawn / at cap;
+    /// yielding warm spawn», and two tasks for a chat Clodex had opened went nowhere).
+    static let AT_CAP = "Claude Desktop already runs as many chats as it allows, so opening this one did not start it: write anything in it, or archive an idle chat, and the task goes by itself"
+
+    /// Claude Desktop's own log says it did not start this chat after its last open, for being at its cap.
+    static func atCap(_ id: String) -> Bool {
+        let log = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Claude/main.log")
+        guard let h = try? FileHandle(forReadingFrom: log) else { return false }
+        defer { try? h.close() }
+        let end = (try? h.seekToEnd()) ?? 0
+        try? h.seek(toOffset: end > 262_144 ? end - 262_144 : 0)
+        guard let data = try? h.readToEnd(), let text = String(data: data, encoding: .utf8) else { return false }
+        return capAfterOpen(text, id)
+    }
+
+    /// In a stretch of Claude Desktop's log: the last «Warming session <id>» is followed, before the next warming of any
+    /// chat, by the governor's «at cap; yielding warm spawn».
+    static func capAfterOpen(_ text: String, _ id: String) -> Bool {
+        let lines = text.split(separator: "\n")
+        guard let i = lines.lastIndex(where: { $0.contains("Warming session " + id) }) else { return false }
+        for line in lines[(i + 1)...].prefix(12) {
+            if line.contains("Warming session ") { return false }
+            if line.contains("at cap; yielding warm spawn") { return true }
+        }
+        return false
     }
 
     /// Why a new task kept for this closed chat would only wait, or nil when keep opens it now: open's own checks, its
@@ -118,6 +146,24 @@ enum Outbox {
         }
         Log.info("outbox", "failure told", ["key": key, "why": why.prefix(120).description])
         Notices.shared.add(text, cause: "A delivery that failed", session: session, priority: 2)
+    }
+
+    /// Reading Claude Desktop's log for its cap (run by --dispatcher-test).
+    static func selfTest() -> [String] {
+        var failed: [String] = []
+        func expect(_ ok: Bool, _ what: String) { if !ok { failed.append("outbox: " + what) } }
+        let a = "local_aaaa", b = "local_bbbb"
+        let capped = """
+        x [CCD] Warming session \(a)
+        x [CliGovernor] at cap=6; would evict local_cccc (idle 28213s) for warm spawn
+        x [CliGovernor] at cap; yielding warm spawn
+        """
+        expect(capAfterOpen(capped, a), "the cap after the chat's open is seen")
+        expect(!capAfterOpen(capped, b), "another chat's open is not this one's")
+        expect(!capAfterOpen(capped + "\nx [CCD] Warming session \(a)\nx Mapping internal session", a), "a later open that started is not at the cap")
+        expect(!capAfterOpen("x [CCD] Warming session \(a)\nx [CCD] Warming session \(b)\nx [CliGovernor] at cap; yielding warm spawn", a),
+               "the cap of a chat opened after it is not its own")
+        return failed
     }
 
     /// The kept messages again: each that goes now is noted in the dialog.

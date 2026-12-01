@@ -38,7 +38,8 @@ import SwiftUI
 ///                                                                        can't take messages, last active (read only)
 ///   Clodex.app/Contents/MacOS/Clodex --dispatcher-test                  the dispatcher's rules: keys, time limits, targets,
 ///                                                                        the request and prompt, the watch order, the
-///                                                                        hook (nothing sent)
+///                                                                        hook, Claude Desktop's cap of running chats in
+///                                                                        its log (nothing sent)
 ///   Clodex.app/Contents/MacOS/Clodex --watch                            new dialog lines, corrector pairs and notable log lines, while the menu's watching lasts
 ///   Clodex.app/Contents/MacOS/Clodex --choices-suggest "answer"        the answers the quick model gives to the question an
 ///                                                                        answer ends with (the check when offer_choices was forgotten)
@@ -238,7 +239,7 @@ enum Cli {
             } catch { say("\(error)"); exit(1) }
         }
         if args.contains("--dispatcher-test") {
-            let failed = Dispatcher.selfTest()
+            let failed = Dispatcher.selfTest() + Outbox.selfTest()
             failed.forEach { say("FAIL \($0)") }
             say(failed.isEmpty ? "dispatcher: all checks passed" : "dispatcher: \(failed.count) failed")
             exit(failed.isEmpty ? 0 : 1)
