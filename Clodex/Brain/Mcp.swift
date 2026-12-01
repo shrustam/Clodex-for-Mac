@@ -2,7 +2,9 @@ import CryptoKit
 import Foundation
 
 // MCP servers for Clodex's model (owner 27.11.2026): a server list with keys in the encrypted secrets file,
-// tools on and off per server, rare tools through call_tool (fewer input tokens). A whole server is turned off and on
+// each tool off, on demand (by name through call_tool: fewer input tokens) or always sent in full — the user's choice,
+// no tool name treated apart (owner 02.12.2026: «web_search and web_fetch in full looks fitted to my servers»). A whole
+// server is turned off and on
 // again too (owner 02.12.2026): an off one is neither asked for its tools nor called, its settings and key stay.
 
 /// An MCP tool of a server: its name, description and input schema (JSON Schema) as tools/list gives them.
@@ -21,6 +23,20 @@ struct McpServer: Codable, Identifiable, Equatable {
     var name: String = ""
     var off: [String] = []
     var disabled: Bool?     // optional: rows saved before 02.12.2026 have none (on)
+    var full: [String]?     // tools always sent in full; the rest on demand (optional for older rows)
+
+    enum Mode: String, CaseIterable { case off = "Off", demand = "On demand", always = "Always" }
+
+    func mode(_ tool: String) -> Mode { off.contains(tool) ? .off : (full ?? []).contains(tool) ? .always : .demand }
+
+    mutating func set(_ tool: String, _ mode: Mode) {
+        off.removeAll { $0 == tool }
+        var f = full ?? []
+        f.removeAll { $0 == tool }
+        if mode == .off { off.append(tool) }
+        if mode == .always { f.append(tool) }
+        full = f.isEmpty ? nil : f
+    }
 
     var on: Bool { disabled != true }
 
@@ -204,12 +220,10 @@ final class McpClient {
 }
 
 /// The MCP servers' tools for Clodex's model: listed at most every 15 minutes (the same list keeps the
-/// request's start — and the subscription's cache — the same), web_search and web_fetch sent in full, the rest through
-/// one call_tool with a line each.
+/// request's start — and the subscription's cache — the same); the tools the user set to Always sent in full, the rest
+/// through one call_tool with a line each.
 final class McpTools {
     static let shared = McpTools()
-    static let FREQUENT: Set<String> = ["web_search", "web_fetch"]
-    static let RENAMED = ["search": "web_search", "fetch": "web_fetch"]
     static let RESULT_CHARS = 30_000
     static let FRESH_S = 900.0
 
@@ -232,11 +246,12 @@ final class McpTools {
         for server in used {
             let client = McpClient(server)
             do {
-                for tool in try await client.tools() where !server.off.contains(tool.name) {
-                    let name = Self.RENAMED[tool.name] ?? tool.name
+                for tool in try await client.tools() where server.mode(tool.name) != .off {
+                    let name = tool.name
                     guard found[name] == nil, !taken.contains(name), name != "call_tool" else { continue }
                     found[name] = (client, tool.name, tool)
                     list.append(["name": name, "description": tool.description, "inputSchema": tool.schema,
+                                 "full": server.mode(name) == .always,
                                  "summary": String(tool.description.split(separator: ".").first ?? Substring(tool.description))])
                 }
             } catch {
@@ -262,17 +277,16 @@ final class McpTools {
         return "\(tool["name"] ?? "")(\(args)) — \(tool["summary"] as? String ?? "")"
     }
 
-    /// The tools sent to the model as Responses function tools. `web`: false when the model has its own web search
-    /// (Models.builtInWeb): the servers' web_search and web_fetch stay out.
-    func forModel(web: Bool = true) -> [[String: Any]] {
+    /// The tools sent to the model as Responses function tools: those set to Always in full, the rest in call_tool.
+    func forModel() -> [[String: Any]] {
         let catalog = lock.withLock { self.catalog }
-        let frequent = web ? catalog.filter { Self.FREQUENT.contains($0["name"] as? String ?? "") } : []
-        let rare = catalog.filter { !Self.FREQUENT.contains($0["name"] as? String ?? "") }
+        let frequent = catalog.filter { $0["full"] as? Bool == true }
+        let rare = catalog.filter { $0["full"] as? Bool != true }
         var sent = frequent.map { ["type": "function", "name": $0["name"] ?? "", "description": $0["description"] ?? "",
                                    "parameters": $0["inputSchema"] ?? ["type": "object"], "strict": false] as [String: Any] }
         if !rare.isEmpty {
             sent.append(["type": "function", "name": "call_tool", "strict": false,
-                         "description": "Rarer tools of the user's MCP servers: name — the tool, arguments — its parameters. Wrong parameters bring back its description and schema.\n"
+                         "description": "More tools of the user's MCP servers, by name: name — the tool, arguments — its parameters. Wrong parameters bring back its description and schema.\n"
                             + rare.map(signature).joined(separator: "\n"),
                          "parameters": ["type": "object", "properties": ["name": ["type": "string", "enum": rare.compactMap { $0["name"] }],
                                                                          "arguments": ["type": "object"]],

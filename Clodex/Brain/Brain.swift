@@ -174,7 +174,7 @@ final class Brain {
         History.TOOL,
         TranscriptDelete.TOOL,
         ["type": "function", "name": "show_settings",
-         "description": "Open Clodex's settings window on a tab and make one of its sections blink, to show the owner where a setting is. Tabs and their sections: General — Mac, Conversation, Updates; AI — Provider (with the compaction limits of Claude Code and Codex), Dispatcher, Agents' hook, MCP servers; Prompts — Assistant Prompt, Corrector Prompt, Watching Prompt, Dispatcher Prompt; Speech — Dictation, Speech to text, Text to speech, Licenses; Keyboard — Shift, Fn, Status; Permissions — Microphone, Speech Recognition, Accessibility, Personal Voice, Start at login; Other — Menu bar, Welcome.",
+         "description": "Open Clodex's settings window on a tab and make one of its sections blink, to show the owner where a setting is. Tabs and their sections: General — Mac, Conversation, Updates; AI — Voice assistant (who answers you: ChatGPT or Claude), Session compaction (the limits of Claude Code and Codex sessions), Dispatcher, Agents' hook, MCP servers; Prompts — Assistant Prompt, Corrector Prompt, Watching Prompt, Dispatcher Prompt; Speech — Dictation, Speech to text, Text to speech, Licenses; Keyboard — Shift, Fn, Status; Permissions — Microphone, Speech Recognition, Accessibility, Personal Voice, Start at login; Other — Menu bar, Welcome.",
          "parameters": ["type": "object", "additionalProperties": false, "required": ["tab"], "properties": [
             "tab": ["type": "string", "description": "The tab's name as listed."],
             "section": ["type": "string", "description": "The section's title as listed; empty — only the tab."]]]],
@@ -757,11 +757,10 @@ final class Brain {
         let profile = try await Models.profile()
         if Settings.shared.metronome && turnByOwner { Cues.shared.thinkStart() }   // owner 28.11.2026: not for events and notices
         defer { Cues.shared.thinkStop() }
-        // the user's MCP servers (Settings → AI): web_search and web_fetch instead of paid OpenAI calls (owner 27.11.2026)
+        // the user's MCP servers (Settings → AI), and the subscription's own web search (owner 01.12.2026)
         await McpTools.shared.refresh(taken: Set(Self.TOOLS.compactMap { $0["name"] as? String }))
-        // the subscription's own web search instead of the MCP servers' (owner 01.12.2026)
         let web = Models.builtInWeb
-        let tools = Self.TOOLS + McpTools.shared.forModel(web: !web) + (web ? [["type": "web_search"]] : [])
+        let tools = Self.TOOLS + McpTools.shared.forModel() + (web ? [["type": "web_search"]] : [])
         for _ in 0..<Self.ROUNDS {
             if Task.isCancelled { return "" }
             let payload: [String: Any] = ["instructions": Self.instructions(), "input": input, "tools": tools,
@@ -886,7 +885,7 @@ final class Brain {
     /// The tools, their names and the system prompt of a Claude turn.
     private static func claudeSetup() async -> (tools: [[String: Any]], names: [String], system: String) {
         await McpTools.shared.refresh(taken: Set(TOOLS.compactMap { $0["name"] as? String }))
-        let tools = TOOLS + McpTools.shared.forModel(web: !Models.builtInWeb)   // WebSearch and WebFetch are the CLI's own
+        let tools = TOOLS + McpTools.shared.forModel()   // WebSearch and WebFetch are the CLI's own
         return (tools, tools.compactMap { $0["name"] as? String }, instructions() + ClaudeCli.protocolText(tools))
     }
 

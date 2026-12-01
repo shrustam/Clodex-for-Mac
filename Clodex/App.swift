@@ -330,7 +330,8 @@ struct AIView: View {
     var body: some View {
         Form {
             // owner 28.11.2026: a row per provider, ✓ on the one that answers
-            LitSection("Provider") {
+            // owner 02.12.2026: «Provider» said nothing; it picks only who answers Clodex's voice assistant
+            LitSection("Voice assistant") {
                 // owner 01.12.2026: no Sign-ins section; only its warning stays, when the saved sign-ins were lost
                 if let unreadable = Keys.unreadable {
                     Text("The saved sign-ins could not be read on this Mac: sign in again.").font(.caption).foregroundStyle(.red)
@@ -363,7 +364,6 @@ struct AIView: View {
                     }
                 }
                 .highlighted("provider")
-                CompactRow(agent: "codex")
                 keyRow("chatgpt_subscription", has: chatgptKey, name: "OpenAI API key", prompt: "sk-…",
                        site: "platform.openai.com") { key in
                     if let key { return ChatGptSignIn.shared.save(key: key) }
@@ -395,7 +395,6 @@ struct AIView: View {
                     }
                 }
                 .highlighted("provider")
-                CompactRow(agent: "claude")
                 if claude.running {
                     Text(claude.needsTerminal
                          ? "Claude Code can't get the browser's answer by itself here: finish signing in in Terminal."
@@ -414,6 +413,15 @@ struct AIView: View {
                     claude.removeKey()
                     return nil
                 }
+                Text("Who answers Clodex's voice assistant: the one with ✓ («Use» picks the other). It does not change your Claude and Codex sessions.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            // owner 02.12.2026: the compaction limits are the agents' sessions', not the assistant's: a section of their own
+            LitSection("Session compaction") {
+                CompactRow(agent: "codex")
+                CompactRow(agent: "claude")
+                Text("When your Claude Code and Codex sessions sum up their conversation to free their context: the size it may reach first. Written into the agents' own settings; empty — their default.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             DispatcherSection()
             AgentsHookSection()

@@ -89,7 +89,6 @@ struct CompactRow: View {
                 Text(result).font(.caption).foregroundStyle(failed ? Color.red : Color.green)
             }
         }
-        .padding(.leading, 26)
         .help(agent == "claude"
               ? "autoCompactWindow in ~/.claude/settings.json, at least 100k: the window a conversation compacts in (about 33k before it). New chats take it; an open chat keeps the old one until Claude Desktop is started again."
               : "model_auto_compact_token_limit in ~/.codex/config.toml: the tokens at which a thread compacts. The Codex app takes it when it is started again (its open threads keep the old one); Codex jobs Clodex starts take it at once.")
