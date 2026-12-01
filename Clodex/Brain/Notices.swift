@@ -277,7 +277,11 @@ final class Notices {
     static let TELL_MARK = "---TELL---"
     static let YES = Words.YES
     private var prepared: (text: String, at: Date)?
-    private var askedIds: [Int64] = []
+    /// Kept across restarts (01.12.2026: installs restarted Clodex after it offered a notice; the owner's later yes
+    /// told another one, and the offered one was retold from memory and stayed unmarked, to be offered again).
+    private var askedIds: [Int64] = (UserDefaults.standard.array(forKey: "noticesAskedIds") as? [NSNumber])?.map(\.int64Value) ?? [] {
+        didSet { UserDefaults.standard.set(askedIds.map { NSNumber(value: $0) }, forKey: "noticesAskedIds") }
+    }
     private var askedAt = Date.distantPast
 
     /// The question was ready but the owner began speaking meanwhile: not said, asked again a little later.
