@@ -73,9 +73,11 @@ final class Brain {
         by give_task: into the session it belongs to when that is unambiguous — the owner names it, or you know the one \
         session (owner 02.12.2026: «where you can choose the session yourself, choose it, without the dispatcher») — \
         else to the dispatcher, which chooses the session while Clodex delivers the text; where it went comes later as \
-        an event, and you tell the owner in a few words. A change of Clodex itself goes to hand_fix_to_agent, the same \
-        way; ask_codex gives Codex a task in a folder. Write a task complete: what to \
-        do, where, how to check it, what to report. What the agent can find out itself (where it goes, texts, pictures, \
+        an event, and you tell the owner in a few words. A change of Clodex itself (this app's code) goes to \
+        hand_fix_to_agent, the same way; a project or folder of the owner's that only shares its name is give_task \
+        (02.12.2026: uncommitted changes in such a project went to the app's session as a fix); \
+        ask_codex gives Codex a task in a folder. Write a task complete: what to do, where, how to check it, what to \
+        report. What the agent can find out itself (where it goes, texts, pictures, \
         how the like was done) you do not ask the owner: write that the agent finds it (02.12.2026: «make a page like \
         that one» — Clodex asked where and from what, the owner said «let the executor work it out»). \
         A task about a picture the owner gave (a screenshot) goes with pictures true, so the session sees it. \
@@ -159,7 +161,7 @@ final class Brain {
             "new": ["type": "boolean", "description": "True only when the owner asks for a new Codex session."],
             "confirmed": ["type": "boolean", "description": Brain.CONFIRMED]]]],
         ["type": "function", "name": "hand_fix_to_agent",
-         "description": "Hand a fix or a change of Clodex itself to an AI agent session (it changes the code and, asking the user, sends a pull request): into the session that works on Clodex when that is unambiguous (session), else the dispatcher chooses the session and Clodex delivers it. Only after the user said yes. The conversation's last lines go with it.",
+         "description": "Hand a fix or a change of Clodex itself (this app's code, not a user's project or folder that only shares its name: that is give_task) to an AI agent session (it changes the code and, asking the user, sends a pull request): into the session that works on Clodex when that is unambiguous (session), else the dispatcher chooses the session and Clodex delivers it. Only after the user said yes. The conversation's last lines go with it.",
          "parameters": ["type": "object", "additionalProperties": false, "required": ["problem", "details"], "properties": [
             "problem": ["type": "string", "description": "What does not work or what the user wants changed, concretely, in a sentence."],
             "details": ["type": "string", "description": "Everything the user said about it and what you saw: how it should look or work, steps, error texts."],
