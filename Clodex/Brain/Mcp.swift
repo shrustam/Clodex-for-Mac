@@ -2,7 +2,8 @@ import CryptoKit
 import Foundation
 
 // MCP servers for Clodex's model (owner 27.11.2026): a server list with keys in the encrypted secrets file,
-// tools on and off per server, rare tools through call_tool (fewer input tokens).
+// tools on and off per server, rare tools through call_tool (fewer input tokens). A whole server is turned off and on
+// again too (owner 02.12.2026): an off one is neither asked for its tools nor called, its settings and key stay.
 
 /// An MCP tool of a server: its name, description and input schema (JSON Schema) as tools/list gives them.
 struct McpTool: Equatable {
@@ -12,12 +13,16 @@ struct McpTool: Equatable {
     static func == (a: McpTool, b: McpTool) -> Bool { a.name == b.name && a.description == b.description }
 }
 
-/// An MCP server: its address, the name it gave (serverInfo), the tools turned off; its key is in the encrypted secrets file.
+/// An MCP server: its address, the name it gave (serverInfo), the tools turned off, whether the whole server is off;
+/// its key is in the encrypted secrets file.
 struct McpServer: Codable, Identifiable, Equatable {
     let id: String
     let url: String
     var name: String = ""
     var off: [String] = []
+    var disabled: Bool?     // optional: rows saved before 02.12.2026 have none (on)
+
+    var on: Bool { disabled != true }
 
     var host: String { URL(string: url)?.host ?? url }
     var title: String { name.isEmpty ? host : name }
@@ -55,6 +60,40 @@ struct McpServer: Codable, Identifiable, Equatable {
     static func save(_ list: [McpServer]) {
         UserDefaults.standard.set(try? JSONEncoder().encode(list), forKey: KEY)
         McpTools.shared.invalidate()
+    }
+
+    /// Whether the server answers to a name the user said: its name, its host or its title, any case.
+    func named(_ said: String) -> Bool {
+        let s = said.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return !s.isEmpty && [name, host, title].contains { $0.lowercased() == s }
+    }
+
+    /// The list with servers turned on or off: changes — {name or host: true|false}; an unknown name or a name two
+    /// servers share is an error, and nothing changes then.
+    static func switched(_ changes: [String: Any], in list: [McpServer]) throws -> [McpServer] {
+        var out = list
+        for (said, value) in changes {
+            let found = out.indices.filter { out[$0].named(said) }
+            guard found.count == 1 else {
+                let names = list.map(\.title).joined(separator: ", ")
+                throw SelfSettings.Failure(description: found.isEmpty ? "no MCP server \(said); there are: \(names.isEmpty ? "none" : names)"
+                                                                     : "\(said) names \(found.count) servers: use the host")
+            }
+            out[found[0]].disabled = try SelfSettings.bool(value) ? nil : true
+        }
+        return out
+    }
+
+    /// Turns servers on or off by name and saves (change_settings' mcp_servers_on); the switches as they now are.
+    static func turn(_ changes: [String: Any]) throws -> [String: Bool] {
+        let list = try switched(changes, in: all())
+        save(list)
+        Log.info("mcp", "switched", ["off": list.filter { !$0.on }.map(\.host).joined(separator: ",")])
+        return states(list)
+    }
+
+    static func states(_ list: [McpServer] = all()) -> [String: Bool] {
+        Dictionary(list.map { ($0.title, $0.on) }, uniquingKeysWith: { a, _ in a })
     }
 }
 
@@ -178,15 +217,19 @@ final class McpTools {
     private var catalog: [[String: Any]] = []
     private var loadedAt = Date.distantPast
     private let lock = NSLock()
+    /// The servers the last refresh asked for their tools (ids): an off one is never among them.
+    private(set) var asked: [String] = []
 
     func invalidate() { lock.withLock { loadedAt = .distantPast } }
 
-    /// Lists the servers' tools when the list is older than FRESH_S (a server that fails is left out and logged).
-    func refresh(taken: Set<String>) async {
+    /// Lists the servers' tools when the list is older than FRESH_S (a server that fails is left out and logged; one
+    /// turned off is not asked at all).
+    func refresh(taken: Set<String>, servers: [McpServer] = McpServer.all()) async {
         guard lock.withLock({ Date().timeIntervalSince(loadedAt) > Self.FRESH_S }) else { return }
         var found: [String: (McpClient, String, McpTool)] = [:]
         var list: [[String: Any]] = []
-        for server in McpServer.all() {
+        let used = servers.filter(\.on)
+        for server in used {
             let client = McpClient(server)
             do {
                 for tool in try await client.tools() where !server.off.contains(tool.name) {
@@ -200,9 +243,13 @@ final class McpTools {
                 Log.warn("mcp", "server unavailable", ["server": server.host, "error": "\(error)"])
             }
         }
-        lock.withLock { remote = found; catalog = list; loadedAt = Date() }
-        Log.info("mcp", "tools", ["count": list.count])
+        lock.withLock { remote = found; catalog = list; loadedAt = Date(); asked = used.map(\.id) }
+        Log.info("mcp", "tools", ["count": list.count, "servers": used.count,
+                                  "off": servers.filter { !$0.on }.map(\.host).joined(separator: ",")])
     }
+
+    /// The names the model gets: the frequent ones and the rare ones inside call_tool.
+    func names() -> Set<String> { lock.withLock { Set(catalog.compactMap { $0["name"] as? String }) } }
 
     private func signature(_ tool: [String: Any]) -> String {
         let schema = tool["inputSchema"] as? [String: Any] ?? [:]
@@ -244,6 +291,11 @@ final class McpTools {
             args = arguments["arguments"] as? [String: Any] ?? [:]
         }
         guard let (client, theirs, tool) = lock.withLock({ remote[name] }) else { return "Unknown tool \(name)." }
+        // turned off after the tools were listed (in this very turn): not called
+        if let now = McpServer.all().first(where: { $0.id == client.server.id }), !now.on {
+            Log.info("mcp", "off, not called", ["server": now.host, "tool": name])
+            return "The MCP server \(now.title) is turned off; its tools are not used until the user turns it on."
+        }
         do {
             let (text, isError) = try await client.callTool(theirs, args)
             if isError {

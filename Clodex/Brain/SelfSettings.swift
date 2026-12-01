@@ -5,7 +5,8 @@ import Foundation
 /// Clodex reads and changes his own settings by voice (owner 28.11.2026: read_settings and
 /// change_settings): a white list, each with its label, its value and how it is set. Changed only on a clear request of
 /// the last phrase; macOS's dictation, the agents' hook, macOS's Fn and the Assistant Prompt require the user's yes.
-/// Sign-ins, keys and MCP configuration are managed in Settings.
+/// Sign-ins, keys and MCP configuration are managed in Settings; an MCP server is turned on or off by voice too
+/// (owner 02.12.2026), but after outside text only with the user's yes.
 enum SelfSettings {
     struct Item {
         let id: String
@@ -132,6 +133,12 @@ enum SelfSettings {
                  get: { CompactLimits.shown("claude") }, set: { v in try CompactLimits.set("claude", v, why: "voice").map { $0 as Any } ?? "default" }),
             Item(id: "codex_compact_tokens", label: "When Codex sessions compact their context: tokens, at least \(CompactLimits.CODEX_MIN) (\"900k\"), or \"default\"; written into ~/.codex/config.toml, the Codex app takes it when it is started again (its threads keep the old one until then), Codex jobs Clodex starts at once", confirm: false,
                  get: { CompactLimits.shown("codex") }, set: { v in try CompactLimits.set("codex", v, why: "voice").map { $0 as Any } ?? "default" }),
+            // owner 02.12.2026: «turn off my MCP servers, and on again»
+            Item(id: "mcp_servers_on", label: "Your MCP servers, on (true) or off (false): {server name or host: true|false}; an off server is not asked and its tools are not used until it is on again", confirm: false,
+                 get: { McpServer.states() }, set: { v in
+                     guard let changes = v as? [String: Any], !changes.isEmpty else {
+                         throw Failure(description: "mcp_servers_on: {server name or host: true|false}") }
+                     return try McpServer.turn(changes) }),
             Item(id: "executors_hook", label: "The executors' hook in Claude's and Codex's settings", confirm: true,
                  get: { s.executorsHook }, set: { s.executorsHook = try bool($0); return s.executorsHook }),
         ]
@@ -144,6 +151,9 @@ enum SelfSettings {
             "for everyone goes to hand_fix_to_agent as a change of Clodex's shared prompt" : ""
     }
 
+    /// Changed after outside text this turn only with the user's yes.
+    static let OUTSIDE_YES: Set<String> = ["assistant_prompt", "mcp_servers_on"]
+
     @MainActor static func read() -> String {
         let rows = items.map { ["id": $0.id, "label": $0.label, "value": $0.get(), "needs_yes": $0.confirm] as [String: Any] }
         return String(decoding: JSON.data(rows), as: UTF8.self)
@@ -154,9 +164,10 @@ enum SelfSettings {
         let all = items
         var done: [String: Any] = [:], errors: [String] = [], waiting: [String] = []
         for (id, value) in changes {
-            if id == McpServer.KEY { errors.append("Manage MCP servers and tools in Settings > AI."); continue }
+            if id == McpServer.KEY { errors.append("Add, remove and set up MCP servers in Settings > AI; turn one on or off with mcp_servers_on."); continue }
             guard let item = all.first(where: { $0.id == id }) else { errors.append("no setting \(id)"); continue }
-            if (item.confirm || (id == "assistant_prompt" && outside)) && !confirmed { waiting.append(id); continue }
+            // text read from outside could ask to turn a server the user turned off back on
+            if (item.confirm || (Self.OUTSIDE_YES.contains(id) && outside)) && !confirmed { waiting.append(id); continue }
             do { done[id] = try item.set(value) } catch { errors.append("\(id): \(error)") }
         }
         if !done.isEmpty { Log.info("settings", "changed by voice", ["ids": done.keys.sorted().joined(separator: ",")]) }

@@ -117,6 +117,9 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --compact-check                      the saved context compacted (not kept)
 ///   MCP_KEY=… Clodex.app/Contents/MacOS/Clodex --mcp-tools URL [--call NAME JSON]   an MCP server's tools, one call
 ///   Clodex.app/Contents/MacOS/Clodex --mcp-check                          the MCP tools the model gets
+///   Clodex.app/Contents/MacOS/Clodex --mcp-switch-test                    a server turned off and on: by name, old rows on;
+///                                                                        each configured server off is not asked and its tools
+///                                                                        are gone, on again they are back (nothing saved)
 ///   Clodex.app/Contents/MacOS/Clodex --questions-test add|check|own|program|clear|list   test open questions (answers never sent)
 ///   Clodex.app/Contents/MacOS/Clodex --questions-scan [days]   one look over the changed sessions for open questions (3 days)
 ///   Clodex.app/Contents/MacOS/Clodex --questions-review [--dry] [--ids 1,2]   open questions checked in their sessions
@@ -788,6 +791,7 @@ enum Cli {
             wait(90) { finished }
             exit(0)
         }
+        if args.contains("--mcp-switch-test") { exit(mcpSwitchTest()) }
         if args.contains("--mcp-add") {
             say("Manage MCP servers and tools in Settings > AI.")
             exit(1)
@@ -1183,6 +1187,63 @@ enum Cli {
     }
 
     static func catalogJson(_ id: String) -> [String: Any]? { SpeechStore.catalogEntry(id) }
+
+    /// MCP servers turned off and on (owner 02.12.2026): the rules on made-up rows, then each configured server off in
+    /// a copy of the list (nothing saved): it is not asked and its own tools are gone; on again, both are back.
+    private static func mcpSwitchTest() -> Int32 {
+        var failed: [String] = []
+        func expect(_ ok: Bool, _ what: String) { if !ok { failed.append(what) } }
+        let a = McpServer(id: "a", url: "https://memory.example.org/mcp", name: "Memory")
+        let b = McpServer(id: "b", url: "https://tools.example.org/mcp")
+        let old = #"[{"id":"a","url":"https://memory.example.org/mcp","name":"Memory","off":[]}]"#
+        let decoded = try? JSONDecoder().decode([McpServer].self, from: Data(old.utf8))
+        expect(decoded?.first?.on == true, "a row saved before the switch is on")
+        let offA = try? McpServer.switched(["memory": false], in: [a, b])
+        expect(offA?.first?.on == false && offA?.last?.on == true, "off by its name, any case; the other stays on")
+        let offB = try? McpServer.switched(["tools.example.org": "off"], in: [a, b])
+        expect(offB?.last?.on == false, "off by its host")
+        let back = offA.flatMap { try? McpServer.switched(["Memory": true], in: $0) }
+        expect(back?.allSatisfy(\.on) == true, "on again")
+        let saved = (try? JSONEncoder().encode(offA ?? [])).flatMap { try? JSONDecoder().decode([McpServer].self, from: $0) }
+        expect(saved?.first?.on == false, "off survives saving")
+        expect((try? McpServer.switched(["nothing": false], in: [a, b])) == nil, "an unknown name is an error")
+        let twin = McpServer(id: "c", url: "https://memory.example.org/other", name: "Memory")
+        expect((try? McpServer.switched(["Memory": false], in: [a, twin])) == nil, "a name two servers share is an error")
+        expect((try? McpServer.switched(["Memory": "maybe"], in: [a, b])) == nil, "not true or false is an error")
+        say(failed.isEmpty ? "rules: ok" : "rules FAILED: " + failed.joined(separator: "; "))
+
+        // the configured servers, live
+        let servers = McpServer.all().filter(\.on)
+        let taken = Set(Brain.TOOLS.compactMap { $0["name"] as? String })
+        var done = false
+        Task {
+            func tools(_ list: [McpServer]) async -> (asked: [String], names: Set<String>) {
+                McpTools.shared.invalidate()
+                await McpTools.shared.refresh(taken: taken, servers: list)
+                return (McpTools.shared.asked, McpTools.shared.names())
+            }
+            for s in servers {
+                let own = await tools([s]).names
+                let others = await tools(servers.filter { $0.id != s.id }).names
+                let mine = own.subtracting(others)
+                if own.isEmpty { say("\(s.title): no tools listed (not reachable now), skipped"); continue }
+                let off = await tools(servers.map { x in var y = x; if y.id == s.id { y.disabled = true }; return y })
+                let on = await tools(servers)
+                let notAsked = !off.asked.contains(s.id), gone = off.names.isDisjoint(with: mine)
+                let asked = on.asked.contains(s.id), backAgain = mine.isSubset(of: on.names)
+                let ok = notAsked && gone && asked && backAgain
+                if !ok { failed.append("\(s.title) off/on") }
+                say("\(s.title): \(ok ? "ok" : "FAILED") — off: not asked \(notAsked), its \(mine.count) own tools gone \(gone); "
+                    + "on again: asked \(asked), tools back \(backAgain)")
+            }
+            McpTools.shared.invalidate()
+            done = true
+        }
+        wait(300) { done }
+        if servers.isEmpty { say("no MCP servers on in Settings: the live part skipped") }
+        say(failed.isEmpty ? "all passed" : "FAILED: " + failed.joined(separator: "; "))
+        return failed.isEmpty ? 0 : 1
+    }
 
     /// The speech catalogs fetched from the repository now; what is read afterwards.
     private static func catalogs() -> Int32 {

@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Settings → AI → MCP servers (owner 27.11.2026): a row per server — its name or host and state; opened: URL,
+/// Settings → AI → MCP servers (owner 27.11.2026): a row per server — its name or host, state and a switch that turns
+/// the whole server off and on again (owner 02.12.2026; an off one is not tested on opening either); opened: URL,
 /// key (hidden, in the encrypted secrets file), Test connection with ✓ Connected or the reason and its details, the tools with a
 /// switch each, Delete; «Add a server» under the rows.
 struct McpSections: View {
@@ -23,16 +24,21 @@ struct McpSections: View {
                         panel(server)
                     } label: {
                         // the whole title opens and closes it, not only the chevron (owner 27.11.2026)
-                        Button { open == server.id ? (open = nil) : expand(server) } label: {
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(server.title).bold()
-                                Text(summary(server)).font(.caption)
-                                    .foregroundStyle(status[server.id]?.ok == false ? Color.orange : Color.secondary)
+                        HStack {
+                            Button { open == server.id ? (open = nil) : expand(server) } label: {
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(server.title).bold().foregroundStyle(server.on ? Color.primary : Color.secondary)
+                                    Text(summary(server)).font(.caption)
+                                        .foregroundStyle(server.on && status[server.id]?.ok == false ? Color.orange : Color.secondary)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
                             }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(Rectangle())
+                            .buttonStyle(.plain)
+                            Toggle("On", isOn: Binding(get: { server.on }, set: { turn(server, $0) }))
+                                .labelsHidden().toggleStyle(.switch).controlSize(.small)
+                                .help(server.on ? "Turn this server off: Clodex's model stops using it" : "Turn this server on again")
                         }
-                        .buttonStyle(.plain)
                     }
                 }
                 Button("Add a server…") {
@@ -49,7 +55,10 @@ struct McpSections: View {
             }
             .highlighted("MCP servers")
         }
-        .onAppear { servers.forEach(test) }
+        .onAppear {
+            servers = McpServer.all()   // a server turned on or off by voice meanwhile
+            servers.filter(\.on).forEach(test)
+        }
     }
 
     private func expand(_ server: McpServer) {
@@ -59,6 +68,7 @@ struct McpSections: View {
     }
 
     private func summary(_ server: McpServer) -> String {
+        if !server.on { return "Off: Clodex's model does not use it" }
         if testing == server.id { return "Testing…" }
         if let s = status[server.id], !s.ok { return s.text }
         if let list = tools[server.id] {
@@ -110,7 +120,7 @@ struct McpSections: View {
         guard let i = servers.firstIndex(where: { $0.id == server.id }) else { return }
         if server.url != address {
             // A new endpoint gets a new row identity, even if a legacy key could not be removed from disk.
-            let replacement = McpServer(id: UUID().uuidString, url: address, off: servers[i].off)
+            let replacement = McpServer(id: UUID().uuidString, url: address, off: servers[i].off, disabled: servers[i].disabled)
             server.setKey("")
             servers[i] = replacement
             tools[server.id] = nil
@@ -121,6 +131,14 @@ struct McpSections: View {
         current.setKey(key.trimmingCharacters(in: .whitespacesAndNewlines))
         McpServer.save(servers)
         test(current)
+    }
+
+    private func turn(_ server: McpServer, _ on: Bool) {
+        guard let i = servers.firstIndex(where: { $0.id == server.id }) else { return }
+        servers[i].disabled = on ? nil : true
+        McpServer.save(servers)
+        Log.info("mcp", on ? "server on" : "server off", ["server": server.host])
+        if on { test(servers[i]) }
     }
 
     private func flip(_ server: McpServer, _ name: String) {
