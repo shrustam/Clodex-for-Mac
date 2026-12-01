@@ -24,11 +24,11 @@ struct KeyboardView: View {
                     .font(.caption)
                 if KeyboardSwitch.perDocumentInput {
                     Label("macOS's «Automatically switch to a document's input source» is on (Keyboard → Text Input → Edit…): the app in front takes its own layout back after Fn. Turn it off to use this switch.",
-                          systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                          systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
                 }
                 if settings.fnSwitch && KeyboardSwitch.systemFnUsage != 0 {
                     Label("macOS also acts on Fn now (\(KeyboardSwitch.systemFnName)): set «Press 🌐 key to» to Do Nothing at the link above.",
-                          systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                          systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
                 }
             }
             LitSection("Status") {
@@ -37,15 +37,16 @@ struct KeyboardView: View {
                 } else {
                     HStack {
                         Text("To hear Shift and Fn and retype text in other apps, Clodex needs macOS's Accessibility access: turn Clodex on in System Settings → Privacy & Security → Accessibility. The switches above stay off until then. After an update of Clodex macOS may need it once more.")
+                            .font(.caption).foregroundStyle(.secondary)
                         Spacer()
                         Button("Allow access…") { keyboard.requestAccess() }
                     }
                 }
                 if keyboard.pairText.isEmpty {
                     Text("Only one keyboard layout is on. Add another in System Settings → Keyboard → Text Input.")
-                        .foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(.secondary)
                 } else {
-                    Text("Layouts: \(keyboard.pairText)").foregroundStyle(.secondary)
+                    Text("Layouts: \(keyboard.pairText)").font(.caption).foregroundStyle(.secondary)
                 }
             }
         }

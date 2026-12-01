@@ -14,7 +14,8 @@ struct DispatcherSection: View {
             SessionPicker(label: "Dispatcher", sessions: sessions.filter { $0.kind == .claude || $0.id == settings.dispatcherId },
                           selection: $settings.dispatcherId,
                           strongOnly: true, none: "None")
-            Text("Chooses where each task goes; Clodex sends it.")
+            // one caption, as every section's (owner 02.12.2026: «every tab alike, every text clear»)
+            Text("The session that chooses which of your sessions gets each task and fix; Clodex then sends it there. Its rules: Prompts → Dispatcher Prompt.")
                 .font(.caption).foregroundStyle(.secondary)
             if !Dispatcher.settingsHint.isEmpty {
                 Text(Dispatcher.settingsHint)
@@ -31,8 +32,6 @@ struct DispatcherSection: View {
                 }
                 if !created.isEmpty { Text(created.components(separatedBy: " Tell ").first ?? created).font(.caption).foregroundStyle(.secondary) }
             }
-            Text("Its rules: Settings → Prompts → Dispatcher Prompt.")
-                .font(.caption).foregroundStyle(.secondary)
         }
         .onAppear {
             DispatchQueue.global(qos: .userInitiated).async {
@@ -52,7 +51,7 @@ struct AgentsHookSection: View {
         LitSection("Agents' hook") {
             Toggle("Tell Claude and Codex sessions about Clodex", isOn: $settings.executorsHook)
             Text("While a dispatcher is set, every Claude and Codex session learns at its start its own id for Clodex, so it can ask you questions and report back through Clodex, and whom to ask which session leads another project. With no dispatcher Clodex takes its hook out.")
-                .font(.caption)
+                .font(.caption).foregroundStyle(.secondary)
             Text("How: one SessionStart hook in ~/.claude/settings.json and ~/.codex/hooks.json gives those lines at every session's start, resume, /clear and compaction; a PostToolUse hook in Claude's settings notes which session edits files in which folder (the path and the time only, kept on this Mac). Your other hooks stay as they are; switching this off or moving Clodex to the Trash takes out only Clodex's own entry.")
                 .font(.caption).foregroundStyle(.secondary)
             if !HookInstaller.installedApp {
@@ -78,10 +77,10 @@ struct CompactRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text("\(who) sessions compact at").font(.caption).foregroundStyle(.secondary)
+                Text("\(who) sessions compact at")
                 TextField("", text: $value, prompt: Text("default")).labelsHidden().textFieldStyle(.roundedBorder)
                     .frame(width: 90).onSubmit(apply)
-                Text("k tokens").font(.caption).foregroundStyle(.secondary)
+                Text("thousand tokens").foregroundStyle(.secondary)
                 Button("Set", action: apply).controlSize(.small)
                 Spacer()
             }

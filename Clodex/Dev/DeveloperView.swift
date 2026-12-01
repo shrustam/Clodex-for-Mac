@@ -11,10 +11,10 @@ struct DeveloperView: View {
     var body: some View {
         Form {
             LitSection("Developer Mode") {
-                Toggle(isOn: $dev.on) { Text("Let Clodex improve itself").bold() }
+                Toggle(isOn: $dev.on) { Text("Let Clodex improve itself") }
                     .disabled(!dev.ready && !dev.on)
                 Text("Clodex learns to change its own code, with you in the loop. It notices what goes wrong and fixes it, changes how it behaves when you ask, and offers to build your new ideas. With your yes, it sends each improvement as a pull request, so everyone's Clodex gets better too.")
-                    .font(.caption)
+                    .font(.caption).foregroundStyle(.secondary)
                 if !dev.ready {
                     Text("Turns on after the three steps below. GitHub sign-in is asked by your session when it first sends a pull request.")
                         .font(.caption).foregroundStyle(.secondary)

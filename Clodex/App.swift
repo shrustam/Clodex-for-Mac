@@ -413,14 +413,14 @@ struct AIView: View {
                     claude.removeKey()
                     return nil
                 }
-                Text("Who answers Clodex's voice assistant: the one with ✓ («Use» picks the other). It does not change your Claude and Codex sessions.")
+                Text("The one marked ✓ answers Clodex's voice assistant; with both signed in, «Use» switches to the other. Your own Claude and Codex sessions do not change.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             // owner 02.12.2026: the compaction limits are the agents' sessions', not the assistant's: a section of their own
             LitSection("Session compaction") {
                 CompactRow(agent: "codex")
                 CompactRow(agent: "claude")
-                Text("When your Claude Code and Codex sessions sum up their conversation to free their context: the size it may reach first. Written into the agents' own settings; empty — their default.")
+                Text("How large the context of your Claude Code and Codex sessions may grow before they summarize their conversation to free it. Saved in the agents' own settings; empty — their default.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             DispatcherSection()

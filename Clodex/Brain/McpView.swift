@@ -47,11 +47,12 @@ struct McpSections: View {
                     McpServer.save(servers)
                     expand(server)
                 }
+                // the caption a row at the section's end, left-aligned as every other section's (owner 02.12.2026: as a
+                // footer it stood right-aligned under the section)
+                Text("Tools of other services for Clodex's voice assistant: search, your notes, messengers. Each tool is Off; On demand — the assistant sees only its name and a line about it and gets the rest when it uses it, so every request stays small; or Always — its whole description goes with every request, for the tools used most.")
+                    .font(.caption).foregroundStyle(.secondary)
             } header: {
                 Text("MCP servers")
-            } footer: {
-                Text("Tools of other services for Clodex's voice assistant: search, your notes, messengers… Each tool is Off, On demand — the assistant sees only its name and a line about it and gets the rest when it uses it, so every request stays small — or Always: its whole description goes with every request, for the tools used most.")
-                    .font(.caption).foregroundStyle(.secondary)
             }
             .highlighted("MCP servers")
         }
