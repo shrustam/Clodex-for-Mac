@@ -211,16 +211,25 @@ enum Executors {
         let iso = ISO8601DateFormatter()
         iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         let since = Date().addingTimeInterval(-30 * 86400)
+        // The index's updated_at is written only when a thread is named or renamed (02.12.2026: a thread named on
+        // 29.11 ended a turn on 02.12 and the watch never judged it): the app's database has the last turn's time.
+        let rows = CodexApp.file("state_").map {
+            CodexApp.query($0, "SELECT id, approval_mode, COALESCE(updated_at_ms, updated_at * 1000) AS ms FROM threads", [])
+        } ?? []
+        var never = Set<String>(), touched: [String: Date] = [:]
+        for row in rows {
+            guard let id = row["id"] as? String else { continue }
+            if row["approval_mode"] as? String == "never" { never.insert(id) }
+            if let ms = row["ms"] as? Int64 { touched[id] = Date(timeIntervalSince1970: Double(ms) / 1000) }
+        }
         var latest: [String: (String, Date)] = [:]
         for line in text.split(separator: "\n") {
             guard let row = JSON.object(Data(line.utf8)), let id = row["id"] as? String else { continue }
-            let date = (row["updated_at"] as? String).flatMap { iso.date(from: $0) } ?? .distantPast
-            if date > since { latest[id] = (row["thread_name"] as? String ?? "Codex session", date) }
+            let named = (row["updated_at"] as? String).flatMap { iso.date(from: $0) } ?? .distantPast
+            let date = max(named, touched[id] ?? .distantPast, latest[id]?.1 ?? .distantPast)
+            if date > since { latest[id] = (row["thread_name"] as? String ?? latest[id]?.0 ?? "Codex session", date) }
         }
         let files = rollouts(Set(latest.keys))
-        let never = Set(CodexApp.file("state_").map {
-            CodexApp.query($0, "SELECT id FROM threads WHERE approval_mode = 'never'", []).compactMap { $0["id"] as? String }
-        } ?? [])
         return latest.compactMap { id, value in
             guard let file = files[id] else { return nil }
             let (cwd, model) = head(file)
