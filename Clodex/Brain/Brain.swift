@@ -73,7 +73,9 @@ final class Brain {
         wait for his decision — but a notice where he has to act may come before a minor question; between them use \
         open_questions next and notices tell. Keep to what he names: only questions or only notices — that tool alone; \
         a time («of the last hour», «today», «older than a day») — within_minutes / older_than_minutes on both tools; an \
-        order by time («the newest first», «in the order they came») — order on both.
+        order by time («the newest first», «in the order they came») — order on both. A question of yours the owner \
+        left unanswered comes back as one of these, from «Clodex»: when he answers it, answer it (open_questions answer) \
+        and do what he decided.
         Notices: tell them one at a time and wait for the owner's answer after each; join repeated messages about one event. \
         Name the project each one is about and when it came (its line says both: just now, minutes ago under an hour, today with its time, else how long ago; say it as the line does, not as a clock time); \
         a sender's role alone («the executor») does not say the project.
@@ -317,6 +319,8 @@ final class Brain {
     private var turnHeard = false
     /// offer_choices was called in the running turn.
     private var offeredThisTurn = false
+    /// The turn went through the open questions or told notices: its closing question is not one of Clodex's own (OwnAsks).
+    private var listsThisTurn = false
     /// show_text's blocks of the running turn: shown under its answer, with it (never before it, never without it).
     private var blocks: [TextBlock] = []
 
@@ -593,6 +597,10 @@ final class Brain {
         turnByOwner = items.contains { $0["role"] as? String == "user" }
         turnHeard = turnByOwner || !kinds.isDisjoint(with: [.ask, .tellNext, .latest])
         offeredThisTurn = false
+        listsThisTurn = false
+        // the owner's words are his reply to Clodex's last question (OwnAsks)
+        if turnByOwner { OwnAsks.replied() }
+        let request = items.filter { $0["role"] as? String == "user" }.compactMap { $0["content"] as? String }.joined(separator: " ")
         blocks = []
         let source = !turnByOwner && Set(sources).count == 1 ? sources[0] : ""
         turnOutside = items.contains { $0["role"] as? String == "developer" }
@@ -658,6 +666,10 @@ final class Brain {
                 } else if spoken {
                     Conversation.shared.answer(text, session: about, detail: block)
                     self.choicesIfAsked(text)
+                    // owner 01.12.2026: a question of Clodex's own left unanswered becomes an open question
+                    if OwnAsks.remembers(text, byOwner: self.turnByOwner, throughLists: self.listsThisTurn) {
+                        OwnAsks.asked(text, request: request, about: about)
+                    }
                     if let first { FirstDialog.shared.said(first.step) }
                 } else {
                     // the model's own priority of the notice (owner 28.11.2026: «the model chooses it»)
@@ -1101,6 +1113,7 @@ final class Brain {
                 return ("Not told: no one hears this turn, so a notice told now would be marked told unsaid. Answer only about what " +
                         "came in this turn; the waiting notices are told when the owner asks or agrees.", nil)
             }
+            if args["action"] as? String == "tell" { listsThisTurn = true }
             return (Notices.shared.tool(args), nil)
         case "read_session":
             readOutside = true   // an agent's text: tasks in this turn wait for the owner's yes
@@ -1113,6 +1126,7 @@ final class Brain {
             }
             return (text, nil)
         case "open_questions":
+            if ["next", "answer", "later", "drop", "message"].contains(args["action"] as? String ?? "") { listsThisTurn = true }
             // the answer goes into an agent's session: as a task, only by the owner's own will (TaskGate)
             if ["answer", "message", "route"].contains(args["action"] as? String ?? "") {
                 let byOwner = turnByOwner, outside = readOutside, confirmed = args["confirmed"] as? Bool == true

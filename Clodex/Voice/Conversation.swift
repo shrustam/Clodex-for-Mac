@@ -584,7 +584,7 @@ final class Conversation: ObservableObject {
         Speaker.shared.stop()
         received = nil
         receivedIcon = nil
-        if !quiet { Cues.shared.stopped(); Notices.shared.stopReading("dialog ended") }
+        if !quiet { Cues.shared.stopped(); Notices.shared.stopReading("dialog ended"); OwnAsks.keep("the dialog ended") }
         SpeechModels.shared.use("conversation", false)   // the model leaves memory UNLOAD_S after its last user stopped
         Log.info("conversation", "stop", ["reason": reason, "s": Int(Date().timeIntervalSince(startedAt))])
     }

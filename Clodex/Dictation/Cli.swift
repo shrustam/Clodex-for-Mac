@@ -47,6 +47,8 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --tool-detail-test               a tool line's details from arguments of every JSON kind
 ///   Clodex.app/Contents/MacOS/Clodex --dispatcher-register <key>       a new Claude chat made the dispatcher (the key of the draft
 ///                                                                        Clodex opened; its id from its environment)
+///   Clodex.app/Contents/MacOS/Clodex --own-asks-test                   Clodex's own unanswered questions: which are remembered,
+///                                                                        a reply forgets one (nothing added)
 ///   Clodex.app/Contents/MacOS/Clodex --joint-list-test                 notices and open questions as one list: the time filter
 ///                                                                        both tools share, the menu's one request
 ///   Clodex.app/Contents/MacOS/Clodex --compact-test                    the sessions' compaction limits: parsing, Claude's and
@@ -209,6 +211,12 @@ enum Cli {
             Updater.selfCheck(i + 1 < args.count ? args[i + 1] : nil).forEach { say($0) }
             exit(0)
         }
+        if args.contains("--own-asks-test") {
+            let failed = OwnAsks.selfTest()
+            failed.forEach { say("FAIL \($0)") }
+            say(failed.isEmpty ? "own asks: all checks passed" : "own asks: \(failed.count) failed")
+            exit(failed.isEmpty ? 0 : 1)
+        }
         if args.contains("--joint-list-test") {
             let failed = Notices.jointListTest()
             failed.forEach { say("FAIL \($0)") }
@@ -332,6 +340,11 @@ enum Cli {
             if Watch.endNotice("x", title: "").contains("«") { failed.append("an unknown session named") }
             if !Brain.TOOLS.contains(where: { $0["name"] as? String == "watch_clodex" }) { failed.append("no watch_clodex tool") }
             if Watch.BY_OWNER != "menu" { failed.append("the owner's stop is not the menu's") }
+            let t0 = Date()
+            if MenuBubble.left(t0.addingTimeInterval(1500), now: t0) != "25:00" || MenuBubble.left(t0.addingTimeInterval(59.2), now: t0) != "1:00"
+                || MenuBubble.left(t0.addingTimeInterval(3600), now: t0) != "1:00:00" || MenuBubble.left(t0.addingTimeInterval(-5), now: t0) != "0:00" {
+                failed.append("the countdown on the menu's watch button")
+            }
             say(failed.isEmpty ? "watch end: a notice offers another hour, watch_clodex starts it, the owner's own stop is not told" : "FAIL watch end:\n" + failed.joined(separator: "\n"))
             exit(failed.isEmpty ? 0 : 1)
         }
