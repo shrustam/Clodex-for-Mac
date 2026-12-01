@@ -47,6 +47,9 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --tool-detail-test               a tool line's details from arguments of every JSON kind
 ///   Clodex.app/Contents/MacOS/Clodex --dispatcher-register <key>       a new Claude chat made the dispatcher (the key of the draft
 ///                                                                        Clodex opened; its id from its environment)
+///   Clodex.app/Contents/MacOS/Clodex --compact-test                    the sessions' compaction limits: parsing, Claude's and
+///                                                                        Codex's settings changed in place (nothing written)
+///   Clodex.app/Contents/MacOS/Clodex --compact-limit <claude|codex> [tokens|default]  shows or sets an agent's limit
 ///   Clodex.app/Contents/MacOS/Clodex --outside-click-test              a click outside Clodex: an unpinned dialog hides, a pinned
 ///                                                                        one stays; back with an answer or the pointer on the button
 ///   Clodex.app/Contents/MacOS/Clodex --watch-end-test                 a watching's end: the notice offering another hour, the
@@ -203,6 +206,20 @@ enum Cli {
             let i = args.firstIndex(of: "--update-check")!
             Updater.selfCheck(i + 1 < args.count ? args[i + 1] : nil).forEach { say($0) }
             exit(0)
+        }
+        if args.contains("--compact-test") {
+            let failed = CompactLimits.selfTest()
+            failed.forEach { say("FAIL \($0)") }
+            say(failed.isEmpty ? "compact: all checks passed" : "compact: \(failed.count) failed")
+            exit(failed.isEmpty ? 0 : 1)
+        }
+        if let i = args.firstIndex(of: "--compact-limit"), i + 1 < args.count {
+            let agent = args[i + 1]
+            do {
+                if i + 2 < args.count { try CompactLimits.set(agent, args[i + 2], why: "command line") }
+                say("\(agent): \(CompactLimits.shown(agent))")
+                exit(0)
+            } catch { say("\(error)"); exit(1) }
         }
         if args.contains("--dispatcher-test") {
             let failed = Dispatcher.selfTest()

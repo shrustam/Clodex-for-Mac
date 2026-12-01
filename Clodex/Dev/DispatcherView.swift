@@ -34,6 +34,7 @@ struct DispatcherView: View {
                 Text("Its rules: Settings → Prompts → Dispatcher Prompt.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            CompactSection()
             LitSection("Agents' hook") {
                 Toggle("Tell Claude and Codex sessions about Clodex", isOn: $settings.executorsHook)
                 Text("While a dispatcher is set, every Claude and Codex session learns at its start its own id for Clodex, so it can ask you questions and report back through Clodex, and whom to ask which session leads another project. With no dispatcher Clodex takes its hook out.")
@@ -88,5 +89,47 @@ struct DispatcherPromptSection: View {
                 .font(.caption).foregroundStyle(.secondary)
         }
         .onAppear { prompt = DispatcherPrompt.text; saved = prompt }
+    }
+}
+
+/// Settings → Dispatcher → Compaction: when Claude Code and Codex sessions compact their context (CompactLimits), in
+/// thousands of tokens; empty — the agent's default. Read from the agents' own files each time the tab opens.
+struct CompactSection: View {
+    @State private var claude = ""
+    @State private var codex = ""
+    @State private var note = ""
+
+    var body: some View {
+        LitSection("Compaction") {
+            row("Claude", $claude, agent: "claude")
+            row("Codex", $codex, agent: "codex")
+            Text("The context size, in thousands of tokens, at which a session sums up its conversation and goes on with the summary; empty — the agent's default. Claude: ~/.claude/settings.json (autoCompactWindow, at least 100), open sessions take it at once. Codex: ~/.codex/config.toml (model_auto_compact_token_limit), a thread takes it when it starts or resumes. Clodex can change them when you ask.")
+                .font(.caption).foregroundStyle(.secondary)
+            if !note.isEmpty { Text(note).font(.caption).foregroundStyle(.orange) }
+        }
+        .onAppear(perform: load)
+    }
+
+    private func row(_ title: String, _ value: Binding<String>, agent: String) -> some View {
+        HStack {
+            TextField(title, text: value, prompt: Text("default"))
+                .onSubmit { apply(agent, value.wrappedValue) }
+            Text("k tokens").foregroundStyle(.secondary)
+            Button("Set") { apply(agent, value.wrappedValue) }
+        }
+    }
+
+    private func load() {
+        claude = CompactLimits.read("claude").map { String($0 / 1000) } ?? ""
+        codex = CompactLimits.read("codex").map { String($0 / 1000) } ?? ""
+    }
+
+    private func apply(_ agent: String, _ text: String) {
+        let t = text.trimmingCharacters(in: .whitespaces)
+        do {
+            try CompactLimits.set(agent, t.isEmpty ? "default" : (t.lowercased().hasSuffix("k") || t.lowercased().hasSuffix("m") ? t : t + "k"), why: "settings")
+            note = ""
+        } catch { note = "\(error)" }
+        load()
     }
 }

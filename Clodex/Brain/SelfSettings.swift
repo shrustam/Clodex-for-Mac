@@ -127,6 +127,11 @@ enum SelfSettings {
                          throw Failure(description: "macOS's «Automatically switch to a document's input source» is on: a note asks the user to turn it off first; the switch stays off")
                      }
                      s.fnSwitch = on; return s.fnSwitch }),
+            // owner 01.12.2026: «a limit of the sessions in Settings, for Claude and for Codex; you change it too, at once»
+            Item(id: "claude_compact_tokens", label: "When Claude Code sessions compact their context: the window in tokens, at least \(CompactLimits.CLAUDE_MIN) (\"350k\"), or \"default\"; written into ~/.claude/settings.json, open sessions take it at once", confirm: false,
+                 get: { CompactLimits.shown("claude") }, set: { v in try CompactLimits.set("claude", v, why: "voice").map { $0 as Any } ?? "default" }),
+            Item(id: "codex_compact_tokens", label: "When Codex sessions compact their context: tokens, at least \(CompactLimits.CODEX_MIN) (\"900k\"), or \"default\"; written into ~/.codex/config.toml, a thread takes it when it starts or resumes", confirm: false,
+                 get: { CompactLimits.shown("codex") }, set: { v in try CompactLimits.set("codex", v, why: "voice").map { $0 as Any } ?? "default" }),
             Item(id: "executors_hook", label: "The executors' hook in Claude's and Codex's settings", confirm: true,
                  get: { s.executorsHook }, set: { s.executorsHook = try bool($0); return s.executorsHook }),
         ]

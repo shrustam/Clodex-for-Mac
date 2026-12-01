@@ -151,6 +151,10 @@ removes only Clodex's entries.
   edited file's path and the time in Clodex's database (`area_claims`), so Clodex knows which session writes in which
   folder; nothing of the edit's content is read or kept, and nothing is sent anywhere. To tell whether a session's
   edits are committed, Clodex runs `git status` (without optional locks) or `hg status` on those files.
+- **Compaction limits** (Settings → Dispatcher → Compaction, or by voice): only when you set one, Clodex writes
+  `autoCompactWindow` into `~/.claude/settings.json` (taking out `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` in its `env` and
+  the per-model windows of `/autocompact`, which would move the point) or `model_auto_compact_token_limit` into
+  `~/.codex/config.toml`; nothing else in those files changes.
 
 ## Local messages
 
