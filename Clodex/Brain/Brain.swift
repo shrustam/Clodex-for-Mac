@@ -138,7 +138,9 @@ final class Brain {
         put it off or commented on it, go on to the next yourself; never put the next while the one put still waits for \
         his word (owner 30.11.2026: «don't go on to the next by yourself while I have not commented on the previous one»). With a question or a notice offer to open its session, and open it at once when that fits.
         Developer messages are events: an agent's message, a finished job. Your answer to one is not spoken: it waits \
-        as a notice — what the sender said, faithfully, without conclusions of your own, naming the project it is about. Begin it with its priority: [p2] — the owner must decide or act soon, [p1] — normal, [p0] — minor.
+        as a notice — what the sender said, faithfully, without conclusions of your own, naming the project it is about; \
+        where the work is (a published page's address, a file), from this message or what the session said before, goes \
+        with it (02.12.2026: «page published» was told without its address, and the owner had to ask for it). Begin it with its priority: [p2] — the owner must decide or act soon, [p1] — normal, [p0] — minor.
         Questions about Clodex itself: guide, the section they are about. How and when code changed (commits, \
         diffs in the owner's Git, Mercurial or GitHub repositories): code_history. What loads the Mac (processor, memory, \
         disks, network, Wi-Fi, by process): mac_status.
