@@ -14,6 +14,13 @@ protocol ClodexExtension: AnyObject {
     func stop()
     /// The provider or a sign-in changed.
     func settingsChanged()
+    /// The owner's answer to a question the extension asked (Questions.askFromExtension) — its session is
+    /// «ext:<the extension's key>»: true when it was this extension's and it took the answer.
+    func answered(session: String, words: String, decision: String) -> Bool
+}
+
+extension ClodexExtension {
+    func answered(session: String, words: String, decision: String) -> Bool { false }
 }
 
 struct ExtensionTab {
@@ -38,6 +45,9 @@ enum Extensions {
 
     static var tabs: [ExtensionTab] { all.flatMap(\.tabs) }
     static func settingsChanged() { all.forEach { $0.settingsChanged() } }
+    static func answered(session: String, words: String, decision: String) -> Bool {
+        all.contains { $0.answered(session: session, words: words, decision: decision) }
+    }
 }
 
 /// The window's choices, kept in UserDefaults: the provider (owner 27.11.2026: no model typed by hand, Clodex picks it).

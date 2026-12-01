@@ -199,10 +199,13 @@ enum Questions {
                 Log.info("questions", "approval session shown", ["id": q.id])
             }
             // owner 29.11.2026: a question whose session is gone stays open, but is told as such
-            if q.session != TEST, q.session != OWN, Executors.find(q.session) == nil {
+            let program = q.session.hasPrefix(EXTENSION)
+            if q.session != TEST, q.session != OWN, !program, Executors.find(q.session) == nil {
                 text += "\nIts session is no longer on this Mac (gone or archived): it cannot be checked there, and an answer cannot go to it."
             }
-            let check = q.session == OWN ? "It is one you added yourself" : "Check it is still open (read_session of \(q.session))"
+            let check = q.session == OWN ? "It is one you added yourself"
+                : program ? "It comes from a program on this Mac, not a session: nothing to check, the answer goes to it"
+                : "Check it is still open (read_session of \(q.session))"
             return text + "\n\(open().count - 1) more after this one. \(check), then put it so it is clear without the session, saying when it was asked (as above): what it is about, what is proposed, what the owner decides. Too little to explain it — say what is unclear and offer to put it off."
         case "message":
             // owner 28.11.2026: a request about a question went to a project's executor, not to the session that asked
@@ -253,6 +256,15 @@ enum Questions {
             if session == TEST {
                 Database.shared.run("UPDATE questions SET state = 'answered' WHERE id = ?", [id])
                 return "A test question: the answer is kept, not sent. \(open().count) open questions left."
+            }
+            if session.hasPrefix(EXTENSION) {   // a program on this Mac asked: it takes the answer itself
+                guard Extensions.answered(session: session, words: words, decision: decision) else {
+                    Database.shared.run("UPDATE questions SET state = 'open', answer = NULL, answered_at = NULL, message = NULL WHERE id = ?", [id])
+                    return "Not sent: «\(title)» is not running now; the question stays open. Say so in a sentence."
+                }
+                Database.shared.run("UPDATE questions SET state = 'answered' WHERE id = ?", [id])
+                Log.info("questions", "answered", ["id": id, "to": "extension"])
+                return "Sent to «\(title)». \(open().count) open questions left."
             }
             if session == OWN {   // a question Clodex added itself: nothing to send, the answer is for Clodex to act on
                 Database.shared.run("UPDATE questions SET state = 'answered' WHERE id = ?", [id])
@@ -346,6 +358,27 @@ enum Questions {
     /// The session of a question Clodex adds of its own (not an agent's): nothing to answer into.
     static let OWN = "clodex"
 
+    /// The session of a local extension's question (Extensions): «ext:<its key>»; the extension takes the answer.
+    static let EXTENSION = "ext:"
+
+    /// A question of a local extension (a program on this Mac, not an agent's session), kept and told as a notice like
+    /// an agent's: `key` names it within the extension and keeps it from being added twice while open; the owner's
+    /// answer goes to the extension (ClodexExtension.answered). Its id, the open one's when already there.
+    @discardableResult
+    static func askFromExtension(key: String, title: String, project: String, text: String, options: [String] = [],
+                                 priority: Int = 1, context: String = "", notice: Bool = true) -> Int64 {
+        let session = EXTENSION + key
+        if let open = Database.shared.query("SELECT id FROM questions WHERE session = ? AND state = 'open'", [session]).first?["id"] as? Int64 {
+            return open
+        }
+        let id = add(session: session, title: title, agent: "program", project: project, priority: priority, text: text,
+                     options: options, context: context)
+        Log.info("questions", "asked by an extension", ["id": id, "chars": text.count, "options": options.count])
+        if notice { Notices.shared.add("«\(title)» asks (question id \(id)): \(text)" + (options.isEmpty ? "" : " Options: " + options.joined(separator: "; ")),
+                           cause: "A question from «\(title)», a program on this Mac", session: session, priority: priority) }
+        return id
+    }
+
     /// An own question (OWN) whose answer went out as a task to `to`: closed, the task named as its answer.
     @discardableResult
     static func settledByTask(_ id: Int64, to: String) -> Bool {
@@ -414,6 +447,20 @@ enum Questions {
             }
             Database.shared.run("DELETE FROM questions WHERE session = ?", [TEST])
             return out.joined(separator: "\n")
+        case "program":   // a program's (an extension's) question: kept once, told as such, an answer no extension takes keeps it open
+            var failed: [String] = []
+            let a = askFromExtension(key: "check-program", title: "check program", project: "check", text: "Check program?",
+                                     options: ["Yes", "No"], priority: 100, notice: false)
+            if askFromExtension(key: "check-program", title: "check program", project: "check", text: "Again?", notice: false) != a {
+                failed.append("the same key was added twice")
+            }
+            if !tool(["action": "next"]).contains("a program on this Mac") { failed.append("next did not tell it as a program's") }
+            if !tool(["action": "answer", "id": a, "words": "Yes."]).hasPrefix("Not sent") { failed.append("an answer nobody took was told as sent") }
+            if Database.shared.query("SELECT state FROM questions WHERE id = ?", [a]).first?["state"] as? String != "open" {
+                failed.append("an answer nobody took closed it")
+            }
+            Database.shared.run("DELETE FROM questions WHERE id = ?", [a])
+            return failed.isEmpty ? "program: all checks passed" : "program: FAILED " + failed.joined(separator: "; ")
         case "check":   // the tool's steps on two rows of its own above any other (removed after)
             var failed: [String] = []
             let a = add(session: TEST, title: "check A", agent: "claude", project: "check", priority: 100, text: "Check A?")
