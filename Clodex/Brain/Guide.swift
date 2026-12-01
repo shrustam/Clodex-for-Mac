@@ -16,7 +16,9 @@ enum Guide {
         a session read, an answer telling its message, notice or question — has a small arrow at its bottom right that \
         opens that Claude chat or Codex thread; a long text Clodex shows — a prompt, a document, code — is a block under \
         his answer, collapsed to its first lines and never read aloud: a click opens or closes it, its copy button copies \
-        the text alone); right click — the menu (Settings, one counter of the notices and open questions together, «Watch Clodex» for an hour with a countdown of what is left — while it runs, «Stop watching» asks Clodex in the dialog and Clodex stops it — Quit Clodex; the last watching session goes on, else \
+        the text alone); right click — the menu (Settings, one counter of the notices and open questions together, «Watch Clodex» for an hour with a countdown of what is left — while it runs, «Stop watching» asks Clodex in the dialog and Clodex stops it (the owner asked so on 01.12.2026, for \
+        the stop only: like the notices and questions items, the dialog shows that Clodex stopped it; the start goes \
+        straight to the watching session and the dialog shows only «👁 Watching · <session>») — Quit Clodex; the last watching session goes on, else \
         the dispatcher chooses one (or a new Codex session), and it watches each line and fixes Clodex's faults; when the hour \
         ends by itself Clodex keeps a notice offering another hour, told ahead of the ordinary notices (it is worth \
         something only soon after), and a watching started meanwhile closes it unsaid; anyone can start it: a Claude session follows the lines itself with \
