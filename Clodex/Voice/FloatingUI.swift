@@ -555,6 +555,8 @@ final class FloatingUI {
         // owner 30.11.2026: watching back in this menu, for everyone (it was in Developer Mode only since 29.11)
         items.append(Watch.on ? ("eye.slash", "Stop watching Clodex (\(Watch.minutesLeft) min left)", nil, { Watch.stop(Watch.BY_OWNER) })
                               : ("eye", "Watch Clodex for an hour: a session sees each line and fixes Clodex's faults", nil, { MainActor.assumeIsolated { Dispatcher.watch() } }))
+        // owner 01.12.2026: quitting from this menu too, after its other commands (the menu bar icon's menu has it)
+        items.append(("power", "Quit Clodex", nil, { Log.info("menu", "quit"); NSApp.terminate(nil) }))
         Log.info("menu", "opened", ["notices": notices, "questions": questions])
         for (symbol, title, count, action) in items {
             let side = Self.MENU_SIZE + 24   // room for the shadow
