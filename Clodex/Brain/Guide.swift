@@ -72,7 +72,11 @@ enum Guide {
         Clodex icon by the cursor; a Fn tap (off by default) switches the layout.
         """),
         ("dispatcher", "the dispatcher, the agents' hook, how tasks find their session", """
-        Dispatcher: a separate session that chooses where each task and fix goes (Clodex then sends it itself). Claude \
+        Dispatcher: a separate session that chooses where each task and fix goes (Clodex then sends it itself: the \
+        owner's choice of 01.12.2026, «the dispatcher chooses, Clodex delivers» — sent by the dispatcher, the task \
+        would be reported back to the dispatcher, not to Clodex, and Clodex keeps its own delivery: the receipt, the \
+        tries while a chat starts, the session's id in the task for its questions and reports, the notices and \
+        questions it closes; the dispatcher sends a text on only when the chat Clodex opened did not start). Claude \
         or Codex alike, it sees both kinds of session (`Clodex --sessions`) and may choose either: a task that asks for \
         Claude goes to a Claude chat, for Codex to a Codex session, and it asks the owner when none of that kind fits; no \
         dispatcher can start a new Claude chat, only a new Codex session. It lives in Settings → AI. A chat \
