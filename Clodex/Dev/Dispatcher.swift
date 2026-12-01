@@ -241,7 +241,7 @@ enum Dispatcher {
     /// owner is offered at once to create one (owner 01.12.2026: «if no dispatcher is set, offer to create it at once,
     /// for Claude and Codex»).
     @MainActor static func adopt() {
-        guard Settings.shared.dispatcherId.isEmpty else { return }
+        guard Settings.shared.dispatcherId.isEmpty else { settled(); return }   // an offer left from before it was set
         Task { @MainActor in
             let (s, _) = await current()
             if s == nil { offer() }
@@ -261,12 +261,22 @@ enum Dispatcher {
     static var claudeHere: Bool { FileManager.default.fileExists(atPath: "/Applications/Claude.app") }
     static var waysHere: String { ways(claude: claudeHere, codex: CodexJobs.binary != nil) }
 
+    /// The cause of the notice offering to make a dispatcher.
+    static let MISSING = "dispatcher missing"
+
+    /// A dispatcher is set (registered, made in Codex, found or chosen in Settings): the offer to make one, if it still
+    /// waits, is closed untold (01.12.2026: it stayed after the owner's dispatcher registered).
+    static func settled() {
+        DispatchQueue.main.async { Notices.shared.close(cause: MISSING, reason: "a dispatcher is set") }
+    }
+
     /// The notice offering to make a dispatcher (none set and none found).
     @MainActor static func offer() {
         let ways = waysHere
         guard !ways.isEmpty else { Log.warn("dispatcher", "none, and neither Claude Desktop nor Codex to make one"); return }
+        guard !Notices.shared.waits(cause: MISSING) else { return }   // one offer waits already: not another at each launch
         Notices.shared.add("No dispatcher session is set: it chooses which session takes each task, Clodex fix and watching, and tasks wait until one is. Offer the owner to create one \(ways); on his yes call create_dispatcher.",
-                           cause: "dispatcher missing", priority: 1)
+                           cause: MISSING, priority: 1)
         Log.info("dispatcher", "offered to make one")
     }
 

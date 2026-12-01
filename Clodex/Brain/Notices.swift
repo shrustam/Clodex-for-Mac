@@ -122,6 +122,22 @@ final class Notices {
         if nextAt > Date(), Date() >= namedUntil { nextAt = Date() }
     }
 
+    /// Closes the waiting notices of a cause, untold, once what they ask for is done (a dispatcher set while «dispatcher
+    /// missing» still waited, 01.12.2026: Clodex would have offered to make one again); how many.
+    @discardableResult
+    func close(cause: String, reason: String) -> Int {
+        let n = Database.shared.query("SELECT COUNT(*) AS n FROM notices WHERE told_at IS NULL AND cause = ?", [cause]).first?["n"] as? Int64 ?? 0
+        guard n > 0 else { return 0 }
+        Database.shared.run("UPDATE notices SET told_at = ?, reason = ? WHERE told_at IS NULL AND cause = ?", [Int64(Date().timeIntervalSince1970 * 1000), reason, cause])
+        Log.info("notices", "closed untold", ["cause": cause, "count": n])
+        return Int(n)
+    }
+
+    /// Whether a notice of this cause still waits.
+    func waits(cause: String) -> Bool {
+        (Database.shared.query("SELECT COUNT(*) AS n FROM notices WHERE told_at IS NULL AND cause = ?", [cause]).first?["n"] as? Int64 ?? 0) > 0
+    }
+
     /// Where the owner's latest task went: a session (Claude chat, Codex thread) or a Codex job (owner 29.11.2026: «the
     /// updates on my latest task come at once, without waiting» — he waited for a report that sat in the queue unsaid).
     /// Its notices are told without the question first, also while Clodex's last question waits for an answer.

@@ -96,7 +96,7 @@ final class Settings: ObservableObject {
     /// The dispatcher (owner 01.12.2026): the Claude chat that chooses where every task goes (Dispatcher); empty — none.
     /// The hook is installed only while one is known (owner 01.12.2026).
     @Published var dispatcherId: String {
-        didSet { defaults.set(dispatcherId, forKey: Key.dispatcher); if dispatcherId.isEmpty != oldValue.isEmpty { HookInstaller.sync() } }
+        didSet { defaults.set(dispatcherId, forKey: Key.dispatcher); if dispatcherId.isEmpty != oldValue.isEmpty { HookInstaller.sync() }; if !dispatcherId.isEmpty { Dispatcher.settled() } }
     }
     /// The user allowed Clodex's SessionStart hook in Claude's and Codex's settings (Dispatcher tab); on by default.
     @Published var executorsHook: Bool { didSet { defaults.set(executorsHook, forKey: Key.executorsHook); HookInstaller.sync() } }
