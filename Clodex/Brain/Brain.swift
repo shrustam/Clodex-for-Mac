@@ -366,6 +366,11 @@ final class Brain {
     private var readOutside = false
     /// The running turn began with the owner's own request (spoken or typed), not only with events.
     private var turnByOwner = false
+    /// The turn's answer is said to the owner (his request, the notices' question, a click, an update he asked for):
+    /// only such a turn may tell a notice. 01.12.2026: a turn on an agent's message, heard by no one, called notices
+    /// tell — the stage report it took got marked told unsaid, its answer retold that report as a new notice, and
+    /// the agent's own message was lost.
+    private var turnHeard = false
     /// offer_choices was called in the running turn.
     private var offeredThisTurn = false
     /// show_text's blocks of the running turn: shown under its answer, with it (never before it, never without it).
@@ -636,6 +641,7 @@ final class Brain {
         let kinds = Set(tagged.compactMap { ($0[Self.KIND] as? String).flatMap(TurnKind.init(rawValue:)) })
         let items = tagged.map { var item = $0; item.removeValue(forKey: Self.SOURCE); item.removeValue(forKey: Self.KIND); return item }
         turnByOwner = items.contains { $0["role"] as? String == "user" }
+        turnHeard = turnByOwner || !kinds.isDisjoint(with: [.ask, .tellNext, .latest])
         offeredThisTurn = false
         blocks = []
         let source = !turnByOwner && Set(sources).count == 1 ? sources[0] : ""
@@ -1109,6 +1115,10 @@ final class Brain {
         case "usage":
             return (await Task.detached(priority: .userInitiated) { Usage.tool(args) }.value, nil)
         case "notices":
+            if args["action"] as? String == "tell" && !turnHeard {
+                return ("Not told: no one hears this turn, so a notice told now would be marked told unsaid. Answer only about what " +
+                        "came in this turn; the waiting notices are told when the owner asks or agrees.", nil)
+            }
             return (Notices.shared.tool(args), nil)
         case "read_session":
             readOutside = true   // an agent's text: tasks in this turn wait for the owner's yes
