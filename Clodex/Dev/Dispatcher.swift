@@ -405,6 +405,9 @@ enum Dispatcher {
         add(p)
         Log.info("dispatcher", "choosing", ["id": p.id, "dispatcher": dispatcher.id, "how": p.how])
         timer(p)
+        // an idle dispatcher answers in seconds (01.12.2026: 4.3 s): its choice is given to this turn, said once, not
+        // told again as a notice after it (the owner had to say yes to hear what the dialog already showed)
+        if p.how.isEmpty, let said = await quickChoice(p.id) { return said }
         return "The dispatcher «\(dispatcher.title)» is choosing where this \(kind == .fix ? "fix" : "task") goes (pending \(p.id)); Clodex then delivers the text itself and you get an event saying where it went. Say in a few words that it is on its way."
     }
 
@@ -652,14 +655,14 @@ enum Dispatcher {
             }
             guard let to = routed else { back(p, "the choice \(sid) could not take it — \(result)", via: via); return }
             let told = settled(result, to: to, p: p, why: why, probe: probe, tool: tool)
-            tell("\(chooser) chose «\(to.title)» for the \(what) «\(p.task)»\(via). \(told) Tell the owner in a few words where it went and why.", session: sid)
+            report(p.id, "\(chooser) chose «\(to.title)» for the \(what) «\(p.task)»\(via). \(told) Tell the owner in a few words where it went and why.", session: sid)
         case .codex(let given):
             let folder = given.isEmpty ? p.folder : given
             guard !folder.isEmpty else { back(p, "a new Codex session, but no folder", via: via); return }
             let text = p.kind == .fix ? Executors.fixTask(problem: p.task, details: p.details) : Executors.userTask(task: p.task, details: p.details)
             let r = await Brain.askCodex(task: text, folder: folder, fresh: true, via: via)
             let told = settled(r.result, to: r.routed, p: p, why: why, probe: r.probe, tool: tool)
-            tell("\(chooser) gave the \(what) «\(p.task)» to a new Codex session in \(folder)\(via). \(told) Tell the owner in a few words where it went and why.")
+            report(p.id, "\(chooser) gave the \(what) «\(p.task)» to a new Codex session in \(folder)\(via). \(told) Tell the owner in a few words where it went and why.")
         }
     }
 
@@ -734,6 +737,31 @@ enum Dispatcher {
     /// An event for Clodex's model: said to the owner as a notice.
     private static func tell(_ text: String, session: String = "") {
         Brain.shared.ask(["role": "developer", "content": text], session: session)
+    }
+
+    /// How long the turn that sent a request to an idle dispatcher waits for its choice before going on.
+    static let QUICK_S = 12.0
+    /// The requests whose sending turn still waits (`quickChoice`), and what their delivery said for it.
+    private static var quick: Set<String> = []
+    private static var quickSaid: [String: String] = [:]
+
+    /// The delivery's words for the turn that waits for this request, or nil when no answer came within QUICK_S (the
+    /// delivery then tells the model as an event, as before).
+    @MainActor private static func quickChoice(_ id: String) async -> String? {
+        quick.insert(id)
+        defer { quick.remove(id); quickSaid[id] = nil }
+        let end = Date().addingTimeInterval(QUICK_S)
+        while Date() < end {
+            if let said = quickSaid[id] { return said }
+            try? await Task.sleep(nanoseconds: 250_000_000)
+        }
+        return quickSaid[id]
+    }
+
+    /// A delivery's words: to the turn still waiting for this request, else as an event.
+    @MainActor private static func report(_ id: String, _ text: String, session: String = "") {
+        if quick.contains(id) { quickSaid[id] = text; Log.info("dispatcher", "choice said in the sending turn", ["id": id]); return }
+        tell(text, session: session)
     }
 
     /// The sessions the dispatcher delivered to lately (owner 01.12.2026: read_session may read them), the newest last.
