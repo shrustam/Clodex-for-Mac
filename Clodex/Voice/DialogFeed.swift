@@ -179,10 +179,49 @@ enum Linked {
         return found
     }
 
+    /// A markdown link «[label](url)»: the built-in web search cites its pages so (01.12.2026: «([python.org](https://www.python.org/?…utm_source=openai))»
+    /// showed raw in the dialog).
+    private static let markdown = try? NSRegularExpression(pattern: #"\[([^\]\n]+)\]\((https?://[^)\s]+)\)"#)
+
+    /// The text as shown: each markdown link replaced by its label, which keeps the link.
+    static func shown(_ s: String) -> (text: String, labels: [(range: Range<String.Index>, url: URL)]) {
+        let ns = s as NSString
+        let matches = markdown?.matches(in: s, range: NSRange(location: 0, length: ns.length)) ?? []
+        guard !matches.isEmpty else { return (s, []) }
+        var out = ""
+        var spans: [(lo: Int, hi: Int, url: URL)] = []   // in the output's UTF-16
+        var at = 0
+        for m in matches {
+            out += ns.substring(with: NSRange(location: at, length: m.range.location - at))
+            let label = ns.substring(with: m.range(at: 1)), target = ns.substring(with: m.range(at: 2))
+            at = NSMaxRange(m.range)
+            guard let url = URL(string: target) else { out += ns.substring(with: m.range); continue }
+            let lo = (out as NSString).length
+            out += label
+            spans.append((lo, lo + (label as NSString).length, clean(url)))
+        }
+        out += ns.substring(from: at)
+        let labels = spans.compactMap { span -> (range: Range<String.Index>, url: URL)? in
+            Range(NSRange(location: span.lo, length: span.hi - span.lo), in: out).map { ($0, span.url) }
+        }
+        return (out, labels)
+    }
+
+    /// A link without its tracking parameters (utm_…), which the web search adds.
+    static func clean(_ url: URL) -> URL {
+        guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false), let items = parts.queryItems else { return url }
+        let kept = items.filter { !$0.name.lowercased().hasPrefix("utm_") }
+        guard kept.count != items.count else { return url }
+        parts.queryItems = kept.isEmpty ? nil : kept
+        return parts.url ?? url
+    }
+
     static func text(_ s: String) -> AttributedString {
         if let done = made[s] { return done }
-        var out = AttributedString(s)
-        for (r, url) in links(s) {
+        let (plain, labels) = Self.shown(s)
+        var out = AttributedString(plain)
+        let bare = links(plain).filter { link in !labels.contains { $0.range.overlaps(link.range) } }
+        for (r, url) in labels + bare {
             guard let a = Range(r, in: out) else { continue }
             out[a].link = url
             out[a].underlineStyle = .single
@@ -192,10 +231,13 @@ enum Linked {
         return out
     }
 
-    /// The text to say: its links left out, they are shown, not read (owner 29.11.2026: «a link read aloud is pointless»).
+    /// The text to say: its links left out, they are shown, not read (owner 29.11.2026: «a link read aloud is pointless»);
+    /// a markdown link's label stays: it names the source.
     static func spoken(_ s: String) -> String {
-        var out = s
-        for (r, _) in links(s).sorted(by: { $0.range.lowerBound > $1.range.lowerBound }) { out.removeSubrange(r) }
+        let (plain, labels) = Self.shown(s)
+        var out = plain
+        let bare = links(plain).filter { link in !labels.contains { $0.range.overlaps(link.range) } }
+        for (r, _) in bare.sorted(by: { $0.range.lowerBound > $1.range.lowerBound }) { out.removeSubrange(r) }
         guard out.count != s.count else { return s }
         return out.replacingOccurrences(of: #"[ \t]{2,}"#, with: " ", options: .regularExpression)
             .replacingOccurrences(of: #"\s+([.,;:!?)])"#, with: "$1", options: .regularExpression)

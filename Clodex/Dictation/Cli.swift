@@ -36,6 +36,8 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --button-size-test [out.png]     the button half as wide outside a conversation, full in
 ///                                                                        one (out-idle.png, out-active.png)
 ///   Clodex.app/Contents/MacOS/Clodex --tool-detail-test               a tool line's details from arguments of every JSON kind
+///   Clodex.app/Contents/MacOS/Clodex --links-test                     links in the dialog: a markdown link shown by its label
+///                                                                        (tracking parameters dropped), bare addresses, what is said
 ///   Clodex.app/Contents/MacOS/Clodex --escalation-test                a Codex call asking to run outside the sandbox: reason, command, question
 ///                                                                        (a Bool or a number must not raise an exception)
 ///   Clodex.app/Contents/MacOS/Clodex --told-bubble-test out.png        a notice and a question told: the icon by the time in the
@@ -273,6 +275,24 @@ enum Cli {
             let want = "lines: 3\nlist: [1,2]\nmap: {\"a\":\"b\"}\nnone: <null>\nopen: true\nquery: x\nratio: 0.5"
             say(shown == want ? "tool detail: every kind of argument shown" : "FAIL tool detail:\n\(shown)")
             exit(shown == want ? 0 : 1)
+        }
+        if args.contains("--links-test") {   // links in the dialog: a markdown link by its label, bare addresses, what is said
+            var failed: [String] = []
+            let cited = "Yes, search works. ([python.org](https://www.python.org/?hl=en_US&utm_source=openai))"
+            let shown = Linked.text(cited)
+            let runs = shown.runs.compactMap { run in run.link.map { (String(shown[run.range].characters), $0.absoluteString) } }
+            if String(shown.characters) != "Yes, search works. (python.org)" { failed.append("shown: \(String(shown.characters))") }
+            if runs.count != 1 || runs.first?.0 != "python.org" || runs.first?.1 != "https://www.python.org/?hl=en_US" { failed.append("link: \(runs)") }
+            if Linked.spoken(cited) != "Yes, search works. (python.org)" { failed.append("said: \(Linked.spoken(cited))") }
+            let bare = "See https://example.com/a and [docs](https://docs.example.com/x?utm_source=openai)."
+            let bareShown = Linked.text(bare)
+            let bareRuns = bareShown.runs.compactMap { run in run.link.map { (String(bareShown[run.range].characters), $0.absoluteString) } }
+            if String(bareShown.characters) != "See https://example.com/a and docs." { failed.append("mixed shown: \(String(bareShown.characters))") }
+            if bareRuns.map(\.1) != ["https://example.com/a", "https://docs.example.com/x"] { failed.append("mixed links: \(bareRuns)") }
+            if Linked.spoken(bare) != "See and docs." { failed.append("mixed said: \(Linked.spoken(bare))") }
+            if String(Linked.text("[not a link](notes.txt)").characters) != "[not a link](notes.txt)" { failed.append("a non-web markdown link changed") }
+            say(failed.isEmpty ? "links: a markdown link shown by its label, its address kept as the link" : "FAIL links:\n" + failed.joined(separator: "\n"))
+            exit(failed.isEmpty ? 0 : 1)
         }
         if args.contains("--escalation-test") {   // a Codex call asking to run outside the sandbox: its reason and command
             var failed: [String] = []
