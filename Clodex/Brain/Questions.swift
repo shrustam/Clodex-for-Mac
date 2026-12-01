@@ -13,7 +13,7 @@ enum Questions {
 
     static let TOOL: [String: Any] = [
         "type": "function", "name": "open_questions",
-        "description": "Questions the owner's agent sessions asked and wait for. estimate — what a gather would read and how long it takes (no model). gather — look for new ones in the sessions active in the last days (on the owner's request). summary — how many, in how many sessions, and the last gathering: running, finished (when, what it found) or cut by a restart. list — every open one in a line (id, who, when, the question's start): to check whether something is among them. review — check every open one in its session (done, answered there, superseded, moot) and close those settled, with evidence: say how many were checked and closed, and which stay open and why. next — the most important one: who asked, when, the question, its options and context (also when the owner asks what open questions there are, to hear or discuss them; the menu's counter asks to read the notices and open questions out). answer — send the owner's answer to the session that asked: their words, and the decision in a line. later — put it off for an hour, or until a day the owner names (until). drop — settled, no longer needed: only when the owner decided so or its session shows it settled. add — put into the list a question or decision for the owner you found yourself (in a report, a session, a notice): self-contained text, its context, the session it comes from when there is one; the same question already open is not added twice. message — ask the session that asked something about it; its reply comes as a notice. route — pass an answered question its session cannot take on to the dispatcher, which chooses the session that takes it (only after the owner's yes to that).",
+        "description": "Questions the owner's agent sessions asked and wait for. estimate — what a gather would read and how long it takes (no model). gather — look for new ones in the sessions active in the last days (on the owner's request). summary — how many, in how many sessions, and the last gathering: running, finished (when, what it found) or cut by a restart. list — every open one in a line (id, who, when, the question's start): to check whether something is among them. review — check every open one in its session (done, answered there, superseded, moot) and close those settled, with evidence: say how many were checked and closed, and which stay open and why. next — the most important one: who asked, when, the question, its options and context (also when the owner asks what open questions there are, to hear or discuss them; the menu's counter asks to read the notices and open questions out). answer — send the owner's answer to the session that asked: their words, and the decision in a line. later — put it off for an hour, or until a day the owner names (until). drop — no longer needed and nobody waits for its answer: only when the owner says to drop it or its session shows it settled; a drop tells the session nothing. When the owner decided what it asks (yes, no, «don't change», a choice), that is answer with his words, never drop: the session waits for his decision (a question dropped by mistake can still be answered). add — put into the list a question or decision for the owner you found yourself (in a report, a session, a notice): self-contained text, its context, the session it comes from when there is one; the same question already open is not added twice. message — ask the session that asked something about it; its reply comes as a notice. route — pass an answered question its session cannot take on to the dispatcher, which chooses the session that takes it (only after the owner's yes to that).",
         "parameters": ["type": "object", "additionalProperties": false, "required": ["action"], "properties": [
             "action": ["type": "string", "enum": ["estimate", "gather", "summary", "list", "review", "next", "answer", "later", "drop", "message", "route", "add"]],
             "days": ["type": "integer", "description": "For estimate and gather: sessions active in this many last days, 1–30; 3 when the owner names none."],
@@ -244,7 +244,7 @@ enum Questions {
                 Database.shared.run("UPDATE questions SET state = 'dropped', answered_at = ? WHERE id = ?", [now(), id])
             }
             Log.info("questions", action, ["id": id])
-            return action == "later" ? (day.isEmpty ? "Put off for an hour." : "Put off until \(day): not offered before that day.") : "Dropped."
+            return action == "later" ? (day.isEmpty ? "Put off for an hour." : "Put off until \(day): not offered before that day.") : "Dropped: the session that asked hears nothing. If the owner decided what it asks, answer it now instead (answer, id \(id), his words)."
         case "answer":
             // owner 28.11.2026: the owner's words as said, and the decision in a line — nothing of the model's own
             let words = (args["words"] as? String ?? args["answer"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -252,7 +252,9 @@ enum Questions {
             guard let id, !words.isEmpty else { return "Give the question's id and the owner's words." }
             let answer = decision.isEmpty ? words : "\(words)\nIn short: \(decision)"
             guard let q = Database.shared.query("SELECT session, title, text, state, context FROM questions WHERE id = ?", [id]).first,
-                  q["state"] as? String == "open" else { return "No open question \(id)." }
+                  // a question dropped by mistake can still take the owner's decision (01.12.2026: Q132's «don't change»
+                  // was dropped, and the session that asked never heard it)
+                  ["open", "dropped"].contains(q["state"] as? String ?? "") else { return "No open question \(id)." }
             if q["context"] as? String == APPROVAL {
                 SessionLink.open(q["session"] as? String ?? "")
                 return "Not sent: it is answered only by the owner's click in that session (open in front now). Say so in a sentence."
@@ -523,6 +525,7 @@ enum Questions {
             if !tool(["action": "answer", "id": b, "words": "Again"]).hasPrefix("No open question") { failed.append("answered twice") }
             _ = tool(["action": "drop", "id": a])
             if open().contains(where: { $0.id == a }) { failed.append("drop left it open") }
+            if !tool(["action": "answer", "id": a, "words": "No, keep it"]).hasPrefix("A test question") { failed.append("a dropped question took no answer") }
             // an own question given as a task is closed; another session's is not
             let own = add(session: OWN, title: "Clodex", agent: "clodex", project: "check", priority: 0, text: "Check own?")
             if !settledByTask(own, to: "check executor") || open().contains(where: { $0.id == own }) { failed.append("an own question given as a task stayed open") }
