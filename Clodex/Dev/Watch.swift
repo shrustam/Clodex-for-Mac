@@ -155,6 +155,8 @@ enum Watch {
             schedule(Date().addingTimeInterval(HOUR_S))
             // the last end's offer of another hour is stale now (01.12.2026: told 8 s after the menu started it again)
             Notices.shared.close(cause: ENDED, reason: "watching started again")
+            // the model knows of every start, the menu's too (owner 02.12.2026); a start that failed has removed UNTIL
+            if let until { Brain.shared.know(startedLine(title: Executors.find(session)?.title ?? "", until: until)) }
         }
         d.set(session, forKey: SESSION)
         d.set(session, forKey: LAST)
@@ -180,13 +182,30 @@ enum Watch {
     static func stop(_ why: String, tell: Bool = true) {
         guard UserDefaults.standard.object(forKey: UNTIL) != nil else { return }
         let session = UserDefaults.standard.string(forKey: SESSION) ?? ""
+        let left = on ? minutesLeft : 0
         UserDefaults.standard.removeObject(forKey: UNTIL)
         UserDefaults.standard.removeObject(forKey: CODEX)
         UserDefaults.standard.removeObject(forKey: SESSION)
         pump.stop()
         endTimer?.invalidate(); endTimer = nil
         Log.info("watch", "stopped", ["why": why])
-        if why != BY_OWNER && tell { DispatchQueue.main.async { ended(why, session: session) } }
+        // every stop alike (owner 02.12.2026: the menu's start went straight on and its stop through the dialog): a
+        // line in the dialog and in the model's context; one the owner did not make also keeps the offer of another hour
+        let line = stoppedLine(why, left: left)
+        DispatchQueue.main.async {
+            Conversation.shared.note("👁 " + line)
+            Brain.shared.know(line)
+            if why != BY_OWNER && tell { ended(why, session: session) }
+        }
+    }
+
+    /// The model's lines of a start and a stop.
+    static func startedLine(title: String, until: Date) -> String {
+        "Watching Clodex started" + (title.isEmpty ? "" : " in «\(title)»") + ", until \(Times.local(Int64(until.timeIntervalSince1970 * 1000), "HH:mm")): that session "
+            + "sees each line of Clodex's log and fixes its faults."
+    }
+    static func stoppedLine(_ why: String, left: Int) -> String {
+        "Watching Clodex stopped (" + (why == BY_OWNER ? "by the owner" : why) + ")" + (left > 0 ? ", \(left) min were left." : ".")
     }
 
     /// The end of a watching the owner did not stop himself, told as a notice offering another hour (owner 01.12.2026:

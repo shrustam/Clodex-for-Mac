@@ -675,6 +675,7 @@ final class Brain {
         generation += 1
         task?.cancel()
         if turnStart <= input.count { input.removeSubrange(turnStart...) }
+        addFacts()
         waiting = []
         blocks = []
         busy = false
@@ -845,6 +846,7 @@ final class Brain {
             }
         }
         guard g == generation else { return }
+        addFacts()
         // a summary made meanwhile goes in now; a new one is made in the background. The turn is on disk at once
         // (01.12.2026: an install quit Clodex during the summary, the turn that sent a task was lost, and Clodex later
         // held that task unsent and offered to send it again)
@@ -914,20 +916,23 @@ final class Brain {
         Conversation.shared.request(Greeting.counter())
     }
 
-    /// The menu's «Stop watching Clodex»: asked in the dialog, the model stops it (watch_clodex stop) and says so (owner
-    /// 01.12.2026). Should the turn not get there (no network, a failed turn), the watching stops all the same after
-    /// STOP_FALLBACK_S: the owner asked for it.
-    static let STOP_FALLBACK_S = 90.0
-    func stopWatchClicked() {
-        Log.info("brain", "stop watching clicked", ["left_min": Watch.minutesLeft])
-        Conversation.shared.request(Greeting.stopWatching())
-        let until = Watch.until
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.STOP_FALLBACK_S) {
-            guard Watch.on, Watch.until == until else { return }
-            Watch.stop(Watch.BY_OWNER)
-            Conversation.shared.note("👁 watching Clodex stopped (the menu's request was not answered)")
-            Log.warn("brain", "watching stopped without the dialog")
+    /// What happened to Clodex without a turn of its own (the watching started or stopped, owner 02.12.2026: «Clodex
+    /// must know when the watching was started for it and when it stopped»; the dialog's line of it reached the model
+    /// only when its context was rebuilt from the history): a line in the model's context, nothing said. During a turn
+    /// it waits for the turn's end: a line between a tool call and its output would break the request.
+    private var facts: [String] = []
+    func know(_ text: String) {
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                self.facts.append(text)
+                Log.info("brain", "noted in the context", ["text": String(text.prefix(120)), "busy": self.busy])
+                if !self.busy { self.addFacts(); self.keep() }
+            }
         }
+    }
+    @MainActor private func addFacts() {
+        input += facts.map { ["role": "developer", "content": $0] }
+        facts = []
     }
 
     /// The owner listens to the notices one after another (Notices.reading): the next one is told, spoken.
@@ -1220,7 +1225,6 @@ final class Brain {
                 guard Watch.on else { return ("Not watching now: nothing to stop.", nil) }
                 let left = Watch.minutesLeft
                 Watch.stop(Watch.BY_OWNER)
-                Conversation.shared.note("👁 watching Clodex stopped, \(left) min were left")
                 return ("Stopped: \(left) minutes of the hour were left. Say so in a few words.", nil)
             }
             if Watch.on { return ("Already watching: \(Watch.minutesLeft) minutes left.", nil) }

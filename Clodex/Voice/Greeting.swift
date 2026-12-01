@@ -68,26 +68,6 @@ enum Greeting {
         "ja": "私宛ての通知と未解決の質問はありますか？読み上げてください。",
     ]
 
-    /// The menu's «Stop watching Clodex», sent into the dialog as the owner's request (owner 01.12.2026: «the stop goes
-    /// through Clodex, as the notices and open questions do, so I see you stopped it»).
-    static func stopWatching() -> String {
-        STOP_WATCHING[String(Defaults.language.prefix(2)).lowercased()] ?? STOP_WATCHING["en"]!
-    }
-
-    static let STOP_WATCHING: [String: String] = [
-        "en": "Stop watching Clodex.",
-        "ru": "Останови мониторинг Clodex.",
-        "uk": "Зупини моніторинг Clodex.",
-        "de": "Beende die Beobachtung von Clodex.",
-        "fr": "Arrête la surveillance de Clodex.",
-        "es": "Detén la supervisión de Clodex.",
-        "it": "Interrompi il monitoraggio di Clodex.",
-        "pt": "Para a monitorização do Clodex.",
-        "pl": "Zatrzymaj monitorowanie Clodex.",
-        "zh": "停止监视 Clodex。",
-        "ja": "Clodex の監視を止めてください。",
-    ]
-
     static let TEXTS: [String: String] = [
         "en": "Hi, I'm Clodex, a voice secretary for your AI agents, Claude and Codex. Talk to me: I'll show what I hear, pass your tasks on and tell you the results in a sentence or two. When you finish a request, say \u{201C}{stop}\u{201D}. Right-click my button for the menu. Now I'll ask for your microphone.",
         "ru": "Привет, я Clodex, голосовой секретарь для ваших ИИ-агентов, Claude и Codex. Говорите со мной: я покажу, что слышу, передам поручения и коротко расскажу результат. Закончив просьбу, скажите «{stop}». Меню — правой кнопкой по моей кнопке. Сейчас я попрошу доступ к микрофону.",

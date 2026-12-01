@@ -411,12 +411,17 @@ enum Cli {
             if Watch.endNotice("x", title: "").contains("«") { failed.append("an unknown session named") }
             if !Brain.TOOLS.contains(where: { $0["name"] as? String == "watch_clodex" }) { failed.append("no watch_clodex tool") }
             if Watch.BY_OWNER != "menu" { failed.append("the owner's stop is not the menu's") }
+            // the model gets a line of every start and stop, the menu's too (owner 02.12.2026)
+            let started = Watch.startedLine(title: "Clodex for Mac", until: Date().addingTimeInterval(3600))
+            if !started.hasPrefix("Watching Clodex started in «Clodex for Mac», until ") { failed.append("start line: \(started)") }
+            if Watch.stoppedLine(Watch.BY_OWNER, left: 12) != "Watching Clodex stopped (by the owner), 12 min were left." { failed.append("stop line by the owner") }
+            if Watch.stoppedLine("the hour passed", left: 0) != "Watching Clodex stopped (the hour passed)." { failed.append("stop line at the hour's end") }
             let t0 = Date()
             if MenuBubble.left(t0.addingTimeInterval(1500), now: t0) != "25:00" || MenuBubble.left(t0.addingTimeInterval(59.2), now: t0) != "1:00"
                 || MenuBubble.left(t0.addingTimeInterval(3600), now: t0) != "1:00:00" || MenuBubble.left(t0.addingTimeInterval(-5), now: t0) != "0:00" {
                 failed.append("the countdown on the menu's watch button")
             }
-            say(failed.isEmpty ? "watch end: a notice offers another hour, watch_clodex starts it, the owner's own stop is not told" : "FAIL watch end:\n" + failed.joined(separator: "\n"))
+            say(failed.isEmpty ? "watch end: a notice offers another hour, watch_clodex starts it, the owner's own stop is not told, the model gets every start and stop" : "FAIL watch end:\n" + failed.joined(separator: "\n"))
             exit(failed.isEmpty ? 0 : 1)
         }
         if args.contains("--links-test") {   // links in the dialog: a markdown link by its label, bare addresses, what is said
