@@ -77,7 +77,10 @@ enum Guide {
         writer per folder. The owner's other hooks stay; switching it off or moving Clodex to the Trash takes out only \
         Clodex's own entries. A task the \
         dispatcher has not placed in 3 minutes becomes an open question: send it to a session the owner names, wait, \
-        or cancel it.
+        or cancel it. A task or answer whose chat Clodex opened and that still did not start (Claude Desktop keeps only a \
+        few chats loaded) is forwarded unchanged by a Claude dispatcher with Claude Desktop's send_message, which starts \
+        the chat (owner 02.12.2026); the executor still reports to Clodex; a dispatcher that cannot (a Codex one, its own \
+        chat not loaded, no answer in 3 minutes) leaves a notice saying why.
         - Developer: Developer Mode — Clodex changes its own code with the owner in the loop: fixes its faults, changes \
         how it behaves, builds the owner's ideas, and with their yes sends each change as a pull request. It turns on \
         after three steps: the Command Line Tools, Clodex's source (Download clones it), «Run Clodex from its source». \

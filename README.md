@@ -187,7 +187,8 @@ clones this repository into `~/Developer/Clodex-for-Mac` and rebuilds Clodex fro
 **If you installed Clodex for your user:** Clodex then offers them to create a separate dispatcher session (your
 session is not taken: its long work would hold the routing); you may tell them to press Send in the new Claude chat it
 opens. If you are asked to be the dispatcher, choose the session as each request's rules say and answer only with the
-`Clodex --route` command it gives. In Developer Mode a fix of Clodex goes to the session the dispatcher
+`Clodex --route` command it gives; when a request asks you to forward a message, send it unchanged and answer with
+its `Clodex --forwarded` command. In Developer Mode a fix of Clodex goes to the session the dispatcher
 chooses. For such a task: reproduce,
 fix in your clone, check it (`./run.sh`, or the pull request's CI app: `gh run download <run id> -n Clodex-macOS-arm64`), ask your
 user before the pull request, and report back with

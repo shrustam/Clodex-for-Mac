@@ -33,6 +33,9 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --route <id> <key> <target> "why"   the dispatcher's answer to a request of the
 ///                                                                        running Clodex (target: local_…, a Codex thread
 ///                                                                        id, codex:<folder>, new-codex, ask)
+///   Clodex.app/Contents/MacOS/Clodex --forwarded <ref> <key> ok|"why"   the dispatcher's answer to a forward: a kept
+///                                                                        task or answer whose chat did not start, sent
+///                                                                        on unchanged with Claude Desktop's send_message
 ///   Clodex.app/Contents/MacOS/Clodex --sessions [--json]                this Mac's Claude chats and Codex threads of the last
 ///                                                                        3 days: id, kind, title, folder, model, open, why it
 ///                                                                        can't take messages, last active (read only)
@@ -242,7 +245,7 @@ enum Cli {
             } catch { say("\(error)"); exit(1) }
         }
         if args.contains("--dispatcher-test") {
-            let failed = Dispatcher.selfTest() + Outbox.selfTest()
+            let failed = Dispatcher.selfTest() + Outbox.selfTest() + Forward.selfTest()
             failed.forEach { say("FAIL \($0)") }
             say(failed.isEmpty ? "dispatcher: all checks passed" : "dispatcher: \(failed.count) failed")
             exit(failed.isEmpty ? 0 : 1)
@@ -1116,6 +1119,13 @@ enum Cli {
             guard rest.count >= 3 else { say("usage: --route <id> <key> <target> \"<why>\""); exit(2) }
             guard Inbox.route(id: rest[0], nonce: rest[1], target: rest[2], why: rest.count > 3 ? rest[3] : "") else { exit(1) }
             // the running app checks the key; its answer is not seen here
+            say("sent to Clodex"); exit(0)
+        }
+        if let i = args.firstIndex(of: "--forwarded") {   // --forwarded <ref> <key> ok|"<why not>": the dispatcher forwarded a kept item
+            let rest = Array(args[(i + 1)...])
+            guard rest.count >= 3 else { say("usage: --forwarded <ref> <key> ok|\"<why not>\""); exit(2) }
+            guard Forward.valid(rest[0]) else { say("not a ref Clodex gave: \(rest[0])"); exit(2) }
+            guard Inbox.forwarded(ref: rest[0], nonce: rest[1], result: rest[2]) else { exit(1) }
             say("sent to Clodex"); exit(0)
         }
         if let i = args.firstIndex(of: "--ask") {   // --ask <session id> [--priority 0|1|2] "<question>" ["<option>" …]

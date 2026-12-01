@@ -7,8 +7,9 @@ import Foundation
 /// unambiguous, the dispatcher chooses the rest; no executors' list, no
 /// fallback route): one Claude Desktop chat the user picks (Settings → AI → Dispatcher) chooses where a task goes, and
 /// Clodex itself delivers the original text by its direct path — Outbox, receipts, the right session id in the task's
-/// trailer, notices and an own question closed. The dispatcher never forwards the text: the executor would then report
-/// to it instead of Clodex.
+/// trailer, notices and an own question closed. The dispatcher never forwards the text on its own: the executor would
+/// then report to it instead of Clodex. Only when Clodex asks it to (owner 02.12.2026: a chat that did not start when
+/// Clodex opened it) does it send a kept text on unchanged with Claude Desktop's send_message (Forward).
 ///
 /// give_task with no session named: Clodex keeps the task pending (an id and a one-time 128-bit key), sends the
 /// dispatcher a short request headed by the Dispatcher Prompt, and the dispatcher answers with
@@ -914,6 +915,8 @@ enum Dispatcher {
         check(fixRefusal(model: "claude-opus-5-5", kind: "claude") == nil && fixRefusal(model: "gpt-6.2-sol", kind: "codex") == nil,
               "a strong model's choice taken for a fix")
         check(DispatcherPrompt.BUILT_IN.contains("fix of Clodex"), "the built-in rules for a fix")
+        check(DispatcherPrompt.BUILT_IN.contains("--forwarded") && DispatcherPrompt.BUILT_IN.contains("never forward it on your own"),
+              "the built-in rules: forward only when Clodex asks")
 
         // the targets
         check(parse("local_0f1e2d3c-aaaa-bbbb") == .session("local_0f1e2d3c-aaaa-bbbb"), "a Claude chat id")
@@ -1052,8 +1055,9 @@ enum DispatcherPrompt {
         `ask` (a new Claude chat cannot be started; codex:<folder> only when Codex was asked for or the kind is not named).
         - One writer per folder: when the request names a session editing the task's folder now, a task that changes \
         files there goes to that session.
-        - Never do the task yourself and never forward it: Clodex delivers the original text itself, so the session \
-        reports to Clodex.
+        - Never do the task yourself and never forward it on your own: Clodex delivers the original text itself, so the \
+        session reports to Clodex. Only when a request of Clodex's asks you to forward a message (a chat that did not \
+        start), send that text unchanged with send_message and answer with the `Clodex --forwarded` command it gives.
         - Open no question form: Clodex asks the user when needed.
         - Answer a request within 2 minutes, only as it says: a Claude dispatcher runs the `Clodex --route` command it \
         gives (with its one-time key); a Codex dispatcher ends its reply with the line `route <id> <target> <reason>`, \

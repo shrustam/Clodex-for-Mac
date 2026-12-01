@@ -189,12 +189,16 @@ enum Outbox {
         for row in Database.shared.query("SELECT id, session, title, message FROM outbox WHERE sent_at IS NULL ORDER BY id") {
             guard let id = row["id"] as? Int64, let session = row["session"] as? String, let message = row["message"] as? String,
                   let s = Executors.find(session) else { continue }
+            let ref = Forward.ref(outbox: id)
+            if Forward.waiting(ref) { continue }   // the dispatcher is forwarding it: never sent twice
             // a closed chat waits: the background never opens one (owner 29.11.2026: «do not open sessions without my
             // explicit command»), only the owner's own turn does (keep)
             guard s.open || s.kind == .codex else {
                 // a chat opened a moment ago is still starting: its later tries tell, not this one
                 if justOpened(s.id) { continue }
-                failed("outbox \(id)", title: s.title, what: "A task", why: cannotOpen(s.id) ?? Self.CLOSED, session: s.id)
+                // opened and still not started: the dispatcher forwards it (owner 02.12.2026)
+                if Forward.start(ref, message: message, to: s) { continue }
+                failed("outbox \(id)", title: s.title, what: "A task", why: Forward.why(ref, cannotOpen(s.id) ?? Self.CLOSED), session: s.id)
                 continue
             }
             do { _ = try Executors.send(message, to: s, strongOnly: false) } catch {

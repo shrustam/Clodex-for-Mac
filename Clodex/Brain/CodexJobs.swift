@@ -372,6 +372,9 @@ final class Inbox {
             case "register":
                 let key = item["key"] as? String ?? ""
                 Task { @MainActor in Dispatcher.register(key: key, session: session) }
+            case "forwarded":
+                let ref = item["ref"] as? String ?? "", nonce = item["nonce"] as? String ?? ""
+                Task { @MainActor in Forward.answered(ref: ref, nonce: nonce, result: text) }
             case "route":
                 let id = item["id"] as? String ?? "", nonce = item["nonce"] as? String ?? "", target = item["target"] as? String ?? ""
                 let why = text == "-" ? "" : text
@@ -425,6 +428,12 @@ final class Inbox {
     @discardableResult
     static func route(id: String, nonce: String, target: String, why: String) -> Bool {
         put(["kind": "route", "id": id, "nonce": nonce, "target": target, "text": why.isEmpty ? "-" : why])
+    }
+
+    /// The dispatcher's answer to a forward (`Clodex --forwarded`): checked by the running app against the item's key.
+    @discardableResult
+    static func forwarded(ref: String, nonce: String, result: String) -> Bool {
+        put(["kind": "forwarded", "ref": ref, "nonce": nonce, "text": result.isEmpty ? "-" : result])
     }
 
     /// The Codex turn went on after its approval question: the question is settled.

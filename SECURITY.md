@@ -108,7 +108,9 @@ removes only Clodex's entries.
   <target> "<why>"`: the running Clodex takes an answer only for a request it keeps pending and only with that
   request's key (128 random bits, compared in constant time, good once); any other is refused and nothing is sent. A
   Codex dispatcher answers in its reply, which Clodex reads from its own job. A fix goes only to a session with a strong
-  model. Pending tasks are kept on this Mac (the app's defaults) until delivered or cancelled; one not placed within 3
+  model. A kept task or answer whose chat Clodex opened and that still did not start (Claude Desktop keeps only a few
+  chats loaded) is given to a Claude dispatcher whole, with a one-time key, to send on unchanged with Claude Desktop's
+  own send_message; until it answers `Clodex --forwarded`, or for 3 minutes, Clodex sends it no other way. Pending tasks are kept on this Mac (the app's defaults) until delivered or cancelled; one not placed within 3
   minutes becomes your open question. With no dispatcher Clodex sends nothing in its place and offers to create one, on
   your yes only: in Claude it opens Claude Desktop's new-chat link with a first message filled in (nothing is sent
   until you press Send); that chat becomes the dispatcher only by running `Clodex --dispatcher-register` with the
@@ -163,7 +165,8 @@ removes only Clodex's entries.
 ## Local messages
 
 `Clodex --message` (with `--session <id>`, naming the session it comes from), `Clodex --ask <session id>` (an agent's
-question for you), `Clodex --route` (a dispatcher's choice, taken only with its request's one-time key) and
+question for you), `Clodex --route` (a dispatcher's choice, taken only with its request's one-time key), `Clodex --forwarded` (a
+dispatcher saying it forwarded a kept task, taken only with that forward's one-time key) and
 `Clodex --send-to` let other programs and agent sessions on your Mac talk to Clodex, and
 `Clodex --show-settings` and `--show-welcome` bring its windows forward. `Clodex --watch` prints the conversation, the
 corrector's text before and after and notable log lines while watching is on (an hour, started from the menu in the

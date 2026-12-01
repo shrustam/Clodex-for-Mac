@@ -73,6 +73,7 @@ enum Questions {
         guard let q = Database.shared.query("SELECT session, title, message FROM questions WHERE id = ? AND state = 'sending'", [id]).first,
               let session = q["session"] as? String, let message = q["message"] as? String else { return nil }
         guard let s = Executors.find(session) else { return "the session is not among this Mac's sessions now" }
+        if Forward.waiting(Forward.ref(answer: id)) { return "Clodex's dispatcher is forwarding it to the session now" }
         // a chat that never takes messages (a scheduled task's, a Bypass one): told once, not tried every 2 minutes
         // for ever (29.11.2026: two answers to the daily checks were retried all night)
         if s.kind == .claude, let why = SessionState.Blocked.of(claude: s.id)?.why {
@@ -96,13 +97,18 @@ enum Questions {
 
     /// The kept answers again (every 2 minutes): each that goes now is noted in the dialog.
     static func deliverKept() {
-        for row in Database.shared.query("SELECT id, title, session FROM questions WHERE state = 'sending' ORDER BY id") {
+        for row in Database.shared.query("SELECT id, title, session, message FROM questions WHERE state = 'sending' ORDER BY id") {
             guard let id = row["id"] as? Int64 else { continue }
+            let ref = Forward.ref(answer: id)
+            if Forward.waiting(ref) { continue }   // the dispatcher is forwarding it: never sent twice
             if let why = deliver(id, open: false) {
                 Log.info("questions", "answer still waits", ["id": id, "why": why.prefix(160).description])
                 let session = row["session"] as? String ?? ""
                 if Outbox.justOpened(session) { continue }   // still starting: its later tries tell
-                Outbox.failed("answer \(id)", title: row["title"] as? String ?? "", what: "Your answer", why: why, session: session)
+                // opened and still not started: the dispatcher forwards it (owner 02.12.2026)
+                if let s = Executors.find(session), !s.open, let message = row["message"] as? String,
+                   Forward.start(ref, message: message, to: s) { continue }
+                Outbox.failed("answer \(id)", title: row["title"] as? String ?? "", what: "Your answer", why: Forward.why(ref, why), session: session)
             }
             else { Conversation.shared.note("→ answer · \(row["title"] as? String ?? "") · sent", session: row["session"] as? String, detail: Brain.questionDetail(id)) }
         }
