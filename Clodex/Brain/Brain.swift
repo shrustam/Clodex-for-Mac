@@ -861,6 +861,8 @@ final class Brain {
         turnByOwner = items.contains { $0["role"] as? String == "user" }
         if turnByOwner { ownerTurns += 1 }
         turnHeard = turnByOwner || !kinds.isDisjoint(with: [.ask, .tellNext, .latest])
+        // a decision the owner has not answered: a notice told over it puts its question again, with its buttons
+        let decision = turnByOwner ? nil : Notices.shared.decisionWaiting()
         offeredThisTurn = false
         listsThisTurn = false
         // the owner's words are his reply to Clodex's last question (OwnAsks)
@@ -944,12 +946,19 @@ final class Brain {
                     // the question is said; the telling after the mark waits for the owner's yes, the block with it
                     let said = String(text[..<mark.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
                     Conversation.shared.answer(said, session: about)
+                    Notices.shared.askLine = Transcript.lastId()
                     Notices.shared.prepare(TextBlock.attach(String(text[mark.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines), block))
                     self.choicesIfAsked(said)
                 } else if spoken {
-                    Conversation.shared.answer(text, session: about, detail: block)
+                    // the decision's question again at its end, its buttons under it (03.12.2026)
+                    let again = decision.flatMap { d in
+                        !d.question.isEmpty && !self.offeredThisTurn && !text.contains(d.question)
+                            && Conversation.shared.waitingDecision?.line == d.line ? d.question : nil
+                    }
+                    Conversation.shared.answer(again.map { text + "\n\n" + $0 } ?? text, session: about, detail: block)
+                    if again != nil { Conversation.shared.moveChoices(to: Transcript.lastId()) }
                     Notices.shared.toldInReply(urgent.map(\.id))
-                    if asks { Notices.shared.toldInAsk(text) }
+                    if asks { Notices.shared.toldInAsk(text); Notices.shared.askLine = Transcript.lastId() }
                     self.choicesIfAsked(text)
                     // owner 01.12.2026: a question of Clodex's own left unanswered becomes an open question
                     if OwnAsks.remembers(text, byOwner: self.turnByOwner, throughLists: self.listsThisTurn) {
@@ -1436,6 +1445,12 @@ final class Brain {
         case "offer_choices":
             let options = Self.choices(args["options"])
             guard !options.isEmpty else { return ("No answers to show: give 1 to 4 short ones.", nil) }
+            // a notice's or an update's buttons never replace those of a decision the owner has not answered
+            // (03.12.2026: a report's question took a shown draft's «Send it?» buttons)
+            if !turnByOwner, let d = Notices.shared.decisionWaiting() {
+                Log.info("brain", "choices not offered: a decision waits", ["line": d.line])
+                return ("Not shown: the owner's answer to «\(d.question)» is still awaited, its buttons stay. Ask nothing new; that question is put to him again right after your answer.", nil)
+            }
             offeredThisTurn = true
             Conversation.shared.offer(options)
             choiceAnswer = (args["answer"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)

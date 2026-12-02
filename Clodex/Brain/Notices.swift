@@ -104,6 +104,16 @@ final class Notices {
         expect(topicWaits(open: true, pending: true, quiet: q * 10, urgent: false), "an answer pending: waits past the minute")
         expect(!topicWaits(open: false, pending: false, quiet: 0, urgent: false), "a finished discussion holds nothing")
         expect(!topicWaits(open: true, pending: true, quiet: 0, urgent: true), "a priority notice never waits")
+        // a decision with buttons (03.12.2026: a report's question took a shown draft's «Send it?» buttons)
+        let d = DECISION_S
+        expect(decisionWaits(age: 30, own: false, endedSince: false, urgent: false), "a decision's buttons hold the notices")
+        expect(!decisionWaits(age: d + 1, own: false, endedSince: false, urgent: false), "not past ten minutes")
+        expect(!decisionWaits(age: 30, own: true, endedSince: false, urgent: false), "the notices' own question holds nothing")
+        expect(!decisionWaits(age: 30, own: false, endedSince: true, urgent: false), "nor after the owner ended the conversation")
+        expect(!decisionWaits(age: 30, own: false, endedSince: false, urgent: true), "nor a priority notice")
+        expect(Conversation.lastQuestion("The draft is ready. Send it?") == "Send it?", "the question sentence")
+        expect(Conversation.lastQuestion("Done. Shall I push? Say so.") == "Shall I push?", "the last asking sentence")
+        expect(Conversation.lastQuestion("All done.").isEmpty, "no question: none")
         let en = Greeting.COUNTER["en"] ?? ""
         expect(en.contains("notices") && en.contains("open questions"), "the menu's request asks for both")
         expect(Greeting.COUNTER.count >= 11, "the request in every language")
@@ -545,8 +555,12 @@ final class Notices {
         // a finding the watching handed on itself: told with where it is, never offered for sending (03.12.2026)
         let handed = list.compactMap { Watch.handed(about: $0.text) }
         let sent = handed.isEmpty ? "" : "\nAlready handed on, so offer no sending of it: " + handed.joined(separator: "; ") + "."
-        let pending = sent + (waits.isEmpty ? "" : "\nThe same session still waits for the owner's answer to its open question(s) — " +
-            "so never say nothing is needed from him; say this one waits and offer it next (open_questions):\n" + waits.joined(separator: "\n"))
+        // a decision waiting keeps its buttons: nothing else is asked over it, its question is put again after this
+        let decision = decisionWaiting().map { "\nThe owner's answer to «\($0.question)» is still awaited, with its buttons: ask nothing " +
+            "now and call no offer_choices; that question is put to him again right after your answer." } ?? ""
+        let pending = sent + decision + (waits.isEmpty ? "" : "\nThe same session still waits for the owner's answer to its open question(s) — " +
+            "so never say nothing is needed from him; say this one waits and " + (decision.isEmpty ? "offer it next (open_questions)" : "that it comes later") +
+            ":\n" + waits.joined(separator: "\n"))
         // what it needs from the owner, always: owner 30.11.2026, «it is unclear whether anything is needed from me»
         // a repeat is passed over unsaid: 02.12.2026, «the message on the voice's languages I have told already; no new notices» was
         // said unasked, and the owner: «that message was utterly pointless»
@@ -786,7 +800,9 @@ final class Notices {
         if let why = vet(Self.first(list)) { return held(why) }
         // nor over a discussion not finished: the model judges it, not a timer (owner 30.11.2026: a notice came 25 s
         // into a quiet pause of a serious talk, two more while a decision waited) — except one the owner has to act on
-        if !reading, let why = topicHolds(urgent: Self.first(list).contains(where: { $0.priority >= 2 })) { return held(why) }
+        let urgent = Self.first(list).contains(where: { $0.priority >= 2 })
+        if !reading, decisionWaiting(urgent: urgent) != nil { return held("a decision's buttons wait for the owner's answer") }
+        if !reading, let why = topicHolds(urgent: urgent) { return held(why) }
         if reading {
             // a pause after the last one for the owner to react, then the next — no question first
             guard Date().timeIntervalSince(talk.spokeAt) > Self.READ_GAP_S else { return }
@@ -881,6 +897,26 @@ final class Notices {
     /// and held 13 notices for five minutes, until the owner pressed the counter): a short quiet, then they go on. A
     /// pending answer or decision holds them until he speaks.
     static let TOPIC_QUIET_S = 60.0
+    /// A question with answers to click waiting for the owner holds the notices this long at most: a notice told over
+    /// it takes the last line, its own buttons took the decision's (03.12.2026: a report and its open question came
+    /// over a shown draft's «Send it?», twice in 38 s, and its buttons were gone).
+    static let DECISION_S = 600.0
+    /// The dialog line of the notices' own last question: its answers are no decision of another task.
+    var askLine: Int64 = 0
+
+    /// The decision that holds the notices and keeps its buttons: one not of the notices' own question, offered less
+    /// than DECISION_S ago, the conversation not ended by the owner since; nil — none (or an urgent notice).
+    func decisionWaiting(urgent: Bool = false) -> (line: Int64, question: String, at: Date)? {
+        let talk = Conversation.shared
+        guard let d = talk.waitingDecision else { return nil }
+        return Self.decisionWaits(age: Date().timeIntervalSince(d.at), own: d.line == askLine,
+                                  endedSince: talk.endedByClick > d.at, urgent: urgent) ? d : nil
+    }
+
+    /// Pure: --joint-list-test runs it on set times.
+    static func decisionWaits(age: TimeInterval, own: Bool, endedSince: Bool, urgent: Bool) -> Bool {
+        !urgent && !own && !endedSince && age < DECISION_S
+    }
     // The owner comments on each told notice or put question before the next: owner 30.11.2026, «don't go on to the
     // next notice by yourself while I have not commented on the previous one; the same for open questions». One that
     // needs nothing from him holds nothing: owner 02.12.2026, a told site's publication held the review's report six

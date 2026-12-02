@@ -264,11 +264,40 @@ final class Conversation: ObservableObject {
     private var choicesAfter: Int64 = 0
     /// The question's line: its answers are shown under it while it is the dialog's last line (owner 30.11.2026).
     @Published private(set) var choicesQuestion: Int64 = 0
+    /// When the answers were offered: how long their decision has waited (Notices.decisionWaiting).
+    private(set) var choicesAt = Date.distantPast
+
+    /// A decision waiting for the owner: answers kept for a question he has not answered — its line, its question
+    /// sentence (empty when none fits) and when it was offered; nil — none.
+    var waitingDecision: (line: Int64, question: String, at: Date)? {
+        guard !offered.isEmpty, choicesQuestion > 0 else { return nil }
+        let text = DialogFeed.shared.lines.last(where: { $0.id == choicesQuestion })?.text ?? ""
+        return (choicesQuestion, Self.lastQuestion(text), choicesAt)
+    }
+
+    /// The text's last sentence that asks («Send it?»), at most 200 characters; empty — none.
+    static func lastQuestion(_ text: String) -> String {
+        guard let mark = text.lastIndex(of: "?") else { return "" }
+        let start = text[..<mark].lastIndex(where: { ".!?\n".contains($0) }).map { text.index(after: $0) } ?? text.startIndex
+        let sentence = text[start...mark].trimmingCharacters(in: .whitespacesAndNewlines)
+        return sentence.count <= 200 ? sentence : ""
+    }
+
+    /// The answers kept go under a newer line of Clodex's that asks their question again (a notice told over the
+    /// decision took the last line).
+    func moveChoices(to line: Int64) {
+        guard !offered.isEmpty, line > choicesQuestion else { return }
+        choicesQuestion = line
+        choices = offered
+        keepChoices()
+        Log.info("bubble", "choices moved to their question asked again", ["line": line])
+    }
 
     /// question: the answer that asks it when it is written already (the check after the answer), else the next one.
     func offer(_ options: [String], question: Int64 = 0) {
         choicesAfter = question > 0 ? question - 1 : Transcript.lastId()
         choicesQuestion = question
+        choicesAt = Date()
         offered = options
         choices = question > 0 ? options : []
         keepChoices()
@@ -282,7 +311,7 @@ final class Conversation: ObservableObject {
         // an answer said aloud), also before the question's line is written
         if kind == "user" { dropChoices("the owner answered", line: id); return }
         if choicesQuestion == 0 {
-            if kind == "assistant" { choicesQuestion = id; choices = offered; keepChoices() }
+            if kind == "assistant" { choicesQuestion = id; choicesAt = Date(); choices = offered; keepChoices() }
             return
         }
         // owner 30.11.2026: a notice or an update told meanwhile
@@ -309,6 +338,7 @@ final class Conversation: ObservableObject {
               Transcript.lastId() == question else { UserDefaults.standard.removeObject(forKey: Self.CHOICES); return }
         choicesAfter = (kept["after"] as? NSNumber)?.int64Value ?? 0
         choicesQuestion = question
+        choicesAt = Date()
         offered = options
         choices = options
         Log.info("bubble", "choices back after the restart", ["count": options.count])

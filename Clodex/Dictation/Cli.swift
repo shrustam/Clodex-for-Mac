@@ -606,6 +606,11 @@ enum Cli {
             talk.lineAdded(last + 2, kind: "assistant")
             talk.lineAdded(last + 3, kind: "assistant")
             if talk.choices != ["Yes", "No"] { failed.append("gone with a notice told over the question") }
+            // the notice's answer that asks the question again takes them under it (03.12.2026)
+            talk.moveChoices(to: last + 3)
+            if talk.choicesQuestion != last + 3 || talk.choices != ["Yes", "No"] { failed.append("not moved to their question asked again") }
+            talk.lineAdded(last + 3, kind: "assistant")
+            if talk.choicesQuestion != last + 3 { failed.append("the line they moved to took them away") }
             talk.lineAdded(last + 4, kind: "assistant", answering: true)
             if !talk.choices.isEmpty { failed.append("kept after the answer to a newer request") }
             // after a restart: back only while their question is the last line
