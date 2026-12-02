@@ -118,9 +118,13 @@ removes only Clodex's entries.
   until you press Send); that chat becomes the dispatcher only by running `Clodex --dispatcher-register` with the
   one-time key in that message (single use, compared in constant time; its id is taken from its own environment). In
   Codex Clodex makes one session «Clodex Dispatcher» in its own folder `~/Library/Application Support/Clodex/Dispatcher`
-  (the Claude chat opens in the home folder), with Codex's own defaults. A new Codex session that watches Clodex works
-  in `…/Clodex/Watch` when Clodex's source is not on the Mac. These two folders are the only ones outside your projects
-  a Codex session of Clodex's may get, and only Clodex itself gives them, never an agent's or the model's choice.
+  (the Claude chat opens in the home folder). A new Codex session that watches Clodex works in `…/Clodex/Watch`. These
+  two folders are the only ones outside your projects a Codex session of Clodex's may get, and only Clodex itself gives
+  them, never an agent's or the model's choice. When it makes such a session, Clodex marks that folder trusted in your
+  Codex config (`[projects."…/Clodex/Watch"] trust_level = "trusted"`, written by Codex's own `config/value/write`; the
+  entry stays when Clodex is removed) and gives the session Clodex's inbox as a second workspace: its turns write there
+  and in the temporary folders without asking (its notes, its reports through `Clodex --message`), read everything
+  else, have no network, and anything more is asked in the Codex app as usual.
 - **Listing your sessions** (`Clodex --sessions [--json]`, for a dispatcher without its own list): read only — this
   Mac's Claude chats and Codex threads of the last 3 days with id, title, folder, model, whether open, why one can't
   take messages and when last active, from the same local records Clodex reads; nothing is changed or sent.
