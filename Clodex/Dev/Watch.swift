@@ -5,8 +5,9 @@ import AppKit
 /// developers; owner 30.11.2026: for everyone, from the menu bar icon's menu, out of Developer Mode — «a very useful
 /// feature we will improve on its own»; its rules are the Watching Prompt, Settings → Prompts). Where (owner
 /// 02.12.2026, request): two sessions are remembered, a Claude one and a Codex one; the agent named, else the one that
-/// watched last; its remembered session when it can take messages, else a new one of that agent; never watched before:
-/// the owner is offered to create one; the dispatcher takes no part. Each new line comes to that
+/// watched last; its remembered session when it can take messages, else a new one of that agent; never watched before,
+/// or no agent named and its remembered session gone (owner 03.12.2026): the owner is asked where to create one; the
+/// dispatcher takes no part. Each new line comes to that
 /// session at once (owner: each event at once, not in batches). It ends by itself after an hour (owner: an hour, then by
 /// itself) or by «Stop Watching». A Claude session runs `Clodex --watch` with its Monitor tool: the command exits at
 /// the end, so the Monitor ends and is not started again; a Monitor lives 30 minutes at most, the session starts it
@@ -147,7 +148,7 @@ enum Watch {
     static let TITLE = "Watch Clodex"
     /// The one-time key a new Claude chat registers with (`Clodex --watch-register <key>`): the draft Clodex opened.
     static let OFFER_KEY = "watch_offer_key"
-    /// No session to watch in (none has watched yet): the owner is asked where to create one, Claude or Codex. Not a
+    /// No session to watch in (none has watched yet, or the last one is gone): the owner is asked where to create one, Claude or Codex. Not a
     /// notice as the dispatcher's offer (owner 02.12.2026: «Clodex thought long before asking»: the notice took the model
     /// 9 s to become a question): the owner has just asked for the watching and waits, while the dispatcher's offer comes
     /// at launch unasked. The menu: Clodex asks at once, its prepared question with buttons; watch_clodex: the model
@@ -303,7 +304,8 @@ enum Watch {
     }
 
     /// The menu's «Watch Clodex» and watch_clodex: in this agent, else the one that watched last; its remembered session
-    /// when it can watch, else a new one of that agent; never watched: the offer. The text for the model.
+    /// when it can watch, else a new one of that agent; never watched, or none named and its session gone: the offer.
+    /// The text for the model.
     /// menu: the menu's click (no model turn: Clodex itself asks, if it must).
     @MainActor static func request(agent given: String?, menu: Bool = false) -> String {
         if on {
@@ -314,7 +316,8 @@ enum Watch {
         guard let agent = given ?? lastAgent else {
             return offer("no session has watched Clodex yet", menu: menu)
         }
-        if let s = usable(last(agent)) {
+        let id = last(agent)
+        if let s = usable(id) {
             do {
                 try start(s, show: true) { notice("Watching Clodex did not start in «\(s.title)»: \($0)") }
                 Conversation.shared.note("👁 Watching · \(s.title)", session: s.id)
@@ -322,6 +325,12 @@ enum Watch {
             } catch {
                 Log.info("watch", "the last session refused", ["session": s.id, "error": "\(error)"])
             }
+        }
+        // its remembered session is gone (deleted in its app) and no agent was named: asked again as at the first watching
+        // (owner 03.12.2026: «the old session is gone, yet it made a new one without asking»)
+        if given == nil, let id, Executors.find(id) == nil {
+            Log.info("watch", "the last session is gone", ["session": id])
+            return offer("its last watching session is gone", menu: menu)
         }
         return create(agent)
     }
