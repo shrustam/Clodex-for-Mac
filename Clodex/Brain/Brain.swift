@@ -736,7 +736,19 @@ final class Brain {
         Dispatcher.adopt()
         Inbox.shared.start { [weak self] from, text, session in
             let id = session.isEmpty ? "" : " (session id \(session))"
-            self?.ask(["role": "developer", "content": "A message from the session «\(from)»\(id):\n\(text)"], session: session)
+            self?.ask(["role": "developer", "content": "\(Self.MESSAGE_HEAD)«\(from)»\(id):\n\(text)"], session: session)
+        }
+    }
+
+    /// How a session's message (`Clodex --message`) begins in the model's input.
+    static let MESSAGE_HEAD = "A message from the session "
+    /// The sessions' messages among a turn's items, as notices kept as they came: cause (its first line) and text.
+    static func messages(_ items: [[String: Any]]) -> [(cause: String, text: String)] {
+        items.compactMap { item in
+            guard item["role"] as? String == "developer", let content = item["content"] as? String, content.hasPrefix(MESSAGE_HEAD),
+                  let cut = content.firstIndex(of: "\n") else { return nil }
+            let text = content[content.index(after: cut)...].trimmingCharacters(in: .whitespacesAndNewlines)
+            return text.isEmpty ? nil : (String(content[..<cut]).trimmingCharacters(in: CharacterSet(charactersIn: ": ")), text)
         }
     }
 
@@ -843,7 +855,18 @@ final class Brain {
                 guard g == self.generation else { return }
                 // show_text's block goes with the answer said, or with the notice it waits in
                 let block = self.takeBlock()
-                guard !text.isEmpty else { Self.flush(block); if spoken { Conversation.shared.noAnswer() }; return }
+                guard !text.isEmpty else {
+                    Self.flush(block)
+                    if spoken { Conversation.shared.noAnswer(); return }
+                    // a session's message never vanishes: answered with nothing, it waits as a notice as it came (owner
+                    // 03.12.2026: the watching session's finding got an empty answer and was never told)
+                    for (item, from) in zip(items, sources) {
+                        guard let m = Self.messages([item]).first else { continue }
+                        Notices.shared.add(m.text, cause: String(m.cause.prefix(120)), link: from)
+                        Log.info("brain", "a session's message kept as it came: the turn said nothing", ["chars": m.text.count])
+                    }
+                    return
+                }
                 // the session the answer is about: the told notices' (or the question put), else the turn's source
                 let about = Notices.shared.toldSession ?? source
                 // the owner began speaking while a notice's turn ran (a sound, a phrase): nothing of it is said

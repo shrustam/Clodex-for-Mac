@@ -630,6 +630,12 @@ final class Notices {
         if !urgentText.contains("After your answer") || !urgentText.contains("watching ended: Another hour?") {
             failed.append("urgent line: \(urgentText)")
         }
+        // a session's message answered with nothing is kept as it came (Brain.messages)
+        let kept = Brain.messages([["role": "developer", "content": Brain.MESSAGE_HEAD + "«Watch» (session id t1):\nA fault found.\nIts cause."],
+                                   ["role": "developer", "content": "Watching Clodex started."], ["role": "user", "content": Brain.MESSAGE_HEAD + "«x»:\ny"]])
+        if kept.count != 1 || kept.first?.cause != Brain.MESSAGE_HEAD + "«Watch» (session id t1)" || kept.first?.text != "A fault found.\nIts cause." {
+            failed.append("a session's message kept as it came: \(kept)")
+        }
         let calendar = Calendar.current
         func at(_ y: Int, _ mo: Int, _ d: Int, _ h: Int, _ mi: Int) -> Date {
             calendar.date(from: DateComponents(year: y, month: mo, day: d, hour: h, minute: mi))!
