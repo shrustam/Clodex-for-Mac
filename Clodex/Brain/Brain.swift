@@ -805,7 +805,9 @@ final class Brain {
             .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: ": ")) }.joined(separator: "; ")
         do {
             let began = Date()
-            let text = try await turn()
+            // a notice's priority tag belongs to an answer kept unsaid (02.12.2026: «[p1] …» was said and shown to the owner)
+            let raw = try await turn()
+            let text = spoken ? raw.replacingOccurrences(of: #"^\s*\[p[012]\]\s*"#, with: "", options: .regularExpression) : raw
             await MainActor.run {
                 guard g == self.generation else { return }
                 // show_text's block goes with the answer said, or with the notice it waits in
