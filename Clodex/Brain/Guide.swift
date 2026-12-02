@@ -138,15 +138,15 @@ enum Guide {
         Open questions: what the owner's agent sessions asked and wait for. Clodex says how many there are and talks them \
         over one at a time, the most important first; the owner's answer goes into the session that asked. Agents ask \
         them themselves: a task Clodex hands over tells the session to send its questions to Clodex too (Claude and \
-        Codex alike), so the owner can work with Clodex alone. On the owner's request Clodex also gathers the questions from \
-        the sessions active in the last days the owner names, 3 by default (the agent's messages after the owner's last one); \
+        Codex alike), so the owner can work with Clodex alone. After each launch, and on the owner's request, Clodex also gathers the questions from \
+        the sessions active in the last days (the owner names them; 3 by default and after a launch) (the agent's messages after the owner's last one); \
         the owner's new message in a session closes its questions. For a question's or a notice's details Clodex reads that \
         session's conversation (only the dispatcher's, those it delivered tasks to, and those a question or notice came from). Before gathering \
         Clodex can estimate how many sessions it would read and how long it takes. An answer a scheduled task's chat \
         cannot take can go, on the owner's yes, to the dispatcher, which chooses the session for it.
         A restart or a time Clodex was not running loses nothing, with no time limit: notices and questions are kept on \
         this Mac, and what sessions sent while it was not running waits in its inbox and is taken when it starts. Only a \
-        question an agent asked in its own chat and never sent to Clodex is found by a gathering alone (at most 30 days back).
+        question an agent asked in its own chat and never sent to Clodex is found by a gathering: after each launch 3 days back, on request up to 30.
         """),
     ]
 

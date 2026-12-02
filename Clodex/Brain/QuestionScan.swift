@@ -41,6 +41,9 @@ final class QuestionScan {
     func start() {
         Timer.scheduledTimer(withTimeInterval: 120, repeats: true) { _ in Questions.deliverKept(); Outbox.releaseStale(); Outbox.deliver() }
         DispatchQueue.main.asyncAfter(deadline: .now() + 15) { Questions.deliverKept(); Outbox.releaseStale(); Outbox.deliver() }   // and soon after a launch
+        // the questions asked while Clodex was not running, DAYS back, after each launch (owner 02.12.2026: «make it
+        // gather after a launch, 3 days»); only changed sessions are read, and it is told only when it found new ones
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20) { Task { @MainActor in _ = await self.gather(days: Self.DAYS, background: true, quiet: true) } }
         // the open questions settled in their sessions since (owner 29.11.2026), only the changed sessions read
         Timer.scheduledTimer(withTimeInterval: QuestionReview.PERIOD_S, repeats: true) { _ in
             Task.detached(priority: .utility) { _ = await QuestionReview.run() }
@@ -50,8 +53,9 @@ final class QuestionScan {
     /// One look over the sessions active in the last `days` days: what it found, for the model; a look longer than
     /// WAIT_S finishes in the background and is told as a notice.
     /// background: it goes on in the background at once (after an estimate the owner said yes to).
+    /// quiet: told as a notice only when it found new questions (the gathering after a launch).
     @MainActor
-    func gather(days: Int, background: Bool = false) async -> String {
+    func gather(days: Int, background: Bool = false, quiet: Bool = false) async -> String {
         guard !running else { return "A gathering is running already: its result comes as a notice." + lastGathering() }
         running = true
         let days = min(Self.DAYS_MAX, max(1, days))
@@ -70,6 +74,7 @@ final class QuestionScan {
                 let report = await look.value
                 self.running = false
                 Self.finished(report)
+                if quiet && report.added == 0 { return }
                 Notices.shared.add("Gathering the open questions finished: \(report.summary). " + Self.told(report),
                                    cause: "Open questions gathered from the sessions", priority: 0)
             }
