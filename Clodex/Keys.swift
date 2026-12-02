@@ -33,19 +33,6 @@ enum Keys {
         }
     }
 
-    static func move(_ names: [(from: String, to: String?)]) {
-        guard !names.isEmpty else { return }
-        lock.withLock {
-            var all = load()
-            let original = all
-            for (from, to) in names {
-                guard let value = all.removeValue(forKey: from) else { continue }
-                if let to, all[to] == nil { all[to] = value }
-            }
-            if all != original { save(all) }
-        }
-    }
-
     /// "Secure Enclave", "a key file" (a Mac without a Secure Enclave) or "" (nothing saved yet).
     static var scheme: String {
         guard let k = keyFile() else { return "" }

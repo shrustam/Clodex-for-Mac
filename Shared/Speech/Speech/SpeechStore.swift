@@ -3,9 +3,9 @@ import Speech
 
 /// A speech recognition model: the built-in ones are Apple's on-device recognizers (owner
 /// 25.11.2026: the built-in voices and recognition by default, so the app stays light), the others come from the
-/// catalog (Resources/shared/asr_catalog.json) or a link and live in the app's Application Support/asr/<id>/.
+/// catalog (asr_catalog, Catalogs) or a link and live in the app's Application Support/asr/<id>/.
 struct SpeechModel: Equatable {
-    struct File: Equatable { let url: String; let sha256: String; let size: Int64; let mirror: String?
+    struct File: Equatable { let url: String; let sha256: String; let size: Int64
         var archive: Bool { url.hasSuffix(".tar.bz2") }
         var name: String { String(url.split(separator: "/").last ?? "") }
     }
@@ -35,8 +35,7 @@ struct SpeechModel: Equatable {
         attribution = json["attribution"] as? String ?? ""
         files = (cpu["files"] as? [[String: Any]] ?? []).compactMap { f in
             guard let url = f["url"] as? String else { return nil }
-            return File(url: url, sha256: f["sha256"] as? String ?? "", size: (f["size"] as? NSNumber)?.int64Value ?? 0,
-                        mirror: f["mirror"] as? String)
+            return File(url: url, sha256: f["sha256"] as? String ?? "", size: (f["size"] as? NSNumber)?.int64Value ?? 0)
         }
         names = ["encoder", "decoder", "joiner", "tokens"].compactMap { cpu[$0] as? String }
         locale = nil

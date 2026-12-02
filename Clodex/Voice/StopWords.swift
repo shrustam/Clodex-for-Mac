@@ -11,14 +11,6 @@ enum StopWords {
     /// A new install's stop words: the system language's (Greeting.STOP_WORDS) first, then «over» for every language.
     static var DEFAULT: String { Greeting.stopWord == "over" ? "over" : Greeting.stopWord + "; over" }
 
-    /// A setting kept as the earlier default, the language's word alone, becomes the new default: «over» is added.
-    static func migrate() {
-        guard let kept = UserDefaults.standard.string(forKey: KEY)?.trimmingCharacters(in: .whitespaces),
-              kept == Greeting.stopWord, kept != DEFAULT else { return }
-        UserDefaults.standard.set(DEFAULT, forKey: KEY)
-        Log.info("stopwords", "over added to the default", [:])
-    }
-
     static func tokens(_ text: String) -> [String] {
         text.lowercased().replacingOccurrences(of: "ё", with: "е")
             .components(separatedBy: CharacterSet.letters.union(.decimalDigits).inverted).filter { !$0.isEmpty }

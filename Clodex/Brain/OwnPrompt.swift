@@ -8,9 +8,6 @@ struct OwnPrompt {
     let title: String           // «Assistant Prompt»: the log's name and the refusal's
     let file: String
     let max: Int?               // nil: no limit (the corrector's notes grow with each word the owner fixes)
-    /// Lines of a built-in default, current or earlier, that a user's file may still hold: dropped from it once, so they
-    /// are neither shown as the user's own nor given twice.
-    var builtIn: () -> [String] = { [] }
 
     /// A self-test's own folder instead of Clodex's: the running app reads these files on each turn (02.12.2026: the
     /// build's test wrote its rule into the user's assistant.md while Clodex ran).
@@ -18,16 +15,7 @@ struct OwnPrompt {
     var url: URL { (Self.testFolder ?? Paths.root).appendingPathComponent(file) }
 
     /// The user's own lines.
-    var text: String {
-        guard let file = try? String(contentsOf: url, encoding: .utf8) else { return "" }
-        let old = Set(builtIn().flatMap { $0.components(separatedBy: "\n") }
-            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty })
-        let own = old.isEmpty ? file.trimmingCharacters(in: .whitespacesAndNewlines)
-            : file.components(separatedBy: "\n").filter { !old.contains($0.trimmingCharacters(in: .whitespaces)) }
-                .joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-        if own != file.trimmingCharacters(in: .whitespacesAndNewlines) { try? write(own) }
-        return own
-    }
+    var text: String { ((try? String(contentsOf: url, encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
 
     /// Saved whole; empty removes the file. Throws when it is longer than max.
     func save(_ text: String) throws {

@@ -95,7 +95,7 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --prompt-parts-test               Clodex's prompt: the built-in general rules, then the
 ///                                                                        personal ones saved and read back (the user's own put back)
 ///   Clodex.app/Contents/MacOS/Clodex --watch-prompt-test               the Watching Prompt: the user's own lines after the
-///                                                                        built-in rules, old default lines dropped, cleared
+///                                                                        built-in rules, cleared
 ///                                                                        (the user's own lines put back)
 ///   Clodex.app/Contents/MacOS/Clodex --session-find "<name>"            the sessions give_task's session fits and what a task
 ///                                                                        would do there (nothing is sent)

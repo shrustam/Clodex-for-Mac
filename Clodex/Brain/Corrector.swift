@@ -13,43 +13,12 @@ enum Corrector {
         Clodex for Mac — this app: when the recognizer gives «Codex for Mac» or similar, write «Clodex for Mac» (OpenAI's app is just «Codex»).
         Clodex's own buttons, tabs and settings have English names (Correct, Prompts, Developer, Watch Clodex): write them so, in Latin letters.
         """
-    /// Earlier defaults: a prompt never edited is brought up to the current one (owner 28.11.2026: the line breaks).
-    private static let OLD_DEFAULTS = ["""
-        Fix the speech recognizer's mistakes, spelling, grammar and punctuation in the owner's text, and make it clear: \
-        where a thought is put clumsily or ambiguously, say it more plainly and precisely. Keep the meaning, every fact, \
-        name and number, the owner's voice and language; add nothing and leave nothing out. Reply with the text only.
-        Keep every line break and paragraph exactly where it is: never join lines or paragraphs into one.
-        Names the owner uses: Claude, Codex, Clodex, Mac. Write them so, in Latin letters, in any grammatical form and even when the recognizer heard similar words.
-        """, """
-        Fix the speech recognizer's mistakes, spelling, grammar and punctuation in the owner's text, and make it clear: \
-        where a thought is put clumsily or ambiguously, say it more plainly and precisely. Keep the meaning, every fact, \
-        name and number, the owner's voice and language; add nothing and leave nothing out. Reply with the text only.
-        Keep every line break and paragraph exactly where it is: never join lines or paragraphs into one.
-        Names the owner uses: Claude, Codex, Clodex. Write them so, in Latin letters, in any grammatical form and even when the recognizer heard similar words.
-        """, """
-        Fix the speech recognizer's mistakes, spelling, grammar and punctuation in the owner's text, and make it clear: \
-        where a thought is put clumsily or ambiguously, say it more plainly and precisely. Keep the meaning, every fact, \
-        name and number, the owner's voice and language; add nothing and leave nothing out. Reply with the text only.
-        Keep every line break and paragraph exactly where it is: never join lines or paragraphs into one.
-        Names the owner uses: Claude, Codex, Clodex. Write them so even when the recognizer heard similar words.
-        """, """
-        Fix the speech recognizer's mistakes, spelling and punctuation in the owner's phrase. Keep its meaning, words \
-        and order; change only what was misheard or misspelt. Reply with the fixed phrase only.
-        Keep every line break and paragraph exactly where it is: never join lines or paragraphs into one.
-        Names the owner uses: Claude, Codex, Clodex. Write them so even when the recognizer heard similar words.
-        """, """
-        Fix the speech recognizer's mistakes, spelling and punctuation in the owner's phrase. Keep its meaning, words \
-        and order; change only what was misheard or misspelt. Reply with the fixed phrase only.
-        Names the owner uses: Claude, Codex, Clodex. Write them so even when the recognizer heard similar words.
-        """]
-
-    static let own = OwnPrompt(title: "Corrector Prompt", file: "corrector.md", max: nil, builtIn: { [DEFAULT] + OLD_DEFAULTS })
+    static let own = OwnPrompt(title: "Corrector Prompt", file: "corrector.md", max: nil)
     static var url: URL { own.url }
 
     /// The user's own notes (corrector.md), read after the built-in DEFAULT, as the Assistant Prompt follows Clodex's
     /// own rules (owner 30.11.2026: «the general rules built in and hidden, the settings show only mine»; a corrector.md
-    /// holding a whole old default kept the built-in lines from ever reaching the user). Lines of a default, current or
-    /// earlier, are dropped from the file once.
+    /// holding a whole old default kept the built-in lines from ever reaching the user).
     static var prompt: String { own.text }
 
     /// What the corrector reads: the built-in rules, then the user's own notes.

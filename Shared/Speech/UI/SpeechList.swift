@@ -214,7 +214,7 @@ enum SpeechOffers {
     }
 }
 
-/// A catalog voice's recording, streamed (its mirror when the source does not play): heard before the voice is
+/// A catalog voice's recording, streamed: heard before the voice is
 /// downloaded. SpeechStore.changed tells the lists to draw the link again.
 enum SamplePlayer {
     /// Set by the app: what to do before a sample plays (the iPhone: the sound route, the app's own speech stopped).
@@ -230,7 +230,7 @@ enum SamplePlayer {
         if again { return }
         before()
         playing = file.url
-        play([file.url, file.mirror].compactMap { $0 }.compactMap(URL.init(string:)))
+        play([file.url].compactMap(URL.init(string:)))
         NotificationCenter.default.post(name: SpeechStore.changed, object: nil)
     }
 

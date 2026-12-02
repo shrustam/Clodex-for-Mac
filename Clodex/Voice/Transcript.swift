@@ -3,8 +3,8 @@ import Foundation
 /// What was heard and said, kept in database.db as the iPhone app keeps it (owner 28.11.2026: the history in SQLite with
 /// a search, the same schema): `phrases` — every phrase the conversation heard (kind talk, request — the one whose stop
 /// word sent the draft — or echo, Clodex's own voice coming back), `dialog` — the conversation's lines (kind user — a
-/// request as sent, assistant — Clodex's answer, tool — what Clodex did). Times are unix ms. history.json stays the
-/// bubble's few last lines; this is the archive transcript_search reads.
+/// request as sent, assistant — Clodex's answer, tool — what Clodex did). Times are unix ms. The conversation's last lines
+/// are read back from it after a restart (Conversation.history); it is the archive transcript_search reads.
 enum Transcript {
     static func phrase(_ text: String, kind: String, start: Double, end: Double) {
         Database.shared.run("INSERT INTO phrases (at, end_at, text, kind, words) VALUES (?, ?, ?, ?, '[]')",

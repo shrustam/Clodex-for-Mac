@@ -69,8 +69,8 @@ extension Cli {
     }
 
     /// `--prompt-parts-test`: the general rules are in the model's instructions once, whatever the personal ones say;
-    /// a personal rule saved comes back on its own (the tab) and after the general ones in the instructions; the old
-    /// default in a user's file is neither shown nor given twice; empty removes the file. In a folder of its own: the
+    /// a personal rule saved comes back on its own (the tab) and after the general ones in the instructions; empty
+    /// removes the file. In a folder of its own: the
     /// user's file is never touched.
     @MainActor static func promptPartsTest() -> Int32 {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("clodex-prompt-parts-\(UUID().uuidString)")
@@ -87,19 +87,17 @@ extension Cli {
         if AssistantPrompt.text != mine { fails.append("the tab shows: \(AssistantPrompt.text.prefix(80))") }
         if count(made, general) != 1 { fails.append("the general rule is there \(count(made, general)) times") }
         if let g = made.range(of: general), let m = made.range(of: mine), g.lowerBound < m.lowerBound {} else { fails.append("the personal rule is not after the general ones") }
-        try? (AssistantPrompt.OLD_DEFAULT + "\n\n" + mine).write(to: url, atomically: true, encoding: .utf8)
-        if AssistantPrompt.text != mine || count(Brain.instructions(), general) != 1 { fails.append("the old default in a user's file is shown or given twice") }
         do { try AssistantPrompt.save("  ") } catch { fails.append("clear: \(error)") }
         if FileManager.default.fileExists(atPath: url.path) || !AssistantPrompt.text.isEmpty || count(Brain.instructions(), general) != 1 {
             fails.append("cleared rules leave a file, a text or no general rules")
         }
-        say(fails.isEmpty ? "prompt parts: general rules built in once; personal saved, shown alone, after them; old default dropped; empty clears"
+        say(fails.isEmpty ? "prompt parts: general rules built in once; personal saved, shown alone, after them; empty clears"
             : "FAIL " + fails.joined(separator: "; "))
         return fails.isEmpty ? 0 : 1
     }
 
-    /// Text blocks (TextBlock, show_text): the lines go to Conversation.sink, not to the dialog's database or
-    /// history.json; the conversation is off in this process, so nothing is said.
+    /// Text blocks (TextBlock, show_text): the lines go to Conversation.sink, not to the dialog's database; the
+    /// conversation is off in this process, so nothing is said.
     @MainActor static func textBlockTest(_ path: String?) -> Int32 {
         var failed: [String] = []
         let talk = Conversation.shared, brain = Brain.shared
@@ -189,11 +187,6 @@ extension Cli {
         let near = (try? History.search("zebrafish prompt", since: nil, until: nil, before: nil, given: beside)) ?? [:]
         let blocks = ((near["excerpts"] as? [[String: Any]])?.first?["lines"] as? [[String: Any]])?.compactMap { $0["block"] as? [String: Any] }
         if blocks?.first?["text"] as? String != "Refactor the zebrafish module" { failed.append("transcript_search, a block beside the match: \(near)") }
-
-        // the history file kept its block
-        let message = Message(who: .clodex, text: "x", detail: "y", title: "z")
-        if let data = try? JSONEncoder().encode([message]), let back = try? JSONDecoder().decode([Message].self, from: data),
-           back.first?.detail != "y" || back.first?.title != "z" { failed.append("history.json lost the block") }
 
         talk.sink = nil
         if Transcript.lastId() != lastLine { failed.append("the dialog's database got lines") }

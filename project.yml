@@ -30,9 +30,8 @@ targets:
       - path: Shared/Menu                # the menu bubbles' layout (MenuLayout), shared with the iPhone app
       - path: Shared/Speech/Resources/models/silero_vad.onnx
         buildPhase: {copyFiles: {destination: resources, subpath: models}}
-      # the model catalog (tools/public_catalog.py) and the listening cues, where the shared code looks for them
-      - path: Resources/shared/asr_catalog.json
-        buildPhase: {copyFiles: {destination: resources, subpath: shared}}
+      # the listening cues, where the shared code looks for them; the speech catalogs are not built in: the app fetches
+      # them from the repository's Resources/shared (Shared/Speech/Speech/Catalogs.swift)
       - path: Resources/shared/sound_listen.wav
         buildPhase: {copyFiles: {destination: resources, subpath: shared}}
       - path: Resources/shared/sound_think.wav
@@ -42,14 +41,6 @@ targets:
       - path: Resources/shared/metronome.wav
         buildPhase: {copyFiles: {destination: resources, subpath: shared}}
       - path: Resources/shared/prices.json           # the models' prices for model_usage (ModelUsage)
-        buildPhase: {copyFiles: {destination: resources, subpath: shared}}
-      # the voices (Piper) and RUAccent's stress files, public sources only (tools/public_catalog.py)
-      - path: Resources/shared/tts_catalog.json
-        buildPhase: {copyFiles: {destination: resources, subpath: shared}}
-      - path: Resources/shared/tts_ruaccent.json
-        buildPhase: {copyFiles: {destination: resources, subpath: shared}}
-      # the pronunciation packs (G2P) for the voices: files of the GitHub release g2p-2026.11.22
-      - path: Resources/shared/tts_g2p.json
         buildPhase: {copyFiles: {destination: resources, subpath: shared}}
     dependencies:
       # ONNX Runtime 1.32.0 (Shared/Speech/onnxruntime.py --mac Vendor/onnxruntime, run.sh), into Contents/Frameworks

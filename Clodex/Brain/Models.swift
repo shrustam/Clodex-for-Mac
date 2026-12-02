@@ -4,19 +4,30 @@ import Foundation
 /// The models Clodex takes by the provider: Clodex's own short replies and the corrector take the light end
 /// (owner 27.11.2026).
 enum Models {
-    /// No AI subscription Clodex can answer through is signed in.
+    /// The AI chosen in Settings → AI is not signed in (nor has an API key).
     struct NotSignedIn: Error, CustomStringConvertible {
-        var description: String { "no AI subscription is signed in: sign in to one in Settings → AI" }
+        var description: String { "\(Models.chosenName), the AI chosen in Settings → AI, is not signed in: sign in to it there, or choose another" }
     }
 
-    /// The provider that answers (owner 28.11.2026: Claude too): the chosen one when it is signed in or has an API key,
-    /// else the other; nil — none. The ids keep their old names: «claude_subscription» and «chatgpt_subscription» stand
-    /// for Claude and ChatGPT by either way (owner 30.11.2026: a subscription or an API key).
+    /// The provider that answers (owner 28.11.2026: Claude too): the chosen one when it is signed in or has an API key;
+    /// nil — it is not. Never another one in its place (owner 02.12.2026: «only the chosen provider answers»). The ids
+    /// keep their old names: «claude_subscription» and «chatgpt_subscription» stand for Claude and ChatGPT by either way
+    /// (owner 30.11.2026: a subscription or an API key).
     static var answering: String? {
-        let claude = ClaudeSignIn.shared.signedIn, chatgpt = ChatGptSignIn.shared.signedIn
-        if Settings.shared.provider == "chatgpt_subscription" { return chatgpt ? "chatgpt_subscription" : claude ? "claude_subscription" : nil }
-        return claude ? "claude_subscription" : chatgpt ? "chatgpt_subscription" : nil
+        answering(chosen: Settings.shared.provider, claude: ClaudeSignIn.shared.signedIn, chatgpt: ChatGptSignIn.shared.signedIn)
     }
+
+    /// The rule alone, for Settings → AI, which passes the sign-ins it observes.
+    static func answering(chosen: String, claude: Bool, chatgpt: Bool) -> String? {
+        switch chosen {
+        case "claude_subscription": return claude ? chosen : nil
+        case "chatgpt_subscription": return chatgpt ? chosen : nil
+        default: return nil
+        }
+    }
+
+    /// The chosen provider's name: Claude or ChatGPT.
+    static var chosenName: String { Settings.providers.first { $0.0 == Settings.shared.provider }?.1 ?? "The AI" }
 
     static var usesClaude: Bool { answering == "claude_subscription" }
 

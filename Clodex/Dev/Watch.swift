@@ -253,16 +253,8 @@ enum Watch {
         A fault found: name its cause and what would fix it. Change things yourself only as the user's own rules below allow; without them, report the fault and change nothing.
         """.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    /// The built-in rules as they were before the split (owner 30.11.2026): a watch.md holding them whole is the user's
-    /// copy of the old default, not his own lines — those lines are dropped from it once.
-    static let OLD_DEFAULT_LINES: Set<String> = [
-        "Each event is a new line of the owner's conversation with Clodex (D…: time, who, text, ↗ the session it links), a corrector pair (C…: ms, what was heard, what it became) or a notable line of Clodex's log.",
-        "Look for Clodex's own faults: a wrong, stale or odd answer, a misheard word the corrector kept, a promise Clodex cannot keep, an error, a crash. The best signs: the owner repeats a request, doubts an answer, or Clodex says it cannot do something.",
-        "Never step into the owner's conversation with Clodex and never act for him: do not look things up for him, open pages, send Clodex hints, or pass on, change or cancel his tasks and wishes — those go through Clodex in his words. When Clodex cannot do what he asks, that is a fault to fix, not a job to do by hand. When the owner writes to you, answer him here in your own session, never through Clodex.",
-    ]
-
     /// `Clodex --watch-prompt-test`: the user's own lines saved and read back after the built-in rules, in both tasks;
-    /// a file holding the built-in lines keeps only the user's; cleared, the built-in alone; the user's own lines, if
+    /// cleared, the built-in alone; the user's own lines, if
     /// any, put back as they were.
     static func promptTest() -> Int32 {
         let own = try? String(contentsOf: WatchPrompt.url, encoding: .utf8)
@@ -277,14 +269,10 @@ enum Watch {
             guard let rules = t.range(of: DEFAULT_RULES), let user = t.range(of: mine) else { fails.append("\(name): the built-in rules or the user's lines missing"); continue }
             if rules.lowerBound > user.lowerBound { fails.append("\(name): the user's lines before the built-in rules") }
         }
-        // a file from before the split: the old default whole, then a line of the user's
-        try? (OLD_DEFAULT_LINES.sorted().joined(separator: "\n") + "\n" + mine + "\n").write(to: WatchPrompt.url, atomically: true, encoding: .utf8)
-        if WatchPrompt.text != mine { fails.append("the old default's lines kept as the user's: \(WatchPrompt.text.prefix(80))") }
-        if (try? String(contentsOf: WatchPrompt.url, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) != mine { fails.append("the file not cleaned of the built-in lines") }
         do { try WatchPrompt.save("") } catch { fails.append("clear: \(error)") }
         if WatchPrompt.custom || FileManager.default.fileExists(atPath: WatchPrompt.url.path) || !claude().contains(DEFAULT_RULES) { fails.append("cleared: not the built-in alone") }
         if (try? WatchPrompt.save(String(repeating: "x", count: WatchPrompt.MAX + 1))) != nil { fails.append("an over-long prompt saved") }
-        print(fails.isEmpty ? "watching prompt: own lines after the built-in rules in both tasks, old default lines dropped, cleared to the built-in, over-long refused" : "FAIL " + fails.joined(separator: "; "))
+        print(fails.isEmpty ? "watching prompt: own lines after the built-in rules in both tasks, cleared to the built-in, over-long refused" : "FAIL " + fails.joined(separator: "; "))
         return fails.isEmpty ? 0 : 1
     }
 
@@ -511,9 +499,7 @@ enum Watch {
 /// Clodex's built-in rules (Watch.DEFAULT_RULES), kept in Application Support/Clodex/watch.md; none — the built-in alone.
 enum WatchPrompt {
     static let MAX = 8000
-    /// Lines of a built-in default (current or before the split) are dropped from the file once.
-    static let own = OwnPrompt(title: "Watching Prompt", file: "watch.md", max: MAX,
-                               builtIn: { Array(Watch.OLD_DEFAULT_LINES) + [Watch.DEFAULT_RULES] })
+    static let own = OwnPrompt(title: "Watching Prompt", file: "watch.md", max: MAX)
     static var url: URL { own.url }
     static var custom: Bool { !text.isEmpty }
     static var text: String { own.text }

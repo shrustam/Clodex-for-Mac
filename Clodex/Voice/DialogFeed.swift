@@ -140,14 +140,6 @@ enum SessionLink {
         let rows = db.query("SELECT session FROM dialog WHERE text = ? ORDER BY id", [mark]).map { $0["session"] as? String ?? "?" }
         if rows != [id, ""] { failed.append("dialog rows' sessions: \(rows)") }
         db.run("DELETE FROM dialog WHERE text = ?", [mark])
-        // the history file's messages: one kept before the session existed still decodes
-        let old = #"[{"id":"6B1D3C2A-1111-2222-3333-444455556666","who":"clodex","text":"hi"}]"#
-        let decoded = try? JSONDecoder().decode([Message].self, from: Data(old.utf8))
-        if decoded?.first?.session != nil || decoded?.first?.text != "hi" { failed.append("an old history message did not decode") }
-        let new = Message(who: .tool, text: "x", session: id)
-        if let data = try? JSONEncoder().encode([new]), (try? JSONDecoder().decode([Message].self, from: data))?.first?.session != id {
-            failed.append("a message's session did not survive the history file")
-        }
         return failed
     }
 }

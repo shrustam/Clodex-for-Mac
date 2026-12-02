@@ -148,8 +148,9 @@ final class Delegate: NSObject, NSApplicationDelegate {
         BackgroundPointer.allow()   // the dialog's corner shows the resize pointer though Clodex is never active
         Crashes.reportPrevious()
         StatusIcon.shared.apply()
-        // the speech catalogs as the repository's main has them (owner 30.11.2026), once the start has settled
-        DispatchQueue.main.asyncAfter(deadline: .now() + 30) { Catalogs.refresh() }
+        // the speech catalogs as the repository's main has them (owner 30.11.2026): at once when one is not kept yet
+        // (the app carries none), else once the start has settled
+        DispatchQueue.main.asyncAfter(deadline: .now() + (Catalogs.missing ? 0 : 30)) { Catalogs.refresh() }
         // owner 29.11.2026: after a click in Clodex's window the layout switched back to Russian and Clodex kept hearing
         // English — AppKit holds distributed notifications (the layout's change among them) while the app is inactive,
         // and Clodex is inactive nearly always; they are delivered at once instead
@@ -501,12 +502,10 @@ struct AIView: View {
         Brain.shared.providerChanged()
     }
 
-    /// The provider that answers: the chosen one when signed in or with a key, else the other (Models.answering); read
-    /// here so the rows follow a sign-in, a sign-out, a key and «Use».
+    /// The provider that answers (Models.answering's rule), read from the observed sign-ins so the rows follow a
+    /// sign-in, a sign-out, a key and «Use».
     private var answering: String? {
-        let claudeIn = claude.signedIn
-        if settings.provider == "chatgpt_subscription" { return chatgptIn ? "chatgpt_subscription" : claudeIn ? "claude_subscription" : nil }
-        return claudeIn ? "claude_subscription" : chatgptIn ? "chatgpt_subscription" : nil
+        Models.answering(chosen: settings.provider, claude: claude.signedIn, chatgpt: chatgptIn)
     }
 
     private func mark(_ on: Bool) -> some View {

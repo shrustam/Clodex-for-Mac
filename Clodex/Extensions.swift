@@ -62,7 +62,6 @@ final class Settings: ObservableObject {
         static let systemVoice = "system_voice"
         static let speechRate = "speech_rate"
         static let voice = "voice"
-        static let executorId = "executor_id"   // the developer session chosen before 01.12.2026: read once by DevMode
         static let executorsHook = "executors_hook"
         static let dispatcher = "dispatcher_session"
         static let doubleShift = "double_shift"
@@ -120,10 +119,8 @@ final class Settings: ObservableObject {
     init() {
         provider = defaults.string(forKey: Key.provider) ?? "claude_subscription"
         menuBarIcon = defaults.bool(forKey: Key.menuBarIcon)
-        StopWords.migrate()
         stopWords = defaults.string(forKey: StopWords.KEY) ?? StopWords.DEFAULT
         autoCorrect = defaults.object(forKey: Key.autoCorrect) as? Bool ?? true   // owner 27.11.2026: on by default
-        defaults.removeObject(forKey: "corrector_model")   // owner 28.11.2026: the corrector's model is always automatic
         metronome = defaults.object(forKey: Key.metronome) as? Bool ?? true
         // owner 28.11.2026: macOS always has a working voice, so nothing is downloaded until the user turns this on
         customSynthesis = defaults.bool(forKey: Key.customSynthesis)

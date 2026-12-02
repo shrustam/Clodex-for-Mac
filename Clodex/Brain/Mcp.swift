@@ -53,21 +53,6 @@ struct McpServer: Codable, Identifiable, Equatable {
     static let KEY = "mcp_servers"
 
     static func all() -> [McpServer] {
-        _ = migrateKeys
-        return saved()
-    }
-
-    // Bind a legacy key to its saved address only when all rows with its ID agree on that address.
-    private static let migrateKeys: Void = {
-        let entries = Dictionary(grouping: saved(), by: \.id)
-        Keys.move(entries.compactMap { id, servers in
-            guard let server = servers.first else { return nil }
-            let destination = servers.allSatisfy { $0.url == server.url } ? server.keyName : nil
-            return (from: "mcp:" + id, to: destination)
-        })
-    }()
-
-    private static func saved() -> [McpServer] {
         guard let data = UserDefaults.standard.data(forKey: KEY),
               let list = try? JSONDecoder().decode([McpServer].self, from: data) else { return [] }
         return list

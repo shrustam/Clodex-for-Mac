@@ -191,10 +191,7 @@ enum SelfSettings {
 enum AssistantPrompt {
     static let MAX = 8000
     static var url: URL { own.url }
-    /// What every user's prompt began with until 30.11.2026 (a general rule, now in Brain.INSTRUCTIONS): taken out of
-    /// a prompt that still holds it, so it is neither shown as the user's own nor given twice.
-    static let OLD_DEFAULT = "Open questions (open_questions): say how many there are, then go through them one at a time, the most important first. Before putting one, check in its session (read_session) that it is still open; if it is settled, say so in a line, drop it and go on. Put each so it is clear without the session: what it is about, what is proposed, what the owner decides. Name a question by its session and subject, not by its id. When one is answered or put off, go on to the next yourself."
-    static let own = OwnPrompt(title: "Assistant Prompt", file: "assistant.md", max: MAX, builtIn: { [OLD_DEFAULT] })
+    static let own = OwnPrompt(title: "Assistant Prompt", file: "assistant.md", max: MAX)
     static var text: String { own.text }
     static func save(_ text: String) throws { try own.save(text) }
 }

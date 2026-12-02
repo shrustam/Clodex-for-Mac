@@ -28,14 +28,7 @@ final class DevMode: ObservableObject {
     private var poll: Timer?
 
     private init() {
-        let d = UserDefaults.standard
-        if d.object(forKey: Self.ON) == nil {
-            // a developer before this tab (built from the source, a fixes session chosen) keeps the fixes and watching
-            on = Updater.source != nil && !(d.string(forKey: Settings.Key.executorId) ?? "").isEmpty
-            d.set(on, forKey: Self.ON)
-        } else {
-            on = d.bool(forKey: Self.ON)
-        }
+        on = UserDefaults.standard.bool(forKey: Self.ON)
         // no process here (xcode-select, git): waiting for one turns the main run loop, and a view drawn meanwhile
         // that reads DevMode.shared would find it still being made (a crash); the git version comes with refresh()
         tools = Self.findTools(version: false)

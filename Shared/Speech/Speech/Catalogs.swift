@@ -1,13 +1,13 @@
 import Foundation
 
 /// The speech catalogs — the recognition models (asr_catalog), the voices (tts_catalog), the pronunciation packs
-/// (tts_g2p) and RUAccent's files (tts_ruaccent): the app's own copy (Resources/shared) or a newer one from the public
-/// repository's main, fetched by refresh() (owner 30.11.2026: «put our voices' list on GitHub and load it dynamically,
-/// so as not to change the code in every app»). A fetched catalog is kept only when it has the format this code reads
-/// (FORMATS; the app's own copy's, when it has one), parses, and every file it names is an https address on a public
-/// host (github.com, huggingface.co), as tools/public_catalog.py keeps them; it holds no mirrors. The newer of the kept
-/// copy and the app's own is read. An app may carry no copy of its own (owner 02.12.2026: an app whose AI needs the
-/// network anyway): it reads only what it fetched, the lists empty until the first refresh.
+/// (tts_g2p) and RUAccent's files (tts_ruaccent): fetched by refresh() from the public repository's main
+/// (Resources/shared there; owner 30.11.2026: «put our voices' list on GitHub and load it dynamically, so as not to
+/// change the code in every app») and kept in Application Support. No app carries a copy of its own (owner
+/// 02.12.2026: without the network the AI does not work anyway; the models and voices download from it too): the
+/// lists are empty until the first refresh. A fetched catalog is kept only when it has the format this code reads
+/// (FORMATS), parses, and every file it names is an https address on a public host (github.com, huggingface.co), as
+/// tools/public_catalog.py keeps them; it holds no mirrors.
 enum Catalogs {
     static let NAMES = ["asr_catalog", "tts_catalog", "tts_g2p", "tts_ruaccent"]
     static let BASE = "https://raw.githubusercontent.com/shrustam/Clodex-for-Mac/main/Resources/shared/"
@@ -16,6 +16,8 @@ enum Catalogs {
     static let FORMATS: [String: Int] = ["asr_catalog": 1, "tts_catalog": 1]
     /// A refresh at most this often (each start of the app and each look at the speech settings asks for one).
     static let REFRESH_S = 3600.0
+    /// A catalog still missing after a failed refresh: the next try this soon.
+    static let RETRY_S = 60.0
 
     private static let lock = NSLock()
     private static var built: [String: Any] = [:]
@@ -27,21 +29,16 @@ enum Catalogs {
 
     static var dir: URL { SpeechStore.root.deletingLastPathComponent().appendingPathComponent("catalogs", isDirectory: true) }
     private static func kept(_ name: String) -> URL { dir.appendingPathComponent(name + ".json") }
-    private static func bundled(_ name: String) -> URL? { Bundle.main.url(forResource: name, withExtension: "json", subdirectory: "shared") }
+
+    /// A catalog is not kept yet: the app's start fetches them at once, not after it has settled.
+    static var missing: Bool { NAMES.contains { !FileManager.default.fileExists(atPath: kept($0).path) } }
 
     private static func json(_ data: Data?) -> [String: Any]? {
         data.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
     }
 
-    /// A catalog's JSON: the kept copy when it is newer than the app's own (an app built since reads its own).
-    static func object(_ name: String) -> [String: Any]? {
-        func date(_ url: URL?) -> Date {
-            url.flatMap { try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate } ?? .distantPast
-        }
-        let own = bundled(name)
-        if date(kept(name)) > date(own), let fetched = json(try? Data(contentsOf: kept(name))) { return fetched }
-        return json(own.flatMap { try? Data(contentsOf: $0) })
-    }
+    /// A catalog's JSON as last fetched; nil before the first refresh.
+    static func object(_ name: String) -> [String: Any]? { json(try? Data(contentsOf: kept(name))) }
 
     /// What make() builds of a catalog, kept until a refresh brings another one.
     static func memo<T>(_ name: String, _ make: ([String: Any]?) -> T) -> T {
@@ -63,14 +60,14 @@ enum Catalogs {
         }
         guard go else { return }
         Task.detached(priority: .utility) {
-            var changed: [String] = []
+            var changed: [String] = [], failed = false
             for name in NAMES {
                 guard let url = URL(string: BASE + name + ".json") else { continue }
                 do {
                     let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
                     let (data, response) = try await URLSession.shared.data(for: request)
                     let code = (response as? HTTPURLResponse)?.statusCode ?? 0
-                    guard code == 200 else { Log.warn("catalogs", "not fetched", ["name": name, "http": code]); continue }
+                    guard code == 200 else { Log.warn("catalogs", "not fetched", ["name": name, "http": code]); failed = true; continue }
                     guard let fetched = json(data), let problem = Optional(check(name, fetched)), problem.isEmpty else {
                         Log.warn("catalogs", "fetched catalog refused", ["name": name, "why": json(data).map { check(name, $0) } ?? "not JSON"])
                         continue
@@ -81,24 +78,27 @@ enum Catalogs {
                     changed.append(name)
                 } catch {
                     Log.info("catalogs", "not fetched", ["name": name, "error": "\(error)"])
+                    failed = true
                 }
             }
+            // one missing and not fetched (no network yet): tried again in a minute, not in an hour
+            let retry = failed && missing
             lock.withLock {
                 refreshing = false
-                refreshedAt = Date()
+                refreshedAt = retry ? Date().addingTimeInterval(RETRY_S - REFRESH_S) : Date()
                 if !changed.isEmpty { built.removeAll() }
             }
+            if retry { DispatchQueue.main.asyncAfter(deadline: .now() + RETRY_S + 1) { refresh() } }
             guard !changed.isEmpty else { return }
             Log.info("catalogs", "updated from the repository", ["names": changed.joined(separator: ", ")])
             DispatchQueue.main.async { NotificationCenter.default.post(name: ModelDownloads.changed, object: nil) }
         }
     }
 
-    /// Why a fetched catalog is not taken ("" — it is): another format than the app's own copy's (FORMATS when the
-    /// app has none), an entry the app cannot read, a file off the public hosts, a mirror.
+    /// Why a fetched catalog is not taken ("" — it is): another format than FORMATS, an entry the app cannot read, a
+    /// file off the public hosts, a mirror.
     static func check(_ name: String, _ fetched: [String: Any]) -> String {
-        let own = json(bundled(name).flatMap { try? Data(contentsOf: $0) })
-        if (fetched["format"] as? Int) != wanted(name, own: own) { return "another format" }
+        if (fetched["format"] as? Int) != FORMATS[name] { return "another format" }
         var urls: [String] = [], mirrors = 0
         func walk(_ node: Any) {
             if let d = node as? [String: Any] {
@@ -129,10 +129,5 @@ enum Catalogs {
         default:
             return "unknown catalog"
         }
-    }
-
-    /// The format a fetched catalog must have: the app's own copy's when it carries one, else FORMATS.
-    static func wanted(_ name: String, own: [String: Any]?) -> Int? {
-        own.map { $0["format"] as? Int } ?? FORMATS[name]
     }
 }

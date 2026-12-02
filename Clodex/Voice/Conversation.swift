@@ -6,13 +6,13 @@ import Foundation
 import Speech
 
 /// A message of the conversation shown above the floating button (and later in the Chats window).
-struct Message: Identifiable, Equatable, Codable {
+struct Message: Identifiable, Equatable {
     enum Who: String, Codable { case me, clodex, tool }
     var id = UUID()
     let who: Who
     let text: String
     /// The agent session the message is about (a Claude chat's local_… id or a Codex thread's): the dialog's button
-    /// opens it (owner 29.11.2026). Optional, so the history kept before it still decodes.
+    /// opens it (owner 29.11.2026).
     var session: String? = nil
     /// What the line shows when clicked (a tool line: the message sent to an executor; owner 30.11.2026), or Clodex's
     /// text block under his answer (TextBlock).
@@ -642,7 +642,7 @@ final class Conversation: ObservableObject {
     func cancel() {
         guard state == .thinking else { return }
         onCancel?()
-        if let i = history.lastIndex(where: { $0.who == .me && $0.text == lastRequest }) { history.remove(at: i); save() }
+        if let i = history.lastIndex(where: { $0.who == .me && $0.text == lastRequest }) { history.remove(at: i) }
         pending = lastRequest + (pending.isEmpty ? "" : " " + pending)
         state = .listening
         Log.info("conversation", "request cancelled", ["chars": lastRequest.count])
@@ -786,7 +786,7 @@ final class Conversation: ObservableObject {
     /// The menu's «New conversation»: the history and the brain's context go (the draft stays).
     func newConversation() {
         history = []
-        save()
+        UserDefaults.standard.set(Transcript.lastId(), forKey: Self.SINCE)
         onNewConversation?()
         Log.info("conversation", "new conversation")
     }
@@ -812,7 +812,7 @@ final class Conversation: ObservableObject {
         }
     }
 
-    /// Takes the lines instead of the dialog's database and history.json (Cli --text-block-test: the owner's dialog
+    /// Takes the lines instead of the dialog's database (Cli --text-block-test: the owner's dialog
     /// gets no test lines).
     var sink: ((Message) -> Void)?
 
@@ -823,19 +823,23 @@ final class Conversation: ObservableObject {
         DialogFeed.shared.refresh()
         history.append(m)
         if history.count > Self.HISTORY { history.removeFirst(history.count - Self.HISTORY) }
-        save()
     }
 
-    /// The last messages outlive the app (owner 27.11.2026: outside a conversation the previous one shows):
-    /// Application Support/Clodex/history.json.
-    private static var historyFile: URL { Paths.root.appendingPathComponent("history.json") }
-    private func save() {
-        let copy = history
-        work.async { try? JSONEncoder().encode(copy).write(to: Self.historyFile, options: .atomic) }
-    }
+    /// The dialog's line after which the conversation begins: «New conversation» sets it.
+    static let SINCE = "conversation_since"
+
+    /// The last messages outlive the app (owner 27.11.2026: outside a conversation the previous one shows): read back
+    /// from the dialog's table, the lines since the last «New conversation» (owner 02.12.2026: no copy of them in a
+    /// file of its own).
     private static func loadHistory() -> [Message] {
-        guard let data = try? Data(contentsOf: historyFile) else { return [] }
-        return (try? JSONDecoder().decode([Message].self, from: data)) ?? []
+        let since = (UserDefaults.standard.object(forKey: SINCE) as? NSNumber)?.int64Value ?? 0
+        let rows = Database.shared.query("SELECT kind, name, text, session, detail FROM dialog WHERE id > ? ORDER BY id DESC LIMIT ?",
+                                         [since, Int64(HISTORY)])
+        return rows.reversed().map { r in
+            func text(_ k: String) -> String? { (r[k] as? String).flatMap { $0.isEmpty ? nil : $0 } }
+            let who: Message.Who = r["kind"] as? String == "user" ? .me : r["kind"] as? String == "assistant" ? .clodex : .tool
+            return Message(who: who, text: r["text"] as? String ?? "", session: text("session"), detail: text("detail"), title: text("name"))
+        }
     }
 
     // MARK: speech

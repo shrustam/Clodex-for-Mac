@@ -3,8 +3,8 @@ import Foundation
 
 /// A voice of the app's own, downloaded from the catalog or by a link (Settings → Speech → More voices).
 /// Its description is model.json: {"id", "name", "language" (a language code: "ru"), "license",
-/// "attribution", "type": "vits" (a Piper voice run by ONNX Runtime, PiperVoice), "files": [{"url", "sha256", "size",
-/// "mirror"}]}, and, optional: "region" ("GB": English (United Kingdom)), "quality" (Piper's: low, medium, high),
+/// "attribution", "type": "vits" (a Piper voice run by ONNX Runtime, PiperVoice), "files": [{"url", "sha256", "size"}]},
+/// and, optional: "region" ("GB": English (United Kingdom)), "quality" (Piper's: low, medium, high),
 /// "sample" (a file: a recording of the voice, ▶ before downloading), "gender" ("male" or "female": the grammatical
 /// gender Clodex uses for itself in this voice). A Piper voice needs a *.onnx model and its
 /// *.onnx.json; its language needs a pronunciation pack (G2pPacks).
@@ -27,9 +27,7 @@ struct VoicePack: Equatable {
     /// model.json as the catalog writes it.
     var json: [String: Any] {
         func file(_ f: SpeechModel.File) -> [String: Any] {
-            var out: [String: Any] = ["url": f.url, "sha256": f.sha256, "size": NSNumber(value: f.size)]
-            if let mirror = f.mirror, !mirror.isEmpty { out["mirror"] = mirror }
-            return out
+            ["url": f.url, "sha256": f.sha256, "size": NSNumber(value: f.size)]
         }
         var out: [String: Any] = ["format": 1, "id": id, "name": name, "language": language, "license": license,
                                   "attribution": attribution, "type": type, "files": files.map(file)]
@@ -62,9 +60,7 @@ struct VoicePack: Equatable {
         guard sha.count == 64, sha.allSatisfy(\.isHexDigit) else { throw Failure("model.json: each file needs its sha256.") }
         let size = (json["size"] as? NSNumber)?.int64Value ?? 0
         guard size > 0 else { throw Failure("model.json: each file needs its size in bytes.") }
-        let mirror = (json["mirror"] as? String ?? "").trimmingCharacters(in: .whitespaces)
-        guard mirror.isEmpty || mirror.hasPrefix("https://") else { throw Failure("model.json: a mirror must start with https://.") }
-        return SpeechModel.File(url: url, sha256: sha, size: size, mirror: mirror.isEmpty ? nil : mirror)
+        return SpeechModel.File(url: url, sha256: sha, size: size)
     }
 
     static func parse(_ json: [String: Any]) throws -> VoicePack {
@@ -150,7 +146,7 @@ enum VoiceStore {
 }
 
 /// A set of files to download into one folder, keeping their paths (a G2P language pack, RUAccent's files):
-/// {"license", "attribution", "files": [{"path", "url", "sha256", "size", "mirror"}]}. Its mark, the sha256 of its
+/// {"license", "attribution", "files": [{"path", "url", "sha256", "size"}]}. Its mark, the sha256 of its
 /// files' sha256s, is what the folder's "ok" holds once all is there (a new set downloads again).
 struct FileSet {
     let license: String

@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 
 /// Downloads of speech models and voices: every file of a model's CPU build from its address
-/// (its mirror, when the catalog gives one and the source fails), checked by size and sha256, a .tar.bz2 archive unpacked flat
+/// (no mirror: one public address each), checked by size and sha256, a .tar.bz2 archive unpacked flat
 /// keeping the files the model names; the model appears in asr/<id>/ only when all is there. The same for the app's own
 /// voices (tts/<id>/), their pronunciation packs and RUAccent's files (files(): a set into a folder with the "ok"
 /// mark). Downloads run side by side, each reports its progress by key, Cancel stops one. Shared with Clodex for the
@@ -224,30 +224,26 @@ final class ModelDownloads: NSObject, URLSessionDownloadDelegate {
         Log.info("voice", "voice installed", ["voice": pack.id])
     }
 
-    /// One file, from its address or its mirror; checked by size and sha256.
+    /// One file from its address; checked by size and sha256.
     private func fetch(_ file: SpeechModel.File, key: String, title: String, before: Int64, total: Int64) async throws -> URL {
-        var lastError: Error = Failure("no address")
-        for address in [file.url, file.mirror].compactMap({ $0 }) {
-            guard let url = URL(string: address) else { continue }
-            do {
-                let task = session.downloadTask(with: url)
-                lock.withLock { running[task.taskIdentifier] = (key, before, total, title) }
-                let part: URL = try await withTaskCancellationHandler {
-                    try await withCheckedThrowingContinuation { continuation in
-                        lock.withLock { waiting[task.taskIdentifier] = continuation }
-                        task.resume()
-                    }
-                } onCancel: { task.cancel() }
-                try check(part, file)
-                return part
-            } catch is CancellationError { throw CancellationError() } catch let error as URLError where error.code == .cancelled {
-                throw CancellationError()
-            } catch {
-                lastError = error
-                Log.warn("speech", "download source failed", ["url": address, "error": "\(error)"])
-            }
+        guard let url = URL(string: file.url) else { throw Failure("no address") }
+        do {
+            let task = session.downloadTask(with: url)
+            lock.withLock { running[task.taskIdentifier] = (key, before, total, title) }
+            let part: URL = try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { continuation in
+                    lock.withLock { waiting[task.taskIdentifier] = continuation }
+                    task.resume()
+                }
+            } onCancel: { task.cancel() }
+            try check(part, file)
+            return part
+        } catch is CancellationError { throw CancellationError() } catch let error as URLError where error.code == .cancelled {
+            throw CancellationError()
+        } catch {
+            Log.warn("speech", "download source failed", ["url": file.url, "error": "\(error)"])
+            throw error
         }
-        throw lastError
     }
 
     private func check(_ part: URL, _ file: SpeechModel.File) throws {

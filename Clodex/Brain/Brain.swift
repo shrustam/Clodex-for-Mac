@@ -865,7 +865,7 @@ final class Brain {
                     Highlight.shared.show("provider", tab: "AI")
                     // owner 29.11.2026: he had signed in, Clodex kept saying «sign in first» — Claude had answered 401
                     Conversation.shared.answer(error is Models.NotSignedIn
-                        ? "No AI subscription is signed in: sign in in Settings → AI, opened for you."
+                        ? "\(Models.chosenName), the AI chosen to answer, is not signed in: sign in to it in Settings → AI, opened for you, or choose another there."
                         : "Your AI subscription's sign-in stopped working (it expired or was revoked): sign in again in Settings → AI, opened for you.")
                 } else {
                     Conversation.shared.answer(Self.plain(error))

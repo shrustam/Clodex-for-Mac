@@ -4,17 +4,15 @@ import Foundation
 /// app», then: «use the existing sessions; I cannot write in the ones Clodex makes»). The turn is queued in the thread
 /// and the Codex app runs it (CodexApp): the thread stays the app's, listed and open to the owner's next message. A new
 /// thread is made empty first through `codex app-server` with the client «Codex Desktop» and the thread source «user»
-/// (as the app makes its own; a `codex exec` thread stays out of its list). Only when the queue refuses (a Codex
-/// without `codex queue`) the turn runs through this helper's own app-server, which must live until the turn ends.
-/// This helper is the Clodex binary run detached (CodexJobs.spawn, its own session), so a job outlives a restart of
+/// (as the app makes its own; a `codex exec` thread stays out of its list). A Codex without `codex queue` fails the
+/// task with a word to update Codex: no turn runs outside the app (owner 02.12.2026: no fallbacks). This helper is the Clodex binary run detached (CodexJobs.spawn, its own session), so a job outlives a restart of
 /// Clodex.
 ///
 ///   Clodex --codex-turn <prefix> --cwd <folder> [--thread <id>] [--name <thread name>]   the task on stdin
 ///
 /// Without --thread: a new thread in the folder, named, with the task as its first turn. With --thread: the task as a
-/// new turn of that thread (it waits while another turn of that thread runs). A queued turn runs with the thread's own
-/// settings in the app; a new thread gets the app's defaults. Only the fallback turn here runs sandboxed in the folder
-/// with approvals never asked: nobody is there to answer them. It writes <prefix>.thread (the thread id),
+/// new turn of that thread (the app runs it after the thread's running one). A queued turn runs with the thread's own
+/// settings in the app; a new thread gets the app's defaults. It writes <prefix>.thread (the thread id),
 /// <prefix>.last.md (the turn's last agent message) and <prefix>.status (JSON: status, error, thread); its stdout (the
 /// job's log) gets a line per step and message. Exit 0: the turn completed.
 enum CodexTurn {
@@ -45,16 +43,11 @@ enum CodexTurn {
         let server = Server(binary: binary, cwd: FileManager.default.fileExists(atPath: cwd) ? cwd : NSHomeDirectory())
         defer { server.stop() }
         do {
-            let policy: [String: Any] = ["sandbox": "workspace-write", "approvalPolicy": "never"]
-            func connect() throws {
-                guard !server.process.isRunning else { return }
+            if thread.isEmpty {
+                // a new thread, made empty: its first turn goes through the Codex app like any other
                 try server.start()
                 _ = try server.request("initialize", ["clientInfo": ["name": "Codex Desktop", "title": "Codex", "version": "1"]])
                 server.notify("initialized")
-            }
-            if thread.isEmpty {
-                // a new thread, made empty: its first turn goes through the Codex app like any other
-                try connect()
                 // the app's own defaults, as a thread the owner starts there: approvals «on request», answered by the app
                 // (29.11.2026: a thread made with approvals «never» kept it for the app's turns too, and Codex could not
                 // run ps to check for parallel sessions before publishing)
@@ -66,27 +59,12 @@ enum CodexTurn {
             }
             try? thread.write(toFile: prefix + ".thread", atomically: true, encoding: .utf8)
             // the Codex app runs the turn (CodexApp): the thread stays the app's and open to the owner
-            do {
-                // the job's number from its files' prefix (…/job-8): the approval notice names it
-                let job = Int((prefix as NSString).lastPathComponent.replacingOccurrences(of: "job-", with: ""))
-                let end = try viaApp(thread: thread, task: task, job: job) { last = $0 }
-                return finish(end.status, end.error)
-            } catch {
-                say("the Codex app's queue refused it (\(error)): the turn runs here")
+            // the job's number from its files' prefix (…/job-8): the approval notice names it
+            let job = Int((prefix as NSString).lastPathComponent.replacingOccurrences(of: "job-", with: ""))
+            let end: (status: String, error: String)
+            do { end = try viaApp(thread: thread, task: task, job: job) { last = $0 } } catch {
+                return finish("failed", "the Codex app's queue refused the task (\(error)): update Codex, its app brings `codex queue`")
             }
-            if let file = Executors.rollouts([thread])[thread], CodexJobs.busy(file) {
-                say("thread \(thread) is busy with another turn: waiting")
-                let end = Date().addingTimeInterval(QUEUE_LIMIT)
-                while CodexJobs.busy(file) && Date() < end { Thread.sleep(forTimeInterval: 10) }
-                if CodexJobs.busy(file) { return finish("failed", "the thread was still busy with another turn after \(Int(QUEUE_LIMIT / 3600)) h") }
-            }
-            try connect()
-            _ = try server.request("thread/resume", policy.merging(["threadId": thread, "excludeTurns": true]) { $1 }, timeout: 180)
-            let turn = try server.request("turn/start", ["threadId": thread, "input": [["type": "text", "text": task]]])
-            let turnId = (turn["turn"] as? [String: Any])?["id"] as? String ?? ""
-            say("thread \(thread) turn \(turnId)")
-            let end = try server.turnEnd(thread: thread, turn: turnId) { last = $0 }
-            if !end.last.isEmpty { last = end.last }
             return finish(end.status, end.error)
         } catch {
             return finish("failed", "\(error)")
@@ -275,33 +253,6 @@ enum CodexTurn {
             return false
         }
 
-        /// Until turn/completed of this turn: its status, error and last agent message; message(text) at each one.
-        func turnEnd(thread: String, turn: String, message: (String) -> Void) throws -> (status: String, error: String, last: String) {
-            let end = Date().addingTimeInterval(TURN_LIMIT)
-            while let m = try next(until: end) {
-                if handled(m) { continue }
-                let params = m["params"] as? [String: Any] ?? [:]
-                switch m["method"] as? String {
-                case "item/completed":
-                    guard let item = params["item"] as? [String: Any] else { break }
-                    if let text = Self.describe(item) { say(text) }
-                    if item["type"] as? String == "agentMessage", let text = item["text"] as? String, !text.isEmpty { message(text) }
-                case "error":
-                    let error = params["error"] as? [String: Any] ?? [:]
-                    say("error: \(error["message"] as? String ?? "?")" + (params["willRetry"] as? Bool == true ? " (retrying)" : ""))
-                case "turn/completed":
-                    guard params["threadId"] as? String == thread, let t = params["turn"] as? [String: Any],
-                          turn.isEmpty || t["id"] as? String == turn else { break }
-                    let items = t["items"] as? [[String: Any]] ?? []
-                    let last = items.last { $0["type"] as? String == "agentMessage" }?["text"] as? String ?? ""
-                    let error = (t["error"] as? [String: Any])?["message"] as? String ?? ""
-                    return (t["status"] as? String ?? "failed", error, last)
-                default: break
-                }
-            }
-            throw Failure(description: "the turn did not end in \(Int(TURN_LIMIT / 3600)) h")
-        }
-
         /// A request from the server (an approval, a question): nobody is there to answer, so it is declined.
         private func handled(_ m: [String: Any]) -> Bool {
             guard let method = m["method"] as? String, let id = m["id"] else { return false }
@@ -319,23 +270,6 @@ enum CodexTurn {
             }
             say("declined \(method)")
             return true
-        }
-
-        /// A finished item as a log line: commands, file changes, tool calls, messages.
-        static func describe(_ item: [String: Any]) -> String? {
-            switch item["type"] as? String {
-            case "commandExecution":
-                let code = (item["exitCode"] as? Int).map { " → \($0)" } ?? ""
-                return "$ \(item["command"] as? String ?? "")\(code)"
-            case "fileChange":
-                let paths = (item["changes"] as? [[String: Any]] ?? []).compactMap { $0["path"] as? String }
-                return "files: " + paths.joined(separator: ", ")
-            case "mcpToolCall":
-                return "tool \(item["server"] as? String ?? "")/\(item["tool"] as? String ?? "") \(item["status"] as? String ?? "")"
-            case "webSearch": return "web search: \(item["query"] as? String ?? "")"
-            case "agentMessage": return "codex: \(item["text"] as? String ?? "")"
-            default: return nil
-            }
         }
     }
 }
