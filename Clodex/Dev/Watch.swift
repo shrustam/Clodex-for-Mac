@@ -115,7 +115,9 @@ enum Watch {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2) { attempt() }
             } else {
                 Log.warn("watch", "not started", ["why": "the session did not open", "session": s.id])
-                failed("Clodex opened «\(s.title)» in Claude Desktop, but it did not start within \(Int(OPEN_S)) s (Claude Desktop may not be signed in): open it there yourself, then ask again.")
+                // at Claude Desktop's cap its own log says so (03.12.2026: «may not be signed in» was told for the cap)
+                failed(Outbox.atCap(s.id, then: "then ask for the watching again.")
+                       ?? "Clodex opened «\(s.title)» in Claude Desktop, but it did not start within \(Int(OPEN_S)) s (Claude Desktop may not be signed in): open it there yourself, then ask again.")
             }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { attempt() }

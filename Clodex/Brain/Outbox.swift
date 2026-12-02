@@ -74,7 +74,9 @@ enum Outbox {
     /// plain words and with numbers, idle chats named (01.12.2026: the owner heard «as many chats as it allows», said
     /// «only two are running» — he counts the working ones, the cap counts the loaded ones — and the model took the
     /// true cause back).
-    static func atCap(_ id: String) -> String? {
+    /// then: what follows «Write anything in this chat, or archive an idle one,» — the task goes by itself, or what the
+    /// owner does after (03.12.2026: the watching chat was not started at the cap, and Clodex said «may not be signed in»).
+    static func atCap(_ id: String, then: String = "and the task goes by itself") -> String? {
         let log = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Claude/main.log")
         guard let h = try? FileHandle(forReadingFrom: log) else { return nil }
         defer { try? h.close() }
@@ -82,16 +84,16 @@ enum Outbox {
         try? h.seek(toOffset: end > 262_144 ? end - 262_144 : 0)
         guard let data = try? h.readToEnd(), let text = String(data: data, encoding: .utf8),
               let cap = capAfterOpen(text, id) else { return nil }
-        return capWhy(cap: cap, loaded: ClaudeDesktop.live().map { ($0["name"] as? String ?? "untitled", $0["status"] as? String ?? "idle") })
+        return capWhy(cap: cap, loaded: ClaudeDesktop.live().map { ($0["name"] as? String ?? "untitled", $0["status"] as? String ?? "idle") }, then: then)
     }
 
-    static func capWhy(cap: Int, loaded: [(name: String, status: String)]) -> String {
+    static func capWhy(cap: Int, loaded: [(name: String, status: String)], then: String = "and the task goes by itself") -> String {
         let busy = loaded.filter { $0.status != "idle" }.count
         let list = loaded.map { "«\($0.name)» \($0.status == "idle" ? "idle" : "working")" }.joined(separator: ", ")
         let limit = cap > 0 ? "at most \(cap) chats loaded" : "only a few chats loaded"
         return "Claude Desktop keeps \(limit), idle ones included, and opening this one did not start it (its log says so)."
             + (loaded.isEmpty ? "" : " Now \(loaded.count) are loaded, \(busy) of them working: \(list).")
-            + " Write anything in this chat, or archive an idle one, and the task goes by itself"
+            + " Write anything in this chat, or archive an idle one, " + then
     }
 
     /// In a stretch of Claude Desktop's log: the last «Warming session <id>» followed, before the next warming of any
