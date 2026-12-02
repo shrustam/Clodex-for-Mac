@@ -100,8 +100,17 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --session-find "<name>"            the sessions give_task's session fits and what a task
 ///                                                                        would do there (nothing is sent)
 ///   Clodex.app/Contents/MacOS/Clodex --session-find-test                 the by-name lookup's rules on made-up sessions
-///   Clodex.app/Contents/MacOS/Clodex --compact-session-check "<name>"   what compact_session would do with that session
-///   Clodex.app/Contents/MacOS/Clodex --compact-session "<name>"         that Codex session compacted now (irreversible)
+///   Clodex.app/Contents/MacOS/Clodex --compact-session-check "<name>"   what compact_session would do with that Claude or
+///                                                                        Codex session: open or closed and why, the sign-in,
+///                                                                        the writer lock, the context, whether a send offers it
+///   Clodex.app/Contents/MacOS/Clodex --compact-session "<name>"         that closed session compacted now (irreversible)
+///   Clodex.app/Contents/MacOS/Clodex --compact-then-send "<name>" "task"   a send's offer for that closed session (its
+///                                                                        context size), then «compact first, then send»: the
+///                                                                        task held in the outbox, the session compacted, the
+///                                                                        task sent after it (irreversible; a live check)
+///   Clodex.app/Contents/MacOS/Clodex --compact-session-test              the closed/open decision, the offer before a send and
+///                                                                        its threshold, the held task's hold, the context after
+///                                                                        a compaction (made-up sessions)
 ///   Clodex.app/Contents/MacOS/Clodex --update-check [folder]             the version and what of the fetched main the
 ///                                                                        checkout lacks (no model, no fetch)
 ///   Clodex.app/Contents/MacOS/Clodex --correct "text"                    the corrector's answer (or its error)
@@ -756,17 +765,58 @@ enum Cli {
             guard found.count == 1, let s = found.first else {
                 say(found.count > 1 ? "would not compact: \(found.count) fit, the owner chooses" : "would not compact: none fits"); exit(found.isEmpty ? 1 : 0)
             }
-            let plan = CodexCompact.plan(s)
-            let lock = CodexCompact.lock(s.id).path
-            say("writer lock: " + (FileManager.default.fileExists(atPath: lock) ? "\(lock), held by \(CodexCompact.holders(s.id))" : "none"))
-            guard plan == .go else { say("would not compact: \(plan)"); exit(0) }
-            guard args[i] == "--compact-session" else { say("would compact it: codex app-server, thread/resume, thread/compact/start"); exit(0) }
+            let plan = SessionCompact.plan(s)
+            let context = SessionReader.Context.now(s)
+            say("context: \(context.size)" + (context.compactedAt.map { "; last compacted " + Times.local($0, "dd.MM HH:mm") } ?? ""))
+            switch s.kind {
+            case .claude:
+                say("Claude Desktop runs it: \(SessionCompact.live(s)); Clodex's Claude subscription sign-in: \(ClaudeSignIn.shared.loggedIn)")
+                say("transcript: " + (Executors.transcript(s)?.path.replacingOccurrences(of: NSHomeDirectory(), with: "~") ?? "not found"))
+            case .codex:
+                let lock = SessionCompact.lock(s.id).path
+                say("writer lock: " + (FileManager.default.fileExists(atPath: lock) ? "held by \(SessionCompact.holders(s.id))" : "none")
+                    + "; queued in the Codex app: \(CodexApp.queued(s.id))")
+            }
+            let offer = plan == .go && (context.tokens ?? 0) >= SessionCompact.OFFER_TOKENS
+            say("a task sent to it " + (offer ? "is offered a compaction first" : "goes without an offer"))
+            guard plan == .go else { say("would not compact: \(plan)\n" + SessionCompact.refusal(plan, s)); exit(0) }
+            let how = s.kind == .claude ? "claude " + SessionCompact.claudeArgs(transcript: "<transcript>", model: s.model).joined(separator: " ")
+                                        : "codex app-server, thread/resume, thread/compact/start"
+            guard args[i] == "--compact-session" else { say("would compact it: " + how); exit(0) }
             do {
-                let r = try CodexCompact.run(thread: s.id, cwd: s.cwd) { say($0) }
-                say("compacted: \(CodexCompact.tokens(r.before)) → \(CodexCompact.tokens(r.after)) tokens"); exit(0)
+                let r = s.kind == .claude ? try SessionCompact.runClaude(s) { say($0) } : try SessionCompact.run(thread: s.id, cwd: s.cwd) { say($0) }
+                say("compacted: \(SessionCompact.tokens(r.before)) → \(SessionCompact.tokens(r.after)) tokens"); exit(0)
             } catch {
                 say("not compacted: \(error)"); exit(1)
             }
+        }
+        if let i = args.firstIndex(of: "--compact-then-send"), i + 2 < args.count {
+            let found = Executors.named(args[i + 1])
+            guard found.count == 1, let s = found.first else { say("\(found.count) sessions fit: name exactly one"); exit(2) }
+            let context = SessionReader.Context.now(s), plan = SessionCompact.plan(s)
+            let large = (context.tokens ?? 0) >= SessionCompact.OFFER_TOKENS
+            guard SessionCompact.step(.ask(nil), byOwner: true, closed: plan == .go, large: large, offered: false) == .offer else {
+                say("no offer: \(plan == .go ? "its context is \(context.size), below the threshold" : SessionCompact.refusal(plan, s))"); exit(1)
+            }
+            say("offer: " + SessionCompact.offerText(s, context: context, tool: "give_task"))
+            guard SessionCompact.step(.ask(true), byOwner: true, closed: true, large: large, offered: true) == .compactFirst else { exit(1) }
+            let row = Outbox.hold(args[i + 2], to: s, mark: SessionCompact.holdMark())
+            say("held in the outbox: row \(row)")
+            let began = Date()
+            do {
+                let r = s.kind == .claude ? try SessionCompact.runClaude(s) { say($0) } : try SessionCompact.run(thread: s.id, cwd: s.cwd) { say($0) }
+                say("compacted in \(Int(Date().timeIntervalSince(began))) s: \(SessionCompact.tokens(r.before)) → \(SessionCompact.tokens(r.after)) tokens")
+            } catch {
+                say("not compacted in \(Int(Date().timeIntervalSince(began))) s: \(error)")
+            }
+            say("the task: " + Outbox.release(row, s))
+            exit(0)
+        }
+        if args.contains("--compact-session-test") {
+            let failed = SessionCompact.selfTest()
+            failed.forEach { say("FAILED " + $0) }
+            say(failed.isEmpty ? "compact-session: all checks passed" : "compact-session: \(failed.count) failed")
+            exit(failed.isEmpty ? 0 : 1)
         }
         if let i = args.firstIndex(of: "--session-find"), i + 1 < args.count {
             let found = Executors.named(args[i + 1])

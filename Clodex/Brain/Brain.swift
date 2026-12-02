@@ -189,18 +189,20 @@ final class Brain {
             "task": ["type": "string", "description": "The complete task for Codex."],
             "folder": ["type": "string", "description": "The folder holding everything the task changes (for several folders, the one that contains them all); Codex writes only there. E.g. ~/Developer/MyApp."],
             "new": ["type": "boolean", "description": "True only when the owner asks for a new Codex session."],
+            "compact": ["type": "boolean", "description": "Only after this tool answered «Not sent yet: … closed and its context is …» and the owner then chose: true — compact that session first, then send; false — send now."],
             "confirmed": ["type": "boolean", "description": Brain.CONFIRMED]]]],
         ["type": "function", "name": "hand_fix_to_agent",
-         "description": "Hand a fix or a change of Clodex itself (this app's code, not a user's project or folder that only shares its name: that is give_task) to an AI agent session (it changes the code and, asking the user, sends a pull request): into the session that works on Clodex when that is unambiguous (session), else the dispatcher chooses the session and Clodex delivers it. Only after the user said yes. The conversation's last lines go with it.",
+         "description": "Hand a fix or a change of Clodex itself (this app's code, not a user's project or folder that only shares its name: that is give_task) to an AI agent session (it changes the code and, asking the user, sends a pull request): into the session that works on Clodex when that is unambiguous (session), else the dispatcher chooses the session and Clodex delivers it. Only after the user said yes. The conversation's last lines go with it. A closed session that can be compacted first is not sent to at once: the answer gives its context size, which you tell the owner, and his choice (compact).",
          "parameters": ["type": "object", "additionalProperties": false, "required": ["problem", "details"], "properties": [
             "problem": ["type": "string", "description": "What does not work or what the user wants changed, concretely, in a sentence."],
             "details": ["type": "string", "description": "Everything the user said about it and what you saw: how it should look or work, steps, error texts."],
             "pictures": ["type": "boolean", "description": "True when the user wants the pictures he gave in this conversation (screenshots) attached: they go as files the session opens."],
             "session": ["type": "string", "description": "The session for this fix when it is unambiguous: the one the owner names, or the one you know works on Clodex — an earlier Clodex fix of this conversation went there, or it reported its Clodex fix (its id from that event or message). Its id, else its name. Unsure, or several might: empty, the dispatcher chooses. Never the monitoring session (the one that watches or last watched Clodex) unless the owner names it himself: then «watching»."],   // owner 02.12.2026: «you can use the monitoring session if I say so explicitly; the dispatcher cannot»
             "pending": ["type": "string", "description": "With session: the id of a fix still pending with the dispatcher (an event named it) that the owner now sends to this session himself."],
+            "compact": ["type": "boolean", "description": "Only after this tool answered «Not sent yet: … closed and its context is …» and the owner then chose: true — compact that session first, then send; false — send now."],
             "confirmed": ["type": "boolean", "description": Brain.CONFIRMED]]]],
         ["type": "function", "name": "give_task",
-         "description": "Pass a task of the user's on to an agent session: into the session it belongs to when that is unambiguous (session), else to the dispatcher, which chooses the session while Clodex delivers the task itself; where it went comes later as an event. Only after the user agreed. Not for fixes of Clodex itself (hand_fix_to_agent).",   // the dispatcher chooses, Clodex delivers: owner 01.12.2026
+         "description": "Pass a task of the user's on to an agent session: into the session it belongs to when that is unambiguous (session), else to the dispatcher, which chooses the session while Clodex delivers the task itself; where it went comes later as an event. Only after the user agreed. Not for fixes of Clodex itself (hand_fix_to_agent). A closed session that can be compacted first is not sent to at once: the answer gives its context size, which you tell the owner, and his choice (compact).",   // the dispatcher chooses, Clodex delivers: owner 01.12.2026
          "parameters": ["type": "object", "additionalProperties": false, "required": ["task", "details"], "properties": [
             "session": ["type": "string", "description": "The session when it is unambiguous (where you can choose it yourself, choose it, without the dispatcher): the one the user names (his words, or its id); one an answer to its question or notice goes to; or the one you know does this work — it asked or reported about this very thing in this conversation, or an earlier task on it went there (its id from that event or message). Its id when you know it, else its name. A session he only describes that you cannot tell for sure («the one that made the site»), or several that might fit: leave it empty and put his description into details — the dispatcher chooses. Empty: the dispatcher chooses. Never the monitoring session (the one that watches or last watched Clodex) unless the owner names it himself: then «watching»."],   // owner 02.12.2026: «where you can choose the session yourself, choose it, without the dispatcher»
             "open_chat": ["type": "boolean", "description": "With session: true only after this tool offered to open that session and the user said yes; it is brought up, nothing is sent."],
@@ -209,6 +211,7 @@ final class Brain {
             "pictures": ["type": "boolean", "description": "True when the user wants the pictures he gave in this conversation (screenshots) attached: they go as files the session opens."],
             "folder": ["type": "string", "description": "The project folder the task is for, when known: a path or the project's name."],
             "pending": ["type": "string", "description": "With session: the id of a task still pending with the dispatcher (an event named it) that the owner now sends to this session himself; the dispatcher's choice is then dropped."],
+            "compact": ["type": "boolean", "description": "Only after this tool answered «Not sent yet: … closed and its context is …» and the owner then chose: true — compact that session first, then send; false — send now."],
             "question": ["type": "integer", "description": "The id of your own open question (one you added to the open questions) that this task carries out after the owner's answer: it is closed once the task is passed on."],
             "confirmed": ["type": "boolean", "description": Brain.CONFIRMED]]]],
         ["type": "function", "name": "read_settings", "description": "Your settings: id, label, current value, whether a change needs the user's yes.",
@@ -255,7 +258,7 @@ final class Brain {
         Usage.TOOL,
         Questions.TOOL,
         SessionReader.TOOL,
-        CodexCompact.TOOL,
+        SessionCompact.TOOL,
         CodeHistory.TOOL,
         MacStatus.TOOL,
         ["type": "function", "name": "open_page",
@@ -414,8 +417,9 @@ final class Brain {
     /// Mac's Claude chats and Codex threads (Executors.named) and sent as an executor's task is. Several that fit or none:
     /// nothing goes and the model asks the owner (never a new session in its place).
     /// via: said after the title in the dialog's line (the dispatcher's reason).
+    /// compact: whether to offer, or do, a compaction of a closed session first (SessionCompact.before).
     @MainActor static func giveTask(toSession name: String, task: String, details: String, probe: SessionState.Probe, open: Bool = false,
-                                    via: String = "") -> Handed {
+                                    via: String = "", compact: SessionCompact.Compact = .now) -> Handed {
         let found = ownerNamed(name)
         if let held = namedHeld(name, found, open: open, why: { SessionState.refusal($0, probe) },
                                   show: { Executors.show($0); Conversation.shared.note("↗ \($0.title)", session: $0.id) }) { return Handed(result: held) }
@@ -423,14 +427,22 @@ final class Brain {
         let text = Executors.userTask(task: task, details: details, session: s)
         let routed = Routed(id: s.id, title: s.title, paths: s.cwd.isEmpty ? [] : [s.cwd])
         let context = SessionReader.Context.now(s)
+        // a closed session the owner may want compacted first (owner 02.12.2026)
+        var note = ""
+        switch SessionCompact.before(s, compact, context: context, tool: "give_task") {
+        case .offer(let offer): return Handed(result: offer)
+        case .compactFirst:
+            return Handed(result: SessionCompact.thenSend(text, to: s, context: context, detail: Self.sent(task, details), via: via), routed: routed)
+        case .send(let why): note = why
+        }
         // a closed chat: it waits and goes once the chat is open (owner: «closed sessions can be written to»)
         if s.kind == .claude && !s.open {
-            return Handed(result: Outbox.keep(text, to: s, detail: Self.sent(task, details), via: via) + context.sent, routed: routed)
+            return Handed(result: Outbox.keep(text, to: s, detail: Self.sent(task, details), via: via) + context.sent + note, routed: routed)
         }
         do {
             let queued = try Executors.send(text, to: s, strongOnly: false)
             Conversation.shared.note("→ \(s.title)\(via) · task" + (queued ? " · queued" : "") + context.chip, session: s.id, detail: Self.sent(task, details))
-            return Handed(result: (queued ? Self.queuedText(s.title, s) : "Sent to \(s.title).") + context.sent, routed: routed)
+            return Handed(result: (queued ? Self.queuedText(s.title, s) : "Sent to \(s.title).") + context.sent + note, routed: routed)
         } catch {
             return Handed(result: "Not sent: \(error)")
         }
@@ -465,7 +477,9 @@ final class Brain {
     /// instructions; and tasks to agents wait for the owner's yes (TaskGate).
     private var readOutside = false
     /// The running turn began with the owner's own request (spoken or typed), not only with events.
-    private var turnByOwner = false
+    private(set) var turnByOwner = false
+    /// The owner's own turns so far in this run: an offer (SessionCompact) is answered only in a later one.
+    private(set) var ownerTurns = 0
     /// The turn's answer is said to the owner (his request, the notices' question, a click, an update he asked for):
     /// only such a turn may tell a notice. 01.12.2026: a turn on an agent's message, heard by no one, called notices
     /// tell — the stage report it took got marked told unsaid, its answer retold that report as a new notice, and
@@ -755,6 +769,7 @@ final class Brain {
         let kinds = Set(tagged.compactMap { ($0[Self.KIND] as? String).flatMap(TurnKind.init(rawValue:)) })
         let items = tagged.map { var item = $0; item.removeValue(forKey: Self.SOURCE); item.removeValue(forKey: Self.KIND); return item }
         turnByOwner = items.contains { $0["role"] as? String == "user" }
+        if turnByOwner { ownerTurns += 1 }
         turnHeard = turnByOwner || !kinds.isDisjoint(with: [.ask, .tellNext, .latest])
         offeredThisTurn = false
         listsThisTurn = false
@@ -1130,7 +1145,8 @@ final class Brain {
     /// A fix of Clodex, in Developer Mode only (owner 29.11.2026): to the session the owner names, else to the dispatcher,
     /// which chooses (owner 01.12.2026: no developer session in Settings any more). `pending`: a fix still pending with
     /// the dispatcher that the owner now sends to the named session himself.
-    @MainActor static func handFix(problem: String, details: String, session named: String = "", pending: String = "") async -> String {
+    @MainActor static func handFix(problem: String, details: String, session named: String = "", pending: String = "",
+                                   compact: SessionCompact.Compact = .now) async -> String {
         guard DevMode.shared.enabled else {
             Highlight.shared.show("Developer Mode", tab: "Developer")
             return "Not sent: Clodex changes its own code only in Developer Mode, and it is off. Settings are open at Developer: the owner finishes its steps there and turns it on."
@@ -1142,7 +1158,7 @@ final class Brain {
         let probe = await Task.detached(priority: .userInitiated) { SessionState.Probe.now() }.value
         if let held = namedHeld(named, found, open: false, why: { SessionState.refusal($0, probe) }, show: { _ in }) { return held }
         let taken = pending.isEmpty ? nil : Dispatcher.settle(pending)
-        let (result, routed) = fix(to: found[0], problem: problem, details: details)
+        let (result, routed) = fix(to: found[0], problem: problem, details: details, compact: compact)
         if let p = taken {
             guard let to = routed else { Dispatcher.restore(p); return result }
             Questions.closePending(p.id, to: to.title)
@@ -1153,7 +1169,8 @@ final class Brain {
 
     /// The fix sent into that session (owner 28.11.2026: only a strong model changes Clodex's code); a closed Claude chat
     /// gets it through the outbox. via: said after the title in the dialog's line (the dispatcher's reason).
-    @MainActor static func fix(to s: AgentSession, problem: String, details: String, via: String = "") -> (String, Routed?) {
+    @MainActor static func fix(to s: AgentSession, problem: String, details: String, via: String = "",
+                               compact: SessionCompact.Compact = .now) -> (String, Routed?) {
         do { try Executors.requireStrong(s) } catch {
             Log.info("brain", "fix held: weak model", ["session": s.id, "model": s.model])
             return ("Not sent: \(error) Changing Clodex's code needs Opus or a stronger model: ask the owner to switch that session's model (Claude: the session's model menu; Codex: /model) or to name another session.", nil)
@@ -1161,15 +1178,24 @@ final class Brain {
         let text = Executors.fixTask(problem: problem, details: details, session: s)
         let routed = Routed(id: s.id, title: s.title, paths: s.cwd.isEmpty ? [] : [s.cwd])
         let context = SessionReader.Context.now(s)
+        // a closed session the owner may want compacted first (owner 02.12.2026), as give_task
+        var note = ""
+        switch SessionCompact.before(s, compact, context: context, tool: "hand_fix_to_agent") {
+        case .offer(let offer): return (offer, nil)
+        case .compactFirst:
+            UserDefaults.standard.set(s.id, forKey: FIX_LAST)
+            return (SessionCompact.thenSend(text, to: s, context: context, detail: Self.sent(problem, details), via: via), routed)
+        case .send(let why): note = why
+        }
         if s.kind == .claude && !s.open {
             UserDefaults.standard.set(s.id, forKey: FIX_LAST)
-            return (Outbox.keep(text, to: s, detail: Self.sent(problem, details), via: via) + context.sent, routed)
+            return (Outbox.keep(text, to: s, detail: Self.sent(problem, details), via: via) + context.sent + note, routed)
         }
         do {
             let queued = try Executors.send(text, to: s)
             UserDefaults.standard.set(s.id, forKey: FIX_LAST)
             Conversation.shared.note("→ \(s.title)\(via) · fix" + (queued ? " · queued" : "") + context.chip, session: s.id, detail: Self.sent(problem, details))
-            return ((queued ? Self.queuedText(s.title, s) : "Sent to \(s.title).") + context.sent, routed)
+            return ((queued ? Self.queuedText(s.title, s) : "Sent to \(s.title).") + context.sent + note, routed)
         } catch {
             return ("Not sent: \(error)", nil)
         }
@@ -1215,13 +1241,25 @@ final class Brain {
             let task = args["task"] as? String ?? "", folder = (args["folder"] as? String ?? "").trimmingCharacters(in: .whitespaces)
             guard !task.isEmpty else { return ("No task given.", nil) }
             guard !folder.isEmpty else { return ("No folder given: ask the owner which project folder the task is for.", nil) }
-            return (await Self.askCodex(task: task, folder: folder, fresh: args["new"] as? Bool == true).result, nil)
+            let fresh = args["new"] as? Bool == true
+            // the folder's thread goes on: closed and large, the owner may want it compacted first (owner 02.12.2026)
+            if !fresh, let s = await Task.detached(priority: .userInitiated, operation: {
+                CodexJobs.project(folder) != nil ? CodexApp.thread(for: folder).flatMap { Executors.find($0.id) } : nil
+            }).value {
+                let context = await Task.detached(priority: .userInitiated) { SessionReader.Context.now(s) }.value
+                switch SessionCompact.before(s, .ask(args["compact"] as? Bool), context: context, tool: "ask_codex") {
+                case .offer(let offer): return (offer, nil)
+                case .compactFirst: return (SessionCompact.thenSend(task, to: s, context: context, detail: Self.detail(task)), nil)
+                case .send(let why): return ((await Self.askCodex(task: task, folder: folder, fresh: false).result) + why, nil)
+                }
+            }
+            return (await Self.askCodex(task: task, folder: folder, fresh: fresh).result, nil)
         case "hand_fix_to_agent":
             let problem = args["problem"] as? String ?? "", given = args["details"] as? String ?? ""
             let attach = args["pictures"] as? Bool == true
             let named = (args["session"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             return (await Self.handFix(problem: problem, details: given + (attach ? OwnerPictures.line() : ""), session: named,
-                                       pending: args["pending"] as? String ?? ""), nil)
+                                       pending: args["pending"] as? String ?? "", compact: .ask(args["compact"] as? Bool)), nil)
         case "give_task":
             let task = args["task"] as? String ?? "", given = args["details"] as? String ?? ""
             let attach = args["pictures"] as? Bool == true
@@ -1242,7 +1280,8 @@ final class Brain {
             // a task pending with the dispatcher that the owner now sends to a session himself: taken from the dispatcher
             // first (its later answer is refused), back when this one does not go
             let taken = (args["pending"] as? String).flatMap { $0.isEmpty ? nil : Dispatcher.settle($0) }
-            let handed = Self.giveTask(toSession: named, task: task, details: sent, probe: probe, open: openChat)
+            let handed = Self.giveTask(toSession: named, task: task, details: sent, probe: probe, open: openChat,
+                                       compact: .ask(args["compact"] as? Bool))
             var result = handed.result
             if let p = taken {
                 if let to = handed.routed {
@@ -1256,7 +1295,7 @@ final class Brain {
             }
             return (result, nil)
         case "compact_session":
-            return (CodexCompact.tool(args) { [weak self] text in self?.ask(["role": "developer", "content": text]) }, nil)
+            return (SessionCompact.tool(args) { [weak self] text in self?.ask(["role": "developer", "content": text]) }, nil)
         case "read_settings":
             return (SelfSettings.read(), nil)
         case "change_settings":

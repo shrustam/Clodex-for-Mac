@@ -121,8 +121,14 @@ enum SessionReader {
     /// Codex's «compacted» row.
     struct Context: Equatable {
         var tokens: Int?, window: Int?, compactedAt: Int64?, before: Int?
+        /// Compacted after its last size was written (02.12.2026: a chat compacted at 01:33 from 137 488 tokens was told
+        /// as «137k» at 01:36, before its next turn; that turn had 108 thousand): the size is not known until the next
+        /// turn. after: what the compaction left (Claude's postTokens), only a lower estimate — the next turn adds the
+        /// system prompt and the tools.
+        var fresh = false, after: Int?
 
-        /// From the newest line back, only the lines that can hold one of them parsed: fast enough on each send.
+        /// From the newest line back, only the lines that can hold one of them parsed: fast enough on each send. A
+        /// compaction newer than every size leaves the size unknown (fresh), never the size from before it.
         static func of(_ text: String, kind: AgentSession.Kind) -> Context {
             var c = Context(), sized = false, compacted = false
             let iso = ISO8601DateFormatter()
@@ -136,7 +142,11 @@ enum SessionReader {
                 switch kind {
                 case .claude:
                     if row["subtype"] as? String == "compact_boundary" {
-                        if !compacted { c.compactedAt = at; c.before = int((row["compactMetadata"] as? [String: Any])?["preTokens"]) }
+                        if !compacted {
+                            let meta = row["compactMetadata"] as? [String: Any]
+                            c.compactedAt = at; c.before = int(meta?["preTokens"])
+                            if !sized { c.fresh = true; c.after = int(meta?["postTokens"]); sized = true }
+                        }
                         compacted = true
                     } else if !sized, row["type"] as? String == "assistant", row["isSidechain"] as? Bool != true,
                               let u = (row["message"] as? [String: Any])?["usage"] as? [String: Any] {
@@ -146,6 +156,7 @@ enum SessionReader {
                 case .codex:
                     if row["type"] as? String == "compacted" {
                         if !compacted { c.compactedAt = at }
+                        if !sized { c.fresh = true; sized = true }
                         compacted = true
                     } else if !sized, row["type"] as? String == "event_msg", let p = row["payload"] as? [String: Any],
                               p["type"] as? String == "token_count", let info = p["info"] as? [String: Any],
@@ -169,6 +180,10 @@ enum SessionReader {
         /// «218 thousand tokens» (Codex: «of 258 thousand») (owner 02.12.2026: «each time you send a message to a
         /// session, tell me its context size»).
         var size: String {
+            if fresh, tokens == nil {
+                return "not known yet: just compacted" + (before.map { " from " + Self.n($0) + " tokens" } ?? "")
+                    + (after.map { ", at least " + Self.n($0) + " now" } ?? "")
+            }
             guard let tokens else { return "not known" }
             return Self.n(tokens) + (window.map { " of " + Self.n($0) } ?? "") + " tokens"
         }

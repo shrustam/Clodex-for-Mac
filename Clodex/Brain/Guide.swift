@@ -119,8 +119,11 @@ enum Guide {
         ("tools", "what Clodex's tools do", """
         Clodex can open its settings on any tab and make a section blink to show where a setting is.
 
-        Tools: tasks to the owner's agent sessions and Codex, compacting a Codex thread the owner names (not one open in \
-        the Codex app; a Claude chat only by /compact typed in it), fixes of Clodex itself, the clipboard, a search of past \
+        Tools: tasks to the owner's agent sessions and Codex, compacting a closed Claude or Codex session the owner names \
+        (a Claude chat Claude Desktop is not running, through Clodex's own Claude subscription sign-in; a Codex thread the \
+        Codex app has not loaded since it started; an open one only by /compact typed in it), and before a task goes into \
+        such a closed session with a large context, the choice to send it now or compact it first (its context size said; \
+        the task waits and goes when the compaction ends, also if it fails), fixes of Clodex itself, the clipboard, a search of past \
         conversations (everything said is kept on this Mac; a period of it is deleted on request, after a yes), its own settings by voice, messages from other sessions, \
         and the tools of the owner's MCP servers (web search, pages and more).
         """),

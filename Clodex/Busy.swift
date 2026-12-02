@@ -36,6 +36,8 @@ final class Busy {
         // an open dictation is not busy (owner 28.11.2026: a restart brings it back); only a phrase being heard is
         if Dictation.shared.recording && Date().timeIntervalSince(Dictation.shared.heardAt) < 1.5 { return "hearing a dictated phrase" }
         if !KeyboardSwitch.shared.busyText.isEmpty { return "fixing text" }
+        // a restart would lose its end, and its held task would wait for the next launch (owner 02.12.2026)
+        if SessionCompact.active { return "compacting a session" }
         return nil
     }
 
@@ -49,6 +51,9 @@ final class Busy {
             try? FileManager.default.removeItem(at: Self.file)
         }
     }
+
+    /// Something not watched by start's publishers changed (a compaction started or ended).
+    func changed() { update() }
 
     /// The app quits: nothing to wait for any more.
     func clear() { try? FileManager.default.removeItem(at: Self.file) }

@@ -20,7 +20,7 @@ enum Questions {
             "id": ["type": "integer", "description": "The question's id from next or a notice; for answer, later, drop, route."],
             "until": ["type": "string", "description": "For later: the day the owner names, YYYY-MM-DD: put off until that day begins; empty — an hour."],
             "words": ["type": "string", "description": "For answer: exactly what the owner said in answer, their words, nothing added."],
-            "decision": ["type": "string", "description": "For answer: the decision in one short line, for the agent. For the dispatcher's question about a pending task: exactly «session: <its name or id>», «wait» or «cancel»."],
+            "decision": ["type": "string", "description": "For answer: the decision in one short line, for the agent. For the dispatcher's question about a pending task: exactly «session: <its name or id>», «compact: <its name or id>» (only when the question offers compacting first), «wait» or «cancel»."],
             "text": ["type": "string", "description": "For message: what the owner asks that session, e.g. whether the question is still open or for more context. For add: the question, clear without the session (what is asked, what the owner decides), at most 400 characters."],
             "context": ["type": "string", "description": "For add: what it is about in plain words — what was done or found, what is proposed; at most 600 characters."],
             "session": ["type": "string", "description": "For add: the id of the session the question comes from (local_… or a Codex thread's), empty when it is your own."],

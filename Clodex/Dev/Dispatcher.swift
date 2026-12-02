@@ -573,17 +573,42 @@ enum Dispatcher {
         Conversation.shared.note("Dispatcher has not chosen yet · question \(id)", detail: Brain.sent(p.task, p.details))
     }
 
+    /// Options of the question about the dispatcher's choice that is closed and can be compacted first (owner
+    /// 02.12.2026: «send it, or compact first and then send»).
+    static let COMPACT_OPTIONS = ["Send it now", "Compact it first, then send", "Send it to a session I name", "Cancel it"]
+
+    /// The dispatcher chose a closed session that can be compacted: the task waits (a fresh key) and the owner is asked,
+    /// with its context size, whether to send now or compact it first. His answer is the decision (a delivery the owner
+    /// chose is not offered again).
+    @MainActor private static func askCompact(_ p: Pending, _ s: AgentSession, _ c: SessionReader.Context, via: String) {
+        var again = p
+        again.told = true
+        restore(again)
+        let what = p.kind == .fix ? "fix of Clodex" : "task"
+        let short = p.task.count > 120 ? String(p.task.prefix(120)) + "…" : p.task
+        let whole = Brain.sent(p.task, p.details)
+        let text = "The dispatcher chose «\(s.title)» (\(s.agent)) for the \(what) «\(short)»\(via). That session is closed and its context is \(c.size): Clodex can compact it first (about two minutes; it cannot be undone). Send it now, compact it first and then send, send it to another session, or cancel it?"
+        let context = "Pending \(p.id), session \(s.id). The whole \(what): " + (whole.count > 3000 ? String(whole.prefix(3000)) + "…" : whole)
+            + "\nAnswer it with decision «session: \(s.id)» (send now), «compact: \(s.id)» (compact first, then send), «session: <another name or id>», «wait» or «cancel»."
+        let project = p.kind == .fix ? "Clodex" : p.folder.isEmpty ? "all projects" : (ExecutorMap.expand(p.folder) as NSString).lastPathComponent
+        let id = Questions.askAboutPending(p.id, project: project, text: text, context: context, options: COMPACT_OPTIONS)
+        Log.info("dispatcher", "compact first? asked", ["id": p.id, "session": s.id, "tokens": c.tokens ?? -1])
+        Conversation.shared.note("Dispatcher chose «\(s.title)» · compact first? question \(id)" + c.chip, session: s.id, detail: whole)
+    }
+
     /// The owner's answer to a pending task's question, as the decision gives it.
-    enum Choice: Equatable { case session(String), wait, cancel }
+    enum Choice: Equatable { case session(String), compact(String), wait, cancel }
     static func choice(_ decision: String) -> Choice? {
         let d = decision.trimmingCharacters(in: .whitespacesAndNewlines)
         switch d.lowercased() {
         case "wait": return .wait
         case "cancel": return .cancel
         default:
-            guard d.lowercased().hasPrefix("session:") else { return nil }
-            let name = String(d.dropFirst(8)).trimmingCharacters(in: .whitespacesAndNewlines)
-            return name.isEmpty ? nil : .session(name)
+            for (prefix, make) in [("session:", Choice.session), ("compact:", Choice.compact)] where d.lowercased().hasPrefix(prefix) {
+                let name = String(d.dropFirst(prefix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+                return name.isEmpty ? nil : make(name)
+            }
+            return nil
         }
     }
 
@@ -592,7 +617,7 @@ enum Dispatcher {
     /// none or several: the model asks him.
     @MainActor static func answered(pending id: String, decision: String) -> (state: String, text: String) {
         guard let c = choice(decision) else {
-            return ("open", "Not handled: give the decision as «session: <its name or id>», «wait» or «cancel». The question stays open.")
+            return ("open", "Not handled: give the decision as «session: <its name or id>», «compact: <its name or id>» (when the question offers it), «wait» or «cancel». The question stays open.")
         }
         guard let p = book.pending[id] else {
             return ("answered", "That task is no longer pending (delivered or cancelled before): the question is closed. Say so in a sentence.")
@@ -606,7 +631,13 @@ enum Dispatcher {
             Conversation.shared.note("✕ Dispatcher · pending \(id) cancelled", detail: Brain.sent(p.task, p.details))
             Log.info("dispatcher", "pending cancelled by the owner", ["id": id])
             return ("answered", "Cancelled: the \(p.kind == .fix ? "fix" : "task") goes nowhere. Say so in a few words.")
-        case .session(let name):
+        case .session(let name), .compact(let name):
+            var first = false
+            if case .compact = c { first = true }
+            // compacting is the owner's own word, given in his turn (critic 02.12.2026)
+            if first && !Brain.shared.turnByOwner {
+                return ("open", "Not handled: compacting first is decided only by the owner's own answer. The question stays open.")
+            }
             let found = Executors.named(name)
             guard found.count == 1 else {
                 return ("open", found.isEmpty
@@ -616,8 +647,9 @@ enum Dispatcher {
             let s = found[0]
             _ = book.drop(id)
             kept()
-            Task { @MainActor in await deliver(p, .session(s.id), why: "the owner's choice", by: "the owner") }
-            return ("answered", "Sending it to «\(s.title)»; where it went comes as an event. Say so in a few words.")
+            Task { @MainActor in await deliver(p, .session(s.id), why: "the owner's choice", by: "the owner", compact: first ? .first : .now) }
+            return ("answered", first ? "Compacting «\(s.title)» first, then sending it; both come as events. Say so in a few words."
+                                      : "Sending it to «\(s.title)»; where it went comes as an event. Say so in a few words.")
         }
     }
 
@@ -700,7 +732,9 @@ enum Dispatcher {
 
     /// A pending task delivered to the session or the new Codex session chosen (by the dispatcher or the owner); its
     /// question closed. A fix goes as hand_fix sends it, refused when the session's model is weak.
-    @MainActor static func deliver(_ p: Pending, _ target: Target, why: String, by: String) async {
+    /// The dispatcher's own choice of a closed session that can be compacted is asked first (askCompact); compact: the
+    /// owner's choice.
+    @MainActor static func deliver(_ p: Pending, _ target: Target, why: String, by: String, compact: SessionCompact.Compact = .now) async {
         let via = " (\(by == "dispatcher" ? "dispatcher: " : "")\(why.isEmpty ? "no reason given" : why))"
         let (what, chooser) = (p.kind == .fix ? "fix" : "task", by == "dispatcher" ? "The dispatcher" : "The owner")
         let tool = p.kind == .fix ? "hand_fix_to_agent" : "give_task"
@@ -713,9 +747,14 @@ enum Dispatcher {
                 guard let s = Executors.named(sid).first ?? Executors.find(sid) else { back(p, "the choice \(sid) is not found", via: via); return }
                 if let refusal = fixRefusal(model: s.model, kind: s.kind == .claude ? "claude" : "codex") { back(p, "the choice «\(s.title)» \(refusal)", via: via); return }
                 if let why = SessionState.refusal(s, probe) { back(p, "the choice «\(s.title)» can't take messages: \(why)", via: via); return }
-                (result, routed) = Brain.fix(to: s, problem: p.task, details: p.details, via: via)
+                if by == "dispatcher", let c = SessionCompact.offerable(s) { askCompact(p, s, c, via: via); return }
+                (result, routed) = Brain.fix(to: s, problem: p.task, details: p.details, via: via, compact: compact)
             } else {
-                let handed = Brain.giveTask(toSession: sid, task: p.task, details: p.details, probe: probe, via: via)
+                if by == "dispatcher", let s = Executors.find(sid) ?? Executors.named(sid).first, SessionState.refusal(s, probe) == nil,
+                   let c = SessionCompact.offerable(s) {
+                    askCompact(p, s, c, via: via); return
+                }
+                let handed = Brain.giveTask(toSession: sid, task: p.task, details: p.details, probe: probe, via: via, compact: compact)
                 (result, routed) = (handed.result, handed.routed)
             }
             guard let to = routed else { back(p, "the choice \(sid) could not take it — \(result)", via: via); return }
@@ -1031,7 +1070,8 @@ enum Dispatcher {
               && qc.contains("session: <its name or id>"), "the pending task's question: summary, whole text, how to answer")
         check(OPTIONS.count == 3, "three choices")
         check(choice("session: Daily report") == .session("Daily report") && choice("Session:local_x") == .session("local_x")
-              && choice("wait") == .wait && choice(" Cancel ") == .cancel && choice("session:") == nil && choice("yes") == nil, "the owner's decision")
+              && choice("wait") == .wait && choice(" Cancel ") == .cancel && choice("session:") == nil && choice("yes") == nil
+              && choice("compact: local_x") == .compact("local_x") && choice("Compact:") == nil, "the owner's decision")
 
         // kept across a restart
         let encoded = try? JSONEncoder().encode([p])

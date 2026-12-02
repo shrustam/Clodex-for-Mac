@@ -39,8 +39,8 @@ final class QuestionScan {
 
     /// The answers and tasks kept for chats that could not take them, again every 2 minutes and soon after a launch.
     func start() {
-        Timer.scheduledTimer(withTimeInterval: 120, repeats: true) { _ in Questions.deliverKept(); Outbox.deliver() }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { Questions.deliverKept(); Outbox.deliver() }   // and soon after a launch
+        Timer.scheduledTimer(withTimeInterval: 120, repeats: true) { _ in Questions.deliverKept(); Outbox.releaseStale(); Outbox.deliver() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { Questions.deliverKept(); Outbox.releaseStale(); Outbox.deliver() }   // and soon after a launch
         // the open questions settled in their sessions since (owner 29.11.2026), only the changed sessions read
         Timer.scheduledTimer(withTimeInterval: QuestionReview.PERIOD_S, repeats: true) { _ in
             Task.detached(priority: .utility) { _ = await QuestionReview.run() }

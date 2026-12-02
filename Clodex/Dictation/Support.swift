@@ -103,6 +103,8 @@ final class Database {
             ("session", "TEXT NOT NULL DEFAULT ''"),
             // what a tool line shows when clicked: the message sent to an executor (owner 30.11.2026)
             ("detail", "TEXT NOT NULL DEFAULT ''")])
+        // a task held while its session is compacted, «compact:<pid>:<start>»; empty: it may go (owner 02.12.2026)
+        addColumns("outbox", [("hold", "TEXT NOT NULL DEFAULT ''")])
         addColumns("questions", [
             // the answer as it goes to the session, kept while it cannot go (owner 28.11.2026)
             ("message", "TEXT"),

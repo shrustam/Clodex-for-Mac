@@ -181,9 +181,57 @@ enum Outbox {
         return failed
     }
 
-    /// The kept messages again: each that goes now is noted in the dialog.
-    static func deliver() {
-        for row in Database.shared.query("SELECT id, session, title, message FROM outbox WHERE sent_at IS NULL ORDER BY id") {
+    /// A task kept held while its session is compacted (owner 02.12.2026: «compact first, then send»): deliver skips it
+    /// until release, so it never goes during the compaction and is never lost. The row's id.
+    static func hold(_ message: String, to s: AgentSession, mark: String) -> Int64 {
+        Database.shared.run("INSERT INTO outbox (at, session, title, message, hold) VALUES (?, ?, ?, ?, ?)",
+                            [Int64(Date().timeIntervalSince1970 * 1000), s.id, s.title, message, mark])
+        let id = Database.shared.query("SELECT MAX(id) AS id FROM outbox WHERE session = ? AND hold = ?", [s.id, mark]).first?["id"] as? Int64 ?? 0
+        Log.info("outbox", "held for a compaction", ["session": s.id, "row": id, "chars": message.count])
+        return id
+    }
+
+    /// The compaction ended, well or not: the held task goes now — to a Codex thread at once, to a Claude chat by
+    /// opening it (the owner's own request, as keep). What happened to it, in a few words.
+    @discardableResult
+    static func release(_ id: Int64, _ given: AgentSession) -> String {
+        Database.shared.run("UPDATE outbox SET hold = '' WHERE id = ?", [id])
+        Log.info("outbox", "hold released", ["row": id, "session": given.id])
+        let s = Executors.find(given.id) ?? given
+        if s.kind == .codex || s.open {
+            deliver(only: id)
+            let sent = Database.shared.query("SELECT sent_at FROM outbox WHERE id = ?", [id]).first?["sent_at"] is Int64
+            return sent ? "it was sent" : "it was not sent yet: a notice tells why"
+        }
+        reached(s.id)
+        if let why = cannotOpen(s.id) { return "it waits for its session: \(why)" }
+        open(s.id)
+        return "its session is being opened in Claude Desktop, and the task goes in a few seconds"
+    }
+
+    /// Held tasks whose compaction will never end here (Clodex restarted during it, or it ran past its time): they go
+    /// now, the owner told that the compaction's result is unknown.
+    static func releaseStale() {
+        for row in Database.shared.query("SELECT id, session, title, hold FROM outbox WHERE sent_at IS NULL AND hold != ''") {
+            guard let id = row["id"] as? Int64, let hold = row["hold"] as? String, SessionCompact.stale(hold),
+                  let session = row["session"] as? String else { continue }
+            Log.warn("outbox", "stale hold released", ["row": id, "hold": hold])
+            guard let s = Executors.find(session) else {
+                Database.shared.run("UPDATE outbox SET hold = '' WHERE id = ?", [id]); continue
+            }
+            let went = release(id, s)
+            Brain.shared.ask(["role": "developer", "content": "The compaction of «\(row["title"] as? String ?? s.title)» before a task has no known result (Clodex restarted during it, or it ran past its time). The task that waited for it goes all the same: \(went)."],
+                             session: s.id)
+        }
+    }
+
+    /// The kept messages again: each that goes now is noted in the dialog. A task held for a compaction is not
+    /// (SessionCompact.thenSend): neither sent nor forwarded to the dispatcher before its hold is released. only: that
+    /// row alone (a hold just released).
+    static func deliver(only: Int64? = nil) {
+        let rows = Database.shared.query("SELECT id, session, title, message FROM outbox WHERE sent_at IS NULL AND hold = ''"
+                                         + (only == nil ? "" : " AND id = ?") + " ORDER BY id", only.map { [$0] as [Any?] } ?? [])
+        for row in rows {
             guard let id = row["id"] as? Int64, let session = row["session"] as? String, let message = row["message"] as? String,
                   let s = Executors.find(session) else { continue }
             let ref = Forward.ref(outbox: id)

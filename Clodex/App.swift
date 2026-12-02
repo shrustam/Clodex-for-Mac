@@ -239,6 +239,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
         Conversation.shared.stop("quit")
         Brain.shared.codex.stopAll()
         ClaudeProcess.terminateAll()
+        SessionCompact.stopAll()   // its own compaction CLI: the held task goes at the next launch
         Extensions.all.forEach { $0.stop() }
     }
 }
