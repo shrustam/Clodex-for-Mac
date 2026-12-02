@@ -31,6 +31,7 @@ final class Busy {
         if talk.greeting { return "the greeting" }
         if Speaker.shared.speaking { return "speaking" }
         if talk.state == .thinking { return "thinking over a request" }
+        if Brain.shared.isBusy { return "in a turn" }   // a notice's or an agent's, which the owner did not start
         if !talk.partial.isEmpty { return "hearing a phrase" }
         if talk.correcting { return "correcting" }
         // an open dictation is not busy (owner 28.11.2026: a restart brings it back); only a phrase being heard is

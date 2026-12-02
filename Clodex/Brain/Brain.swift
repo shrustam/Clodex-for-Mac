@@ -49,7 +49,9 @@ final class Brain {
     static let SUMMARY_PROMPT = "Summarize the earlier part of a voice conversation between the user and Clodex, for Clodex's own memory: facts, the user's wishes and decisions, tasks handed over and their state, names, open questions. Merge in the earlier summary if there is one. At most 1500 characters, in the conversation's language, no introduction."
 
     private var input: [[String: Any]] = []
-    private(set) var busy = false
+    // a turn running is Clodex busy (Busy): 02.12.2026, an install restarted it while a notice's turn was telling, the
+    // notice stayed marked told and was never said
+    private(set) var busy = false { didSet { if busy != oldValue { DispatchQueue.main.async { Busy.shared.changed() } } } }
     /// A turn runs or waits (Notices asks only when not).
     var isBusy: Bool { busy || !waiting.isEmpty }
     private var waiting: [[String: Any]] = []
