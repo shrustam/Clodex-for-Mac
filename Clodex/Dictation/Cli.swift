@@ -385,6 +385,8 @@ enum Cli {
             expect(Brain.marker(items[0]) == Brain.marker(["content": "q0", "role": "user"]) && Brain.marker(items[0]) != Brain.marker(items[3]), "the marker")
             expect(Brain.manual(Brain.TOOLS.first { $0["name"] as? String == "change_settings" }!, called: true).contains("Not run yet"), "a rare tool's rules first")
             expect(Brain.RULES_FIRST.isSubset(of: Brain.RARE), "a rules-first tool that is not rare")
+            // a goodbye ends the dialog in the same turn, without call_tool's extra round (owner 02.12.2026)
+            expect(Brain.TOOLS.contains { $0["name"] as? String == "end_dialog" } && !Brain.RARE.contains("end_dialog"), "end_dialog a common tool")
             // the guide by sections: each short, the list for none
             let longest = Guide.SECTIONS.map(\.text.count).max() ?? 0
             expect(Guide.SECTIONS.count >= 8 && longest < 6_000, "the guide's sections: \(Guide.SECTIONS.count), the longest \(longest)")

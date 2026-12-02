@@ -61,7 +61,8 @@ enum Guide {
         voice that sounds like him; Custom: a Piper voice on this Mac, speaking only once one is downloaded; More models).
         Dictated text goes in at the cursor of any app, each piece starting with a small letter and without a final dot.
         Two modes: the dictation (the button's crescents side by side) and the dialog (top and bottom). A click on the \
-        button during the dictation switches to the dialog; in the dialog a click ends it. The dictation key during the \
+        button during the dictation switches to the dialog; in the dialog a click ends it, and so does asking Clodex \
+        to (goodbye, hang up): he says goodbye, then the dialog ends. The dictation key during the \
         dialog dictates, and the dialog comes back when the dictation stops.
         """),
         ("keyboard", "the corrector and Settings → Keyboard: the Shift and Fn gestures", """

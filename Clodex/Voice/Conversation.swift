@@ -335,6 +335,26 @@ final class Conversation: ObservableObject {
         start()
     }
 
+    /// The owner asked by voice to end the dialog (owner 02.12.2026: «you need a way to end the dialog»; the brain's
+    /// end_dialog): it ends as the button does, once the turn's answer (the goodbye) is said; a turn with nothing to
+    /// say ends it at once. Ending it now would keep the goodbye unsaid as a notice (the turn's «dialog is off»).
+    /// His next request, or two minutes without an answer, drops the wish.
+    private(set) var endAsked: Date?
+    static let END_WAIT_S = 120.0
+    func endAfterAnswer() {
+        guard active else { return }
+        endAsked = Date()
+        Log.info("conversation", "the owner asked to end the dialog: after the answer")
+    }
+    /// The answer is said (or there is none): the dialog ends, if he asked for it in time.
+    private func endIfAsked(_ how: String) {
+        guard let at = endAsked else { return }
+        endAsked = nil
+        guard active, Date().timeIntervalSince(at) < Self.END_WAIT_S else { return }
+        endedByClick = Date()   // as the button: news ready after it stays unsaid (owner 29.11.2026)
+        stop("asked by voice, " + how)
+    }
+
     /// The first click after installation: the greeting is said and shown, then the microphone is asked and the
     /// conversation starts.
     private func greet() {
@@ -577,6 +597,7 @@ final class Conversation: ObservableObject {
         guard active else { return }
         introducing = false
         afterIntro = nil
+        endAsked = nil
         Speaker.shared.stopListening()
         active = false
         partial = ""
@@ -615,6 +636,7 @@ final class Conversation: ObservableObject {
 
     private func dispatch(_ text: String) {
         pending = ""; partial = ""; beforeCorrection = nil; selection = nil
+        endAsked = nil   // he speaks on: the end he asked for is over
         if !offered.isEmpty { dropChoices("a request sent") }
         lastRequest = text
         requestAt = Date()
@@ -754,6 +776,7 @@ final class Conversation: ObservableObject {
             self.spokeAt = Date()
             if self.reply == text { self.received = nil; self.receivedIcon = nil }
             if self.state == .speaking && self.reply == text { self.state = .listening }
+            if self.reply == text { self.endIfAsked("the answer said") }
         }
     }
 
@@ -764,9 +787,10 @@ final class Conversation: ObservableObject {
 
     /// A turn of the owner's ended with nothing to say: Clodex listens again instead of «thinking» for ever.
     func noAnswer() {
-        guard state == .thinking else { return }
+        guard state == .thinking else { endIfAsked("no answer"); return }
         state = .listening
         Log.info("conversation", "turn ended without an answer")
+        endIfAsked("no answer")
     }
 
     /// A click on the button while he speaks: his speech stops, the conversation goes on (owner 28.11.2026); and an

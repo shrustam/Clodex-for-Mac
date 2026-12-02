@@ -238,6 +238,10 @@ final class Brain {
          "description": "Start watching Clodex for an hour (the menu's «Watch Clodex»): in the last watching session, else the one the dispatcher chooses; it opens. Only after the owner's yes. stop: true — stop the watching now, when the owner asks (also the menu's «Stop watching Clodex»); no yes needed, then say in a few words that you stopped it.",
          "parameters": ["type": "object", "additionalProperties": false, "properties": [
             "stop": ["type": "boolean", "description": "true — stop the watching instead of starting it."]]]],
+        // owner 02.12.2026: «you need a way to end the dialog»: he said «hang up, end the dialog», the dialog stayed on
+        ["type": "function", "name": "end_dialog",
+         "description": "End the voice dialog, as the owner's button does, when he asks (goodbye, hang up, end the dialog). It ends after your answer is said: say a short goodbye.",
+         "parameters": ["type": "object", "additionalProperties": false, "properties": [String: Any]()]],
         ["type": "function", "name": "read_clipboard", "description": "Read what the owner copied (text or an image).",
          "parameters": ["type": "object", "additionalProperties": false, "properties": [String: Any]()]],
         // owner 30.11.2026: «copy this message to my clipboard, I'll edit it» — Clodex could only read it
@@ -1324,6 +1328,11 @@ final class Brain {
             if Watch.on { return ("Already watching: \(Watch.minutesLeft) minutes left.", nil) }
             Dispatcher.watch()
             return ("Watching starts: in the last watching session, else where the dispatcher chooses; a notice follows if it cannot start.", nil)
+        case "end_dialog":
+            guard Conversation.shared.active else { return ("The dialog is off already: say nothing more.", nil) }
+            guard turnByOwner else { return ("Only the owner's own request ends the dialog.", nil) }
+            Conversation.shared.endAfterAnswer()
+            return ("The dialog ends once your answer is said: say a short goodbye, nothing more.", nil)
         case "read_clipboard":
             readOutside = true   // copied text may come from anywhere
             let board = NSPasteboard.general
