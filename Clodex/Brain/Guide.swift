@@ -74,6 +74,7 @@ enum Guide {
         """),
         // the dispatcher's section: «the dispatcher chooses, Clodex delivers» is the owner's choice of 01.12.2026; a task straight
         // into an unambiguous session, and a dispatcher forwarding a task whose chat did not start: owner 02.12.2026
+        // the daily checks' routing: 02.12.2026, asked how they pass their findings on, Clodex could not say
         ("dispatcher", "the dispatcher, the agents' hook, how tasks find their session", """
         Dispatcher: a separate session that chooses where each task and fix goes (Clodex then sends it itself: \
         «the dispatcher chooses, Clodex delivers» — sent by the dispatcher, the task \
@@ -94,7 +95,10 @@ enum Guide {
         and ~/.codex/hooks.json runs `Clodex --session-start-hook` at each session's start, resume, /clear and \
         compaction, and adds to the session's context: its own id for Clodex, how to ask the owner through Clodex \
         (`--ask`, then end the turn without a question form) and how to report (`--message`), and the dispatcher's name \
-        and id to ask which session leads another project. A PostToolUse hook in Claude's settings (`--edit-hook`) \
+        and id to ask which session leads another project. Scheduled tasks (the daily checks) are sessions too and get \
+        the same hook: a finding in a folder some session leads is not fixed by the task but sent there — it asks the \
+        dispatcher which session leads that folder (SendMessage, the dispatcher answers with the id) and sends the task \
+        to it; a Codex session by `Clodex --send-to`. A PostToolUse hook in Claude's settings (`--edit-hook`) \
         notes which session edits files in which folder (path and time only, on this Mac), so the dispatcher keeps one \
         writer per folder. The owner's other hooks stay; switching it off or moving Clodex to the Trash takes out only \
         Clodex's own entries. A task the \
