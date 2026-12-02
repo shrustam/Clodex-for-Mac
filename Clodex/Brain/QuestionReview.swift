@@ -32,9 +32,9 @@ enum QuestionReview {
         by the lines from the number given with it. yes — a line clearly shows it is settled: done — the agent reports \
         it done (committed, deployed, published, uploaded) or a commit does it; answered — the user answered or decided \
         it in the session, e.g. a reply or a question-form choice matching its options, or in his own words said to \
-        Clodex (lines marked so: his words to his voice assistant, given without what Clodex asked; only words that \
-        decide this very question, naming what it is about, count — a bare yes, no or «go on» answers a question you do \
-        not see); superseded — the user rejected it \
+        Clodex (lines marked so: his words to his voice assistant, each with what Clodex had just said to him; only \
+        words that decide this very question, naming what it is about, count — a yes, a no, «don't do it» or «go on» \
+        answers what Clodex had just said, often about another question or notice); superseded — the user rejected it \
         or chose another way, or the agent solved it another way; moot — what it asks for already happened by other \
         means or its precondition is gone (e.g. a newer build deployed since). no — it still waits: nothing later \
         about it, or the asked action is still not done. unclear — anything else; an answer only implied, not said, \
@@ -57,8 +57,8 @@ enum QuestionReview {
         cleared, a question in it since answered, a failure since fixed, a state since replaced by a newer one, or the \
         user already reacted to it in the session. Lines marked as said to Clodex are the user's own words to his voice \
         assistant since: a notice is outdated (superseded) when he has since asked for something that replaces what it \
-        reports, or shows he already knows it. Only his words are given, not what Clodex asked: a bare yes, no or «go on» \
-        answers a question you do not see, often about another notice, so it shows nothing about this one; nor does his \
+        reports, or shows he already knows it. Each is given with what Clodex had just said to him: a yes, a no or «go on» \
+        answers that, often about another notice, so it shows nothing about this one; nor does his \
         question («what question?»): it shows he does not know something yet, often what Clodex just said of another \
         notice. A result the \
         user has not heard is not outdated just because the work went on. A notice reporting several things is outdated \
@@ -226,7 +226,10 @@ enum QuestionReview {
             out += "\n"
         }
         let shown = lines.enumerated().map { i, l in
-            let text = l.text.count > LINE_MAX ? String(l.text.prefix(LINE_MAX)) + "…" : l.text
+            var text = l.text.count > LINE_MAX ? String(l.text.prefix(LINE_MAX)) + "…" : l.text
+            // his words to Clodex go with what Clodex had just said (owner 02.12.2026: his «no, don't do any of this» to
+            // Clodex's offer about a daily task's question was sent to another session as his answer on its question)
+            if text.hasPrefix(DIALOG), let said = clodexBefore(l.at) { text = DIALOG_REPLY + "«\(said)»: " + text.dropFirst(DIALOG.count) }
             return "[\(i + 1)] \(Times.local(l.at, "dd.MM HH:mm")) " + (l.text.hasPrefix(COMMIT) || l.text.hasPrefix(DIALOG) ? "" : l.user ? "User: " : l.ask ? "Agent asks: " : "Agent: ") + text
         }
         // longer than TEXT_MAX: the last lines, the user's lines, the lines and commits with the questions' words, the
@@ -307,7 +310,15 @@ enum QuestionReview {
     static let COMMIT = "Commit in the session's folder: "
     /// The user's line to Clodex itself, among the session's (a notice he has since overtaken by a new request).
     static let DIALOG = "The user, said to Clodex: "
+    static let DIALOG_REPLY = "The user, said to Clodex in reply to its "
     static let DIALOG_MAX = 30
+
+    /// What Clodex said to the user last before a time: what his words to it answer.
+    static func clodexBefore(_ at: Int64) -> String? {
+        guard let text = Database.shared.query("SELECT text FROM dialog WHERE kind = 'assistant' AND at < ? ORDER BY at DESC LIMIT 1",
+                                               [at]).first?["text"] as? String, !text.isEmpty else { return nil }
+        return SessionReader.redact(String(text.prefix(LINE_MAX / 2)))
+    }
     static let COMMITS_MAX = 300, READ_MAX = 200_000_000
 
     /// The session's lines after a time, with the commits of its folder's repository (git or Mercurial) since then,
