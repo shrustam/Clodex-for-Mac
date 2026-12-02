@@ -168,6 +168,11 @@ enum Watch {
     /// The watching session's id, while on.
     static var session: String? { on ? UserDefaults.standard.string(forKey: SESSION).flatMap { $0.isEmpty ? nil : $0 } : nil }
 
+    /// The session watching now, else the last one that watched: no task's target, the watching on or off (owner
+    /// 02.12.2026: the bar held only while watching; the owner stopped it, and a minute later his task for the executor
+    /// went to the watching session — «the dispatcher was barred from choosing the monitoring session»).
+    static var watcher: String? { session ?? UserDefaults.standard.string(forKey: LAST).flatMap { $0.isEmpty ? nil : $0 } }
+
     /// The cause of the notice offering another hour.
     static let ENDED = "watching ended"
 

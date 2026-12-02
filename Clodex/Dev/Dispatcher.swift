@@ -175,7 +175,7 @@ enum Dispatcher {
             text += "\nFolder: " + (p.folder.isEmpty ? "not given" : p.folder)
         }
         if !holder.isEmpty { text += "\nEditing that folder now: \(holder) (one writer per folder)" }
-        if !watching.isEmpty { text += "\nWatching Clodex now: \(watching) — never a target: a task there stops the watching" }
+        if !watching.isEmpty { text += "\nThe session watching Clodex (now or last): \(watching) — never a target, the watching on or off" }
         text += """
 
 
@@ -439,7 +439,7 @@ enum Dispatcher {
             let path = f.isEmpty ? "" : (f.hasPrefix("/") || f.hasPrefix("~") ? ExecutorMap.expand(f) : ExecutorMap.project(f) ?? f)
             var holder = ""
             // not the watching session: its small fixes, committed at once, are no reason to give it a task
-            if path.hasPrefix("/"), !AreaClaims.tooWide(path), let h = AreaClaims.holders(of: [path]).first(where: { $0.session != Watch.session }) {
+            if path.hasPrefix("/"), !AreaClaims.tooWide(path), let h = AreaClaims.holders(of: [path]).first(where: { $0.session != Watch.watcher }) {
                 holder = (Executors.find(h.session).map { "«\($0.title)» " } ?? "") + "id \(h.session), \(h.why)"
             }
             return (path, holder)
@@ -453,7 +453,7 @@ enum Dispatcher {
             return "No dispatcher yet: Clodex is making a Codex session «\(TITLE)» to be it (once). The \(kind == .fix ? "fix" : "task") waits for it (pending \(p.id)); where it went comes later as an event. Tell the owner in a few words."
         }
         do {
-            p.how = try send(request(p, prompt: DispatcherPrompt.full, app: app, holder: holder, lastFix: lastFix(), watching: Watch.session ?? "",
+            p.how = try send(request(p, prompt: DispatcherPrompt.full, app: app, holder: holder, lastFix: lastFix(), watching: Watch.watcher ?? "",
                                      codex: dispatcher.kind == .codex), to: dispatcher,
                              line: kind == .fix ? "→ Dispatcher · choosing a session for the fix" : "→ Dispatcher · choosing")
         } catch {
@@ -720,7 +720,7 @@ enum Dispatcher {
         if p.kind == .watch { watchRouted(parse(target), why: why); return }
         // owner 02.12.2026: the architecture review went to the watching session — «it must not get such tasks, the
         // watching itself stops»
-        if case .session(let s)? = parse(target), s == Watch.session {
+        if case .session(let s)? = parse(target), s == Watch.watcher {
             back(p, "it chose the session watching Clodex, which takes no tasks", via: why.isEmpty ? "" : " (dispatcher: \(why))")
             return
         }
@@ -1004,8 +1004,8 @@ enum Dispatcher {
               "a settled task's waiting request is found by its id (and only a plain id is matched)")
         check(r.contains("Fix the login page") && r.contains("It hangs after the password.") && r.contains("~/Projects/Site"), "the task, details and folder")
         check(r.contains("local_w"), "the folder's holder")
-        check(request(p, prompt: composed, app: "~/A/Clodex", watching: "local_watch").contains("Watching Clodex now: local_watch — never a target")
-              && !r.contains("Watching Clodex now"), "the watching session named as no target, only while one watches")
+        check(request(p, prompt: composed, app: "~/A/Clodex", watching: "local_watch").contains("watching Clodex (now or last): local_watch — never a target")
+              && !r.contains("watching Clodex (now or last)"), "the watching session, now or last, named as no target")
         let trailer = Executors.clodexLines("local_dispatcher")
         check(!r.contains("--message") && !r.contains("--ask") && !r.contains("Your session's id for Clodex")
               && !r.contains(trailer) && !r.contains("A task from your user, passed on by Clodex"), "no userTask trailer")
