@@ -836,7 +836,9 @@ final class Notices {
         notice, or the owner's «next», keep nothing open: telling that notice is what this check lets through. A notice \
         Clodex told that asks him to decide or check something, or an open question it put, with no line of the \
         owner's after it keeps the topic open: he comments on each before the next («next», «go on», «what else» are \
-        such a word). A notice told that needs nothing from him (it ends so: nothing is \
+        such a word). An event line (what Clodex did or what happened: a session started, watching started, a task \
+        sent) showing that the step Clodex asked of him or proposed has happened closes it: nothing is pending any \
+        more. A notice told that needs nothing from him (it ends so: nothing is \
         needed from him) keeps nothing open: the next is offered. A report that open questions were found or wait (a \
         gathering's count, «they wait for your decision») asks nothing itself and keeps nothing open: the questions \
         are put next, one by one, each held until he answers. When unsure, it is open. \
@@ -845,15 +847,17 @@ final class Notices {
     private var topic: (lastId: Int64, open: Bool, reason: String)?
     private var topicChecking = false
 
-    /// The dialog's last lines for the judge, newest last: the last line's id and the text.
+    /// The dialog's last lines for the judge, newest last: the last line's id and the text. The tool lines (events:
+    /// watching started, a task sent) too: 03.12.2026, «press Send in the new chat» stayed open after the watching had
+    /// started, the judge never saw that line and its verdict held the notices until the owner spoke.
     static func topicLines(now: Date = Date()) -> (lastId: Int64, text: String)? {
-        let rows = Database.shared.query("SELECT id, at, kind, text FROM dialog WHERE kind IN ('user', 'assistant') ORDER BY id DESC LIMIT ?",
+        let rows = Database.shared.query("SELECT id, at, kind, text FROM dialog WHERE kind IN ('user', 'assistant', 'tool') ORDER BY id DESC LIMIT ?",
                                          [Int64(TOPIC_LINES)])
         guard let lastId = rows.first?["id"] as? Int64 else { return nil }
         let text = rows.reversed().map { r -> String in
             let at = r["at"] as? Int64 ?? 0
             let ago = Int(now.timeIntervalSince1970 - Double(at) / 1000)
-            let who = r["kind"] as? String == "user" ? "owner" : "clodex"
+            let who = ["user": "owner", "tool": "event"][r["kind"] as? String ?? ""] ?? "clodex"
             return "[\(Times.local(at, "HH:mm:ss")), \(ago / 60) min \(ago % 60) s ago] \(who): \(r["text"] as? String ?? "")"
         }.joined(separator: "\n") + "\nNow: \(Times.local(Int64(now.timeIntervalSince1970 * 1000), "HH:mm:ss"))"
         return (lastId, text)
