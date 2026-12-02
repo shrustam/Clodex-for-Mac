@@ -111,9 +111,10 @@ permissions across updates: every build is signed with the same certificate, Clo
    yes. It turns on after three steps there: the Command Line Tools, Clodex's source (Download clones it), «Run Clodex
    from its source». Then a fix goes to the session the dispatcher chooses, which must run Opus or a stronger model
    (Claude: Opus, Fable, Mythos; Codex: Sol, Astra); your merged pull requests show as badges.
-   **Watch Clodex** (the floating button's menu, for everyone): for an hour a session — the last watching one, else the
-   one the dispatcher chooses, else a new Codex session — gets each line of
-   your conversation, the corrector's fixes and Clodex's notable log lines, and fixes Clodex's faults. What it does is
+   **Watch Clodex** (the floating button's menu, for everyone): for an hour a session — the last watching one of Claude
+   or Codex, else a new one (the first time Clodex asks you where) — gets each line of your conversation, the
+   corrector's fixes and Clodex's notable log lines, and fixes Clodex's faults: it hands each fix to the session working
+   on Clodex's code by itself (`Clodex --fix`, in Developer Mode) and asks you only when a fix needs your choice. What it does is
    the Watching Prompt in Settings → Prompts, next to the Assistant Prompt and the Corrector Prompt. **Stop watching**
    in the same menu asks Clodex in its dialog, and Clodex stops it and says so (or say it yourself).
 7. **The agents' hook:** while «Tell Claude and Codex sessions about Clodex» is on (Settings → AI, on by

@@ -47,6 +47,7 @@ import SwiftUI
 ///                                                                        hook, Claude Desktop's cap of running chats in
 ///                                                                        its log (nothing sent)
 ///   Clodex.app/Contents/MacOS/Clodex --watch [<session id>]             new dialog lines, corrector pairs and notable log lines, while the menu's watching lasts
+///   Clodex.app/Contents/MacOS/Clodex --fix <key> "problem" ["details"]  the watching session hands a fault's fix on (its task names the key)
 ///   Clodex.app/Contents/MacOS/Clodex --choices-suggest "answer"        the answers the quick model gives to the question an
 ///                                                                        answer ends with (the check when offer_choices was forgotten)
 ///   Clodex.app/Contents/MacOS/Clodex --button-size-test [out.png]     the button half as wide outside a conversation, full in
@@ -1249,6 +1250,13 @@ enum Cli {
             guard rest.count >= 2 else { say("usage: --ask <session id> [--priority 0|1|2] \"<question>\" [\"<option>\" …]"); exit(2) }
             guard Inbox.ask(session: rest[0], text: rest[1], options: Array(rest.dropFirst(2)), priority: priority) else { exit(1) }
             say("asked: Clodex tells the user (now, or when it starts) and sends the answer back"); exit(0)
+        }
+        if let i = args.firstIndex(of: "--fix") {   // --fix <key> "<problem>" ["<details>"]: the watching session's fix
+            let rest = Array(args[(i + 1)...])
+            guard rest.count >= 2, !rest[1].isEmpty else { say("usage: --fix <key> \"<problem>\" [\"<details>\"]"); exit(2) }
+            guard Inbox.fix(key: rest[0], problem: rest[1], details: rest.count > 2 ? rest[2] : "") else { exit(1) }
+            // the running app checks the key; its answer is not seen here
+            say("sent: Clodex hands it to the session working on its code and tells the user"); exit(0)
         }
         if let path = value("--transcribe") {
             exit(transcribe(path, model: value("--model"), whole: args.contains("--whole"), shared: args.contains("--shared")))

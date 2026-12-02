@@ -409,6 +409,9 @@ final class Inbox {
                                    context: item["approval"] as? Bool == true ? Questions.APPROVAL : "")
             case "approval settled":
                 Questions.approvalSettled(session: session)
+            case "fix":
+                let key = item["key"] as? String ?? "", details = item["details"] as? String ?? ""
+                Task { @MainActor in Watch.fix(key: key, problem: text, details: details) }
             case "register":
                 let key = item["key"] as? String ?? ""
                 if item["role"] as? String == "watch" { Task { @MainActor in Watch.register(key: key, session: session) } }
@@ -456,6 +459,12 @@ final class Inbox {
     @discardableResult
     static func ask(session: String, text: String, options: [String], priority: Int = 1, approval: Bool = false) -> Bool {
         put(["kind": "question", "session": session, "text": text, "options": options, "priority": priority, "approval": approval])
+    }
+
+    /// The watching session's fix of a fault it found (`Clodex --fix <key> …`): checked against the watching's key.
+    @discardableResult
+    static func fix(key: String, problem: String, details: String) -> Bool {
+        put(["kind": "fix", "key": key, "text": problem, "details": details])
     }
 
     /// A new dispatcher or watching chat registering itself (`Clodex --dispatcher-register|--watch-register <key>`): its

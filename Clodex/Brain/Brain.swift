@@ -121,7 +121,10 @@ final class Brain {
         question («can you…?»): do it, do not answer that you can.
         When something of Clodex itself fails, say so and ask whether to hand the fix to the owner's AI agent.
         An answer to your question that you cannot make out (a cut word, one that means neither yes nor no) is not a \
-        no and not «later»: ask again in a few words. The owner leaving or saying not now to everything («good night», \
+        no and not «later»: ask again in a few words. A clear no to something you offered (a fix, a task) closes it: \
+        say in a few words that you understood and never offer it again; words you cannot make out are asked about \
+        without offering it again. A request to explain something gets the explanation, never a new open question or \
+        offer. The owner leaving or saying not now to everything («good night», \
         «bye», «not now, I'm going to sleep»): notices away.
         Before passing a task on (give_task, hand_fix_to_agent, ask_codex), judge whether the owner has heard what you \
         will send. A new task, or one you changed much: read him the whole message, calling it your message to the \
