@@ -380,7 +380,8 @@ final class Inbox {
                 Questions.approvalSettled(session: session)
             case "register":
                 let key = item["key"] as? String ?? ""
-                Task { @MainActor in Dispatcher.register(key: key, session: session) }
+                if item["role"] as? String == "watch" { Task { @MainActor in Watch.register(key: key, session: session) } }
+                else { Task { @MainActor in Dispatcher.register(key: key, session: session) } }
             case "forwarded":
                 let ref = item["ref"] as? String ?? "", nonce = item["nonce"] as? String ?? ""
                 Task { @MainActor in Forward.answered(ref: ref, nonce: nonce, result: text) }
@@ -427,10 +428,11 @@ final class Inbox {
         put(["kind": "question", "session": session, "text": text, "options": options, "priority": priority, "approval": approval])
     }
 
-    /// A new dispatcher chat registering itself (`Clodex --dispatcher-register <key>`): its id from its environment.
+    /// A new dispatcher or watching chat registering itself (`Clodex --dispatcher-register|--watch-register <key>`): its
+    /// id from its environment; role: "dispatcher" or "watch".
     @discardableResult
-    static func register(key: String, session: String) -> Bool {
-        put(["kind": "register", "key": key, "session": session, "text": "-"])
+    static func register(key: String, session: String, role: String) -> Bool {
+        put(["kind": "register", "key": key, "session": session, "role": role, "text": "-"])
     }
 
     /// The dispatcher's answer (`Clodex --route`): checked by the running app against the request it keeps pending.

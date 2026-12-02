@@ -110,7 +110,7 @@ enum Watch {
         guard Executors.strong(model) else { failed(newCodexRefusal(model) ?? ""); return }
         begin("")
         var refused: String?
-        let job = CodexJobs.shared.start(task: codexTask(nil), folder: folder, name: "Watch Clodex", quiet: true, own: own) { _, ok, text in
+        let job = CodexJobs.shared.start(task: codexTask(nil), folder: folder, name: TITLE, quiet: true, own: own) { _, ok, text in
             if !ok { refused = text }
         }
         if let refused { stop("not started", tell: false); failed(refused); return }
@@ -131,11 +131,91 @@ enum Watch {
                 UserDefaults.standard.set(thread, forKey: SESSION)
                 UserDefaults.standard.set(thread, forKey: LAST)
                 UserDefaults.standard.set(thread, forKey: CODEX)
-                pump.start(thread: thread, folder: folder, title: "Watch Clodex", first: job)
+                pump.start(thread: thread, folder: folder, title: TITLE, first: job)
                 Log.info("watch", "new codex session", ["session": thread, "job": job])
                 if show { CodexApp.show(thread) }
             }
         }
+    }
+
+    // MARK: making a watching session, as the dispatcher is made (owner 02.12.2026: «do the watching session like the
+    // dispatcher's, uniformly»: Clodex started a new Codex session unasked, the owner wanted Claude)
+
+    /// A new watching session's name.
+    static let TITLE = "Watch Clodex"
+    /// The one-time key a new Claude chat registers with (`Clodex --watch-register <key>`): the draft Clodex opened.
+    static let OFFER_KEY = "watch_offer_key"
+    /// The cause of the notice offering to create a watching session.
+    static let MISSING = "watching session missing"
+
+    /// No session to watch in (no last one, no dispatcher's choice): the owner is offered to create one in Claude or
+    /// Codex, as the dispatcher's offer. Priority 2: he has just asked for the watching and waits for it.
+    @MainActor static func offer(_ why: String) {
+        let ways = Dispatcher.ways(claude: Dispatcher.claudeHere, codex: CodexJobs.binary != nil, tool: "watch_clodex")
+        guard !ways.isEmpty else { Dispatcher.notice("Watching Clodex did not start: \(why); and neither Claude Desktop nor Codex is here to make a session."); return }
+        Notices.shared.close(cause: MISSING, reason: "offered again")
+        Notices.shared.add("Watching Clodex did not start: \(why). Offer the owner to create a watching session \(ways); on his yes call watch_clodex with that agent.",
+                           cause: MISSING, priority: 2)
+    }
+
+    /// The first message of the new Claude chat: its name and its registration; the watching task comes after.
+    static func draft(key: String, app: String) -> String {
+        """
+        This chat will watch Clodex for Mac, the user's voice secretary, for an hour: Clodex sends you the task next.
+        Now, once: name this chat «\(TITLE)» (set_session_title, if you have it), then run
+        \(app) --watch-register \(key)
+        and reply «ready».
+        """
+    }
+
+    /// Where a new watching Claude chat works: Clodex's source when it is on this Mac (as a new Codex session), else the
+    /// home folder (it only reads).
+    @MainActor static var claudeFolder: String { DevMode.shared.clone ?? NSHomeDirectory() }
+
+    /// watch_clodex with an agent: a Claude draft (the watching starts once it registers) or a new Codex session; the
+    /// text for the model.
+    @MainActor static func create(_ agent: String) -> String {
+        if on { stop("moved to a new session", tell: false) }
+        if agent == "codex" {
+            var failed = "", now = true   // a refusal at once goes back to the model; a later failure is a notice
+            startNewCodex(show: true) { why in
+                if now { failed = why } else { Dispatcher.notice("Watching Clodex did not start in a new Codex session: \(why)") }
+            }
+            now = false
+            if !failed.isEmpty { return "Not made: \(failed). Tell the owner in a sentence." }
+            Conversation.shared.note("👁 Watching · a new Codex session")
+            return "Clodex is making a new Codex session «\(TITLE)» and watching starts in it (within a minute). Tell the owner in a few words."
+        }
+        let key = Dispatcher.hex(16)
+        UserDefaults.standard.set(key, forKey: OFFER_KEY)
+        let failed = Dispatcher.openDraft(draft(key: key, app: Dispatcher.app), folder: claudeFolder, of: "watch")
+        if !failed.isEmpty { return "Not opened: \(failed). Tell the owner in a sentence." }
+        return "A new chat is open in Claude Desktop with its first message filled in: the owner presses Send there; it names itself «\(TITLE)», registers, and the watching starts in it. Tell him in a sentence."
+    }
+
+    /// `--watch-register <key>` from the new chat: the watching starts there when the key is the draft's (single use,
+    /// compared in constant time; any other session or key is refused). The chat is in its turn: the task waits for its end.
+    @MainActor static func register(key: String, session: String) {
+        let want = UserDefaults.standard.string(forKey: OFFER_KEY) ?? ""
+        guard !want.isEmpty, Dispatcher.same(want, key), ClaudeDesktop.isChat(session) else {
+            Log.warn("watch", "register refused", ["session": session]); return
+        }
+        UserDefaults.standard.removeObject(forKey: OFFER_KEY)
+        Log.info("watch", "registered", ["session": session])
+        func attempt(_ left: Int) {   // the new chat may not be listed at once
+            guard let s = Executors.find(session) else {
+                if left > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { attempt(left - 1) } }
+                else { Dispatcher.notice("Watching Clodex did not start: the new chat registered, but Clodex does not see it among the sessions.") }
+                return
+            }
+            do {
+                try start(s, show: false) { Dispatcher.notice("Watching Clodex did not start in «\(s.title)»: \($0)") }
+                Conversation.shared.note("👁 Watching · \(s.title)", session: s.id)
+            } catch {
+                Dispatcher.notice("Watching Clodex did not start in «\(s.title)»: \(error)")
+            }
+        }
+        attempt(10)
     }
 
     /// Why a new Codex session cannot watch, or nil: Codex's default model is not Sol or Astra.
@@ -151,6 +231,7 @@ enum Watch {
             schedule(Date().addingTimeInterval(HOUR_S))
             // the last end's offer of another hour is stale now (01.12.2026: told 8 s after the menu started it again)
             Notices.shared.close(cause: ENDED, reason: "watching started again")
+            Notices.shared.close(cause: MISSING, reason: "watching started")   // the offer to create a session, if it waits
             // the model knows of every start, the menu's too (owner 02.12.2026); a start that failed has removed UNTIL
             if let until { Brain.shared.know(startedLine(title: Executors.find(session)?.title ?? "", until: until)) }
         }

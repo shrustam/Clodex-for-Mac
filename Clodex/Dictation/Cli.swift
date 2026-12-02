@@ -54,6 +54,8 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --tool-detail-test               a tool line's details from arguments of every JSON kind
 ///   Clodex.app/Contents/MacOS/Clodex --dispatcher-register <key>       a new Claude chat made the dispatcher (the key of the draft
 ///                                                                        Clodex opened; its id from its environment)
+///   Clodex.app/Contents/MacOS/Clodex --watch-register <key>           a new Claude chat starts watching Clodex (the key of the
+///                                                                        draft Clodex opened; its id from its environment)
 ///   Clodex.app/Contents/MacOS/Clodex --own-asks-test                   Clodex's own unanswered questions: which are remembered,
 ///                                                                        a reply forgets one (nothing added)
 ///   Clodex.app/Contents/MacOS/Clodex --joint-list-test                 notices and open questions as one list: the time filter
@@ -1207,11 +1209,14 @@ enum Cli {
             guard Inbox.send(from: rest[0], text: rest[1], session: session) else { exit(1) }
             say("sent: Clodex reads it now, or when it starts"); exit(0)
         }
-        if let i = args.firstIndex(of: "--dispatcher-register"), i + 1 < args.count {   // a new dispatcher chat registers itself
+        // a new dispatcher or watching chat registers itself, both alike
+        for (flag, role, what) in [("--dispatcher-register", "dispatcher", "sets this chat as the dispatcher"),
+                                   ("--watch-register", "watch", "starts the watching in this chat")] {
+            guard let i = args.firstIndex(of: flag), i + 1 < args.count else { continue }
             let session = ProcessInfo.processInfo.environment["CLAUDE_CODE_HOST_SESSION_ID"] ?? ""
-            guard !session.isEmpty else { say("run it from the Claude Desktop chat that is to be the dispatcher"); exit(2) }
-            guard Inbox.register(key: args[i + 1], session: session) else { exit(1) }
-            say("sent to Clodex: it checks the key and sets this chat as the dispatcher"); exit(0)
+            guard !session.isEmpty else { say("run it from the Claude Desktop chat Clodex opened for it"); exit(2) }
+            guard Inbox.register(key: args[i + 1], session: session, role: role) else { exit(1) }
+            say("sent to Clodex: it checks the key and \(what)"); exit(0)
         }
         if let i = args.firstIndex(of: "--route") {   // --route <id> <key> <target> ["<why>"]: the dispatcher's choice
             let rest = Array(args[(i + 1)...])

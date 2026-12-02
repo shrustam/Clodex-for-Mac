@@ -129,14 +129,11 @@ enum Dispatcher {
     }
 
     /// The watching's next step: the last watching session when it can take messages (no request at all), else the
-    /// dispatcher when it can take one, else the fallback.
-    enum WatchStep: Equatable { case last, dispatcher, newCodex, notice }
+    /// dispatcher when it can take one, else the offer to create a watching session (owner 02.12.2026: like the
+    /// dispatcher's, never a new Codex session unasked).
+    enum WatchStep: Equatable { case last, dispatcher, offer }
     static func watchStep(lastUsable: Bool, dispatcherReachable: Bool) -> WatchStep {
-        lastUsable ? .last : dispatcherReachable ? .dispatcher : .newCodex
-    }
-    /// No dispatcher's choice: a new Codex session when Codex can make one with a strong model, else a notice.
-    static func watchFallback(codexInstalled: Bool, refusal: String?) -> WatchStep {
-        codexInstalled && refusal == nil ? .newCodex : .notice
+        lastUsable ? .last : dispatcherReachable ? .dispatcher : .offer
     }
 
     /// The request to the dispatcher: its prompt first (an edit counts from the next request), then the task to choose
@@ -257,10 +254,11 @@ enum Dispatcher {
     /// The one-time key a new Claude chat registers with (`Clodex --dispatcher-register <key>`): the draft Clodex opened.
     static let OFFER_KEY = "dispatcher_offer_key"
 
-    /// How a dispatcher can be made here, for the model: Claude (a draft the owner sends) and/or Codex (Clodex makes it).
-    static func ways(claude: Bool, codex: Bool) -> String {
-        [claude ? "in Claude (create_dispatcher with agent claude: a new chat opens in Claude Desktop with its first message filled in, the owner presses Send)" : nil,
-         codex ? "in Codex (create_dispatcher with agent codex: Clodex makes the session itself)" : nil].compactMap { $0 }.joined(separator: " or ")
+    /// How a session (the dispatcher, the watching one) can be made here, for the model: Claude (a draft the owner
+    /// sends) and/or Codex (Clodex makes it); tool: the tool that makes it.
+    static func ways(claude: Bool, codex: Bool, tool: String = "create_dispatcher") -> String {
+        [claude ? "in Claude (\(tool) with agent claude: a new chat opens in Claude Desktop with its first message filled in, the owner presses Send)" : nil,
+         codex ? "in Codex (\(tool) with agent codex: Clodex makes the session itself)" : nil].compactMap { $0 }.joined(separator: " or ")
     }
     static var claudeHere: Bool { FileManager.default.fileExists(atPath: "/Applications/Claude.app") }
     static var waysHere: String { ways(claude: claudeHere, codex: CodexJobs.binary != nil) }
@@ -306,11 +304,17 @@ enum Dispatcher {
     @MainActor static func openClaudeDraft() -> String {
         let key = hex(16)
         UserDefaults.standard.set(key, forKey: OFFER_KEY)
+        return openDraft(draft(key: key, app: app), folder: claudeFolder, of: "dispatcher")
+    }
+
+    /// Claude Desktop's new chat in this folder with this first message filled in (the dispatcher's and the watching
+    /// session's alike); "" when opened, else why not. of: the log's subsystem.
+    @MainActor static func openDraft(_ text: String, folder: String, of: String) -> String {
         var c = URLComponents()
         c.scheme = "claude"; c.host = "code"; c.path = "/new"
-        c.queryItems = [URLQueryItem(name: "q", value: draft(key: key, app: app)), URLQueryItem(name: "folder", value: claudeFolder)]
+        c.queryItems = [URLQueryItem(name: "q", value: text), URLQueryItem(name: "folder", value: folder)]
         guard let url = c.url, NSWorkspace.shared.open(url) else { return "Claude Desktop did not open a new chat (is it installed?)" }
-        Log.info("dispatcher", "claude draft opened", ["folder": claudeFolder])
+        Log.info(of, "claude draft opened", ["folder": folder])
         return ""
     }
 
@@ -519,7 +523,7 @@ enum Dispatcher {
             add(p)
             Log.info("dispatcher", "choosing a watching session", ["id": p.id])
             timer(p)
-        case .newCodex, .notice:
+        case .offer:
             watchByFallback(lastId.isEmpty ? why : "the last watching session can't take messages, and \(why)")
         }
     }
@@ -819,18 +823,10 @@ enum Dispatcher {
         }
     }
 
-    /// No session from the last watching or the dispatcher: a new Codex session when Codex's model is strong, else a
-    /// notice with why.
+    /// No session from the last watching or the dispatcher: the offer to create one, as the dispatcher's.
     @MainActor static func watchByFallback(_ why: String) {
-        let installed = CodexJobs.binary != nil, refusal = Watch.newCodexRefusal(CodexApp.defaultModel())
-        switch watchFallback(codexInstalled: installed, refusal: refusal) {
-        case .newCodex:
-            Log.info("dispatcher", "watch: a new codex session", ["why": why])
-            Watch.startNewCodex(show: true) { notice("Watching Clodex did not start in a new Codex session: \($0)") }
-            Conversation.shared.note("👁 Watching · a new Codex session (\(why))")
-        default:
-            notice("Watching Clodex did not start: \(why); and " + (installed ? refusal ?? "" : "Codex is not installed for a new session") + ".")
-        }
+        Log.info("dispatcher", "watch: offered a new session", ["why": why])
+        Watch.offer(why)
     }
 
     private static func watchFailed(_ s: AgentSession) -> (String) -> Void {
@@ -838,7 +834,7 @@ enum Dispatcher {
     }
 
     /// The owner told, as a notice (no model turn).
-    private static func notice(_ text: String) {
+    static func notice(_ text: String) {
         Log.info("dispatcher", "watch not started", ["why": String(text.prefix(160))])
         Notices.shared.add(text, cause: "Watching Clodex", priority: 1)
     }
@@ -1020,13 +1016,15 @@ enum Dispatcher {
         check(!applies(tool: "hand_fix_to_agent", named: "", openChat: false), "hand_fix_to_agent does not")
         check(!applies(tool: "ask_codex", named: "", openChat: false), "ask_codex does not")
 
-        // watching: the last session first with no request; else the dispatcher; else a new Codex session or a notice
+        // watching: the last session first with no request; else the dispatcher; else the offer to create one
         check(watchStep(lastUsable: true, dispatcherReachable: true) == .last, "the last watching session first, no dispatcher asked")
         check(watchStep(lastUsable: false, dispatcherReachable: true) == .dispatcher, "no last session: the dispatcher")
-        check(watchStep(lastUsable: false, dispatcherReachable: false) == .newCodex, "nobody: the fallback")
-        check(watchFallback(codexInstalled: true, refusal: nil) == .newCodex, "the fallback: a new Codex session with a strong model")
-        check(watchFallback(codexInstalled: true, refusal: Watch.newCodexRefusal("gpt-5-mini")) == .notice
-              && watchFallback(codexInstalled: false, refusal: nil) == .notice, "a weak Codex model or no Codex: a notice")
+        check(watchStep(lastUsable: false, dispatcherReachable: false) == .offer, "nobody: the offer, no session made unasked")
+        let watchWays = ways(claude: true, codex: true, tool: "watch_clodex")
+        check(watchWays.contains("watch_clodex with agent claude") && watchWays.contains("watch_clodex with agent codex") && !watchWays.contains("create_dispatcher"),
+              "the watching offer names its own tool for both agents")
+        let watchDraft = Watch.draft(key: "0123abcd", app: "/A/Clodex")
+        check(watchDraft.contains("/A/Clodex --watch-register 0123abcd") && watchDraft.contains("«\(Watch.TITLE)»"), "the new watching chat's draft: its name and its registration")
 
         // the hook: the session's id always; the dispatcher only when one is set
         let plain = ExecutorMap.context(agent: "claude", sessionId: "local_me", dispatcher: nil)
