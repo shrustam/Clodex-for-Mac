@@ -1,49 +1,9 @@
 import AppKit
 import SwiftUI
 
-/// Settings → AI → Dispatcher (owner 01.12.2026: in place of the Executors tab — «only the dispatcher chooses and
-/// distributes»; then «move the dispatcher to the AI tab, beside the provider»): the chat that chooses where each task
-/// and fix goes.
-struct DispatcherSection: View {
-    @ObservedObject private var settings = Settings.shared
-    @State private var sessions: [AgentSession] = []
-    @State private var created = ""
-
-    var body: some View {
-        LitSection("Dispatcher") {
-            SessionPicker(label: "Dispatcher", sessions: sessions.filter { $0.kind == .claude || $0.id == settings.dispatcherId },
-                          selection: $settings.dispatcherId,
-                          strongOnly: true, none: "None")
-            // one caption, as every section's (owner 02.12.2026: «every tab alike, every text clear»)
-            Text("The session that chooses which of your sessions gets each task and fix; Clodex then sends it there. Its rules: Prompts → Dispatcher Prompt.")
-                .font(.caption).foregroundStyle(.secondary)
-            if !Dispatcher.settingsHint.isEmpty {
-                Text(Dispatcher.settingsHint)
-                    .font(.caption).foregroundStyle(Dispatcher.settingsHintWarns ? Color.orange : Color.secondary)
-            }
-            if settings.dispatcherId.isEmpty {
-                HStack {
-                    if Dispatcher.claudeHere {
-                        Button("Create in Claude") { created = Dispatcher.create("claude") }
-                    }
-                    if CodexJobs.binary != nil {
-                        Button("Create in Codex") { created = Dispatcher.create("codex") }
-                    }
-                }
-                if !created.isEmpty { Text(created.components(separatedBy: " Tell ").first ?? created).font(.caption).foregroundStyle(.secondary) }
-            }
-        }
-        .onAppear {
-            DispatchQueue.global(qos: .userInitiated).async {
-                let all = Executors.quickList()
-                DispatchQueue.main.async { sessions = all }
-            }
-        }
-    }
-}
-
-/// Settings → AI → Agents' hook (owner 01.12.2026: on its own tab, then «move it to the AI tab too»), after the
-/// dispatcher: the hook is installed only while one is set.
+/// Settings → AI → Agents' hook (owner 01.12.2026: on its own tab, then «move it to the AI tab too»): the hook is
+/// installed only while a dispatcher is set. No dispatcher section above it (owner 03.12.2026: «no session choice in
+/// Settings, as the watching has none»): Clodex finds, offers and makes the dispatcher itself.
 struct AgentsHookSection: View {
     @ObservedObject private var settings = Settings.shared
 

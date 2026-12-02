@@ -668,14 +668,14 @@ final class Brain {
             + "and pronouns that refer to yourself, never the \(other)."
     }
 
-    /// The dispatcher give_task's tasks go to (Settings → AI → Dispatcher, or a chat «Clodex Dispatcher»), or that there is
+    /// The dispatcher give_task's tasks go to (the one Clodex made or registered, or a chat «Clodex Dispatcher»), or that there is
     /// none and how the owner can make one.
     static func dispatcherLine() -> String {
         let id = Dispatcher.known
         guard !id.isEmpty else {
             let ways = Dispatcher.waysHere
             let make = ways.isEmpty ? "" : " Offer the owner to create one \(ways)."
-            return "\n\nNo dispatcher is set (Settings → AI → Dispatcher): give_task goes into a session the owner names." + make + " ask_codex gives Codex a task in a folder."
+            return "\n\nNo dispatcher is set: give_task goes into a session the owner names." + make + " ask_codex gives Codex a task in a folder."
         }
         return "\n\nThe dispatcher (give_task and hand_fix_to_agent with no session): " + (Executors.find(id).map { "«\($0.title)»" } ?? "id \(id), not found now") + "."
     }

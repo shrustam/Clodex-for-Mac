@@ -93,12 +93,13 @@ permissions across updates: every build is signed with the same certificate, Clo
    Once, at this first answer through your subscription, Clodex says in a line what it can do and offers to gather
    the questions your Claude and Codex sessions wait on, with an estimate first (how many sessions, how many need the
    model, how long — read on this Mac, no model); it gathers only after your «yes», in the background.
-5. **Your agents:** Settings → AI has the dispatcher — a Claude chat with a strong model (Opus or
+5. **Your agents:** the dispatcher — a Claude chat or Codex session with a strong model (Opus or
    stronger) that chooses where each task goes; Clodex then sends the task there itself, so the session reports to
    Clodex. It is a session of its own, so an executor's long work does not hold the routing. With none set, Clodex
    offers at once to create one: in Claude it opens a new chat with its first message filled in — you press Send, the
    chat names itself «Clodex Dispatcher» and registers with a one-time key; in Codex Clodex makes the session itself
-   (also the buttons «Create in Claude» and «Create in Codex» there). A chat named «Clodex Dispatcher» is taken by itself.
+   (or ask Clodex for a new one any time). A chat named «Clodex Dispatcher» is taken by itself. Settings has no
+   dispatcher choice, as the watching has none: Clodex remembers the one it made, and forgets it once it is gone.
    Its rules are the Dispatcher Prompt in Settings → Prompts (your notes, read after the built-in rules). A task you name a session
    for goes straight there. A Claude Desktop session takes a task while it is open (Clodex writes into it, as you would;
    not in Bypass permissions; a closed one Clodex opens); a Codex session gets it as its next turn (after the turn it is

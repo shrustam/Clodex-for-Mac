@@ -70,7 +70,7 @@ removes only Clodex's entries.
 ## What Clodex can make other programs do
 
 - **Agent sessions.** Clodex can pass a task to a Claude Desktop chat or a Codex thread — one you name, or the one
-  your dispatcher chooses (Settings → AI) — and start a Codex job in a project folder inside your home folder (not the home itself, not Library;
+  your dispatcher chooses — and start a Codex job in a project folder inside your home folder (not the home itself, not Library;
   the folder's Codex thread, or a new one made with the Codex app's own defaults, approvals «on request»). The task is put
   in the thread's queue (`codex queue`) and the Codex app is woken (`codex://threads/wake/…`): the app runs the turn
   itself, with its own settings, so it shows there and any approval Codex asks for is yours to give in the app. Clodex

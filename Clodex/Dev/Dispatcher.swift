@@ -5,7 +5,7 @@ import Foundation
 /// delivers»; switched on at once, then «only the dispatcher chooses and distributes»; 02.12.2026: «where you can
 /// choose the session yourself, choose it, without the dispatcher» — the brain names the session when it is
 /// unambiguous, the dispatcher chooses the rest; no executors' list, no
-/// fallback route): one Claude Desktop chat the user picks (Settings → AI → Dispatcher) chooses where a task goes, and
+/// fallback route): one session Clodex made, registered or found by its title chooses where a task goes, and
 /// Clodex itself delivers the original text by its direct path — Outbox, receipts, the right session id in the task's
 /// trailer, notices and an own question closed. The dispatcher never forwards the text on its own: the executor would
 /// then report to it instead of Clodex. Only when Clodex asks it to (owner 02.12.2026: a chat that did not start when
@@ -179,14 +179,14 @@ enum Dispatcher {
         return nil
     }
 
-    /// The dispatcher (owner 01.12.2026): the user's choice in Settings always wins (unusable: none, with why); else the
-    /// newest chat titled «Clodex Dispatcher» that can take messages with a strong model. nil: none, and why. The chat
-    /// that installed Clodex is not taken (owner 01.12.2026: a separate session, so an executor's long work does not
-    /// hold the routing).
+    /// The dispatcher (owner 01.12.2026): the remembered one always wins (unusable: none, with why); else the newest
+    /// chat titled «Clodex Dispatcher» that can take messages with a strong model. nil: none, and why. A remembered one
+    /// that is gone (archived or deleted) counts as none remembered, as the watching session's (owner 03.12.2026: no
+    /// session choice in Settings, so nothing else could clear it). The chat that installed Clodex is not taken (owner
+    /// 01.12.2026: a separate session, so an executor's long work does not hold the routing).
     static func pick(setting: String, titled: [AgentSession], find: (String) -> AgentSession?,
                      refusal: (AgentSession) -> String?) -> (AgentSession?, String) {
-        if !setting.isEmpty {
-            guard let s = find(setting) else { return (nil, "the dispatcher chosen in Settings is not found (archived or gone)") }
+        if !setting.isEmpty, let s = find(setting) {
             if let why = refusal(s) { return (nil, "the dispatcher " + why) }
             return (s, "")
         }
@@ -198,10 +198,15 @@ enum Dispatcher {
 
     /// The dispatcher now, read off the main thread where it can be; nil and why.
     @MainActor static func current() async -> (AgentSession?, String) {
-        let setting = Settings.shared.dispatcherId
+        var setting = Settings.shared.dispatcherId
+        if !setting.isEmpty && Executors.find(setting) == nil {   // gone: forgotten, then found by its title or offered anew
+            Log.info("dispatcher", "the remembered one is gone", ["session": setting])
+            Settings.shared.dispatcherId = ""
+            setting = ""
+        }
         let titledList = setting.isEmpty ? await Task.detached(priority: .userInitiated) { Executors.quickList().filter { titled($0.title) } }.value : []
         let (s, why) = pick(setting: setting, titled: titledList, find: Executors.find, refusal: refusal)
-        // owner 01.12.2026: one found by itself («Clodex Dispatcher») is saved, so the picker shows it
+        // owner 01.12.2026: one found by itself («Clodex Dispatcher») is saved, so the hook has it
         if let s, Settings.shared.dispatcherId.isEmpty {
             Settings.shared.dispatcherId = s.id
             Log.info("dispatcher", "found and saved", ["session": s.id])
@@ -209,14 +214,13 @@ enum Dispatcher {
         return (s, why)
     }
 
-    /// At launch: a dispatcher found by itself when none is set, so the hook and the picker have it; with none, the
-    /// owner is offered at once to create one (owner 01.12.2026: «if no dispatcher is set, offer to create it at once,
-    /// for Claude and Codex»).
+    /// At launch: a dispatcher found by itself when none is set (or the remembered one is gone), so the hook has it;
+    /// with none, the owner is offered at once to create one (owner 01.12.2026: «if no dispatcher is set, offer to create
+    /// it at once, for Claude and Codex»).
     @MainActor static func adopt() {
-        guard Settings.shared.dispatcherId.isEmpty else { settled(); return }   // an offer left from before it was set
         Task { @MainActor in
             let (s, _) = await current()
-            if s == nil { offer() }
+            if s == nil { offer() } else { settled() }   // an offer left from before it was set is closed
         }
     }
 
@@ -317,13 +321,6 @@ enum Dispatcher {
     /// For the hook and the model's line: the dispatcher set or found and saved; "" — none.
     static var known: String { UserDefaults.standard.string(forKey: Settings.Key.dispatcher) ?? "" }
 
-    /// Settings → AI → Dispatcher's line under the picker; "" when one is chosen.
-    @MainActor static var settingsHint: String {
-        guard Settings.shared.dispatcherId.isEmpty else { return "" }
-        return "None chosen: tasks wait until one is. Create one below, or choose a chat with a strong model."
-    }
-    @MainActor static var settingsHintWarns: Bool { Settings.shared.dispatcherId.isEmpty }
-
     /// The request sent to the dispatcher (a Claude chat: now, or through the outbox when closed; a Codex thread: its
     /// next turn, its end not told); how it went: "", "queued" or "outbox". Throws when not sent.
     @MainActor private static func send(_ text: String, to s: AgentSession, line: String) throws -> String {
@@ -401,12 +398,11 @@ enum Dispatcher {
         // while the Codex dispatcher is being made the task waits for it (below), not refused
         if dispatcher == nil && !making {
             Log.info("dispatcher", "none to ask", ["why": why])
-            let ways = Settings.shared.dispatcherId.isEmpty ? waysHere : ""
+            let ways = waysHere, new = Settings.shared.dispatcherId.isEmpty ? "a dispatcher session" : "a new dispatcher session in its place"
             if !ways.isEmpty {
-                return "Not sent: \(why). Offer the owner to create a dispatcher session \(ways); meanwhile he can name the session for this \(what) with session)."
+                return "Not sent: \(why). Offer the owner to create \(new) \(ways); meanwhile he can name the session for this \(what) with session)."
             }
-            Highlight.shared.show("Dispatcher", tab: "AI")
-            return "Not sent: \(why) (Settings are open at Dispatcher). Tell the owner in a sentence and ask him to name the session for this \(what) with session) or to choose a dispatcher there."
+            return "Not sent: \(why). Tell the owner in a sentence and ask him to name the session for this \(what) with session)."
         }
         // off the main thread: the folder's path and its holder (the edits' table, git)
         let (path, holder) = await Task.detached(priority: .userInitiated) { () -> (String, String) in
@@ -937,7 +933,8 @@ enum Dispatcher {
         }
         check(chosen("") == nil, "no setting and no «Clodex Dispatcher»: none (the installer's chat is not taken)")
         check(chosen("local_mine", [titledNew]) == "local_mine", "the setting wins")
-        check(chosen("local_weak", [titledNew]) == nil && chosen("local_gone") == nil, "an unusable setting: none, not another")
+        check(chosen("local_weak", [titledNew]) == nil, "an unusable remembered one: none, not another")
+        check(chosen("local_gone", [titledNew]) == "local_t2" && chosen("local_gone") == nil, "a gone remembered one: as none remembered")
         check(chosen("", [titledOld, titledNew]) == "local_t2", "the newest «Clodex Dispatcher»")
         check(chosen("", [session("local_tw", "Clodex Dispatcher", model: "claude-sonnet-4-5")]) == nil, "a weak «Clodex Dispatcher» is not used")
         _ = (inst, shut)

@@ -291,7 +291,7 @@ struct MainView: View {
          Page(id: "Speech", symbol: "mic", view: AnyView(DictationView())),
          // owner 30.11.2026: no Corrector tab — auto-correct is turned on and off in the bubble
          Page(id: "Keyboard", symbol: "keyboard", view: AnyView(KeyboardView())),
-         // owner 01.12.2026: no Dispatcher tab — the dispatcher and the agents' hook are on AI
+         // owner 01.12.2026: no Dispatcher tab — the agents' hook is on AI; 03.12.2026: no dispatcher choice at all
          // owner 29.11.2026: Clodex changing itself, for developers
          Page(id: "Developer", symbol: "hammer", view: AnyView(DeveloperView())),
          // owner 29.11.2026: every permission on one tab, before Other
@@ -418,7 +418,6 @@ struct AIView: View {
                 Text("The one marked ✓ answers Clodex's voice assistant; with both signed in, «Use» switches to the other. Your own Claude and Codex sessions do not change.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            DispatcherSection()
             AgentsHookSection()
             McpSections()
         }

@@ -18,7 +18,7 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --code-history '{"action":"log","repo":"…"}'   the tool code_history with these arguments
 ///   Clodex.app/Contents/MacOS/Clodex --open-page-check   the tool open_page's checks (owner's turn, outside text, scheme), nothing opened
 ///   Clodex.app/Contents/MacOS/Clodex --catalogs   the speech catalogs fetched from the repository now, then listed
-///   Clodex.app/Contents/MacOS/Clodex --snapshot out.png [--tab dictation|general|ai|prompts|keyboard|developer|permissions|other|updates|update-problem|sessions]
+///   Clodex.app/Contents/MacOS/Clodex --snapshot out.png [--tab dictation|general|ai|prompts|keyboard|developer|permissions|other|updates|update-problem]
 ///                                                                 that tab (the session list) drawn off screen
 ///   Clodex.app/Contents/MacOS/Clodex --stack-bench [stack.png]    the bubble and the dialog shown and hidden off screen: ms;
 ///                                                                 the heights after a click opening a block (one each)
@@ -1404,15 +1404,12 @@ enum Cli {
     /// The Dictation tab in an off-screen window, as a PNG (a look without the owner's screen).
     private static func snapshot(_ path: String, tab: String) -> Int32 {
         _ = NSApplication.shared
-        let sessions = tab == "sessions" ? Executors.list() : []
         let (root, size): (AnyView, NSSize) = switch tab {
         case "developer": (AnyView(DeveloperView().environmentObject(Settings.shared)), NSSize(width: 640, height: 1000))
                 case "ai": (AnyView(AIView().environmentObject(Settings.shared).environmentObject(ClaudeSignIn.shared)), NSSize(width: 640, height: 1700))
         case "updates", "update-problem":
             (AnyView(Form { Section("Updates") { UpdatesRow() } }.formStyle(.grouped).onAppear { Updater.shared.preview(problem: tab == "update-problem") }),
                          NSSize(width: 640, height: 320))
-        case "sessions": (AnyView(SessionList(sessions: sessions, selection: Settings.shared.dispatcherId, clodex: true, strongOnly: true, none: "None") { _ in }),
-                          NSSize(width: 440, height: 420))
         case "prompts": (AnyView(PromptsView()), NSSize(width: 640, height: 1100))
         case "general": (AnyView(GeneralView().environmentObject(Settings.shared)), NSSize(width: 640, height: 900))
         case "keyboard": (AnyView(KeyboardView().environmentObject(Settings.shared)), NSSize(width: 640, height: 700))

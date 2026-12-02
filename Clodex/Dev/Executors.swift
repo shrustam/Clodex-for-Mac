@@ -120,7 +120,7 @@ enum Executors {
         return AgentSession(kind: .codex, id: id, cli: id, title: title, cwd: cwd, model: model, updated: updated, open: true)
     }
 
-    /// The sessions, the newest first (the Dispatcher tab's choice); kept 30 s, so switching tabs does not read them again.
+    /// The sessions, the newest first; kept 30 s, so asking again soon does not read them again.
     static func quickList() -> [AgentSession] {
         if let (at, list) = quickLock.withLock({ quick }), Date().timeIntervalSince(at) < 30 { return list }
         let list = (claude() + codex()).sorted { $0.updated > $1.updated }

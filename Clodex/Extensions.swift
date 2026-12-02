@@ -92,12 +92,13 @@ final class Settings: ObservableObject {
     @Published var voice: String { didSet { defaults.set(voice, forKey: Key.voice) } }
     /// Stop words (StopWords.swift), «a; b».
     @Published var stopWords: String { didSet { defaults.set(stopWords, forKey: StopWords.KEY) } }
-    /// The dispatcher (owner 01.12.2026): the Claude chat that chooses where every task goes (Dispatcher); empty — none.
+    /// The dispatcher (owner 01.12.2026): the session that chooses where every task goes, made, registered or found by its
+    /// title (no choice in Settings, owner 03.12.2026); empty — none.
     /// The hook is installed only while one is known (owner 01.12.2026).
     @Published var dispatcherId: String {
         didSet { defaults.set(dispatcherId, forKey: Key.dispatcher); if dispatcherId.isEmpty != oldValue.isEmpty { HookInstaller.sync() }; if !dispatcherId.isEmpty { Dispatcher.settled() } }
     }
-    /// The user allowed Clodex's SessionStart hook in Claude's and Codex's settings (Dispatcher tab); on by default.
+    /// The user allowed Clodex's SessionStart hook in Claude's and Codex's settings (AI → Agents' hook); on by default.
     @Published var executorsHook: Bool { didSet { defaults.set(executorsHook, forKey: Key.executorsHook); HookInstaller.sync() } }
     /// A double Shift retypes the selection or the last word in the other layout (Keyboard tab); off by default: it needs
     /// macOS's Accessibility access (owner 28.11.2026).

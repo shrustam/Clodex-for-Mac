@@ -97,7 +97,7 @@ enum ExecutorMap {
 
 /// Clodex puts its SessionStart hook into ~/.claude/settings.json and ~/.codex/hooks.json (and Claude's PostToolUse hook
 /// of file edits, AreaClaims) only when the user has turned
-/// it on in the Dispatcher tab and a dispatcher is known (owner 01.12.2026); it takes it out when switched off, with no
+/// it on in AI → Agents' hook and a dispatcher is known (owner 01.12.2026); it takes it out when switched off, with no
 /// dispatcher, or when the app goes to the Trash (only its own entry: the other hooks stay); a hook run after the app is gone takes
 /// them out itself (command). Only an installed app (in Applications) does it, so a
 /// build run from elsewhere never points the agents at itself. Other hooks are left as they are.
@@ -112,7 +112,7 @@ enum HookInstaller {
     /// force: the check run `Clodex --sync-hooks` (with CLAUDE_CONFIG_DIR and CODEX_HOME it writes elsewhere).
     static func sync(force: Bool = false) {
         guard installedApp || force else { return }
-        // while the Dispatcher tab's switch is on (on by default, owner 29.11.2026) and a dispatcher is known (owner
+        // while the Agents' hook switch is on (on by default, owner 29.11.2026) and a dispatcher is known (owner
         // 01.12.2026: none — Clodex's entries are taken out, as when the switch is off)
         let on = (UserDefaults.standard.object(forKey: Settings.Key.executorsHook) as? Bool ?? true) && !Dispatcher.known.isEmpty
         update(Executors.claudeHome.appendingPathComponent("settings.json"), agent: "claude", on: on)
