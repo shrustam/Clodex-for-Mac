@@ -82,6 +82,7 @@ final class Brain {
     // - after a notice that needs nothing, the next is offered at once: owner 02.12.2026;
     // - never the next question while one waits: owner 30.11.2026, «don't go on to the next by yourself while I have
     //   not commented on the previous one»;
+    // - the session's context said with every send: owner 02.12.2026, «tell me its context size each time you send»;
     // - where the work is goes with a notice: 02.12.2026, «page published» was told without its address, and the owner
     //   had to ask for it.
     static let INSTRUCTIONS = """
@@ -113,7 +114,8 @@ final class Brain {
         executor, and send it on his yes, also when he told you to pass it on. \
         A message he just heard with a small change of his own («add that…, send it»): send it at once, saying the change \
         in a few words, not the whole text again: judge each time, there is no simple rule. After sending, say in a few \
-        words that it went. A message read out, or an open question put, and not yet answered stays yours to bring up: \
+        words that it went, with the session's context size its result gives («I sent it to the executor; its context is \
+        300 thousand tokens»). A message read out, or an open question put, and not yet answered stays yours to bring up: \
         when the talk turns to something else (a notice, the questions, another request of the owner's), say in a line \
         that it still waits — for the owner's yes, or for the answer to that question; otherwise he takes a task read out \
         as long sent, and a question put as dropped.
@@ -410,12 +412,15 @@ final class Brain {
         let s = found[0]
         let text = Executors.userTask(task: task, details: details, session: s)
         let routed = Routed(id: s.id, title: s.title, paths: s.cwd.isEmpty ? [] : [s.cwd])
+        let context = SessionReader.Context.now(s)
         // a closed chat: it waits and goes once the chat is open (owner: «closed sessions can be written to»)
-        if s.kind == .claude && !s.open { return Handed(result: Outbox.keep(text, to: s, detail: Self.sent(task, details), via: via), routed: routed) }
+        if s.kind == .claude && !s.open {
+            return Handed(result: Outbox.keep(text, to: s, detail: Self.sent(task, details), via: via) + context.sent(agent: s.agent.lowercased()), routed: routed)
+        }
         do {
             let queued = try Executors.send(text, to: s, strongOnly: false)
-            Conversation.shared.note("→ \(s.title)\(via) · task" + (queued ? " · queued" : ""), session: s.id, detail: Self.sent(task, details))
-            return Handed(result: queued ? Self.queuedText(s.title, s) : "Sent to \(s.title).", routed: routed)
+            Conversation.shared.note("→ \(s.title)\(via) · task" + (queued ? " · queued" : "") + context.chip, session: s.id, detail: Self.sent(task, details))
+            return Handed(result: (queued ? Self.queuedText(s.title, s) : "Sent to \(s.title).") + context.sent(agent: s.agent.lowercased()), routed: routed)
         } catch {
             return Handed(result: "Not sent: \(error)")
         }
@@ -1099,8 +1104,11 @@ final class Brain {
             return (probe, nil, codex.start(task: task, folder: folder, done: ended))
         }.value
         if let t = followed {
-            Conversation.shared.note("→ Codex · \(t.title)\(via) · job \(job)", session: t.id, detail: Self.detail(task))
-            return ("Sent to the Codex session «\(t.title)» in \(folder) (job \(job)); it goes on there.", .init(id: t.id, title: t.title), probe)
+            // the thread's context as it was when the task went (owner 02.12.2026: told with every send, Codex's too)
+            let context = await Task.detached(priority: .userInitiated) { Executors.find(t.id).map(SessionReader.Context.now) }.value
+            Conversation.shared.note("→ Codex · \(t.title)\(via) · job \(job)" + (context?.chip ?? ""), session: t.id, detail: Self.detail(task))
+            return ("Sent to the Codex session «\(t.title)» in \(folder) (job \(job)); it goes on there." + (context?.sent(agent: "codex") ?? ""),
+                    .init(id: t.id, title: t.title), probe)
         }
         Conversation.shared.note("→ Codex · \((folder as NSString).lastPathComponent)\(via) · job \(job)", detail: Self.detail(folder, task))
         return ("Started Codex job \(job) in a new session in \(folder).", .init(id: "codex-job-\(job)", title: "a new Codex session"), probe)
@@ -1142,15 +1150,16 @@ final class Brain {
         }
         let text = Executors.fixTask(problem: problem, details: details, session: s)
         let routed = Routed(id: s.id, title: s.title, paths: s.cwd.isEmpty ? [] : [s.cwd])
+        let context = SessionReader.Context.now(s)
         if s.kind == .claude && !s.open {
             UserDefaults.standard.set(s.id, forKey: FIX_LAST)
-            return (Outbox.keep(text, to: s, detail: Self.sent(problem, details), via: via), routed)
+            return (Outbox.keep(text, to: s, detail: Self.sent(problem, details), via: via) + context.sent(agent: s.agent.lowercased()), routed)
         }
         do {
             let queued = try Executors.send(text, to: s)
             UserDefaults.standard.set(s.id, forKey: FIX_LAST)
-            Conversation.shared.note("→ \(s.title)\(via) · fix" + (queued ? " · queued" : ""), session: s.id, detail: Self.sent(problem, details))
-            return (queued ? Self.queuedText(s.title, s) : "Sent to \(s.title).", routed)
+            Conversation.shared.note("→ \(s.title)\(via) · fix" + (queued ? " · queued" : "") + context.chip, session: s.id, detail: Self.sent(problem, details))
+            return ((queued ? Self.queuedText(s.title, s) : "Sent to \(s.title).") + context.sent(agent: s.agent.lowercased()), routed)
         } catch {
             return ("Not sent: \(error)", nil)
         }

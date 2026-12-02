@@ -122,39 +122,67 @@ enum SessionReader {
     struct Context: Equatable {
         var tokens: Int?, window: Int?, compactedAt: Int64?, before: Int?
 
+        /// From the newest line back, only the lines that can hold one of them parsed: fast enough on each send.
         static func of(_ text: String, kind: AgentSession.Kind) -> Context {
-            var c = Context()
+            var c = Context(), sized = false, compacted = false
             let iso = ISO8601DateFormatter()
             iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
             func int(_ v: Any?) -> Int? { (v as? NSNumber)?.intValue }
-            for raw in text.split(separator: "\n") {
-                guard let row = JSON.object(Data(raw.utf8)) else { continue }
+            let marks = kind == .claude ? ["\"usage\"", "compact_boundary"] : ["token_count", "\"compacted\""]
+            for raw in text.split(separator: "\n").reversed() {
+                if sized && compacted { break }
+                guard marks.contains(where: { raw.contains($0) }), let row = JSON.object(Data(raw.utf8)) else { continue }
                 let at = (row["timestamp"] as? String).flatMap { iso.date(from: $0) }.map { Int64($0.timeIntervalSince1970 * 1000) }
                 switch kind {
                 case .claude:
                     if row["subtype"] as? String == "compact_boundary" {
-                        c.compactedAt = at; c.before = int((row["compactMetadata"] as? [String: Any])?["preTokens"])
-                    } else if row["type"] as? String == "assistant", row["isSidechain"] as? Bool != true,
+                        if !compacted { c.compactedAt = at; c.before = int((row["compactMetadata"] as? [String: Any])?["preTokens"]) }
+                        compacted = true
+                    } else if !sized, row["type"] as? String == "assistant", row["isSidechain"] as? Bool != true,
                               let u = (row["message"] as? [String: Any])?["usage"] as? [String: Any] {
                         let parts = ["input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"].compactMap { int(u[$0]) }
-                        if !parts.isEmpty { c.tokens = parts.reduce(0, +) }
+                        if !parts.isEmpty { c.tokens = parts.reduce(0, +); sized = true }
                     }
                 case .codex:
                     if row["type"] as? String == "compacted" {
-                        c.compactedAt = at; c.before = nil
-                    } else if row["type"] as? String == "event_msg", let p = row["payload"] as? [String: Any],
-                              p["type"] as? String == "token_count", let info = p["info"] as? [String: Any] {
-                        if let t = int((info["last_token_usage"] as? [String: Any])?["input_tokens"]) { c.tokens = t }
-                        if let w = int(info["model_context_window"]) { c.window = w }
+                        if !compacted { c.compactedAt = at }
+                        compacted = true
+                    } else if !sized, row["type"] as? String == "event_msg", let p = row["payload"] as? [String: Any],
+                              p["type"] as? String == "token_count", let info = p["info"] as? [String: Any],
+                              let t = int((info["last_token_usage"] as? [String: Any])?["input_tokens"]) {
+                        c.tokens = t; c.window = int(info["model_context_window"]); sized = true
                     }
                 }
             }
             return c
         }
 
-        /// «Context: 217 600 tokens; last compacted 02.12 03:15 (from 180 000).», for read_session's first line.
+        /// A session's context now, from its transcript (an unreadable one: nothing known).
+        static func now(_ s: AgentSession) -> Context {
+            guard let file = Executors.transcript(s) else { return Context() }
+            return of(Executors.tail(file, bytes: 3_000_000), kind: s.kind)
+        }
+
+        static func n(_ v: Int) -> String { v.formatted(.number.grouping(.automatic).locale(Locale(identifier: "en_US"))) }
+
+        /// «217,600 tokens» (Codex: «of 258,400»), and «, over its compaction limit of 200,000» when it is (owner
+        /// 02.12.2026: «each time you send a message to a session, tell me its context size»).
+        func size(agent: String) -> String {
+            guard let tokens else { return "not known" }
+            let limit = CompactLimits.read(agent)
+            return Self.n(tokens) + (window.map { " of " + Self.n($0) } ?? "") + " tokens"
+                + (limit.map { tokens > $0 ? ", over the compaction limit of \(Self.n($0)) set for \(agent == "claude" ? "Claude" : "Codex")" : "" } ?? "")
+        }
+
+        /// What a send's result adds for the model: the session's context, to be said with «sent».
+        func sent(agent: String) -> String { " Its context: \(size(agent: agent)) — say it when you tell the owner it went." }
+
+        /// The dialog line's short part: «· 218k context».
+        var chip: String { tokens.map { " · \(($0 + 500) / 1000)k context" } ?? "" }
+
+        /// «Context: 217,600 tokens; last compacted 02.12 03:15 (from 180,000).», for read_session's first line.
         var line: String {
-            func n(_ v: Int) -> String { v.formatted(.number.grouping(.automatic).locale(Locale(identifier: "en_US"))) }
+            func n(_ v: Int) -> String { Self.n(v) }
             var out = "Context: " + (tokens.map { n($0) + (window.map { " of " + n($0) } ?? "") + " tokens" } ?? "not known")
             out += compactedAt.map { "; last compacted " + Times.local($0, "dd.MM HH:mm") + (before.map { " (from \(n($0)))" } ?? "") }
                 ?? "; no compaction in its recent part"

@@ -244,10 +244,11 @@ enum Questions {
                   let session = q["session"] as? String, session != TEST else { return "Give an open question's id and the text." }
             guard let s = Executors.find(session) else { return "That session is not among this Mac's sessions now." }
             let message = "Your user asks about your question, passed on by Clodex (their voice secretary).\n\nYour question: \(q["text"] as? String ?? "")\nThey ask: \(text)\n\n" + Executors.clodexLines(s.id)
-            if s.kind == .claude && !s.open { return Outbox.keep(message, to: s) }
+            let context = SessionReader.Context.now(s)
+            if s.kind == .claude && !s.open { return Outbox.keep(message, to: s) + context.sent(agent: s.agent.lowercased()) }
             do { _ = try Executors.send(message, to: s, strongOnly: false) } catch { return "Not sent: \(error)" }
             Log.info("questions", "message", ["id": id])
-            return "Sent to «\(s.title)», the session that asked; its reply comes back as a notice."
+            return "Sent to «\(s.title)», the session that asked; its reply comes back as a notice." + context.sent(agent: s.agent.lowercased())
         case "later", "drop":
             guard let id else { return "Give the question's id." }
             // owner 30.11.2026: «put it off for a week at least» — an hour was all later could
@@ -323,7 +324,8 @@ enum Questions {
                 Outbox.open(session)   // the owner's own click is needed there: the chat is put in front, once
                 return "Sent to «\(title)», but its session waits for the owner's click in its own question form in Claude Desktop (opened now): the answer is taken only after that. Say so in a sentence. \(open().count) open questions left."
             }
-            return "Sent to «\(title)». \(open().count) open questions left."
+            let context = Executors.find(session).map { SessionReader.Context.now($0).sent(agent: $0.agent.lowercased()) } ?? ""
+            return "Sent to «\(title)».\(context) \(open().count) open questions left."
         case "add":
             // owner 30.11.2026: «what needs my part, put into the open questions yourself»
             let text = (args["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
