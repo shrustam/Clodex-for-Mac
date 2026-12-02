@@ -6,8 +6,9 @@ import Foundation
 /// "attribution", "type": "vits" (a Piper voice run by ONNX Runtime, PiperVoice), "files": [{"url", "sha256", "size"}]},
 /// and, optional: "region" ("GB": English (United Kingdom)), "quality" (Piper's: low, medium, high),
 /// "sample" (a file: a recording of the voice, ▶ before downloading), "gender" ("male" or "female": the grammatical
-/// gender Clodex uses for itself in this voice). A Piper voice needs a *.onnx model and its
-/// *.onnx.json; its language needs a pronunciation pack (G2pPacks).
+/// gender Clodex uses for itself in this voice), "languages" (every language the voice speaks, its main "language"
+/// first: ["ru", "en"]; none — only "language"). A Piper voice needs a *.onnx model and its *.onnx.json; each of its
+/// languages needs a pronunciation pack (G2pPacks).
 struct VoicePack: Equatable {
     let id: String
     let name: String
@@ -21,6 +22,12 @@ struct VoicePack: Equatable {
     var sample: SpeechModel.File?
     /// "male", "female" or "" (not known: no gender is asked of the model).
     var gender = ""
+    /// Every language it speaks, `language` first (owner 02.12.2026: a voice speaking Russian and English is shown
+    /// with both, offered for either, and gets the pronunciation packs of both).
+    var languages: [String] = []
+
+    /// `languages`, never empty: `language` first.
+    var spoken: [String] { languages.first == language ? languages : [language] + languages.filter { $0 != language } }
 
     static func == (a: VoicePack, b: VoicePack) -> Bool { a.id == b.id && a.files == b.files }
 
@@ -35,13 +42,20 @@ struct VoicePack: Equatable {
         if !quality.isEmpty { out["quality"] = quality }
         if let sample { out["sample"] = file(sample) }
         if !gender.isEmpty { out["gender"] = gender }
+        if spoken.count > 1 { out["languages"] = spoken }
         return out
     }
 
-    /// "English (United Kingdom)", "Russian": the language with its region.
+    /// "English (United Kingdom)", "Russian": the language with its region; a voice of several languages names them
+    /// all, without the region ("Russian, English").
     var title: String {
-        Locale(identifier: "en").localizedString(forIdentifier: region.isEmpty ? language : language + "_" + region) ?? language
+        let en = Locale(identifier: "en")
+        if spoken.count > 1 { return spoken.map { en.localizedString(forLanguageCode: $0) ?? $0 }.joined(separator: ", ") }
+        return en.localizedString(forIdentifier: region.isEmpty ? language : language + "_" + region) ?? language
     }
+
+    /// Speaks this language (any of its languages).
+    func speaks(_ lang: String) -> Bool { spoken.contains(lang) }
 
     /// The bytes the files take (what a download brings).
     var bytes: Int64 { files.reduce(0) { $0 + $1.size } }
@@ -73,12 +87,44 @@ struct VoicePack: Equatable {
         guard re("^[a-z]{2,3}$").has(language) else { throw Failure("model.json: \"language\" must be a language code like \"en\".") }
         let files = try (json["files"] as? [[String: Any]] ?? []).map(file)
         guard !files.isEmpty else { throw Failure("model.json: no \"files\".") }
+        // the other languages it speaks: language codes a locale knows, each once, the main one first; others dropped
+        let known = Set(Locale.LanguageCode.isoLanguageCodes.map(\.identifier))
+        var languages = [language]
+        for case let code as String in json["languages"] as? [Any] ?? [] {
+            let lang = code.trimmingCharacters(in: .whitespaces).lowercased()
+            if re("^[a-z]{2,3}$").has(lang) && known.contains(lang) && !languages.contains(lang) { languages.append(lang) }
+        }
         let region = text("region").uppercased()
         guard region.isEmpty || re("^[A-Z]{2}$").has(region) else { throw Failure("model.json: \"region\" must be a country code like \"GB\".") }
         return VoicePack(id: id, name: text("name").isEmpty ? id : text("name"), language: language, license: text("license"),
                          attribution: text("attribution"), type: type, files: files, region: region, quality: text("quality"),
                          sample: try (json["sample"] as? [String: Any]).map(file),
-                         gender: ["male", "female"].contains(text("gender").lowercased()) ? text("gender").lowercased() : "")
+                         gender: ["male", "female"].contains(text("gender").lowercased()) ? text("gender").lowercased() : "",
+                         languages: languages)
+    }
+}
+
+extension VoicePack {
+    /// "languages" read, kept and offered (run by --voice-pack-test).
+    static func selfTest() -> [String] {
+        var failed: [String] = []
+        func expect(_ ok: Bool, _ what: String) { if !ok { failed.append("voice pack: " + what) } }
+        let file: [String: Any] = ["url": "https://example.org/v.onnx", "sha256": String(repeating: "a", count: 64), "size": 1]
+        func pack(_ extra: [String: Any]) -> VoicePack? {
+            try? parse(["id": "v", "name": "V", "language": "ru", "files": [file]].merging(extra) { $1 })
+        }
+        let both = pack(["languages": ["ru", "EN", "en", "xx", "english", 7]])
+        expect(both?.spoken == ["ru", "en"], "languages: the main first, known codes once, others dropped (\(both?.spoken ?? []))")
+        expect(pack([:])?.spoken == ["ru"], "no languages: only the main one")
+        expect(pack(["languages": ["en"]])?.spoken == ["ru", "en"], "the main language put first when missing")
+        expect(both?.title == "Russian, English", "a title naming both (\(both?.title ?? ""))")
+        expect(pack(["region": "RU"])?.title == "Russian (Russia)", "one language keeps its region")
+        expect((both?.json["languages"] as? [String]) == ["ru", "en"] && pack([:])?.json["languages"] == nil, "model.json keeps languages")
+        if let both, let again = try? parse(both.json) { expect(again.spoken == ["ru", "en"], "written and read back") }
+        else { expect(false, "written and read back") }
+        expect(both?.speaks("en") == true && both?.speaks("de") == false, "speaks any of its languages")
+        expect(Set(G2pPacks.needed(["ru", "en"])) == Set(["ru", "en"].filter(G2pPacks.supported)), "the packs of all its languages")
+        return failed
     }
 }
 
@@ -121,7 +167,7 @@ enum VoiceStore {
     /// The catalog's voices of these languages not installed with the same files; an installed one with other files
     /// is offered as an update.
     static func offered(_ languages: [String], installed: [VoicePack] = all()) -> [VoicePack] {
-        catalog.filter { voice in languages.contains(voice.language) && !installed.contains { $0.sameFiles(voice) } }
+        catalog.filter { voice in voice.spoken.contains(where: languages.contains) && !installed.contains { $0.sameFiles(voice) } }
     }
 
     /// An installed voice that this catalog voice replaces (the same id, other files).
@@ -300,15 +346,20 @@ extension PiperVoice {
     }
 
     /// The files the voice's language needs and are missing: its pronunciation packs and, for Russian, RUAccent.
-    static func languageFilesMissing(_ language: String) -> [String] {
-        var out = G2pPacks.needed([language]).filter { !G2pPacks.ready($0) }.map { "pronunciation (\($0))" }
-        if language == "ru" && RuStress.SPEAKS && !RuStress.ready() { out.append("Russian stress") }
+    static func languageFilesMissing(_ language: String) -> [String] { languageFilesMissing([language]) }
+
+    /// What a voice of these languages still needs: each one's pronunciation pack, Russian's stress.
+    static func languageFilesMissing(_ languages: [String]) -> [String] {
+        var out = G2pPacks.needed(languages).filter { !G2pPacks.ready($0) }.map { "pronunciation (\($0))" }
+        if languages.contains("ru") && RuStress.SPEAKS && !RuStress.ready() { out.append("Russian stress") }
         return out
     }
 
+    static func downloadLanguageFiles(_ language: String, done: @escaping () -> Void = {}) { downloadLanguageFiles([language], done: done) }
+
     /// Downloads what languageFilesMissing names; done() after each file set that came.
-    static func downloadLanguageFiles(_ language: String, done: @escaping () -> Void = {}) {
-        for lang in G2pPacks.needed([language]) { G2pPacks.download(lang) { if $0 { done() } } }
-        if language == "ru" { RuStress.download { if $0 { done() } } }
+    static func downloadLanguageFiles(_ languages: [String], done: @escaping () -> Void = {}) {
+        for lang in G2pPacks.needed(languages) { G2pPacks.download(lang) { if $0 { done() } } }
+        if languages.contains("ru") { RuStress.download { if $0 { done() } } }
     }
 }

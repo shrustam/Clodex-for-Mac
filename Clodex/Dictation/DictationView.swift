@@ -180,10 +180,10 @@ struct DictationView: View {
             lines.append("Voice — \(voice.name): \(voice.license.isEmpty ? "its author's license" : voice.license).\(attribution) "
                          + "Run by Piper (MIT) with ONNX Runtime (MIT).")
             // the language files it speaks with: pronunciation packs and, for Russian, RUAccent's stress
-            var files = G2pPacks.needed([voice.language]).compactMap { lang in
+            var files = G2pPacks.needed(voice.spoken).compactMap { lang in
                 G2pPacks.catalog[lang].map { "Pronunciation (\(lang)): \($0.license). \($0.attribution)" }
             }
-            if voice.language == "ru" && RuStress.SPEAKS, let stress = RuStress.pack {
+            if voice.speaks("ru") && RuStress.SPEAKS, let stress = RuStress.pack {
                 files.append("Russian stress: \(stress.license). \(stress.attribution)")
             }
             lines += files
@@ -448,7 +448,7 @@ struct VoiceSection: View {
     @ViewBuilder private func moreVoices(_ offered: [VoicePack], installed: [VoicePack]) -> some View {
         ForEach(offered, id: \.id) { voice in offeredRow(voice, update: VoiceStore.update(voice, installed: installed) != nil) }
         if !offered.isEmpty {
-            Text("Piper voices from Hugging Face (rhasspy/piper-voices) that may be used for anything. Listen plays a voice's recording before you download it.")
+            Text("Voices from the shared list. Each voice's license is in its row. Listen plays a voice's recording before you download it.")
                 .font(.caption).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -463,7 +463,7 @@ struct VoiceSection: View {
 
     /// A voice came (the catalog's or by a link): it speaks from now on, its language files follow.
     private func voiceCame(_ voice: VoicePack) {
-        PiperVoice.downloadLanguageFiles(voice.language)
+        PiperVoice.downloadLanguageFiles(voice.spoken)
         settings.voice = voice.id
         if Speaker.synthesisPossible && G2pPacks.supported(voice.language) { settings.customSynthesis = true }
         speaker.voiceChanged()
@@ -471,7 +471,10 @@ struct VoiceSection: View {
 
     private struct IdentifiedVoice: Identifiable { let voice: VoicePack; var id: String { voice.id } }
 
-    private func language(_ v: VoicePack) -> String { Locale(identifier: "en").localizedString(forLanguageCode: v.language) ?? v.language }
+    /// «Russian», «Russian, English»: every language the voice speaks (owner 02.12.2026).
+    private func language(_ v: VoicePack) -> String {
+        v.spoken.map { Locale(identifier: "en").localizedString(forLanguageCode: $0) ?? $0 }.joined(separator: ", ")
+    }
 
     /// A voice on this Mac (the shared row, as the iPhone app's): chosen by a click, Listen (the chosen one says the
     /// greeting), Delete.

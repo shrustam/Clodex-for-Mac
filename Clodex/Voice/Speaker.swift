@@ -248,7 +248,7 @@ final class Speaker: ObservableObject {
         }
     }
     var ready: Bool {
-        Settings.shared.customSynthesis && canSpeak && installed && PiperVoice.languageFilesMissing(chosen?.language ?? Defaults.language).isEmpty
+        Settings.shared.customSynthesis && canSpeak && installed && PiperVoice.languageFilesMissing(chosen?.spoken ?? [Defaults.language]).isEmpty
     }
 
     /// Another voice chosen: the loaded one goes, the new one downloads when it is needed.
@@ -265,7 +265,7 @@ final class Speaker: ObservableObject {
         guard Settings.shared.customSynthesis else { return }
         // a download that failed (a timeout, 27.11.2026) leaves nothing running: prepare again
         if preparing, let pack = chosen, ![ModelDownloads.key(pack), RuStress.KEY].contains(where: ModelDownloads.shared.busy),
-           !G2pPacks.needed([pack.language]).contains(where: { ModelDownloads.shared.busy(G2pPacks.key($0)) }) {
+           !G2pPacks.needed(pack.spoken).contains(where: { ModelDownloads.shared.busy(G2pPacks.key($0)) }) {
             preparing = false
         }
         guard !preparing, let pack = chosen else { return }
@@ -274,13 +274,13 @@ final class Speaker: ObservableObject {
             status = "No pronunciation pack for this language in this build: macOS's own voice speaks."
             return
         }
-        let missing = PiperVoice.languageFilesMissing(pack.language)
+        let missing = PiperVoice.languageFilesMissing(pack.spoken)
         if installed && missing.isEmpty { return }
         preparing = true
         status = "Downloading the voice \(pack.name)…"
         Log.info("voice", "preparing", ["voice": pack.id, "installed": installed, "missing": missing.joined(separator: ", ")])
         let languageFiles = {
-            PiperVoice.downloadLanguageFiles(pack.language) { [weak self] in
+            PiperVoice.downloadLanguageFiles(pack.spoken) { [weak self] in
                 DispatchQueue.main.async { self?.checkReady() }
             }
         }
@@ -296,12 +296,12 @@ final class Speaker: ObservableObject {
                 }
             }
         }
-        if PiperVoice.languageFilesMissing(pack.language).isEmpty { checkReady() }
+        if PiperVoice.languageFilesMissing(pack.spoken).isEmpty { checkReady() }
     }
 
     private func checkReady() {
         guard ready else {
-            if let pack = chosen { status = "Downloading: " + PiperVoice.languageFilesMissing(pack.language).joined(separator: ", ") }
+            if let pack = chosen { status = "Downloading: " + PiperVoice.languageFilesMissing(pack.spoken).joined(separator: ", ") }
             return
         }
         preparing = false

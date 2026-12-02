@@ -62,6 +62,7 @@ import SwiftUI
 ///                                                                        one stays; back with an answer or the pointer on the button
 ///   Clodex.app/Contents/MacOS/Clodex --watch-end-test                 a watching's end: the notice offering another hour, the
 ///                                                                        tool that starts it (nothing kept, nothing started)
+///   Clodex.app/Contents/MacOS/Clodex --voice-pack-test                a voice's languages: read, kept in model.json, shown, offered
 ///   Clodex.app/Contents/MacOS/Clodex --links-test                     links in the dialog: a markdown link shown by its label
 ///                                                                        (tracking parameters dropped), bare addresses, what is said
 ///   Clodex.app/Contents/MacOS/Clodex --escalation-test                a Codex call asking to run outside the sandbox: reason, command, question
@@ -406,6 +407,11 @@ enum Cli {
                 failed.append("the countdown on the menu's watch button")
             }
             say(failed.isEmpty ? "watch end: a notice offers another hour, watch_clodex starts it, the owner's own stop is not told, the model gets every start and stop" : "FAIL watch end:\n" + failed.joined(separator: "\n"))
+            exit(failed.isEmpty ? 0 : 1)
+        }
+        if args.contains("--voice-pack-test") {   // a voice's languages: read, kept, shown, offered
+            let failed = VoicePack.selfTest()
+            say(failed.isEmpty ? "voice pack: all checks passed" : failed.joined(separator: "\n"))
             exit(failed.isEmpty ? 0 : 1)
         }
         if args.contains("--links-test") {   // links in the dialog: a markdown link by its label, bare addresses, what is said
@@ -1021,10 +1027,10 @@ enum Cli {
             wait(3600) { finished }
             guard let got else { say("not added: \(ModelDownloads.shared.progress[ModelDownloads.VOICE_LINK]?.text ?? "")"); exit(1) }
             say("added \(got.id) (\(got.name), \(got.language)) → \(VoiceStore.dir(got).path)")
-            var left = PiperVoice.languageFilesMissing(got.language)
+            var left = PiperVoice.languageFilesMissing(got.spoken)
             if !left.isEmpty {
-                PiperVoice.downloadLanguageFiles(got.language)
-                wait(3600) { left = PiperVoice.languageFilesMissing(got.language); return left.isEmpty }
+                PiperVoice.downloadLanguageFiles(got.spoken)
+                wait(3600) { left = PiperVoice.languageFilesMissing(got.spoken); return left.isEmpty }
             }
             say(left.isEmpty ? "language files ready" : "still missing: \(left.joined(separator: ", "))")
             exit(0)
