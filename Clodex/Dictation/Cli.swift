@@ -89,6 +89,8 @@ import SwiftUI
 ///                                                                        with a path, the dialog drawn at 140 % (the size put back)
 ///   Clodex.app/Contents/MacOS/Clodex --cursor-test                     the resize pointer shown by an inactive app (the corner)
 ///   Clodex.app/Contents/MacOS/Clodex --arrow-test                      a press on the dialog's arrow runs it; one beside it does not
+///   Clodex.app/Contents/MacOS/Clodex --arrow-scroll-test               the real dialog off screen: 20 presses of its arrow, half
+///                                                                        while its height changes, each ends at the newest line
 ///   Clodex.app/Contents/MacOS/Clodex --bubble-fit-test                 the bubble's height for short, long and cleared drafts
 ///   Clodex.app/Contents/MacOS/Clodex --prompt-parts-test               Clodex's prompt: the built-in general rules, then the
 ///                                                                        personal ones saved and read back (the user's own put back)
@@ -961,6 +963,7 @@ enum Cli {
         }
         if let path = value("--snapshot") { exit(snapshot(path, tab: value("--tab") ?? "dictation")) }
         if args.contains("--stack-bench") { exit(stackBench(value)) }
+        if args.contains("--arrow-scroll-test") { exit(arrowScrollTest()) }
         if let path = value("--converse") { exit(converse(path)) }
         if let link = value("--add-voice") {
             var finished = false, got: VoicePack?

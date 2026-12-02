@@ -230,6 +230,72 @@ extension Cli {
 
     /// The floating stack (bubble and dialog, FloatingUI's StackView) drawn off screen: how long the main thread takes
     /// from «show the dialog» to the panel laid out and drawn, five times, with the dialog's lines of the database.
+    /// The dialog's arrow to its newest end, pressed many times off screen in the real dialog with its earlier pages
+    /// (lazy lines of estimated heights): scrolled to its far end or a random place, the arrow is pressed — half the
+    /// times while the dialog's height changes as Clodex's subtitles change it — and 1.2 s later it is at its end.
+    static func arrowScrollTest() -> Int32 {
+        _ = NSApplication.shared
+        let model = FloatingUI.shared.stackModel
+        let panel = KeyPanel(contentRect: NSRect(x: -10000, y: -10000, width: 480, height: 560),
+                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        let host = NSHostingView(rootView: AnyView(StackView(model: model).environmentObject(Conversation.shared)))
+        host.sizingOptions = []
+        panel.contentView = host
+        panel.orderFrontRegardless()
+        func show(_ h: CGFloat) {
+            model.set(right: true, top: false, bubble: true, dialog: true, dialogHeight: h)
+            host.layoutSubtreeIfNeeded(); panel.displayIfNeeded()
+        }
+        show(480)
+        wait(0.5) { false }
+        for _ in 0..<3 where DialogFeed.shared.more { DialogFeed.shared.loadEarlier(); wait(0.3) { false } }
+        show(480)
+        wait(0.5) { false }
+        func scrollView(_ v: NSView) -> NSScrollView? {
+            if let s = v as? NSScrollView, (s.documentView?.frame.height ?? 0) > s.contentView.bounds.height { return s }
+            for sub in v.subviews { if let s = scrollView(sub) { return s } }
+            return nil
+        }
+        guard let scroll = scrollView(host), let doc = scroll.documentView else {
+            say("FAIL the dialog has no scroll taller than its window (lines: \(DialogFeed.shared.lines.count))"); return 1
+        }
+        /// How far the view is from the newest end, in points.
+        func away() -> CGFloat {
+            let seen = scroll.contentView.documentVisibleRect
+            return doc.isFlipped ? doc.frame.height - seen.maxY : seen.minY
+        }
+        func move(to fraction: CGFloat) {
+            let room = max(0, doc.frame.height - scroll.contentView.bounds.height)
+            let y = doc.isFlipped ? room * (1 - fraction) : room * fraction   // fraction 1: the newest end
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
+            scroll.reflectScrolledClipView(scroll.contentView)
+        }
+        say("dialog lines: \(DialogFeed.shared.lines.count), its height \(Int(doc.frame.height)) pt")
+        var misses: [String] = [], noArrow = 0
+        for i in 0..<20 {
+            move(to: i % 4 == 0 ? 0.03 : CGFloat((i * 37) % 90) / 100)   // 0.03: near its far end, not at the very top (paging)
+            wait(0.5) { false }
+            guard let go = model.arrowAction else { noArrow += 1; say("no arrow #\(i): \(Int(away())) pt from the end of \(Int(doc.frame.height)), lines \(DialogFeed.shared.lines.count), more \(DialogFeed.shared.more)"); continue }
+            let speaking = i % 2 == 1
+            go()
+            let t = Date()
+            while Date().timeIntervalSince(t) < 1.2 {
+                if speaking { show(480 - CGFloat(Int(Date().timeIntervalSince(t) * 10) % 4) * 15) }
+                wait(0.05) { false }
+            }
+            show(480)
+            wait(0.6) { false }   // the dialog's own toLast after a new height (0.35 s) is over before the next scroll
+            let left = away()
+            if left > 40 { misses.append("#\(i)\(speaking ? " speaking" : ""): \(Int(left)) pt short of \(Int(doc.frame.height))") }
+        }
+        panel.orderOut(nil)
+        if noArrow > 0 { say("FAIL the arrow was not shown \(noArrow) of 20 times when scrolled away") }
+        misses.forEach { say("FAIL " + $0) }
+        let ok = misses.isEmpty && noArrow == 0
+        say(ok ? "arrow scroll: 20 presses, all at the end" : "arrow scroll: \(misses.count) of \(20 - noArrow) presses stopped short")
+        return ok ? 0 : 1
+    }
+
     static func stackBench(_ value: (String) -> String?) -> Int32 {
         _ = NSApplication.shared
         let model = StackModel()

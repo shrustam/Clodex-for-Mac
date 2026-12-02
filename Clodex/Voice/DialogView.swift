@@ -40,7 +40,11 @@ struct HistoryView: View {
         VStack(spacing: 0) {
         ScrollViewReader { reader in
             ScrollView(.vertical) {
-                lines.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { linesHeight = $0; report() }
+                VStack(spacing: 0) {
+                    if newestFirst { Color.clear.frame(height: 1).id(Self.END) }
+                    lines.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { linesHeight = $0; report() }
+                    if !newestFirst { Color.clear.frame(height: 1).id(Self.END) }
+                }
             }
             // owner 30.11.2026: no scroll bar at the dialog's right edge. With a mouse connected macOS draws legacy
             // scrollers (a white track and a grey knob, always shown) where a trackpad gets fading overlay ones;
@@ -117,12 +121,13 @@ struct HistoryView: View {
         .environment(\.colorScheme, .light)
     }
 
+    /// The scroll's very end, past the newest line and the list's padding: what the arrow and toLast scroll to.
+    static let END = "dialog-end"
+
     /// The newest end in view now and after the lazy list has been laid out at a new height.
     private func toLast(_ reader: ScrollViewProxy) {
         for delay in [0.0, 0.1, 0.35] {
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-                if let last = feed.lines.last?.id { reader.scrollTo(last, anchor: newestFirst ? .top : .bottom) }
-            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { reader.scrollTo(Self.END, anchor: newestFirst ? .top : .bottom) }
         }
     }
 
@@ -134,9 +139,15 @@ struct HistoryView: View {
     /// the frame this view reports): a SwiftUI press gesture here (18dca38) took no press at all in this panel.
     private func toEnd(_ reader: ScrollViewProxy) -> some View {
         let k = stack.scale
+        // owner 02.12.2026: «it works only sometimes» — the press was taken each time, the scroll stopped short: the lazy
+        // lines between came into view at heights other than estimated. Again after they are laid out, and the journal
+        // says when it still is not at the end.
         let go = {
             Log.info("dialog", "scrolled to the end by its button")
-            if let last = feed.lines.last?.id { withAnimation(.easeInOut(duration: 0.25)) { reader.scrollTo(last, anchor: newestFirst ? .top : .bottom) } }
+            let end: UnitPoint = newestFirst ? .top : .bottom
+            withAnimation(.easeInOut(duration: 0.25)) { reader.scrollTo(Self.END, anchor: end) }
+            for delay in [0.3, 0.6] { DispatchQueue.main.asyncAfter(deadline: .now() + delay) { reader.scrollTo(Self.END, anchor: end) } }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { if awayFromEnd { Log.warn("dialog", "not at the end after its button") } }
         }
         let size: CGFloat = 32 * k, glyph: CGFloat = 14 * k
         let arrow: some View = Image(systemName: newestFirst ? "arrow.up" : "arrow.down")
