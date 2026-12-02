@@ -205,13 +205,15 @@ enum SessionReader {
 
     /// Claude: the open chat's state in Claude Desktop (its live row: what it waits for, whatever its status, else idle
     /// or not); Codex: whether its thread's task runs (SessionState.codexRunning).
+    // a Claude chat says open or closed in words (02.12.2026: read_session said «idle now» of the open dispatcher's chat,
+    // and Clodex told the owner it could not tell whether that chat was open or closed)
     private static func state(_ s: AgentSession) -> String {
         guard s.kind == .claude else { return SessionState.codexRunning(s.id) ? "working now" : "idle now" }
-        guard let chat = SessionState.open(cli: s.cli) else { return "its session is not open now" }
+        guard let chat = SessionState.open(cli: s.cli) else { return "its chat is closed in Claude Desktop now" }
         if !chat.waitingFor.isEmpty {
             return "waiting for the owner's own answer in its session (\(chat.waitingFor)), a question form in Claude Desktop: messages, Clodex's answers too, wait behind it"
         }
-        return chat.kind == .idle ? "idle now" : "working now"
+        return chat.kind == .idle ? "its chat is open in Claude Desktop, idle now" : "its chat is open in Claude Desktop, working now"
     }
 
     /// The user's and the agent's text from a transcript's lines; tool calls, their output and the harness's own
