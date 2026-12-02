@@ -10,6 +10,11 @@ import Foundation
 enum Forward {
     static let KEY = "outbox_forwards"
     static let WAIT_S = 180.0
+    /// An item that no chat could be asked to forward (none loaded that takes messages) is tried again after RETRY_S,
+    /// at most TRIES times: asking costs no chat a turn then (owner 02.12.2026: a task waited after the dispatcher's
+    /// chat was unloaded).
+    static let RETRY_S = 120.0
+    static let TRIES = 10
 
     /// One forward asked of the dispatcher, by its ref («outbox-13», «answer-142»).
     struct Item: Codable, Equatable {
@@ -18,6 +23,8 @@ enum Forward {
         var session: String
         var title: String
         var why = ""            // "" asked; else why it was not forwarded
+        var relay: String?      // the chat asked to forward it (optional: items saved before 02.12.2026 have none)
+        var tries: Int?         // asks so far, when no chat could be asked before
     }
 
     static func ref(outbox id: Int64) -> String { "outbox-\(id)" }
@@ -57,17 +64,28 @@ enum Forward {
     /// asked (the item then waits for its answer).
     @discardableResult
     static func start(_ ref: String, message: String, to s: AgentSession) -> Bool {
-        guard s.kind == .claude, items[ref] == nil, stuck(s.id) else { return false }
-        let it = Item(nonce: Dispatcher.hex(16), at: Date().timeIntervalSince1970, session: s.id, title: s.title)
+        guard s.kind == .claude, stuck(s.id) else { return false }
+        var tries = 1
+        if let old = items[ref] {
+            guard again(old, now: Date().timeIntervalSince1970) else { return false }
+            tries = (old.tries ?? 1) + 1
+        }
+        var it = Item(nonce: Dispatcher.hex(16), at: Date().timeIntervalSince1970, session: s.id, title: s.title)
+        it.tries = tries
         items[ref] = it
         Task { @MainActor in await ask(ref, it, message: message, to: s) }
         return true
     }
 
+    /// A refused item is asked again only when no chat was asked (so none refused it) and RETRY_S has passed.
+    static func again(_ old: Item, now: Double) -> Bool {
+        !old.why.isEmpty && old.relay == nil && now - old.at >= RETRY_S && (old.tries ?? 1) < TRIES
+    }
+
     /// Why the item waits, for its failure notice: the dispatcher's refusal added to the chat's own reason.
     static func why(_ ref: String, _ base: String) -> String {
         guard let w = items[ref]?.why, !w.isEmpty else { return base }
-        return base + ". The dispatcher could not forward it either: " + w
+        return base + ". No other chat could forward it either: " + w
     }
 
     /// The request: what happened, the one tool to use, the text unchanged between two marks, and the one command.
@@ -90,23 +108,49 @@ enum Forward {
 
     @MainActor private static func ask(_ ref: String, _ it: Item, message: String, to s: AgentSession) async {
         let (d, none) = await Dispatcher.current()
+        var tried: [String] = []
         var why = ""
         if let d {
             if d.kind != .claude { why = "the dispatcher is a Codex session, and only a Claude chat can start another chat" }
             else if !d.open { why = "the dispatcher's own chat «\(d.title)» is not loaded either" }
             else if d.id == s.id { why = "it is the dispatcher's own chat" }
-            else {
-                do {
-                    let queued = try Executors.send(request(ref, nonce: it.nonce, message: message, to: s, app: Dispatcher.app), to: d,
-                                                    strongOnly: false, latest: false)
-                    Log.info("forward", "asked", ["ref": ref, "session": s.id, "dispatcher": d.id, "queued": queued])
-                    Conversation.shared.note("→ \(s.title) · its chat did not start: the dispatcher forwards it" + (queued ? " · queued" : ""),
-                                             session: s.id, detail: Brain.detail(message))
-                    return
-                } catch { why = "the dispatcher «\(d.title)» did not take the request (\(error))" }
-            }
         } else { why = none }
-        refused(ref, why)
+        // the dispatcher first; when it cannot, another loaded chat that takes messages (owner 02.12.2026: «that
+        // Clodex can't send to chats is not normal»; Claude Desktop's governor starts a chat for a message sent with
+        // send_message even over its cap, but never for an open over the cap, and its memory-pressure sweep unloads
+        // idle chats, the dispatcher's too)
+        let relays = (why.isEmpty ? [d].compactMap { $0 } : []) + others(than: [s.id, d?.id].compactMap { $0 })
+        for r in relays {
+            do {
+                let queued = try Executors.send(request(ref, nonce: it.nonce, message: message, to: s, app: Dispatcher.app), to: r,
+                                                strongOnly: false, latest: false)
+                var all = items
+                all[ref]?.relay = r.title
+                items = all
+                Log.info("forward", "asked", ["ref": ref, "session": s.id, "relay": r.id, "dispatcher": r.id == d?.id, "queued": queued])
+                Conversation.shared.note("→ \(s.title) · its chat did not start: «\(r.title)» forwards it" + (queued ? " · queued" : ""),
+                                         session: s.id, detail: Brain.detail(message))
+                return
+            } catch { tried.append("«\(r.title)» did not take the request (\(error))") }
+        }
+        if relays.isEmpty && !why.isEmpty { why += ", and no other loaded Claude chat takes messages" }
+        refused(ref, ([why].filter { !$0.isEmpty } + tried).joined(separator: "; "))
+    }
+
+    /// Loaded Claude chats that can forward: they take messages (a message channel, not Bypass, not the excluded),
+    /// idle ones first, the most recently active first (the governor unloads the longest idle first).
+    static func others(than excluded: [String]) -> [AgentSession] {
+        let rows = ClaudeDesktop.live().filter { row in
+            guard let host = row["hostSessionId"] as? String, ClaudeDesktop.isChat(host), !excluded.contains(host),
+                  row["messagingSocketPath"] as? String != nil, row["peerProtocol"] as? Int == 1 else { return false }
+            return SessionState.Blocked.of(claude: host) == nil
+        }
+        let ordered = rows.sorted { a, b in
+            let ia = a["status"] as? String == "idle", ib = b["status"] as? String == "idle"
+            if ia != ib { return ia }
+            return ((a["updatedAt"] as? NSNumber)?.doubleValue ?? 0) > ((b["updatedAt"] as? NSNumber)?.doubleValue ?? 0)
+        }
+        return ordered.compactMap { ($0["hostSessionId"] as? String).flatMap(Executors.find) }.filter { $0.kind == .claude && $0.open }
     }
 
     /// Not forwarded: kept with why, and the failure told now.
@@ -139,7 +183,7 @@ enum Forward {
         items = all
         Outbox.reached(it.session)
         Log.info("forward", "forwarded", ["ref": ref, "session": it.session])
-        Conversation.shared.note("→ \(it.title) · sent through the dispatcher", session: it.session)
+        Conversation.shared.note("→ \(it.title) · sent through «\(it.relay ?? "the dispatcher")»", session: it.session)
     }
 
     /// The request's text and the refs (run by --dispatcher-test).
@@ -156,6 +200,16 @@ enum Forward {
         expect(r.contains("do not do the task yourself"), "the dispatcher is told not to do it")
         expect(valid("outbox-13") && valid("answer-142") && !valid("outbox-") && !valid("outbox-1;rm") && !valid("x-1"), "refs")
         expect(ref(outbox: 13) == "outbox-13" && ref(answer: 7) == "answer-7", "refs made")
+        var none = Item(nonce: "n", at: 1000, session: "local_phone", title: "Phone app", why: "no chat loaded")
+        expect(again(none, now: 1000 + RETRY_S) && !again(none, now: 1000 + RETRY_S - 1), "no chat asked: tried again after RETRY_S")
+        none.tries = TRIES
+        expect(!again(none, now: 1e9), "at most TRIES times")
+        var asked = Item(nonce: "n", at: 1000, session: "local_phone", title: "Phone app", why: "it refused")
+        asked.relay = "Dispatcher"
+        expect(!again(asked, now: 1e9), "a chat that refused is not asked again")
+        expect(!again(Item(nonce: "n", at: 1000, session: "local_phone", title: "Phone app"), now: 1e9), "one being forwarded is not asked again")
+        let old = Data(#"{"outbox-1":{"nonce":"n","at":1,"session":"local_a","title":"A","why":""}}"#.utf8)
+        expect((try? JSONDecoder().decode([String: Item].self, from: old))?["outbox-1"]?.relay == nil, "items saved before relay decode")
         return failed
     }
 }

@@ -73,7 +73,7 @@ enum Questions {
         guard let q = Database.shared.query("SELECT session, title, message FROM questions WHERE id = ? AND state = 'sending'", [id]).first,
               let session = q["session"] as? String, let message = q["message"] as? String else { return nil }
         guard let s = Executors.find(session) else { return "the session is not among this Mac's sessions now" }
-        if Forward.waiting(Forward.ref(answer: id)) { return "Clodex's dispatcher is forwarding it to the session now" }
+        if Forward.waiting(Forward.ref(answer: id)) { return "another Claude chat is forwarding it to the session now" }
         // a chat that never takes messages (a scheduled task's, a Bypass one): told once, not tried every 2 minutes
         // for ever (29.11.2026: two answers to the daily checks were retried all night)
         if s.kind == .claude, let why = SessionState.Blocked.of(claude: s.id)?.why {
