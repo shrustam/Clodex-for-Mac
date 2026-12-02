@@ -477,6 +477,13 @@ enum QuestionReview {
         if compacted.count != 2 || compacted.contains(where: { $0.user || $0.text != SessionReader.COMPACTED }) {
             failed.append("a compaction: not one marker each, or its summary taken for the user's words")
         }
+        let queued = SessionReader.parse([
+            row(["type": "attachment", "timestamp": iso(t0), "attachment": ["type": "queued_command", "prompt": "<!-- reply -->\n> Remove it?\n\nremove it", "origin": ["kind": "human"]]]),
+            row(["type": "attachment", "timestamp": iso(t0), "attachment": ["type": "queued_command", "prompt": "A task from a peer", "origin": ["kind": "peer"]]]),
+        ].joined(separator: "\n"), kind: .claude)
+        if queued.count != 1 || queued.first?.user != true || queued.first?.text.hasSuffix("remove it") != true {
+            failed.append("a message the user wrote while the agent worked: not his line, or a peer's taken for his")
+        }
         func q(_ id: Int64, _ text: String, at: Int64 = t0) -> Question {
             Question(id: id, at: at, session: Questions.TEST, title: "test", text: text, options: "[]", reason: "", reviewed: 0, until: 0)
         }

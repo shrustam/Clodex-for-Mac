@@ -138,6 +138,15 @@ enum SessionReader {
                 out.append(Line(user: false, text: COMPACTED, at: at))
                 continue
             }
+            // what the user wrote while the agent worked: delivered within the turn as a queued command, not a user row
+            // (owner 02.12.2026: «I already answered him» — his answer in the executor's chat stayed unseen, the
+            // question was put again); another session's message queued so is the peer's, not his
+            if kind == .claude, let a = row["attachment"] as? [String: Any], a["type"] as? String == "queued_command",
+               (a["origin"] as? [String: Any])?["kind"] as? String == "human", let prompt = a["prompt"] as? String {
+                let said = redact(strip(prompt))
+                if !said.isEmpty { out.append(Line(user: true, text: said.count > LINE_MAX ? String(said.prefix(LINE_MAX)) + "…" : said, at: at)) }
+                continue
+            }
             var user = false, parts: [String] = []
             switch kind {
             case .claude:
