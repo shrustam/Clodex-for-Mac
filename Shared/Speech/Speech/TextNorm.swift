@@ -260,6 +260,9 @@ enum TextNorm {
         return "\(num) \(forms.one)"
     }
 
+    /// The nouns a whole number before them is feminine for (дв+е т+ысячи, одн+а нед+еля), in any form.
+    private static let RU_FEMININE = Set(RU_FRACTION_NOUNS.filter { $0.value.feminine }.keys)
+    private static let RU_NEXT_WORD = re(#"\s+([а-яё+]+)"#, true)
     private static let RU_SYMBOLS: [(String, String)] = [("&", " и "), ("@", " с+обака "), ("#", " решётка "), ("=", " равн+о "),
         ("№", " н+омер "), ("%", " проц+ентов "), ("°", " гр+адусов ")]
 
@@ -332,7 +335,11 @@ enum TextNorm {
         let whole = m.named("whole")!
         if let suffix = m.named("suffix") { return neg + (big(whole).map { ruOrdinal($0, suffix.lowercased()) } ?? ruCardinal(whole)) }
         if let frac = m.named("frac") { return neg + ruDecimal(whole, frac) }
-        return neg + ruCardinal(whole)
+        // a feminine noun after it: дв+е т+ысячи, одн+а мин+ута (owner 02.12: «162 тысячи», not «дв+а тысячи»)
+        let end = m.range.location + m.range.length
+        let after = RU_NEXT_WORD.firstMatch(in: m.source as String, options: .anchored, range: NSRange(location: end, length: m.source.length - end))
+            .map { m.source.substring(with: $0.range(at: 1)).lowercased().replacingOccurrences(of: "+", with: "") }
+        return neg + ruCardinal(whole, after.map(RU_FEMININE.contains) ?? false)
     }
 
     // ---------------------------------------------------------------- English
@@ -541,9 +548,10 @@ enum TextNorm {
         return v + (!v.isEmpty ? w.u16(0, 4) + "+" + w.u16(4) : w.u16(0, 2) + "+" + w.u16(2))
     }
 
-    /// Names RUAccent tiny stresses wrong in some cases (Р+устама, Р+устаму... - owner 23.11): the "+" is fixed in
-    /// every case form (noun endings below); a "+" written in the text keeps the word as is.
-    private static let RU_NAMES = ["Руст+ам"]
+    /// Names and words RUAccent tiny stresses wrong in some cases (Р+устама, Р+устаму... - owner 23.11; ток+енов —
+    /// owner 02.12): the "+" is fixed in every case form (noun endings below); a "+" written in the text keeps the word
+    /// as is.
+    private static let RU_NAMES = ["Руст+ам", "т+окен"]
     private static let RU_NAME_ENDINGS = "а|у|ом|е|ы|ов|ам|ами|ах"
     private static let RU_NAME = re(#"(?<![\p{L}\d_+])(?:"# + RU_NAMES.map { $0.replacingOccurrences(of: "+", with: "") }
         .joined(separator: "|") + ")(?:" + RU_NAME_ENDINGS + #")?(?![\p{L}\d_+])"#, true)
