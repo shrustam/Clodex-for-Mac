@@ -65,7 +65,7 @@ final class Speaker: ObservableObject {
     private let work = DispatchQueue(label: "clodex.voice", qos: .userInitiated)
     private var voice: PiperVoice?
     private var voiceId = ""
-    private let engine = AVAudioEngine()
+    private var engine = AVAudioEngine()
     private let player = AVAudioPlayerNode()
     private var connected: AVAudioFormat?
     private var generation = 0
@@ -152,7 +152,7 @@ final class Speaker: ObservableObject {
         stop()
         unload?.cancel()
         engine.stop()
-        let input = engine.inputNode
+        var input = engine.inputNode
         if !Self.ECHO_CANCEL {
             if input.isVoiceProcessingEnabled { try? input.setVoiceProcessingEnabled(false) }
             echoCancelled = false
@@ -168,7 +168,20 @@ final class Speaker: ObservableObject {
             Log.warn("voice", "echo cancellation not available", ["error": "\(error)"])
         } }
         connected = nil
-        let format = input.outputFormat(forBus: 0)
+        var format = input.outputFormat(forBus: 0)
+        // the microphone changed while the engine was off (03.12.2026: a 24 kHz one, then 48 kHz after the screen was
+        // unlocked): the engine's input kept the old rate, and a tap in it made macOS end Clodex with an exception
+        // Swift cannot catch. A new engine reads the microphone as it is now.
+        if !input.isVoiceProcessingEnabled, input.inputFormat(forBus: 0).sampleRate != format.sampleRate {
+            let now = input.inputFormat(forBus: 0).sampleRate
+            freshEngine("the microphone changed while the audio was off: a new audio engine",
+                        ["was": Int(format.sampleRate), "now": Int(now)])
+            input = engine.inputNode
+            format = input.outputFormat(forBus: 0)
+            guard input.inputFormat(forBus: 0).sampleRate == format.sampleRate else {
+                throw ModelDownloads.Failure("the microphone's format did not settle")
+            }
+        }
         guard format.sampleRate > 0, format.channelCount > 0 else {
             try? input.setVoiceProcessingEnabled(false)
             echoCancelled = false
@@ -206,6 +219,22 @@ final class Speaker: ObservableObject {
         if !echoCancelled { settle() }   // no Voice Processing coming on: no audio setup change follows
         Log.info("voice", "listening", ["echo_cancelled": echoCancelled, "rate": Int(format.sampleRate), "channels": format.channelCount])
         return mono
+    }
+
+    /// A new engine in place of a stale one, the player moved over and the audio setup watched on it; it starts without
+    /// Voice Processing.
+    private func freshEngine(_ why: String, _ fields: [String: Any]) {
+        if let configWatch { NotificationCenter.default.removeObserver(configWatch) }
+        configWatch = nil
+        player.stop()
+        engine.stop()
+        engine.detach(player)
+        engine = AVAudioEngine()
+        engine.attach(player)
+        connected = nil
+        echoCancelled = false
+        Log.warn("voice", why, fields)
+        watchConfiguration()
     }
 
     /// One listener done; the microphone stops with the last.
