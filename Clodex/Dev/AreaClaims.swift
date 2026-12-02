@@ -83,7 +83,10 @@ enum AreaClaims {
         let job: Int?
         var why: String {
             if let job { return "Codex job \(job) runs there" }
-            return "\(files.count) file\(files.count == 1 ? "" : "s") edited" + (dirty ? ", uncommitted" : ", idle under \(Int(IDLE_MIN)) min")
+            // committed ones say so (02.12.2026: «idle under 30 min» was read by the dispatcher as «11 uncommitted files», and
+            // the owner's task for the executor went to the monitoring session whose edits were all committed)
+            let ago = max(0, Int((Date().timeIntervalSince1970 * 1000 - Double(last)) / 60_000))
+            return "\(files.count) file\(files.count == 1 ? "" : "s") edited" + (dirty ? ", uncommitted" : ", all committed, the last edit \(ago) min ago")
         }
     }
 
