@@ -293,7 +293,7 @@ final class FloatingUI {
                                  (talk.active ? showsHistory : historyOpen) ? "kept" : "", held ? "pointer" : ""].filter { !$0.isEmpty }.joined(separator: ",")
             : DialogFeed.shared.lines.isEmpty ? "hidden: no lines" : hushed ? "hidden: right click"
             : quiet ? "hidden: ended by the button"
-            : Self.choicesLine > 0 ? "its last question with answers" : "hidden"
+            : Self.choicesLine > 0 ? talk.active ? "its last question with answers" : "hidden: the conversation is off" : "hidden"
         if dialogWhy != lastDialogWhy { lastDialogWhy = dialogWhy; Log.info("dialog", "shown", ["why": dialogWhy]) }
         dialogWhole = whole
         placeStack(c, bubble: bubbleVisible, dialog: whole)
@@ -315,7 +315,9 @@ final class FloatingUI {
         if abs(stackModel.scale - DialogScale.shown) > 0.001 { stackModel.scale = DialogScale.shown }
         // owner 30.11.2026: the dialog hidden with quick answers to click is not hidden but shrinks to its last question
         // and its answers, the same scroll, the earlier lines scrolled to
-        let compact = !showDialog && !hushed && !quiet && !dragging && Self.choicesLine > 0
+        // owner 03.12.2026: «when Clodex is off (the button small), dialogs and questions are not shown» — a question
+        // left by a notice's conversation that ended stayed on the screen; the pointer on the button still shows it
+        let compact = !showDialog && !hushed && !quiet && !dragging && Self.choicesLine > 0 && Conversation.shared.active
         guard showBubble || showDialog || compact else { hideStack(); return }
         if stack == nil {
             // a key panel: the draft takes the keyboard and the conversation's texts can be selected and copied
