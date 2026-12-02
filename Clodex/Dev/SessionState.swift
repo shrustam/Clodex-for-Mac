@@ -221,6 +221,37 @@ struct SessionState: Equatable {
         Shell.run("/usr/bin/pgrep", ["-f", "codex.* resume .*" + id], timeout: 10).status == 0
     }
 
+    /// A Codex thread's turn now, in words for read_session: a «codex exec resume» process, else the Codex app's last
+    /// turn in its history (a running one judged as the probe does: busy, on an approval, or stale), else what is known
+    /// (03.12.2026: only that process was looked for, and a Codex app thread in the middle of a turn was told «idle now»).
+    static func codexNow(_ id: String) -> String {
+        if codexRunning(id) { return "working now (a codex resume process runs it)" }
+        let last = CodexApp.file("thread_history_").flatMap {
+            CodexApp.query($0, "SELECT status, MAX(rollout_ordinal) AS n FROM thread_turns WHERE thread_id = ?", [id]).first
+        }
+        let thread = CodexApp.file("state_").flatMap {
+            CodexApp.query($0, "SELECT rollout_path, source FROM threads WHERE id = ?", [id]).first
+        }
+        if let status = last?["status"] as? String {
+            guard status == "inProgress" else { return "idle now (its last turn in the Codex app: \(status))" }
+            let app = NSRunningApplication.runningApplications(withBundleIdentifier: CodexApp.BUNDLE).first?.processIdentifier
+            guard app != nil else { return "not known: a turn shows as running, but the Codex app is not running (likely cut off, not checked)" }
+            guard let path = thread?["rollout_path"] as? String else { return "working now (a turn runs in the Codex app)" }
+            let url = URL(fileURLWithPath: path)
+            let changed = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+            let s = turn(Turn(running: true, quiet: Date().timeIntervalSince(changed), onCall: CodexApp.awaitsApproval(url),
+                              beforeApp: app.flatMap(started).map { changed < $0 } ?? false))
+            switch s.kind {
+            case .busy: return "working now (\(s.reason))"
+            case .approval: return "waiting for the owner's approval in the Codex app (\(s.reason))"
+            default: return "not known (\(s.reason))"
+            }
+        }
+        // not in the app's history: a codex exec thread ends with its process
+        if thread?["source"] as? String == "exec" { return "idle now (a codex exec thread, no process runs it)" }
+        return "not known: neither the Codex app's history nor a codex process shows its turn"
+    }
+
     /// A Codex thread: the Codex app's own (codex queue and the wake link take it), not archived, not loaded by another
     /// process (the app then shows «This chat is open in another app»), its turn idle, running, or standing on a call.
     static func codex(thread r: [String: Any]?, turn t: Turn?, installed: Bool, appUp: Bool, loader: String?, other: String?, queued: Int) -> SessionState {

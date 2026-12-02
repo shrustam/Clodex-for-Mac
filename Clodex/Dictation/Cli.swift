@@ -1101,8 +1101,9 @@ enum Cli {
             say("Claude Code's own sign-in is the CLI's, not held: sign out of it in Settings → AI if the check needs that.")
             exit(0)
         }
-        if let i = args.firstIndex(of: "--read-session"), i + 1 < args.count {   // <executor key or session id> [words]
-            say(SessionReader.tool(["session": args[i + 1], "query": i + 2 < args.count ? args[i + 2] : ""]).text); exit(0)
+        if let i = args.firstIndex(of: "--read-session"), i + 1 < args.count {   // <session id> [words | --state]
+            let only = i + 2 < args.count && args[i + 2] == "--state"
+            say(SessionReader.tool(["session": args[i + 1], "query": i + 2 < args.count && !only ? args[i + 2] : "", "state_only": only]).text); exit(0)
         }
         if let i = args.firstIndex(of: "--questions-scan") {   // one look, as the tool open_questions' gather
             let days = i + 1 < args.count ? Int(args[i + 1]) ?? QuestionScan.DAYS : QuestionScan.DAYS

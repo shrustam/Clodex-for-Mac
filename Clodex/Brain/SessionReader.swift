@@ -16,7 +16,8 @@ enum SessionReader {
         "parameters": ["type": "object", "additionalProperties": false, "required": ["session"], "properties": [
             "session": ["type": "string", "description": "The session id a question, a notice or an event gave, or a session's name as the user said it (several that fit: you get the list, ask him)."],
             "query": ["type": "string", "description": "A few words to find; empty — the end of the session."],
-            "open": ["type": "boolean", "description": "True when the owner asks to open that session: Claude Desktop or the Codex app shows it."]]]]
+            "open": ["type": "boolean", "description": "True when the owner asks to open that session: Claude Desktop or the Codex app shows it."],
+            "state_only": ["type": "boolean", "description": "True when only its state or context is asked (is it busy, its context size, its last compaction, or just opening it): no conversation is read."]]]]
 
     /// user — the user wrote (or answered the agent's question form); ask — the agent's question to the user from its
     /// question form or its turn's closing question (exact, no model needed); at — ms since 1970, 0 when not given.
@@ -67,15 +68,24 @@ enum SessionReader {
         }
         // owner 29.11.2026: «open such chats at once» — on the owner's request the session is put in front
         if args["open"] as? Bool == true { Executors.show(session) }
-        guard let file = Executors.transcript(session) else { return (session.title, "Its conversation file was not found.", session.id, .max) }
+        // only the state and the context (03.12.2026: «what is its context» read 11 lines of the conversation, and told
+        // its notices as read): no line read, nothing marked
+        let stateOnly = args["state_only"] as? Bool == true
+        let head = "«\(session.title)» (\(session.kind.rawValue), \((session.cwd as NSString).lastPathComponent)), \(state(session)). "
+        guard let file = Executors.transcript(session) else {
+            return (session.title, stateOnly ? head + "Context: not known (its conversation file was not found)." : "Its conversation file was not found.", session.id, .max)
+        }
         let tail = Executors.tail(file, bytes: 3_000_000)
+        if stateOnly {
+            Log.info("brain", "session state read", ["agent": session.kind.rawValue])
+            return (session.title, head + Context.of(tail, kind: session.kind).line, session.id, .max)
+        }
         let lines = parse(tail, kind: session.kind, tasks: true)
         guard !lines.isEmpty else { return (session.title, "No messages in it.", session.id, .max) }
         let query = (args["query"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let picked = query.isEmpty ? end(lines) : found(lines, query)
         Log.info("brain", "session read", ["agent": session.kind.rawValue, "lines": picked.count, "query": !query.isEmpty])
-        var text = "«\(session.title)» (\(session.kind.rawValue), \((session.cwd as NSString).lastPathComponent)), \(state(session)). "
-            + Context.of(tail, kind: session.kind).line + "\n"
+        var text = head + Context.of(tail, kind: session.kind).line + "\n"
         if !others.isEmpty {
             text = "The newest of \(others.count + 1) sessions titled «\(session.title)» (a scheduled task's runs, or one chat's repeats); "
                 + "an older one is read by its id:\n" + Executors.listed(Array(others.prefix(5))) + "\n\n" + text
@@ -206,11 +216,11 @@ enum SessionReader {
     }
 
     /// Claude: the open chat's state in Claude Desktop (its live row: what it waits for, whatever its status, else idle
-    /// or not); Codex: whether its thread's task runs (SessionState.codexRunning).
+    /// or not); Codex: its turn now (SessionState.codexNow).
     // a Claude chat says open or closed in words (02.12.2026: read_session said «idle now» of the open dispatcher's chat,
     // and Clodex told the owner it could not tell whether that chat was open or closed)
     private static func state(_ s: AgentSession) -> String {
-        guard s.kind == .claude else { return SessionState.codexRunning(s.id) ? "working now" : "idle now" }
+        guard s.kind == .claude else { return SessionState.codexNow(s.id) }
         guard let chat = SessionState.open(cli: s.cli) else { return "its chat is closed in Claude Desktop now" }
         if !chat.waitingFor.isEmpty {
             return "waiting for the owner's own answer in its session (\(chat.waitingFor)), a question form in Claude Desktop: messages, Clodex's answers too, wait behind it"

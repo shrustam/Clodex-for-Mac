@@ -95,6 +95,15 @@ final class Notices {
         window = Window(since: now, at: Date().addingTimeInterval(-HOLD_S - 1))
         expect(!window([:]).on, "it ends after half an hour")
         expect(Window(since: now - minute).line.contains("came after"), "the filter is named in the answer")
+        // the discussion's hold on set times (03.12.2026: the minute's quiet was told as checked live, the run never
+        // reached its end): the judge's verdict, the timer and a live run are three checks
+        let q = TOPIC_QUIET_S
+        expect(topicWaits(open: true, pending: false, quiet: 0, urgent: false), "open, nothing pending: waits at once")
+        expect(topicWaits(open: true, pending: false, quiet: q - 1, urgent: false), "open, nothing pending: waits before the minute")
+        expect(!topicWaits(open: true, pending: false, quiet: q + 1, urgent: false), "open, nothing pending: goes on after the minute")
+        expect(topicWaits(open: true, pending: true, quiet: q * 10, urgent: false), "an answer pending: waits past the minute")
+        expect(!topicWaits(open: false, pending: false, quiet: 0, urgent: false), "a finished discussion holds nothing")
+        expect(!topicWaits(open: true, pending: true, quiet: 0, urgent: true), "a priority notice never waits")
         let en = Greeting.COUNTER["en"] ?? ""
         expect(en.contains("notices") && en.contains("open questions"), "the menu's request asks for both")
         expect(Greeting.COUNTER.count >= 11, "the request in every language")
@@ -743,7 +752,7 @@ final class Notices {
         if let why = vet(Self.first(list)) { return held(why) }
         // nor over a discussion not finished: the model judges it, not a timer (owner 30.11.2026: a notice came 25 s
         // into a quiet pause of a serious talk, two more while a decision waited) — except one the owner has to act on
-        if !reading, !Self.first(list).contains(where: { $0.priority >= 2 }), let why = topicHolds() { return held(why) }
+        if !reading, let why = topicHolds(urgent: Self.first(list).contains(where: { $0.priority >= 2 })) { return held(why) }
         if reading {
             // a pause after the last one for the owner to react, then the next — no question first
             guard Date().timeIntervalSince(talk.spokeAt) > Self.READ_GAP_S else { return }
@@ -891,12 +900,11 @@ final class Notices {
         }
     }
 
-    private func topicHolds() -> String? {
-        guard let (lastId, text) = Self.topicLines() else { return nil }
+    private func topicHolds(urgent: Bool) -> String? {
+        guard !urgent, let (lastId, text) = Self.topicLines() else { return nil }
         if let t = topic, t.lastId == lastId {
-            guard t.open else { return nil }
             let talk = Conversation.shared, last = max(talk.spokeAt, talk.requestAt, talk.heardAt)
-            if !t.pending, Date().timeIntervalSince(last) > Self.TOPIC_QUIET_S { return nil }
+            guard Self.topicWaits(open: t.open, pending: t.pending, quiet: Date().timeIntervalSince(last), urgent: urgent) else { return nil }
             return "the discussion goes on: " + t.reason + (t.pending ? "" : " (nothing pending: a short quiet)")
         }
         if topicChecking { return "judging whether the discussion is finished" }
@@ -910,6 +918,15 @@ final class Notices {
             }
         }
         return "judging whether the discussion is finished"
+    }
+
+    /// Whether a judged discussion still holds the notices back: one the owner has to act on (priority 2) never waits,
+    /// a finished discussion holds nothing, one waiting on the owner's answer (pending) holds until it changes, an open
+    /// one with nothing pending holds for TOPIC_QUIET_S of quiet (owner 03.12.2026). quiet: seconds since the last
+    /// speech, request or heard line. Pure: --joint-list-test runs it on set times.
+    static func topicWaits(open: Bool, pending: Bool, quiet: TimeInterval, urgent: Bool) -> Bool {
+        if urgent || !open { return false }
+        return pending || quiet <= TOPIC_QUIET_S
     }
 
     /// The question's conversation: quiet for ANSWER_S (Clodex neither thinks nor speaks, nothing said or added to the
