@@ -235,9 +235,9 @@ final class Brain {
          "parameters": ["type": "object", "additionalProperties": false, "required": ["agent"], "properties": [
             "agent": ["type": "string", "enum": ["claude", "codex"]]]]],
         ["type": "function", "name": "watch_clodex",
-         "description": "Start watching Clodex for an hour (the menu's «Watch Clodex»): in the last watching session, else the one the dispatcher chooses; it opens; with neither, a notice offers to create one. Only after the owner's yes. agent — create a new watching session in Claude or Codex and watch there (the owner's answer to that offer, or he names the agent). stop: true — stop the watching now, when the owner asks (also the menu's «Stop watching Clodex»); no yes needed, then say in a few words that you stopped it.",
+         "description": "Start watching Clodex for an hour (the menu's «Watch Clodex»). Clodex remembers a Claude and a Codex watching session: agent — in that one (a new one of that agent when it cannot watch); no agent — where it watched last; never watched — a notice offers to create one. Only after the owner's yes; give agent only when he names Claude or Codex (or answers that offer). stop: true — stop the watching now, when the owner asks (also the menu's «Stop watching Clodex»); no yes needed, then say in a few words that you stopped it.",
          "parameters": ["type": "object", "additionalProperties": false, "properties": [
-            "agent": ["type": "string", "enum": ["claude", "codex"], "description": "A new watching session there: claude — a new chat opens in Claude Desktop with its first message filled in, the owner presses Send; codex — Clodex makes the session itself."],
+            "agent": ["type": "string", "enum": ["claude", "codex"], "description": "Watch in this agent's remembered session; a new one when none can: claude — a new chat opens in Claude Desktop with its first message filled in, the owner presses Send; codex — Clodex makes the session itself."],
             "stop": ["type": "boolean", "description": "true — stop the watching instead of starting it."]]]],
         // owner 02.12.2026: «you need a way to end the dialog»: he said «hang up, end the dialog», the dialog stayed on
         ["type": "function", "name": "end_dialog",
@@ -1326,10 +1326,8 @@ final class Brain {
                 Watch.stop(Watch.BY_OWNER)
                 return ("Stopped: \(left) minutes of the hour were left. Say so in a few words.", nil)
             }
-            if let agent = args["agent"] as? String, agent == "claude" || agent == "codex" { return (Watch.create(agent), nil) }
-            if Watch.on { return ("Already watching: \(Watch.minutesLeft) minutes left.", nil) }
-            Dispatcher.watch()
-            return ("Watching starts: in the last watching session, else where the dispatcher chooses; else a notice offers to create a session.", nil)
+            let agent = args["agent"] as? String
+            return (Watch.request(agent: agent == "claude" || agent == "codex" ? agent : nil), nil)
         case "end_dialog":
             guard Conversation.shared.active else { return ("The dialog is off already: say nothing more.", nil) }
             guard turnByOwner else { return ("Only the owner's own request ends the dialog.", nil) }

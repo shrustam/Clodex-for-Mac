@@ -4,8 +4,9 @@ import AppKit
 /// conversation, the corrector's pairs and the log's notable lines as events in its session — made a feature for
 /// developers; owner 30.11.2026: for everyone, from the menu bar icon's menu, out of Developer Mode — «a very useful
 /// feature we will improve on its own»; its rules are the Watching Prompt, Settings → Prompts). Where (owner
-/// 01.12.2026, Dispatcher.watch): the last watching session when it can take messages, opened; else the session the
-/// dispatcher chooses, or a new Codex session; no window any more. Each new line comes to that
+/// 02.12.2026, request): two sessions are remembered, a Claude one and a Codex one; the agent named, else the one that
+/// watched last; its remembered session when it can take messages, else a new one of that agent; never watched before:
+/// the owner is offered to create one; the dispatcher takes no part. Each new line comes to that
 /// session at once (owner: each event at once, not in batches). It ends by itself after an hour (owner: an hour, then by
 /// itself) or by «Stop Watching». A Claude session runs `Clodex --watch` with its Monitor tool: the command exits at
 /// the end, so the Monitor ends and is not started again; a Monitor lives 30 minutes at most, the session starts it
@@ -29,6 +30,8 @@ enum Watch {
     /// The session that watched last, kept after the hour: the next watching is offered in it (owner 30.11.2026:
     /// «monitoring goes on in the session it worked in last time»).
     static let LAST = "watch_last_session"
+    /// The last watching session of each agent (owner 02.12.2026: «remember two watching sessions, in Claude and in Codex»).
+    static let LAST_CLAUDE = "watch_last_claude", LAST_CODEX = "watch_last_codex"
     static let MESSAGE_MAX = 40_000   // characters in one message to the thread: older lines beyond it are left out
     /// The log's lines worth a look (the script the executor ran on 29.11.2026, the waits handled apart).
     static let NOTABLE = try! NSRegularExpression(pattern: #" E |crash|turn failed|tried again|hushed|first dialog|no lines|reading|codex: job|notices: (latest|telling kept|dropped)|waits for the owner|not said|questions: review|session opened|audio setup changed|panel not on screen|voice: listening"#)
@@ -47,7 +50,7 @@ enum Watch {
         try Executors.requireStrong(s)
         if !s.blocked.isEmpty { throw Executors.Failure(description: "«\(s.title)» can't take messages: \(s.blocked).") }
         if s.kind == .claude, !s.open { try open(s, show: show, failed: failed); return }
-        begin(s.id)
+        begin(s.id, codex: s.kind == .codex)
         let d = UserDefaults.standard
         do {
             if s.kind == .codex {
@@ -95,20 +98,17 @@ enum Watch {
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { attempt() }
     }
 
-    /// Starts the watching in a new Codex session in the source folder, or in `folder` when it is one (the dispatcher's
-    /// choice); its model: Codex's default, which must be strong. The session's id comes once Codex has made it. failed:
-    /// told on the main thread.
-    @MainActor static func startNewCodex(show: Bool, folder chosen: String? = nil, failed: @escaping (String) -> Void) {
-        var isDir: ObjCBool = false
-        let given = chosen.map(ExecutorMap.expand).flatMap { FileManager.default.fileExists(atPath: $0, isDirectory: &isDir) && isDir.boolValue ? $0 : nil }
+    /// Starts the watching in a new Codex session in the source folder; its model: Codex's default, which must be
+    /// strong. The session's id comes once Codex has made it. failed: told on the main thread.
+    @MainActor static func startNewCodex(show: Bool, failed: @escaping (String) -> Void) {
         // Clodex's source when it is on this Mac; else Clodex's own working folder (its database, log and corrector notes
         // are read from there; Application Support itself is no folder a Codex session may write in, so the fallback failed)
-        let own = given == nil && DevMode.shared.clone == nil
-        let folder = given ?? DevMode.shared.clone ?? CodexJobs.ownFolder("Watch")
+        let own = DevMode.shared.clone == nil
+        let folder = DevMode.shared.clone ?? CodexJobs.ownFolder("Watch")
         guard CodexJobs.binary != nil else { failed(CodexJobs.MISSING); return }
         let model = CodexApp.defaultModel()
         guard Executors.strong(model) else { failed(newCodexRefusal(model) ?? ""); return }
-        begin("")
+        begin("", codex: true)
         var refused: String?
         let job = CodexJobs.shared.start(task: codexTask(nil), folder: folder, name: TITLE, quiet: true, own: own) { _, ok, text in
             if !ok { refused = text }
@@ -129,7 +129,7 @@ enum Watch {
                     return
                 }
                 UserDefaults.standard.set(thread, forKey: SESSION)
-                UserDefaults.standard.set(thread, forKey: LAST)
+                remember(thread, codex: true)
                 UserDefaults.standard.set(thread, forKey: CODEX)
                 pump.start(thread: thread, folder: folder, title: TITLE, first: job)
                 Log.info("watch", "new codex session", ["session": thread, "job": job])
@@ -152,7 +152,7 @@ enum Watch {
     /// Codex, as the dispatcher's offer. Priority 2: he has just asked for the watching and waits for it.
     @MainActor static func offer(_ why: String) {
         let ways = Dispatcher.ways(claude: Dispatcher.claudeHere, codex: CodexJobs.binary != nil, tool: "watch_clodex")
-        guard !ways.isEmpty else { Dispatcher.notice("Watching Clodex did not start: \(why); and neither Claude Desktop nor Codex is here to make a session."); return }
+        guard !ways.isEmpty else { notice("Watching Clodex did not start: \(why); and neither Claude Desktop nor Codex is here to make a session."); return }
         Notices.shared.close(cause: MISSING, reason: "offered again")
         Notices.shared.add("Watching Clodex did not start: \(why). Offer the owner to create a watching session \(ways); on his yes call watch_clodex with that agent.",
                            cause: MISSING, priority: 2)
@@ -179,7 +179,7 @@ enum Watch {
         if agent == "codex" {
             var failed = "", now = true   // a refusal at once goes back to the model; a later failure is a notice
             startNewCodex(show: true) { why in
-                if now { failed = why } else { Dispatcher.notice("Watching Clodex did not start in a new Codex session: \(why)") }
+                if now { failed = why } else { notice("Watching Clodex did not start in a new Codex session: \(why)") }
             }
             now = false
             if !failed.isEmpty { return "Not made: \(failed). Tell the owner in a sentence." }
@@ -205,14 +205,14 @@ enum Watch {
         func attempt(_ left: Int) {   // the new chat may not be listed at once
             guard let s = Executors.find(session) else {
                 if left > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { attempt(left - 1) } }
-                else { Dispatcher.notice("Watching Clodex did not start: the new chat registered, but Clodex does not see it among the sessions.") }
+                else { notice("Watching Clodex did not start: the new chat registered, but Clodex does not see it among the sessions.") }
                 return
             }
             do {
-                try start(s, show: false) { Dispatcher.notice("Watching Clodex did not start in «\(s.title)»: \($0)") }
+                try start(s, show: false) { notice("Watching Clodex did not start in «\(s.title)»: \($0)") }
                 Conversation.shared.note("👁 Watching · \(s.title)", session: s.id)
             } catch {
-                Dispatcher.notice("Watching Clodex did not start in «\(s.title)»: \(error)")
+                notice("Watching Clodex did not start in «\(s.title)»: \(error)")
             }
         }
         attempt(10)
@@ -224,7 +224,7 @@ enum Watch {
     }
 
     /// The hour begins: the end, the session, and the lines from now on.
-    private static func begin(_ session: String) {
+    private static func begin(_ session: String, codex: Bool) {
         let d = UserDefaults.standard
         d.set(Date().timeIntervalSince1970 + HOUR_S, forKey: UNTIL)
         DispatchQueue.main.async {
@@ -236,7 +236,7 @@ enum Watch {
             if let until { Brain.shared.know(startedLine(title: Executors.find(session)?.title ?? "", until: until)) }
         }
         d.set(session, forKey: SESSION)
-        d.set(session, forKey: LAST)
+        if !session.isEmpty { remember(session, codex: codex) }
         d.removeObject(forKey: CODEX)
         if !FileManager.default.fileExists(atPath: NOTES.path) {
             try? "# Watching Clodex: findings\n\n".write(to: NOTES, atomically: true, encoding: .utf8)
@@ -249,10 +249,70 @@ enum Watch {
     /// The watching session's id, while on.
     static var session: String? { on ? UserDefaults.standard.string(forKey: SESSION).flatMap { $0.isEmpty ? nil : $0 } : nil }
 
-    /// The session watching now, else the last one that watched: no task's target, the watching on or off (owner
-    /// 02.12.2026: the bar held only while watching; the owner stopped it, and a minute later his task for the executor
-    /// went to the watching session — «the dispatcher was barred from choosing the monitoring session»).
-    static var watcher: String? { session ?? UserDefaults.standard.string(forKey: LAST).flatMap { $0.isEmpty ? nil : $0 } }
+    /// The session watching now and the remembered ones: no task's target, the watching on or off (owner 02.12.2026:
+    /// the bar held only while watching; the owner stopped it, and a minute later his task for the executor went to the
+    /// watching session — «the dispatcher was barred from choosing the monitoring session»).
+    static var watchers: [String] {
+        var list: [String] = []
+        for id in [session, last("claude"), last("codex"), UserDefaults.standard.string(forKey: LAST)] {
+            if let id, !id.isEmpty, !list.contains(id) { list.append(id) }
+        }
+        return list
+    }
+
+    /// The last watching session of this agent ("claude" or "codex"), or nil. Before 02.12.2026 one was kept for both:
+    /// it counts for its own agent.
+    static func last(_ agent: String) -> String? {
+        let d = UserDefaults.standard
+        if let id = d.string(forKey: agent == "codex" ? LAST_CODEX : LAST_CLAUDE), !id.isEmpty { return id }
+        guard let old = d.string(forKey: LAST), !old.isEmpty, kind(old) == agent else { return nil }
+        return old
+    }
+    /// The agent that watched last, or nil: never watched.
+    static var lastAgent: String? { UserDefaults.standard.string(forKey: LAST).flatMap { $0.isEmpty ? nil : kind($0) } }
+    /// A session id's agent: Claude Desktop's chats are local_…, Codex's threads are not.
+    static func kind(_ id: String) -> String { id.hasPrefix("local_") ? "claude" : "codex" }
+    private static func remember(_ id: String, codex: Bool) {
+        UserDefaults.standard.set(id, forKey: LAST)
+        UserDefaults.standard.set(id, forKey: codex ? LAST_CODEX : LAST_CLAUDE)
+    }
+
+    /// A session that can watch: found, a strong model, taking messages.
+    @MainActor static func usable(_ id: String?) -> AgentSession? {
+        guard let id, !id.isEmpty, let s = Executors.find(id), s.strong, s.blocked.isEmpty else { return nil }
+        if s.kind == .claude, SessionState.blockedNow(claude: s.id) != nil { return nil }
+        return s
+    }
+
+    /// The menu's «Watch Clodex» and watch_clodex: in this agent, else the one that watched last; its remembered session
+    /// when it can watch, else a new one of that agent; never watched: the offer. The text for the model.
+    @MainActor static func request(agent given: String?) -> String {
+        if on {
+            let now = session.map(kind)
+            if given == nil || given == now { return "Already watching: \(minutesLeft) minutes left." }
+            stop("moved to \(given ?? "")", tell: false)
+        }
+        guard let agent = given ?? lastAgent else {
+            offer("no session has watched Clodex yet")
+            return "No session has watched Clodex yet: a notice offers the owner to create one in Claude or Codex."
+        }
+        if let s = usable(last(agent)) {
+            do {
+                try start(s, show: true) { notice("Watching Clodex did not start in «\(s.title)»: \($0)") }
+                Conversation.shared.note("👁 Watching · \(s.title)", session: s.id)
+                return "Watching starts in «\(s.title)», the last \(agent == "codex" ? "Codex" : "Claude") watching session."
+            } catch {
+                Log.info("watch", "the last session refused", ["session": s.id, "error": "\(error)"])
+            }
+        }
+        return create(agent)
+    }
+
+    /// The owner told, as a notice (no model turn).
+    static func notice(_ text: String) {
+        Log.info("watch", "not started", ["why": String(text.prefix(160))])
+        Notices.shared.add(text, cause: "Watching Clodex", priority: 1)
+    }
 
     /// The cause of the notice offering another hour.
     static let ENDED = "watching ended"

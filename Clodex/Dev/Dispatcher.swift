@@ -20,18 +20,16 @@ import Foundation
 /// hand_fix_to_agent the same way (owner 01.12.2026: no developer session in Settings), a request of kind fix: the
 /// dispatcher chooses a strong-model session for Clodex's source folder, the last fix's session given as a hint.
 /// Named sessions and answers to a session's question, and ask_codex, never go through it.
-/// Watching (the menu's «Watch Clodex», owner 01.12.2026: «it is one and the same task»): the last watching session
-/// when it can take messages, with no request at all; else the dispatcher chooses (an existing session, or codex:<folder>
-/// for a new Codex session); no answer within WATCH_S or no dispatcher: a new Codex session when Codex's model is
-/// strong, else a notice saying why it did not start.
+/// Watching never goes through it (owner 02.12.2026: «the dispatcher takes no part in choosing the watching session»):
+/// Watch chooses its session itself.
 enum Dispatcher {
-    static let TASK_S = 180.0, WATCH_S = 120.0
-    /// The pending tasks kept across a restart (a watch request is not: its click is gone with the run).
+    static let TASK_S = 180.0
+    /// The pending tasks kept across a restart.
     static let KEPT = "dispatcher_pending"
 
     /// One request waiting for the dispatcher's answer.
     struct Pending: Codable, Equatable {
-        enum Kind: String, Codable { case task, fix, watch }
+        enum Kind: String, Codable { case task, fix }
         let kind: Kind
         let id: String          // 8 hex characters
         var nonce: String       // 128 random bits, hex: the one-time key the answer must carry
@@ -49,7 +47,7 @@ enum Dispatcher {
                     created: now.timeIntervalSince1970)
         }
 
-        var limit: Double { kind == .watch ? WATCH_S : TASK_S }
+        var limit: Double { TASK_S }
         func due(_ now: Date) -> Bool { now.timeIntervalSince1970 >= created + limit }
     }
 
@@ -84,12 +82,10 @@ enum Dispatcher {
         }
 
         /// The requests whose time is up and not yet told: a task or a fix stays pending, marked told (a later answer is
-        /// still taken); a watch request is taken out (its fallback runs).
+        /// still taken).
         mutating func expired(_ now: Date) -> [Pending] {
             let due = pending.values.filter { $0.due(now) && !$0.told }.sorted { $0.created < $1.created }
-            for p in due {
-                if p.kind == .watch { pending[p.id] = nil } else { pending[p.id]?.told = true }
-            }
+            for p in due { pending[p.id]?.told = true }
             return due
         }
 
@@ -99,10 +95,6 @@ enum Dispatcher {
         /// One request taken out by its id alone: a pending task the owner sends to a named session himself.
         mutating func drop(_ id: String) -> Pending? { pending.removeValue(forKey: id) }
     }
-
-    /// What a request whose time is up does: a task is told to the model (it stays pending); a watch falls back.
-    enum Late: Equatable { case tell, watchFallback }
-    static func late(_ p: Pending) -> Late { p.kind == .watch ? .watchFallback : .tell }
 
     /// Where the dispatcher sends it.
     enum Target: Equatable { case session(String), codex(String), ask }
@@ -128,35 +120,14 @@ enum Dispatcher {
         tool == "give_task" && named.isEmpty && !openChat
     }
 
-    /// The watching's next step: the last watching session when it can take messages (no request at all), else the
-    /// dispatcher when it can take one, else the offer to create a watching session (owner 02.12.2026: like the
-    /// dispatcher's, never a new Codex session unasked).
-    enum WatchStep: Equatable { case last, dispatcher, offer }
-    static func watchStep(lastUsable: Bool, dispatcherReachable: Bool) -> WatchStep {
-        lastUsable ? .last : dispatcherReachable ? .dispatcher : .offer
-    }
-
     /// The request to the dispatcher: its prompt first (an edit counts from the next request), then the task to choose
     /// for (never Executors.userTask: its trailer would hand the executor the dispatcher's id) and the one command to
     /// answer with.
-    static func request(_ p: Pending, prompt: String, app: String, holder: String = "", lastWatch: String = "",
+    static func request(_ p: Pending, prompt: String, app: String, holder: String = "",
                         lastFix: String = "", watching: String = "", codex: Bool = false) -> String {
         let answer = codex ? "route \(p.id) <target> <a short reason>" : "\(app) --route \(p.id) \(p.nonce) <target> \"<a short reason>\""
         let how = codex ? "end your reply with exactly this one line" : "run exactly one command, then end your turn"
         var text = prompt + "\n\n---\n\n"
-        if p.kind == .watch {
-            text += """
-                Clodex asks you to choose the session that watches Clodex for an hour (the user asked from Clodex's \
-                menu). It needs a strong model (Opus, Fable, Mythos; Sol, Astra) and must take messages. The last \
-                watching session: \(lastWatch.isEmpty ? "none that can take messages" : lastWatch). The last fix of \
-                Clodex went to: \(lastFix.isEmpty ? "none known" : lastFix).
-                Clodex starts the watching itself. Within \(Int(WATCH_S / 60)) minutes \(how):
-                \(answer)
-                <target>: a Claude chat id (local_…) or a Codex thread id; codex:<folder> for a new Codex session in that \
-                folder when no session fits (never try to start a Claude chat); ask when the user must decide.
-                """
-            return text
-        }
         let details = p.details.count > 4000 ? String(p.details.prefix(4000)) + "…" : p.details
         if p.kind == .fix {
             text += "Clodex asks you to choose the session that changes Clodex's own code: a fix or a change the user asked for. Clodex delivers it itself; you only choose.\n\nProblem: \(p.task)"
@@ -172,7 +143,7 @@ enum Dispatcher {
             text += "\nFolder: " + (p.folder.isEmpty ? "not given" : p.folder)
         }
         if !holder.isEmpty { text += "\nEditing that folder now: \(holder) (one writer per folder)" }
-        if !watching.isEmpty { text += "\nThe session watching Clodex (now or last): \(watching) — never a target, the watching on or off" }
+        if !watching.isEmpty { text += "\nThe sessions watching Clodex (now or last): \(watching) — never a target, the watching on or off" }
         text += """
 
 
@@ -277,7 +248,7 @@ enum Dispatcher {
         let ways = waysHere
         guard !ways.isEmpty else { Log.warn("dispatcher", "none, and neither Claude Desktop nor Codex to make one"); return }
         guard !Notices.shared.waits(cause: MISSING) else { return }   // one offer waits already: not another at each launch
-        Notices.shared.add("No dispatcher session is set: it chooses which session takes each task, Clodex fix and watching, and tasks wait until one is. Offer the owner to create one \(ways); on his yes call create_dispatcher.",
+        Notices.shared.add("No dispatcher session is set: it chooses which session takes each task and Clodex fix, and tasks wait until one is. Offer the owner to create one \(ways); on his yes call create_dispatcher.",
                            cause: MISSING, priority: 1)
         Log.info("dispatcher", "offered to make one")
     }
@@ -286,7 +257,7 @@ enum Dispatcher {
     static func draft(key: String, app: String) -> String {
         """
         You are the dispatcher of Clodex for Mac, the user's voice secretary: you only choose which agent session takes \
-        each task, Clodex fix and watching; Clodex sends you a request with your rules each time.
+        each task and Clodex fix; Clodex sends you a request with your rules each time.
         Now, once: name this chat «\(TITLE)» (set_session_title, if you have it), then run
         \(app) --dispatcher-register \(key)
         and reply «ready». Do nothing else until a request comes.
@@ -443,7 +414,7 @@ enum Dispatcher {
             let path = f.isEmpty ? "" : (f.hasPrefix("/") || f.hasPrefix("~") ? ExecutorMap.expand(f) : ExecutorMap.project(f) ?? f)
             var holder = ""
             // not the watching session: its small fixes, committed at once, are no reason to give it a task
-            if path.hasPrefix("/"), !AreaClaims.tooWide(path), let h = AreaClaims.holders(of: [path]).first(where: { $0.session != Watch.watcher }) {
+            if path.hasPrefix("/"), !AreaClaims.tooWide(path), let h = AreaClaims.holders(of: [path]).first(where: { !Watch.watchers.contains($0.session) }) {
                 holder = (Executors.find(h.session).map { "«\($0.title)» " } ?? "") + "id \(h.session), \(h.why)"
             }
             return (path, holder)
@@ -457,7 +428,7 @@ enum Dispatcher {
             return "No dispatcher yet: Clodex is making a Codex session «\(TITLE)» to be it (once). The \(kind == .fix ? "fix" : "task") waits for it (pending \(p.id)); where it went comes later as an event. Tell the owner in a few words."
         }
         do {
-            p.how = try send(request(p, prompt: DispatcherPrompt.full, app: app, holder: holder, lastFix: lastFix(), watching: Watch.watcher ?? "",
+            p.how = try send(request(p, prompt: DispatcherPrompt.full, app: app, holder: holder, lastFix: lastFix(), watching: Watch.watchers.joined(separator: ", "),
                                      codex: dispatcher.kind == .codex), to: dispatcher,
                              line: kind == .fix ? "→ Dispatcher · choosing a session for the fix" : "→ Dispatcher · choosing")
         } catch {
@@ -489,74 +460,23 @@ enum Dispatcher {
         kept()
     }
 
-    /// The menu's «Watch Clodex» (owner 01.12.2026): the last watching session, else the dispatcher, else a new Codex
-    /// session or a notice.
-    @MainActor static func watch() { Task { @MainActor in await watching() } }
-
-    @MainActor private static func watching() async {
-        let lastId = UserDefaults.standard.string(forKey: Watch.LAST) ?? ""
-        let last = usable(lastId)
-        let (dispatcher, why) = last == nil ? await current() : (nil, "")
-        switch watchStep(lastUsable: last != nil, dispatcherReachable: dispatcher != nil) {
-        case .last:
-            guard let s = last else { return }
-            do {
-                try Watch.start(s, show: true, failed: watchFailed(s))
-                Conversation.shared.note("👁 Watching · \(s.title)", session: s.id)
-            } catch {
-                Log.info("dispatcher", "watch: the last session refused", ["error": "\(error)"])
-                watchByFallback("«\(s.title)», the last watching session, can't watch: \(error)")
-            }
-        case .dispatcher:
-            guard let dispatcher else { return }
-            var p = Pending.make(.watch)
-            do {
-                p.how = try send(request(p, prompt: DispatcherPrompt.full, app: app,
-                                         lastWatch: lastId.isEmpty ? "" : (Executors.find(lastId).map { "«\($0.title)», which can't watch now" } ?? ""),
-                                         lastFix: lastFix(), codex: dispatcher.kind == .codex),
-                                 to: dispatcher, line: "→ Dispatcher · choosing a watching session")
-            } catch {
-                Log.warn("dispatcher", "watch request not sent", ["error": "\(error)"])
-                watchByFallback("the dispatcher did not take the request: \(error)")
-                return
-            }
-            add(p)
-            Log.info("dispatcher", "choosing a watching session", ["id": p.id])
-            timer(p)
-        case .offer:
-            watchByFallback(lastId.isEmpty ? why : "the last watching session can't take messages, and \(why)")
-        }
-    }
-
-    /// A session that can watch: found, a strong model, taking messages.
-    @MainActor private static func usable(_ id: String) -> AgentSession? {
-        guard !id.isEmpty, let s = Executors.find(id), s.strong, s.blocked.isEmpty else { return nil }
-        if s.kind == .claude, SessionState.blockedNow(claude: s.id) != nil { return nil }
-        return s
-    }
-
     private static func timer(_ p: Pending) {
         let left = max(1, p.created + p.limit - Date().timeIntervalSince1970)
         DispatchQueue.main.asyncAfter(deadline: .now() + left) { Task { @MainActor in late() } }
     }
 
-    /// The requests whose time is up: a task becomes an open question for the owner (it stays pending), a watch falls
-    /// back.
+    /// The requests whose time is up: a task becomes an open question for the owner (it stays pending).
     @MainActor static func late() {
         let due = book.expired(Date())
         guard !due.isEmpty else { return }
         kept()
         for p in due {
             Log.warn("dispatcher", "no answer in time", ["id": p.id, "kind": p.kind.rawValue])
-            switch late(p) {
-            case .watchFallback: watchByFallback("the dispatcher did not choose within \(Int(WATCH_S / 60)) minutes")
-            case .tell:
-                var why = p.how == "queued" ? " (its chat was busy: the request waited in its queue)"
-                    : p.how == "outbox" ? " (its chat was closed: Clodex opened it for the request)"
-                    : p.how == "waiting" ? " (the dispatcher was still being made)" : ""
-                if let blocked = SessionState.blockedNow(claude: Settings.shared.dispatcherId) { why += " (now: \(blocked))" }
-                ask(p, why: " within \(Int(TASK_S / 60)) minutes" + why)
-            }
+            var why = p.how == "queued" ? " (its chat was busy: the request waited in its queue)"
+                : p.how == "outbox" ? " (its chat was closed: Clodex opened it for the request)"
+                : p.how == "waiting" ? " (the dispatcher was still being made)" : ""
+            if let blocked = SessionState.blockedNow(claude: Settings.shared.dispatcherId) { why += " (now: \(blocked))" }
+            ask(p, why: " within \(Int(TASK_S / 60)) minutes" + why)
         }
     }
 
@@ -721,10 +641,9 @@ enum Dispatcher {
         // whole: cut at 160 it lost the very part the owner asked about (02.12.2026), and no limit without his yes
         let why = given.trimmingCharacters(in: .whitespacesAndNewlines)
         Log.info("dispatcher", "route", ["id": p.id, "kind": p.kind.rawValue, "target": String(target.prefix(80))])
-        if p.kind == .watch { watchRouted(parse(target), why: why); return }
         // owner 02.12.2026: the architecture review went to the watching session — «it must not get such tasks, the
         // watching itself stops»
-        if case .session(let s)? = parse(target), s == Watch.watcher {
+        if case .session(let s)? = parse(target), Watch.watchers.contains(s) {
             back(p, "it chose the session watching Clodex, which takes no tasks", via: why.isEmpty ? "" : " (dispatcher: \(why))")
             return
         }
@@ -801,44 +720,6 @@ enum Dispatcher {
         return result
     }
 
-    /// The watch request's answer: the session chosen started (shown), a new Codex session, or the fallback.
-    @MainActor private static func watchRouted(_ target: Target?, why: String) {
-        let via = why.isEmpty ? "" : " (dispatcher: \(why))"
-        switch target {
-        case .session(let id):
-            guard let s = Executors.find(id) else { watchByFallback("the dispatcher's choice \(id) is not found"); return }
-            do {
-                try Watch.start(s, show: true, failed: watchFailed(s))
-                Conversation.shared.note("👁 Watching · \(s.title)" + via, session: s.id)
-            } catch {
-                watchByFallback("the dispatcher's choice «\(s.title)» can't watch: \(error)")
-            }
-        case .codex(let folder):
-            Watch.startNewCodex(show: true, folder: folder.isEmpty ? nil : folder) { notice("Watching Clodex did not start in a new Codex session, the dispatcher's choice: \($0)") }
-            Conversation.shared.note("👁 Watching · a new Codex session" + via)
-        case .ask:
-            notice("Watching Clodex did not start: the dispatcher asks you to choose the session\(via). Choose it with the dispatcher, then use the menu again.")
-        case nil:
-            watchByFallback("the dispatcher's answer was not understood")
-        }
-    }
-
-    /// No session from the last watching or the dispatcher: the offer to create one, as the dispatcher's.
-    @MainActor static func watchByFallback(_ why: String) {
-        Log.info("dispatcher", "watch: offered a new session", ["why": why])
-        Watch.offer(why)
-    }
-
-    private static func watchFailed(_ s: AgentSession) -> (String) -> Void {
-        { why in notice("Watching Clodex did not start in «\(s.title)»: \(why)") }
-    }
-
-    /// The owner told, as a notice (no model turn).
-    static func notice(_ text: String) {
-        Log.info("dispatcher", "watch not started", ["why": String(text.prefix(160))])
-        Notices.shared.add(text, cause: "Watching Clodex", priority: 1)
-    }
-
     /// An event for Clodex's model: said to the owner as a notice.
     private static func tell(_ text: String, session: String = "") {
         Brain.shared.ask(["role": "developer", "content": text], session: session)
@@ -878,9 +759,9 @@ enum Dispatcher {
         UserDefaults.standard.set(Array(list.suffix(20)), forKey: DELIVERED)
     }
 
-    /// The pending tasks to the defaults (the watch requests are not kept).
+    /// The pending tasks to the defaults.
     private static func kept() {
-        let tasks = book.pending.values.filter { $0.kind != .watch }
+        let tasks = Array(book.pending.values)
         if tasks.isEmpty { UserDefaults.standard.removeObject(forKey: KEPT); return }
         UserDefaults.standard.set(try? JSONEncoder().encode(tasks), forKey: KEPT)
     }
@@ -892,7 +773,7 @@ enum Dispatcher {
               let list = try? JSONDecoder().decode([Pending].self, from: data), !list.isEmpty else { return }
         let now = Date()
         Log.info("dispatcher", "pending from before the restart", ["count": list.count, "due": list.filter { $0.due(now) && !$0.told }.count])
-        for p in list where p.kind != .watch {
+        for p in list {
             book.add(p)
             let left = max(5, p.created + p.limit - now.timeIntervalSince1970)
             DispatchQueue.main.asyncAfter(deadline: .now() + left) { Task { @MainActor in late() } }
@@ -926,16 +807,13 @@ enum Dispatcher {
         check(b.take(id: p.id, nonce: p.nonce) == nil, "the same answer again refused")
         check(same("abc", "abc") && !same("abc", "abd") && !same("abc", "abcd") && !same("", ""), "the keys' comparison")
 
-        // the time limit: a task stays pending and is told once, a late answer is still taken; a watch falls back
+        // the time limit: a task stays pending and is told once, a late answer is still taken
         let old = Pending.make(.task, task: "old", now: now.addingTimeInterval(-TASK_S - 1))
         let fresh = Pending.make(.task, task: "fresh", now: now.addingTimeInterval(-10))
-        let watchOld = Pending.make(.watch, now: now.addingTimeInterval(-WATCH_S - 1))
-        let watchFresh = Pending.make(.watch, now: now.addingTimeInterval(-WATCH_S + 30))
-        [old, fresh, watchOld, watchFresh].forEach { b.add($0) }
+        [old, fresh].forEach { b.add($0) }
         let due = b.expired(now)
-        check(Set(due.map(\.id)) == [old.id, watchOld.id], "the requests past their limit are due, the others wait")
-        check(late(old) == .tell && late(watchOld) == .watchFallback, "a task told to the model, a watch to its fallback")
-        check(b.pending[old.id]?.told == true && b.pending[watchOld.id] == nil, "the late task stays pending (told), the watch request goes")
+        check(due.map(\.id) == [old.id], "the requests past their limit are due, the others wait")
+        check(b.pending[old.id]?.told == true, "the late task stays pending (told)")
         check(b.expired(now).isEmpty, "told once: not told again")
         check(b.take(id: old.id, nonce: old.nonce)?.task == "old", "a late answer for a pending task is accepted")
         check(b.take(id: old.id, nonce: old.nonce) == nil, "and only once: no double delivery")
@@ -949,7 +827,7 @@ enum Dispatcher {
                                now: now.addingTimeInterval(-TASK_S - 1))
         var fb = Book()
         fb.add(fix)
-        check(fb.expired(now).map(\.id) == [fix.id] && fb.pending[fix.id]?.told == true && late(fix) == .tell, "a late fix stays pending, told once")
+        check(fb.expired(now).map(\.id) == [fix.id] && fb.pending[fix.id]?.told == true, "a late fix stays pending, told once")
         let fr = request(fix, prompt: DispatcherPrompt.BUILT_IN, app: "~/A/Clodex", lastFix: "«Clodex fixes» (Claude, Opus 5.5, id local_f)")
         check(fr.contains("Problem: The bubble flickers") && fr.contains("source folder: ~/Developer/Clodex-for-Mac")
               && fr.contains("The last fix went to: «Clodex fixes»") && fr.contains("strong model") && fr.contains("codex:<that folder>")
@@ -981,7 +859,7 @@ enum Dispatcher {
         if let a = composed.range(of: DispatcherPrompt.BUILT_IN), let o = composed.range(of: "~/Projects/Site → «Site»") {
             check(a.upperBound <= o.lowerBound, "the own part after the built-in one")
         } else { check(false, "the prompt lacks a part") }
-        check(DispatcherPrompt.BUILT_IN.contains("--route") && DispatcherPrompt.BUILT_IN.contains("never try to start a Claude chat")
+        check(DispatcherPrompt.BUILT_IN.contains("--route") && DispatcherPrompt.BUILT_IN.contains("a new Claude chat cannot be started")
               && DispatcherPrompt.BUILT_IN.contains("codex:<folder>"), "the built-in rules: --route, no new Claude chat, codex:<folder>")
         check(DispatcherPrompt.BUILT_IN.contains("asks for Claude or for Codex, choose a session of that kind"), "the built-in rules: the kind the task asks for")
         // Clodex's own working folders: a Codex session of Clodex's own works there, and only there besides projects
@@ -1005,9 +883,6 @@ enum Dispatcher {
         let trailer = Executors.clodexLines("local_dispatcher")
         check(!r.contains("--message") && !r.contains("--ask") && !r.contains("Your session's id for Clodex")
               && !r.contains(trailer) && !r.contains("A task from your user, passed on by Clodex"), "no userTask trailer")
-        let w = request(Pending.make(.watch), prompt: composed, app: "~/A/Clodex", lastFix: "«Dev»")
-        check(w.hasPrefix(composed) && w.contains("--route ") && w.contains("«Dev»") && w.contains("codex:<folder>") && !w.contains("--message"),
-              "the watch request")
 
         // which tasks go to the dispatcher
         check(applies(tool: "give_task", named: "", openChat: false), "give_task with no session goes to it")
@@ -1016,10 +891,7 @@ enum Dispatcher {
         check(!applies(tool: "hand_fix_to_agent", named: "", openChat: false), "hand_fix_to_agent does not")
         check(!applies(tool: "ask_codex", named: "", openChat: false), "ask_codex does not")
 
-        // watching: the last session first with no request; else the dispatcher; else the offer to create one
-        check(watchStep(lastUsable: true, dispatcherReachable: true) == .last, "the last watching session first, no dispatcher asked")
-        check(watchStep(lastUsable: false, dispatcherReachable: true) == .dispatcher, "no last session: the dispatcher")
-        check(watchStep(lastUsable: false, dispatcherReachable: false) == .offer, "nobody: the offer, no session made unasked")
+        // watching: never through the dispatcher; its offer to create a session names its own tool
         let watchWays = ways(claude: true, codex: true, tool: "watch_clodex")
         check(watchWays.contains("watch_clodex with agent claude") && watchWays.contains("watch_clodex with agent codex") && !watchWays.contains("create_dispatcher"),
               "the watching offer names its own tool for both agents")
@@ -1113,7 +985,7 @@ enum DispatcherPrompt {
 
     static let BUILT_IN = """
         You are the dispatcher of Clodex for Mac, the user's voice secretary. Clodex sends you a request each time a task \
-        of the user's must go to an agent session, and each time the user starts watching Clodex.
+        of the user's must go to an agent session.
         - Choose where each task goes among this Mac's agent sessions (Claude Desktop chats and Codex threads): the \
         session that leads that project or whose work the task continues. Look with ListAgents or list_sessions, the \
         sessions' transcripts and the projects' memory; `Clodex --sessions --json` (the binary the request's command \
@@ -1130,9 +1002,6 @@ enum DispatcherPrompt {
         - Answer a request within 2 minutes, only as it says: a Claude dispatcher runs the `Clodex --route` command it \
         gives (with its one-time key); a Codex dispatcher ends its reply with the line `route <id> <target> <reason>`, \
         which Clodex reads from its own job. Answer `ask` as the target when you are not sure.
-        - For watching: choose a session with a strong model (Opus, Fable, Mythos; Sol, Astra) that takes messages; if \
-        no existing session fits, answer codex:<folder> for a new Codex session; never try to start a Claude chat (in a \
-        turn begun by a message, Claude Desktop only shows a card waiting for the user's click).
         - For a fix of Clodex itself: choose a session that changes Clodex's own code, with a strong model, in Clodex's \
         source folder given in the request; prefer the session that already works there (the last fix's session is a \
         hint, not a rule); answer codex:<that folder> for a new Codex session when none fits.
