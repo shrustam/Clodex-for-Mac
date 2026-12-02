@@ -902,6 +902,10 @@ enum Dispatcher {
         check(Greeting.watchWhere(claude: true, codex: true).options.count == 3 && Greeting.watchWhere(claude: false, codex: true).options.count == 2
               && Greeting.watchWhere(claude: false, codex: true).question.contains("Codex"), "the question names only the agents here")
 
+        // a chat held by its question form is the forms' question: session watching passes it (it was open twice)
+        check(SessionWatch.byForms(["status": "waiting", "waitingFor": "AskUserQuestion"]) && !SessionWatch.byForms(["status": "idle", "waitingFor": ""])
+              && !SessionWatch.byForms(["status": "busy"]), "session watching leaves a chat held by its form to the forms' check")
+
         // the hook: the session's id always; the dispatcher only when one is set
         let plain = ExecutorMap.context(agent: "claude", sessionId: "local_me", dispatcher: nil)
         check(plain.contains("local_me") && plain.contains("--ask local_me") && plain.contains("--message --session local_me") && !plain.contains("dispatcher"),

@@ -77,8 +77,17 @@ final class SessionWatch {
             else if let kept = marks[s.id] { mark = kept } else { marks[s.id] = updated; continue }
             guard updated > mark, now.timeIntervalSince(s.updated) > Self.QUIET_S,
                   now.timeIntervalSince(judgedAt[s.id] ?? .distantPast) > Self.PER_SESSION_S else { continue }
-            if s.kind == .claude, let row = live.first(where: { $0["sessionId"] as? String == s.cli }),
-               row["status"] as? String == "busy" { continue }   // its turn goes on
+            if s.kind == .claude, let row = live.first(where: { $0["sessionId"] as? String == s.cli }) {
+                if row["status"] as? String == "busy" { continue }   // its turn goes on
+                // held by its question form or a permission: ClaudeForms puts that question and closes it on the
+                // owner's click (02.12.2026: judged here too, it was open twice; the click closed only the forms' copy and
+                // the other was read out after he had answered). Its lines are passed: answered, they are not news.
+                if Self.byForms(row) {
+                    if !dry { marks[s.id] = updated }
+                    Log.info("sessions", "turn passed: its form is the forms' question", ["session": s.id])
+                    continue
+                }
+            }
             if s.kind == .codex, SessionState.codexRunning(s.id) { continue }
             judgedAt[s.id] = now
             let result = await judge(s, after: mark, dry: dry)
@@ -87,6 +96,9 @@ final class SessionWatch {
         }
         return out
     }
+
+    /// A Claude Desktop chat's live row: held by its question form or a permission (ClaudeForms' question, not this).
+    static func byForms(_ row: [String: Any]) -> Bool { SessionState.chat(row).kind == .form }
 
     /// The turn's lines after the mark: what the model says of them, and what was done with it.
     private func judge(_ s: AgentSession, after mark: Int64, dry: Bool) async -> String {
