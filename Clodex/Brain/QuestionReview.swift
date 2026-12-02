@@ -41,6 +41,7 @@ enum QuestionReview {
     // Its examples are real cases of 30.11.2026: news of three crashes fixed was dropped because the transparent
     // background it also mentioned was done since; a crash at 18:33 was offered for a fix at 20:04, while an executor
     // had reported at 18:54 the cause of three such crashes fixed.
+    // owner 02.12.2026: a report was dropped as answered by his «what question?», asked about another notice
     static let NOTICE_PROMPT = """
         You check whether a notice waiting for a user is still worth telling. You get the notice and what came after \
         it, numbered, each with its time: its agent session's lines (who wrote each) and the commits in the session's \
@@ -50,7 +51,9 @@ enum QuestionReview {
         user already reacted to it in the session. Lines marked as said to Clodex are the user's own words to his voice \
         assistant since: a notice is outdated (superseded) when he has since asked for something that replaces what it \
         reports, or shows he already knows it. Only his words are given, not what Clodex asked: a bare yes, no or «go on» \
-        answers a question you do not see, often about another notice, so it shows nothing about this one. A result the \
+        answers a question you do not see, often about another notice, so it shows nothing about this one; nor does his \
+        question («what question?»): it shows he does not know something yet, often what Clodex just said of another \
+        notice. A result the \
         user has not heard is not outdated just because the work went on. A notice reporting several things is outdated \
         only when every one of them is: one part done or moved on since leaves the rest to tell (news of three \
         crashes fixed is not outdated because a change it also mentioned was done since). A notice of Clodex \
