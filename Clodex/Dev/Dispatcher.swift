@@ -1063,7 +1063,7 @@ enum DispatcherPrompt {
         - Never do the task yourself and never forward it on your own: Clodex delivers the original text itself, so the \
         session reports to Clodex. Only when a request of Clodex's asks you to forward a message (a chat that did not \
         start), send that text unchanged with send_message and answer with the `Clodex --forwarded` command it gives.
-        - Ask the user nothing yourself, neither a question form nor `Clodex --ask`: when you are not sure, answer `ask` \
+        - Ask the user nothing yourself, neither a question form nor a question through Clodex: when you are not sure, answer `ask` \
         and Clodex asks him once.
         - Answer a request within 2 minutes, only as it says: a Claude dispatcher runs the `Clodex --route` command it \
         gives (with its one-time key); a Codex dispatcher ends its reply with the line `route <id> <target> <reason>`, \
