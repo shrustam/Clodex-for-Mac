@@ -68,6 +68,29 @@ enum Greeting {
         "ja": "私宛ての通知と未解決の質問はありますか？読み上げてください。",
     ]
 
+    /// The menu's «Watch Clodex» when no session has watched yet: Clodex asks at once where to create one (owner
+    /// 02.12.2026: the model took 9 s to ask). Each language: the question for both agents, the one for one ({app}),
+    /// the buttons In Claude, In Codex, Not now.
+    static func watchWhere(claude: Bool, codex: Bool) -> (question: String, options: [String]) {
+        let t = WATCH_WHERE[String(Defaults.language.prefix(2)).lowercased()] ?? WATCH_WHERE["en"]!
+        if claude && codex { return (t[0], [t[2], t[3], t[4]]) }
+        return (t[1].replacingOccurrences(of: "{app}", with: claude ? "Claude" : "Codex"), [claude ? t[2] : t[3], t[4]])
+    }
+
+    static let WATCH_WHERE: [String: [String]] = [
+        "en": ["Where shall I create the session that watches Clodex: in Claude or in Codex?", "Shall I create a session that watches Clodex in {app}?", "In Claude", "In Codex", "Not now"],
+        "ru": ["Где создать сессию мониторинга Clodex: в Claude или в Codex?", "Создать сессию мониторинга Clodex в {app}?", "В Claude", "В Codex", "Не сейчас"],
+        "uk": ["Де створити сесію моніторингу Clodex: у Claude чи в Codex?", "Створити сесію моніторингу Clodex у {app}?", "У Claude", "У Codex", "Не зараз"],
+        "de": ["Wo soll ich die Sitzung anlegen, die Clodex überwacht: in Claude oder in Codex?", "Soll ich in {app} eine Sitzung anlegen, die Clodex überwacht?", "In Claude", "In Codex", "Nicht jetzt"],
+        "fr": ["Où créer la session qui surveille Clodex : dans Claude ou dans Codex ?", "Créer dans {app} une session qui surveille Clodex ?", "Dans Claude", "Dans Codex", "Pas maintenant"],
+        "es": ["¿Dónde creo la sesión que vigila Clodex: en Claude o en Codex?", "¿Creo en {app} una sesión que vigile Clodex?", "En Claude", "En Codex", "Ahora no"],
+        "it": ["Dove creo la sessione che sorveglia Clodex: in Claude o in Codex?", "Creo in {app} una sessione che sorvegli Clodex?", "In Claude", "In Codex", "Non ora"],
+        "pt": ["Onde crio a sessão que vigia o Clodex: no Claude ou no Codex?", "Crio no {app} uma sessão que vigie o Clodex?", "No Claude", "No Codex", "Agora não"],
+        "pl": ["Gdzie utworzyć sesję, która monitoruje Clodex: w Claude czy w Codex?", "Utworzyć w {app} sesję, która monitoruje Clodex?", "W Claude", "W Codex", "Nie teraz"],
+        "zh": ["在哪里创建监控 Clodex 的会话：Claude 还是 Codex？", "在 {app} 中创建监控 Clodex 的会话吗？", "在 Claude", "在 Codex", "以后再说"],
+        "ja": ["Clodex を監視するセッションはどこに作りますか？Claude と Codex のどちらにしますか？", "{app} に Clodex を監視するセッションを作りますか？", "Claude で", "Codex で", "今はしない"],
+    ]
+
     static let TEXTS: [String: String] = [
         "en": "Hi, I'm Clodex, a voice secretary for your AI agents, Claude and Codex. Talk to me: I'll show what I hear, pass your tasks on and tell you the results in a sentence or two. When you finish a request, say \u{201C}{stop}\u{201D}. Right-click my button for the menu. Now I'll ask for your microphone.",
         "ru": "Привет, я Clodex, голосовой секретарь для ваших ИИ-агентов, Claude и Codex. Говорите со мной: я покажу, что слышу, передам поручения и коротко расскажу результат. Закончив просьбу, скажите «{stop}». Меню — правой кнопкой по моей кнопке. Сейчас я попрошу доступ к микрофону.",

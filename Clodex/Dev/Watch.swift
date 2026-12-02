@@ -145,17 +145,28 @@ enum Watch {
     static let TITLE = "Watch Clodex"
     /// The one-time key a new Claude chat registers with (`Clodex --watch-register <key>`): the draft Clodex opened.
     static let OFFER_KEY = "watch_offer_key"
-    /// The cause of the notice offering to create a watching session.
-    static let MISSING = "watching session missing"
-
-    /// No session to watch in (no last one, no dispatcher's choice): the owner is offered to create one in Claude or
-    /// Codex, as the dispatcher's offer. Priority 2: he has just asked for the watching and waits for it.
-    @MainActor static func offer(_ why: String) {
-        let ways = Dispatcher.ways(claude: Dispatcher.claudeHere, codex: CodexJobs.binary != nil, tool: "watch_clodex")
-        guard !ways.isEmpty else { notice("Watching Clodex did not start: \(why); and neither Claude Desktop nor Codex is here to make a session."); return }
-        Notices.shared.close(cause: MISSING, reason: "offered again")
-        Notices.shared.add("Watching Clodex did not start: \(why). Offer the owner to create a watching session \(ways); on his yes call watch_clodex with that agent.",
-                           cause: MISSING, priority: 2)
+    /// No session to watch in (none has watched yet): the owner is asked where to create one, Claude or Codex. Not a
+    /// notice as the dispatcher's offer (owner 02.12.2026: «Clodex thought long before asking»: the notice took the model
+    /// 9 s to become a question): the owner has just asked for the watching and waits, while the dispatcher's offer comes
+    /// at launch unasked. The menu: Clodex asks at once, its prepared question with buttons; watch_clodex: the model
+    /// asks in the same turn. The text for the model.
+    @MainActor static func offer(_ why: String, menu: Bool) -> String {
+        let claude = Dispatcher.claudeHere, codex = CodexJobs.binary != nil
+        guard claude || codex else {
+            let text = "Watching Clodex did not start: \(why); and neither Claude Desktop nor Codex is here to make a session."
+            if menu { notice(text) }
+            return text + " Say so in a sentence."
+        }
+        let ways = Dispatcher.ways(claude: claude, codex: codex, tool: "watch_clodex")
+        guard menu else {
+            return "Watching Clodex did not start: \(why). Ask the owner now where to create a watching session, \(ways): offer_choices; on his answer call watch_clodex with that agent."
+        }
+        let (question, options) = Greeting.watchWhere(claude: claude, codex: codex)
+        Brain.shared.know("Watching Clodex did not start: \(why). Clodex asked the owner «\(question)» with the buttons \(options.map { "«\($0)»" }.joined(separator: ", ")): by his answer create a watching session \(ways); «\(options.last ?? "")» — nothing.")
+        Conversation.shared.offer(options)
+        Conversation.shared.answer(question)
+        Log.info("watch", "asked where to create a session", ["options": options.count])
+        return ""
     }
 
     /// The first message of the new Claude chat: its name and its registration; the watching task comes after.
@@ -231,7 +242,6 @@ enum Watch {
             schedule(Date().addingTimeInterval(HOUR_S))
             // the last end's offer of another hour is stale now (01.12.2026: told 8 s after the menu started it again)
             Notices.shared.close(cause: ENDED, reason: "watching started again")
-            Notices.shared.close(cause: MISSING, reason: "watching started")   // the offer to create a session, if it waits
             // the model knows of every start, the menu's too (owner 02.12.2026); a start that failed has removed UNTIL
             if let until { Brain.shared.know(startedLine(title: Executors.find(session)?.title ?? "", until: until)) }
         }
@@ -286,15 +296,15 @@ enum Watch {
 
     /// The menu's «Watch Clodex» and watch_clodex: in this agent, else the one that watched last; its remembered session
     /// when it can watch, else a new one of that agent; never watched: the offer. The text for the model.
-    @MainActor static func request(agent given: String?) -> String {
+    /// menu: the menu's click (no model turn: Clodex itself asks, if it must).
+    @MainActor static func request(agent given: String?, menu: Bool = false) -> String {
         if on {
             let now = session.map(kind)
             if given == nil || given == now { return "Already watching: \(minutesLeft) minutes left." }
             stop("moved to \(given ?? "")", tell: false)
         }
         guard let agent = given ?? lastAgent else {
-            offer("no session has watched Clodex yet")
-            return "No session has watched Clodex yet: a notice offers the owner to create one in Claude or Codex."
+            return offer("no session has watched Clodex yet", menu: menu)
         }
         if let s = usable(last(agent)) {
             do {

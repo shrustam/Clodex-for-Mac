@@ -897,6 +897,10 @@ enum Dispatcher {
               "the watching offer names its own tool for both agents")
         let watchDraft = Watch.draft(key: "0123abcd", app: "/A/Clodex")
         check(watchDraft.contains("/A/Clodex --watch-register 0123abcd") && watchDraft.contains("«\(Watch.TITLE)»"), "the new watching chat's draft: its name and its registration")
+        check(Greeting.WATCH_WHERE.values.allSatisfy { $0.count == 5 && $0[1].contains("{app}") } && Greeting.WATCH_WHERE.keys.sorted() == Greeting.COUNTER.keys.sorted(),
+              "the menu's question where to create a watching session: in every language, both forms and three buttons")
+        check(Greeting.watchWhere(claude: true, codex: true).options.count == 3 && Greeting.watchWhere(claude: false, codex: true).options.count == 2
+              && Greeting.watchWhere(claude: false, codex: true).question.contains("Codex"), "the question names only the agents here")
 
         // the hook: the session's id always; the dispatcher only when one is set
         let plain = ExecutorMap.context(agent: "claude", sessionId: "local_me", dispatcher: nil)
