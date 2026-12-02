@@ -470,6 +470,13 @@ enum QuestionReview {
         let cl = SessionReader.parse(claude, kind: .claude), cx = SessionReader.parse(codex, kind: .codex)
         if cl.count != 4 || !(cl.count > 2 && cl[2].user && cl[2].text.contains("Rename\"")) { failed.append("the form's answer is not in the user's line") }
         if cx.count != 2 || cx.last?.user != true || cx.last?.text.contains("abcdef") == true { failed.append("the Codex lines or the redaction") }
+        let compacted = SessionReader.parse([
+            row(["type": "system", "subtype": "compact_boundary", "content": "Conversation compacted", "timestamp": iso(t0)]),
+            row(["type": "user", "isCompactSummary": true, "timestamp": iso(t0), "message": ["role": "user", "content": "This session is being continued."]]),
+        ].joined(separator: "\n"), kind: .claude) + SessionReader.parse(row(["type": "compacted", "timestamp": iso(t0), "payload": ["message": ""]]), kind: .codex)
+        if compacted.count != 2 || compacted.contains(where: { $0.user || $0.text != SessionReader.COMPACTED }) {
+            failed.append("a compaction: not one marker each, or its summary taken for the user's words")
+        }
         func q(_ id: Int64, _ text: String, at: Int64 = t0) -> Question {
             Question(id: id, at: at, session: Questions.TEST, title: "test", text: text, options: "[]", reason: "", reviewed: 0, until: 0)
         }

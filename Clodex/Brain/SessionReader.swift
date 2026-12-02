@@ -132,10 +132,16 @@ enum SessionReader {
         for raw in text.split(separator: "\n") {
             guard let row = JSON.object(Data(raw.utf8)) else { continue }
             let at = (row["timestamp"] as? String).flatMap { iso.date(from: $0) }.map { Int64($0.timeIntervalSince1970 * 1000) } ?? 0
+            // a compaction: one marker of its time, its summary not taken for the user's words (owner 02.12.2026:
+            // «when was the last compaction in the monitoring session?» — the summary came as his, the time not at all)
+            if (kind == .claude ? row["subtype"] as? String == "compact_boundary" : row["type"] as? String == "compacted") {
+                out.append(Line(user: false, text: COMPACTED, at: at))
+                continue
+            }
             var user = false, parts: [String] = []
             switch kind {
             case .claude:
-                guard row["isMeta"] as? Bool != true, row["isSidechain"] as? Bool != true,
+                guard row["isMeta"] as? Bool != true, row["isSidechain"] as? Bool != true, row["isCompactSummary"] as? Bool != true,
                       let message = row["message"] as? [String: Any] else { continue }
                 if row["type"] as? String == "user" {
                     user = true
@@ -185,6 +191,8 @@ enum SessionReader {
         }
         return out
     }
+
+    static let COMPACTED = "[The session's context was compacted here: its model now sees a summary of what came before.]"
 
     /// The harness's own parts cut out: its tags with what is inside (reminders, command wrappers, the environment, the
     /// instructions it adds — tag names with «-» or «_») and HTML comments; the user's and the agent's words stay.
