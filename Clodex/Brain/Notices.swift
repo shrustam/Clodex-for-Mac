@@ -749,7 +749,9 @@ final class Notices {
         Brain.shared.ask(["role": "developer", "content": """
             \(Self.ASK_HEAD); the next one:
             \(Self.lines(one))
-            Ask the owner in one short sentence whether to tell it now, naming when it came (as its line says: just now, minutes ago, or today with its time), its project (when its line has one), \
+            When the telling would say no more than that sentence would (an event alone, as «the watching ended»), do not \
+            ask: tell it now (notices tell) — asked, a yes only hears the same again. \
+            Else ask the owner in one short sentence whether to tell it now, naming when it came (as its line says: just now, minutes ago, or today with its time), its project (when its line has one), \
             from whom and about what; \
             not how many more wait (\(list.count - one.count)) unless the owner asks. Then a line \(Self.TELL_MARK) \
             and the telling you would give on a yes (not spoken now), ending with what it needs from the owner: a decision, \
