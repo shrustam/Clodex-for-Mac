@@ -143,7 +143,7 @@ enum SessionReader {
             // question was put again); another session's message queued so is the peer's, not his
             if kind == .claude, let a = row["attachment"] as? [String: Any], a["type"] as? String == "queued_command",
                (a["origin"] as? [String: Any])?["kind"] as? String == "human", let prompt = a["prompt"] as? String {
-                let said = redact(strip(prompt))
+                let said = redact(quotes(strip(prompt)))
                 if !said.isEmpty { out.append(Line(user: true, text: said.count > LINE_MAX ? String(said.prefix(LINE_MAX)) + "…" : said, at: at)) }
                 continue
             }
@@ -193,13 +193,31 @@ enum SessionReader {
                 user = role == "user"
                 parts = (p["content"] as? [[String: Any]] ?? []).compactMap { $0["text"] as? String }
             }
-            let joined = parts.map(strip).filter { !$0.isEmpty }.joined(separator: "\n")
+            let joined = parts.map { user ? quotes(strip($0)) : strip($0) }.filter { !$0.isEmpty }.joined(separator: "\n")
             guard !joined.isEmpty else { continue }
             let clean = redact(joined)
             out.append(Line(user: user, text: clean.count > LINE_MAX ? String(clean.prefix(LINE_MAX)) + "…" : clean, at: at))
         }
         return out
     }
+
+    /// A reply's quoted lines («> …», what the user answers) cut to their start: his own words after them stay within
+    /// LINE_MAX (owner 02.12.2026: his «remove them» after three long quotes was cut off, the review saw no answer).
+    static func quotes(_ text: String) -> String {
+        var out: [String] = [], block: [String] = []
+        func flush() {
+            guard !block.isEmpty else { return }
+            let quoted = block.joined(separator: " ")
+            out.append("> " + (quoted.count > QUOTE_MAX ? String(quoted.prefix(QUOTE_MAX)) + "…" : quoted))
+            block = []
+        }
+        for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            if line.hasPrefix(">") { block.append(line.dropFirst().trimmingCharacters(in: .whitespaces)) } else { flush(); out.append(String(line)) }
+        }
+        flush()
+        return out.joined(separator: "\n")
+    }
+    static let QUOTE_MAX = 100
 
     static let COMPACTED = "[The session's context was compacted here: its model now sees a summary of what came before.]"
 
