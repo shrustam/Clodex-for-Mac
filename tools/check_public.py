@@ -24,10 +24,10 @@ needs live in CYRILLIC_DATA).
 A commit's author and committer email must be a GitHub noreply address (owner 02.12.2026: a personal email and the
 Macs' names reached the public history through commits' authors and messages, which the staged-lines check never saw).
 
-In a Swift file's added lines, a dated note outside a // comment: a prompt, a tool's description or a text the app
+In a Swift file's lines (added ones, or all with --all), a dated note outside a // comment: a prompt, a tool's description or a text the app
 shows reaches every user, and «(owner 02.12.2026: answers got slower…)» is one user's story there (owner 02.12.2026:
 «that part is about me; if it is the general prompt, it must not reach every user»). The reason goes in a comment
-beside it; the text says the rule alone. Lines already there are not refused until they are changed (--all skips it).
+beside it; the text says the rule alone.
 
 Also refused: a raw JSONSerialization.data(withJSONObject:) in a Swift file outside Shared/ (the iPhone app compiles
 Shared/) without an isValidJSONObject guard on its line or the few before it. NSJSONSerialization raises an Objective-C
@@ -280,7 +280,7 @@ def main():
         data_ok = any(d.search(path) for d in CYRILLIC_DATA)
         for n, line in enumerate(text.splitlines(), 1):
             problems += line_problems(path, n, line, words, data_ok)
-            problems += [] if everything else dated_note(path, n, line)
+            problems += dated_note(path, n, line)
     problems += raw_json(everything)
     return report(problems)
 

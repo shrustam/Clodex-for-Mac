@@ -38,6 +38,9 @@ enum QuestionReview {
         """ + SHARED
     /// The notices' check (owner 29.11.2026: «with old messages and questions, first make sure they are still relevant
     /// before offering to read them to me»).
+    // Its examples are real cases of 30.11.2026: news of three crashes fixed was dropped because the transparent
+    // background it also mentioned was done since; a crash at 18:33 was offered for a fix at 20:04, while an executor
+    // had reported at 18:54 the cause of three such crashes fixed.
     static let NOTICE_PROMPT = """
         You check whether a notice waiting for a user is still worth telling. You get the notice and what came after \
         it, numbered, each with its time: its agent session's lines (who wrote each) and the commits in the session's \
@@ -49,12 +52,12 @@ enum QuestionReview {
         reports, or shows he already knows it. Only his words are given, not what Clodex asked: a bare yes, no or «go on» \
         answers a question you do not see, often about another notice, so it shows nothing about this one. A result the \
         user has not heard is not outdated just because the work went on. A notice reporting several things is outdated \
-        only when every one of them is: one part done or moved on since leaves the rest to tell (30.11.2026: news of three \
-        crashes fixed was dropped because the transparent background it also mentioned was done since). A notice of Clodex \
+        only when every one of them is: one part done or moved on since leaves the rest to tell (news of three \
+        crashes fixed is not outdated because a change it also mentioned was done since). A notice of Clodex \
         itself (its own crash or fault) has no session: you get the agents' notices that came after it instead, marked as \
         such; one reporting that very fault found and fixed makes it outdated — a crash is the same one when its time \
-        falls before the fix and the kind matches (30.11.2026: a crash at 18:33 was offered for a fix at 20:04, while an \
-        executor had reported at 18:54 the cause of three such crashes fixed). no — still \
+        falls before the fix and the kind matches (a crash at 18:33 is outdated by an executor's report at 18:54 that \
+        the cause of such crashes is fixed). no — still \
         current. unclear — anything else.
         """ + SHARED
     static let SHARED = """

@@ -6,6 +6,7 @@ import Foundation
 /// with what Clodex can do.
 enum Guide {
     static let SECTIONS: [(id: String, about: String, text: String)] = [
+        // every watching's start and stop leaves a line in the dialog and in Clodex's context: owner 02.12.2026
         ("button", "the floating button, the bubble and the dialog, the menu, sending and stopping", """
         Clodex for Mac is a voice secretary for the owner's Claude and Codex sessions: it hears the owner, shows what \
         it heard as subtitles, passes tasks to the agents and answers briefly by voice.
@@ -18,7 +19,7 @@ enum Guide {
         his answer, collapsed to its first lines and never read aloud: a click opens or closes it, its copy button copies \
         the text alone); right click — the menu (Settings, one counter of the notices and open questions together, «Watch Clodex» for an hour with a countdown of what is left — while it runs, «Stop watching»; both act at once, \
         and every start and stop, the hour's end too, leaves a «👁» line in the dialog and a line in Clodex's own context, \
-        so Clodex knows of them (the owner asked so on 02.12.2026) — Quit Clodex; the last watching session goes on, else \
+        so Clodex knows of them — Quit Clodex; the last watching session goes on, else \
         the dispatcher chooses one (or a new Codex session), and it watches each line and fixes Clodex's faults; when the hour \
         ends by itself Clodex keeps a notice offering another hour, told ahead of the ordinary notices (it is worth \
         something only soon after), and a watching started meanwhile closes it unsaid; anyone can start it: a Claude session follows the lines itself with \
@@ -71,9 +72,11 @@ enum Guide {
         corrector fix the selection or the line before the cursor — handy right after dictating — with a spinning \
         Clodex icon by the cursor; a Fn tap (off by default) switches the layout.
         """),
+        // the dispatcher's section: «the dispatcher chooses, Clodex delivers» is the owner's choice of 01.12.2026; a task straight
+        // into an unambiguous session, and a dispatcher forwarding a task whose chat did not start: owner 02.12.2026
         ("dispatcher", "the dispatcher, the agents' hook, how tasks find their session", """
-        Dispatcher: a separate session that chooses where each task and fix goes (Clodex then sends it itself: the \
-        owner's choice of 01.12.2026, «the dispatcher chooses, Clodex delivers» — sent by the dispatcher, the task \
+        Dispatcher: a separate session that chooses where each task and fix goes (Clodex then sends it itself: \
+        «the dispatcher chooses, Clodex delivers» — sent by the dispatcher, the task \
         would be reported back to the dispatcher, not to Clodex, and Clodex keeps its own delivery: the receipt, the \
         tries while a chat starts, the session's id in the task for its questions and reports, the notices and \
         questions it closes; the dispatcher sends a text on only when the chat Clodex opened did not start). Claude \
@@ -86,7 +89,7 @@ enum Guide {
         executors.json is an outdated way of routing that nothing reads (its entries live on in the Dispatcher Prompt's \
         own part, which says which session leads which project, if the user kept them), and Settings has no Executors \
         tab: Clodex sends a task straight into the session it belongs to when that is unambiguous (the owner names it, \
-        or Clodex knows the one session from this conversation — owner 02.12.2026), else the dispatcher chooses. Settings → AI → Agents' hook, «Tell Claude and Codex sessions about Clodex» \
+        or Clodex knows the one session from this conversation), else the dispatcher chooses. Settings → AI → Agents' hook, «Tell Claude and Codex sessions about Clodex» \
         (on by default; it is in place only while a dispatcher is set): a SessionStart hook in ~/.claude/settings.json \
         and ~/.codex/hooks.json runs `Clodex --session-start-hook` at each session's start, resume, /clear and \
         compaction, and adds to the session's context: its own id for Clodex, how to ask the owner through Clodex \
@@ -98,7 +101,7 @@ enum Guide {
         dispatcher has not placed in 3 minutes becomes an open question: send it to a session the owner names, wait, \
         or cancel it. A task or answer whose chat Clodex opened and that still did not start (Claude Desktop keeps only a \
         few chats loaded) is forwarded unchanged by a Claude dispatcher with Claude Desktop's send_message, which starts \
-        the chat (owner 02.12.2026); the executor still reports to Clodex; a dispatcher that cannot (a Codex one, its own \
+        the chat; the executor still reports to Clodex; a dispatcher that cannot (a Codex one, its own \
         chat not loaded, no answer in 3 minutes) leaves a notice saying why.
         """),
         ("developer", "Settings → Developer: Developer Mode", """

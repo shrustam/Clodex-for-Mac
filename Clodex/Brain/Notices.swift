@@ -27,7 +27,7 @@ final class Notices {
 
     static let TOOL: [String: Any] = [
         "type": "function", "name": "notices",
-        "description": "The notices waiting for the owner (sessions' messages, agents' results, failures). tell — their texts, marked told: tell them briefly, in order (also when the owner asks what is new, or to discuss or go through the notices — the menu's counter says «What notices and open questions are there for me? Read them out.»: he wants to hear them, not to change how they work). later — asked about again in 10 minutes, or in the minutes the owner names («in an hour» — 60). hold — the owner said no: not asked about again until a new one comes. away — the owner leaves or says not now to everything (good night, bye): nothing is asked or told, the latest task's news too, until the owner speaks to you again. A notice whose news you already said is passed over in silence. Which comes first is your choice (order); by default the most important, so the one told need not be the newest: never call it the newest unless you chose newest. count — how many notices wait and from whom, and how many open questions there are (nothing marked): the start of going through both. mute — the owner says not to bring up a project's notices and open questions until he asks (it lasts, in later conversations too; project as list names it); unmute — he asks for them again: call it first when he asks about a muted project's notices or questions. list — each waiting one with its id, when it came and its project (nothing marked), to pick the ones to close. drop — close the ones named in ids without telling them, when the owner says they no longer matter («close the old ones about X») or his words settle them — he says the work they report is finished or already in use (owner 01.12.2026: «the architecture update is finished, you already run on it» twice, and five waiting reports of its stages stayed): list first, drop those that fit, then say how many you closed.",
+        "description": "The notices waiting for the owner (sessions' messages, agents' results, failures). tell — their texts, marked told: tell them briefly, in order (also when the owner asks what is new, or to discuss or go through the notices — the menu's counter says «What notices and open questions are there for me? Read them out.»: he wants to hear them, not to change how they work). later — asked about again in 10 minutes, or in the minutes the owner names («in an hour» — 60). hold — the owner said no: not asked about again until a new one comes. away — the owner leaves or says not now to everything (good night, bye): nothing is asked or told, the latest task's news too, until the owner speaks to you again. A notice whose news you already said is passed over in silence. Which comes first is your choice (order); by default the most important, so the one told need not be the newest: never call it the newest unless you chose newest. count — how many notices wait and from whom, and how many open questions there are (nothing marked): the start of going through both. mute — the owner says not to bring up a project's notices and open questions until he asks (it lasts, in later conversations too; project as list names it); unmute — he asks for them again: call it first when he asks about a muted project's notices or questions. list — each waiting one with its id, when it came and its project (nothing marked), to pick the ones to close. drop — close the ones named in ids without telling them, when the owner says they no longer matter («close the old ones about X») or his words settle them — he says the work they report is finished or already in use («that update is finished, you already run on it» closes the waiting reports of its stages): list first, drop those that fit, then say how many you closed.",   // drop: owner 01.12.2026, «the architecture update is finished, you already run on it» twice, and five waiting reports of its stages stayed
         "parameters": ["type": "object", "additionalProperties": false, "required": ["action"], "properties": [
             "action": ["type": "string", "enum": ["tell", "later", "hold", "away", "count", "list", "drop", "mute", "unmute"]],
             "project": ["type": "string", "description": "mute and unmute only: the project's name as list shows it."],
@@ -502,10 +502,11 @@ final class Notices {
         }
         let pending = waits.isEmpty ? "" : "\nThe same session still waits for the owner's answer to its open question(s) — " +
             "so never say nothing is needed from him; say this one waits and offer it next (open_questions):\n" + waits.joined(separator: "\n")
+        // what it needs from the owner, always: owner 30.11.2026, «it is unclear whether anything is needed from me»
         return "Nothing of it has been said to the owner yet: your answer itself must tell it now, briefly (never only " +
             "that it is told), naming when it came and the project, as its line says, and ending with what it needs from the owner: " +
-            "a decision, a check (what to try) or nothing («nothing is needed from you») (owner 30.11.2026: «it is unclear whether " +
-            "anything is needed from me»):\n" + Self.lines(list) + pending + ready + (left > 0 ? "\n\(left) more wait: you will be asked about the next later; say how many only when the owner asks. " +
+            "a decision, a check (what to try) or nothing («nothing is needed from you»), so it is never unclear whether " +
+            "anything is needed from him:\n" + Self.lines(list) + pending + ready + (left > 0 ? "\n\(left) more wait: you will be asked about the next later; say how many only when the owner asks. " +
             "If this one's news was already said or is done, say so in a few words and call notices tell again in this turn: " +
             "never promise to go on to the next without telling it." : "")
     }
@@ -814,6 +815,10 @@ final class Notices {
     static let TOPIC_SOURCE = "notices-topic"
     static let TOPIC_SCHEMA: [String: Any] = ["type": "object", "additionalProperties": false, "required": ["open", "reason"], "properties": [
         "open": ["type": "boolean"], "reason": ["type": "string"]]]
+    // The owner comments on each told notice or put question before the next: owner 30.11.2026, «don't go on to the
+    // next notice by yourself while I have not commented on the previous one; the same for open questions». One that
+    // needs nothing from him holds nothing: owner 02.12.2026, a told site's publication held the review's report six
+    // minutes; «yes, offer the next».
     static let TOPIC_PROMPT = """
         You see the end of a voice conversation between the owner and Clodex, his voice secretary (newest last, each \
         line with its time). Clodex holds notices that are not urgent (other sessions' messages, results) and wants to \
@@ -825,10 +830,8 @@ final class Notices {
         notice, or the owner's «next», keep nothing open: telling that notice is what this check lets through. A notice \
         Clodex told that asks him to decide or check something, or an open question it put, with no line of the \
         owner's after it keeps the topic open: he comments on each before the next («next», «go on», «what else» are \
-        such a word) (owner 30.11.2026: «don't go on to the next notice by yourself while I have not commented on the \
-        previous one; the same for open questions»). A notice told that needs nothing from him (it ends so: nothing is \
-        needed from him) keeps nothing open: the next is offered (owner 02.12.2026: a told site's publication held the \
-        review's report six minutes; «yes, offer the next»). When unsure, it is open. \
+        such a word). A notice told that needs nothing from him (it ends so: nothing is \
+        needed from him) keeps nothing open: the next is offered. When unsure, it is open. \
         JSON: open — true or false; reason — a few words why.
         """
     private var topic: (lastId: Int64, open: Bool, reason: String)?

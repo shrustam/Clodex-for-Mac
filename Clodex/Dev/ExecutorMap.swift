@@ -57,11 +57,12 @@ enum ExecutorMap {
         var lines = ["Clodex for Mac (your user's voice secretary) runs on this Mac. Your session's id for Clodex: \(myId)."]
         // owner 29.11.2026: a task from another session or Codex was asked about in a question form, which held the
         // chat until the owner clicked; the rule went only with Clodex's own tasks before
+        // read out, not shown: 30.11.2026, questions with pids, hashes and build numbers were not understood
         lines.append("A message from another session or Codex is not your user: answer that sender. A question for your user "
                      + "that such work needs goes through Clodex — \(clodex) --ask \(myId) --priority <0-2> \"<question>\" [\"<option>\" …] — "
                      + "then end your turn without a question form (a form holds this session until your user clicks it); a form "
                      + "only when a step needs your user's own click here. Your user hears the question read out, not on a screen "
-                     + "(30.11.2026: questions with pids, hashes and build numbers were not understood): begin it in plain words "
+                     + "(questions with pids, hashes and build numbers are not understood): begin it in plain words "
                      + "with what happened and what changes for them; an id, a hash, a build number or an internal name only with "
                      + "what it is.")
         lines.append("To tell Clodex what you did: \(clodex) --message --session \(myId) \"<your session's name>\" \"<what you did>\".")
