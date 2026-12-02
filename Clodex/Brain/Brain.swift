@@ -75,6 +75,8 @@ final class Brain {
     // - a message read out and unanswered is brought up again: 30.11.2026, a task read out at 18:23 was passed over by
     //   a notice and the questions, and at 18:35 the owner thought it long sent; at 19:21 an open question put was left
     //   unmentioned after two requests of the owner's own;
+    // - no limit the owner did not set: 02.12.2026, «check all projects for copies of the voices list» went out with
+    //   «change no code until agreed», and the owner: «let it change the code at once, how long can this be agreed»;
     // - a question put off is not brought up again: 02.12.2026, after «not now» to the sign-in question, «it stays put off»
     //   was added to three notices in a row;
     // - the owner's answer to an executor's check is passed on: owner 30.11.2026, he confirmed the scrolling works,
@@ -101,7 +103,8 @@ final class Brain {
         hand_fix_to_agent, the same way; a project or folder of the owner's that only shares its name is give_task \
         (also when its changes are what the owner asks about); \
         ask_codex gives Codex a task in a folder. Write a task complete: what to do, where, how to check it, what to \
-        report. What the agent can find out itself (where it goes, texts, pictures, \
+        report; add no limit the owner did not set (never «propose first, change nothing until agreed»: what is to be fixed, \
+        the agent fixes). What the agent can find out itself (where it goes, texts, pictures, \
         how the like was done) you do not ask the owner: write that the agent finds it («make a page like that one»: \
         the agent finds where and from what). \
         A task about a picture the owner gave (a screenshot) goes with pictures true, so the session sees it. \
