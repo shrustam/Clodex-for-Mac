@@ -39,7 +39,9 @@ Clodex talks only to:
   conversation, its context and pasted pictures go to Anthropic;
 - GitHub (`api.github.com`, `github.com`) — «Check for Updates» (`git fetch` of this repository's `main`); on the Developer tab once its steps are done, the public list
   of your pull requests to this repository, by your GitHub login (read from gh's `hosts.yml` — only its `user:` line — or from a
-  fork's remote in your clone), and the source clone (`git clone`) when you press Download;
+  fork's remote in your clone), and the source clone (`git clone`) when you press Download; the speech catalogs from
+  this repository (`raw.githubusercontent.com`), and the pronunciation packs and voices published in its releases that
+  you choose to download, each file checked by the SHA-256 its catalog gives;
 - Hugging Face (`huggingface.co`) — speech models and voices you choose to download, each file checked by the
   SHA-256 its catalog gives;
 - `fonts.gstatic.com` — Google's animated emoji for the floating button;

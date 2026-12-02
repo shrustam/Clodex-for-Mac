@@ -462,6 +462,35 @@
     "size": 69781
    },
    "gender": "male"
+  },
+  {
+   "format": 1,
+   "id": "clodex-author",
+   "name": "Clodex Author",
+   "language": "ru",
+   "region": "RU",
+   "quality": "medium",
+   "license": "CC-BY-NC-4.0",
+   "attribution": "The voice of the Clodex author (Russian and English): Piper, fine-tuned from the Piper voice Denis (CC0). Not for commercial use; do not use it to impersonate its owner.",
+   "type": "vits",
+   "files": [
+    {
+     "url": "https://github.com/shrustam/Clodex-for-Mac/releases/download/voice-author-2026.12.02/voice.onnx",
+     "sha256": "7aeaf2191969e6a7b39d5ac3d476629e7e60c229f6bba3c8c0503e04d2b3b29d",
+     "size": 63516051
+    },
+    {
+     "url": "https://github.com/shrustam/Clodex-for-Mac/releases/download/voice-author-2026.12.02/voice.onnx.json",
+     "sha256": "cfa96ced850138b275c28ad1fe079bc9401268f1b520397c7428cf176d3a030b",
+     "size": 9189
+    }
+   ],
+   "sample": {
+    "url": "https://github.com/shrustam/Clodex-for-Mac/releases/download/voice-author-2026.12.02/sample.mp3",
+    "sha256": "e02cadb75ab2d52257720a13b3b9b7c4bd8125a069051076b649c5df79c88d36",
+    "size": 71515
+   },
+   "gender": "male"
   }
  ]
 }

@@ -26,8 +26,7 @@ What works today:
 - the dispatcher: one agent session chooses where each task goes, and Clodex delivers it itself;
 - the voice reads numbers, dates, money and abbreviations («MCP», «USB») as people say them.
 
-Not yet: the Chats and Tasks windows. Clodex's
-own Piper voice needs the pronunciation packs, not yet published: until then it speaks with macOS's own voice.
+Not yet: the Chats and Tasks windows.
 
 ## Install
 
