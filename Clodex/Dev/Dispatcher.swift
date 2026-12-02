@@ -361,7 +361,7 @@ enum Dispatcher {
             Conversation.shared.note(line + (busy ? " · queued" : ""), session: s.id)
             return busy ? "queued" : ""
         }
-        if !s.open { _ = Outbox.keep(text, to: s, detail: line); return "outbox" }
+        if Outbox.waits(s) { _ = Outbox.keep(text, to: s, detail: line); return "outbox" }
         let queued = try Executors.send(text, to: s, strongOnly: false, latest: false)
         Conversation.shared.note(line + (queued ? " · queued" : ""), session: s.id)
         return queued ? "queued" : ""

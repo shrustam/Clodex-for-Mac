@@ -82,7 +82,7 @@ enum Questions {
         }
         // a closed chat is opened (owner 28.11.2026) and the answer goes a few seconds later; the background waits
         // for the owner to open it (owner 29.11.2026: «do not open sessions without my explicit command»)
-        if s.kind == .claude && !s.open {
+        if Outbox.waits(s) {
             if let why = Outbox.cannotOpen(s.id) { return why }
             guard open else { return Outbox.CLOSED }
             Outbox.open(s.id)
@@ -106,7 +106,7 @@ enum Questions {
                 let session = row["session"] as? String ?? ""
                 if Outbox.justOpened(session) { continue }   // still starting: its later tries tell
                 // opened and still not started: the dispatcher forwards it (owner 02.12.2026)
-                if let s = Executors.find(session), !s.open, let message = row["message"] as? String,
+                if let s = Executors.find(session), Outbox.waits(s), let message = row["message"] as? String,
                    Forward.start(ref, message: message, to: s) { continue }
                 Outbox.failed("answer \(id)", title: row["title"] as? String ?? "", what: "Your answer", why: Forward.why(ref, why), session: session)
             }
@@ -246,7 +246,7 @@ enum Questions {
             guard let s = Executors.find(session) else { return "That session is not among this Mac's sessions now." }
             let message = "Your user asks about your question, passed on by Clodex (their voice secretary).\n\nYour question: \(q["text"] as? String ?? "")\nThey ask: \(text)\n\n" + Executors.clodexLines(s.id)
             let context = SessionReader.Context.now(s)
-            if s.kind == .claude && !s.open { return Outbox.keep(message, to: s) + context.sent }
+            if Outbox.waits(s) { return Outbox.keep(message, to: s) + context.sent }
             do { _ = try Executors.send(message, to: s, strongOnly: false) } catch { return "Not sent: \(error)" }
             Log.info("questions", "message", ["id": id])
             return "Sent to «\(s.title)», the session that asked; its reply comes back as a notice." + context.sent

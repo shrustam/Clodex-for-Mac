@@ -38,6 +38,10 @@ enum Outbox {
     /// The chat was opened less than GRACE_S ago: still starting, its failure is not told yet.
     static func justOpened(_ id: String) -> Bool { Date().timeIntervalSince(opened[id] ?? .distantPast) < GRACE_S }
 
+    /// A task for s waits here: a Claude chat not open in Claude Desktop. A Codex thread never waits: its job runs the
+    /// task whether or not the Codex app shows the thread.
+    static func waits(_ s: AgentSession) -> Bool { s.kind == .claude && !s.open }
+
     /// Why Clodex does not open the chat now, or nil when it may.
     static func cannotOpen(_ id: String) -> String? {
         // Claude Desktop not running or signed out: none of its chats has an agent running — opening would only
@@ -217,7 +221,7 @@ enum Outbox {
         Database.shared.run("UPDATE outbox SET hold = '' WHERE id = ?", [id])
         Log.info("outbox", "hold released", ["row": id, "session": given.id])
         let s = Executors.find(given.id) ?? given
-        if s.kind == .codex || s.open {
+        if !waits(s) {
             deliver(only: id)
             let sent = Database.shared.query("SELECT sent_at FROM outbox WHERE id = ?", [id]).first?["sent_at"] is Int64
             return sent ? "it was sent" : "it was not sent yet: a notice tells why"

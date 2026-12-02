@@ -433,27 +433,42 @@ final class Brain {
                                   show: { Executors.show($0); Conversation.shared.note("↗ \($0.title)", session: $0.id) }) { return Handed(result: held) }
         let s = found[0]
         let text = Executors.userTask(task: task, details: details, session: s)
+        let (result, routed) = hand(text, to: s, detail: Self.sent(task, details), via: via, compact: compact,
+                                    tool: "give_task", label: "task", strongOnly: false)
+        return Handed(result: result, routed: routed)
+    }
+
+    /// A task or a fix into the session chosen for it (give_task, fix): a closed session the owner may want compacted
+    /// first (owner 02.12.2026), a closed chat through the outbox, else sent. The text for the model and the session it
+    /// went to (nil: none). tool: the tool to call again after a compaction's offer; label: the dialog line's word;
+    /// strongOnly: only a strong model takes it; onHanded: run when it was kept, held or sent (not on an error).
+    @MainActor private static func hand(_ text: String, to s: AgentSession, detail: String, via: String, compact: SessionCompact.Compact,
+                                        tool: String, label: String, strongOnly: Bool, onHanded: () -> Void = {}) -> (String, Routed?) {
         let routed = Routed(id: s.id, title: s.title, paths: s.cwd.isEmpty ? [] : [s.cwd])
         let context = SessionReader.Context.now(s)
-        // a closed session the owner may want compacted first (owner 02.12.2026)
         var note = ""
-        switch SessionCompact.before(s, compact, context: context, tool: "give_task") {
-        case .offer(let offer): return Handed(result: offer)
+        switch SessionCompact.before(s, compact, context: context, tool: tool) {
+        case .offer(let offer): return (offer, nil)
         case .compactFirst:
-            if let r = SessionCompact.thenSend(text, to: s, context: context, detail: Self.sent(task, details), via: via) { return Handed(result: r, routed: routed) }
+            if let r = SessionCompact.thenSend(text, to: s, context: context, detail: detail, via: via) {
+                onHanded()
+                return (r, routed)
+            }
             note = SessionCompact.NOT_HELD
         case .send(let why): note = why
         }
         // a closed chat: it waits and goes once the chat is open (owner: «closed sessions can be written to»)
-        if s.kind == .claude && !s.open {
-            return Handed(result: Outbox.keep(text, to: s, detail: Self.sent(task, details), via: via) + context.sent + note, routed: routed)
+        if Outbox.waits(s) {
+            onHanded()
+            return (Outbox.keep(text, to: s, detail: detail, via: via) + context.sent + note, routed)
         }
         do {
-            let queued = try Executors.send(text, to: s, strongOnly: false)
-            Conversation.shared.note("→ \(s.title)\(via) · task" + (queued ? " · queued" : "") + context.chip, session: s.id, detail: Self.sent(task, details))
-            return Handed(result: (queued ? Self.queuedText(s.title, s) : "Sent to \(s.title).") + context.sent + note, routed: routed)
+            let queued = try Executors.send(text, to: s, strongOnly: strongOnly)
+            onHanded()
+            Conversation.shared.note("→ \(s.title)\(via) · \(label)" + (queued ? " · queued" : "") + context.chip, session: s.id, detail: detail)
+            return ((queued ? Self.queuedText(s.title, s) : "Sent to \(s.title).") + context.sent + note, routed)
         } catch {
-            return Handed(result: "Not sent: \(error)")
+            return ("Not sent: \(error)", nil)
         }
     }
 
@@ -1187,32 +1202,9 @@ final class Brain {
             return ("Not sent: \(error) Changing Clodex's code needs Opus or a stronger model: ask the owner to switch that session's model (Claude: the session's model menu; Codex: /model) or to name another session.", nil)
         }
         let text = Executors.fixTask(problem: problem, details: details, session: s)
-        let routed = Routed(id: s.id, title: s.title, paths: s.cwd.isEmpty ? [] : [s.cwd])
-        let context = SessionReader.Context.now(s)
-        // a closed session the owner may want compacted first (owner 02.12.2026), as give_task
-        var note = ""
-        switch SessionCompact.before(s, compact, context: context, tool: "hand_fix_to_agent") {
-        case .offer(let offer): return (offer, nil)
-        case .compactFirst:
-            if let r = SessionCompact.thenSend(text, to: s, context: context, detail: Self.sent(problem, details), via: via) {
-                UserDefaults.standard.set(s.id, forKey: FIX_LAST)
-                return (r, routed)
-            }
-            note = SessionCompact.NOT_HELD
-        case .send(let why): note = why
-        }
-        if s.kind == .claude && !s.open {
-            UserDefaults.standard.set(s.id, forKey: FIX_LAST)
-            return (Outbox.keep(text, to: s, detail: Self.sent(problem, details), via: via) + context.sent + note, routed)
-        }
-        do {
-            let queued = try Executors.send(text, to: s)
-            UserDefaults.standard.set(s.id, forKey: FIX_LAST)
-            Conversation.shared.note("→ \(s.title)\(via) · fix" + (queued ? " · queued" : "") + context.chip, session: s.id, detail: Self.sent(problem, details))
-            return ((queued ? Self.queuedText(s.title, s) : "Sent to \(s.title).") + context.sent + note, routed)
-        } catch {
-            return ("Not sent: \(error)", nil)
-        }
+        // strongOnly checked again by the send: changing Clodex's code needs a strong model
+        return hand(text, to: s, detail: Self.sent(problem, details), via: via, compact: compact, tool: "hand_fix_to_agent",
+                    label: "fix", strongOnly: true) { UserDefaults.standard.set(s.id, forKey: FIX_LAST) }
     }
 
     /// A failure of Clodex's own (a download, an update, a Codex job): the brain offers the owner a fix, once per kind
