@@ -102,12 +102,6 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --session-find-test                 the by-name lookup's rules on made-up sessions
 ///   Clodex.app/Contents/MacOS/Clodex --compact-session-check "<name>"   what compact_session would do with that session
 ///   Clodex.app/Contents/MacOS/Clodex --compact-session "<name>"         that Codex session compacted now (irreversible)
-///   Clodex.app/Contents/MacOS/Clodex --routing-shadow [hours]            the routing rows (the dispatcher's decisions) (24 h)
-///   Clodex.app/Contents/MacOS/Clodex --routing-try <folder> "task" [tool] [--no-holders]   that row (ask_codex, give_task,
-///                                                                        hand_fix_to_agent; as if nobody held the area), not kept;
-///                                                                        with --actual <id> --at <ms>: its verdict against where it went
-///   Clodex.app/Contents/MacOS/Clodex --routing-judge [hours]             the shadow rows' verdicts, judged again (24 h)
-///   Clodex.app/Contents/MacOS/Clodex --routing-test                      the routing's rules (shadow and real) without a model
 ///   Clodex.app/Contents/MacOS/Clodex --update-check [folder]             the version and what of the fetched main the
 ///                                                                        checkout lacks (no model, no fetch)
 ///   Clodex.app/Contents/MacOS/Clodex --correct "text"                    the corrector's answer (or its error)
@@ -185,39 +179,6 @@ enum Cli {
             say(failed.isEmpty ? "stop words: all checks passed" : "stop words: \(failed.count) failed")
             exit(failed.isEmpty ? 0 : 1)
         }
-        if args.contains("--routing-shadow") {
-            let hours = value("--routing-shadow").flatMap(Double.init) ?? 24
-            RoutingShadow.report(hours: hours).forEach(say)
-            exit(0)
-        }
-        if let i = args.firstIndex(of: "--routing-try"), i + 2 < args.count {
-            // the shadow row for a task to that folder, shown, not kept (no real routing; the quick model may be asked);
-            // the reach is read only, nothing is sent or opened
-            let tools = ["ask_codex", "give_task", "hand_fix_to_agent"]
-            let tool = i + 3 < args.count && tools.contains(args[i + 3]) ? args[i + 3] : "ask_codex"
-            var finished = false
-            Task {
-                let started = Date()
-                let r = await RoutingShadow.shadow(tool: tool, task: args[i + 2], folder: args[i + 1], routed: nil, result: "",
-                                                   holders: !args.contains("--no-holders"))
-                say("tool: \(tool)\narea: \(r.area)\ncandidates: \(r.candidates)\nwould choose: \(r.chosen.isEmpty ? "none" : r.chosen) (\(r.reason))")
-                say("reach: " + (r.reach?.line ?? "none chosen"))
-                if let actual = value("--actual"), let at = value("--at").flatMap(Int64.init) {
-                    let area = r.area.components(separatedBy: ", ").filter { !$0.isEmpty }.map(ExecutorMap.expand)
-                    let v = RoutingShadow.judge(at: at, area: area, chosen: r.chosen, actual: actual, chosenReach: r.reach?.line ?? "",
-                                                actualReach: RoutingShadow.reach(actual, .now()).line)
-                    say("verdict: \(v.verdict): \(v.why)")
-                }
-                say("\(Int(Date().timeIntervalSince(started) * 1000)) ms")
-                finished = true
-            }
-            wait(120) { finished }
-            exit(0)
-        }
-        if args.contains("--routing-judge") {
-            RoutingShadow.judge(redo: true, hours: value("--routing-judge").flatMap(Double.init) ?? 24).forEach(say)
-            exit(0)
-        }
         if args.contains("--update-check") {
             let i = args.firstIndex(of: "--update-check")!
             Updater.selfCheck(i + 1 < args.count ? args[i + 1] : nil).forEach { say($0) }
@@ -263,12 +224,6 @@ enum Cli {
             if !args.contains("--no-screen") { failed += UiCheck.run(journal: path) }
             failed.forEach { say("FAIL \($0)") }
             say(failed.isEmpty ? "ui: all checks passed" : "ui: \(failed.count) failed")
-            exit(failed.isEmpty ? 0 : 1)
-        }
-        if args.contains("--routing-test") {
-            let failed = RoutingShadow.selfTest()
-            failed.forEach { say("FAIL \($0)") }
-            say(failed.isEmpty ? "routing: all checks passed" : "routing: \(failed.count) failed")
             exit(failed.isEmpty ? 0 : 1)
         }
         if args.contains("--cursor-test") {
@@ -1005,8 +960,8 @@ enum Cli {
         }
         if args.contains("--sessions") {
             // this Mac's recent sessions, read only (owner 01.12.2026: a Codex dispatcher has no ListAgents); the last
-            // RoutingShadow.DAYS days, the newest first
-            let t = Date(), since = Date().addingTimeInterval(-RoutingShadow.DAYS * 86400)
+            // SessionState.TURN_DAYS days, the newest first
+            let t = Date(), since = Date().addingTimeInterval(-SessionState.TURN_DAYS * 86400)
             let all = Executors.quickList().filter { $0.updated > since }
             let iso = ISO8601DateFormatter()
             if args.contains("--json") {
@@ -1022,7 +977,7 @@ enum Cli {
                     + (s.model.isEmpty ? "model unknown" : Executors.short(s.model)) + (s.open ? " · open" : "")
                     + (s.blocked.isEmpty ? "" : " · can't take messages: \(s.blocked)") + " · \(iso.string(from: s.updated))")
             }
-            say("\(all.count) sessions of the last \(Int(RoutingShadow.DAYS)) days in \(Int(Date().timeIntervalSince(t) * 1000)) ms")
+            say("\(all.count) sessions of the last \(Int(SessionState.TURN_DAYS)) days in \(Int(Date().timeIntervalSince(t) * 1000)) ms")
             exit(0)
         }
         if args.contains("--executors") {

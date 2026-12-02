@@ -282,7 +282,7 @@ struct SessionState: Equatable {
 
     // MARK: the whole snapshot
 
-    /// The turns the probe looks at: started in the last days (as the routing's candidates, RoutingShadow.DAYS).
+    /// The turns the probe looks at, and the sessions `--sessions` lists: started in the last days.
     static let TURN_DAYS = 3.0
 
     /// The states the snapshot is read from, taken once (before a task changes them, when Brain passes it): Claude

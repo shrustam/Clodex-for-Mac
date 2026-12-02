@@ -2,8 +2,7 @@ import Foundation
 import SQLite3
 
 /// Who writes where (owner 29.11.2026, the one-writer rule: two sessions editing the same code end in conflicts and
-/// merges). RoutingShadow notes when a task went to another session than the folder's holder; the real routing of the
-/// general chat's tasks (SessionRouter) does not move a task to a chat whose folder another session holds.
+/// merges): the dispatcher's request names the session editing the task's folder.
 /// A Claude session's file edits come from a PostToolUse hook (HookInstaller): the session, the file's path and the time
 /// into area_claims of Clodex's database; nothing else of the edit is read or kept. A Codex job Clodex runs claims its
 /// folder while it runs. A session holds the folders of the files it edited from its last edit there until those files

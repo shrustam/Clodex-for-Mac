@@ -60,7 +60,6 @@ jobs:
           [ -f Vendor/onnxruntime/lib/libonnxruntime.1.dylib ] || python3 -B Shared/Speech/onnxruntime.py --mac Vendor/onnxruntime
           codesign --remove-signature Vendor/onnxruntime/lib/libonnxruntime.1.dylib
           tools/build-clt.sh
-          build/clt/Clodex.app/Contents/MacOS/Clodex --routing-test
           ditto -c -k --keepParent build/clt/Clodex.app Clodex-macOS-arm64.zip
           shasum -a 256 Clodex-macOS-arm64.zip
       - uses: actions/upload-artifact@v4

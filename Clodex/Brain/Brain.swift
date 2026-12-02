@@ -395,7 +395,7 @@ final class Brain {
     /// What give_task did: the text for the model and the session the task went to (nil: none).
     struct Handed {
         let result: String
-        var routed: RoutingShadow.Routed? = nil
+        var routed: Routed? = nil
     }
 
     /// A task into the session the owner named (give_task's session; owner 29.11.2026): found by its title among this
@@ -409,7 +409,7 @@ final class Brain {
                                   show: { Executors.show($0); Conversation.shared.note("↗ \($0.title)", session: $0.id) }) { return Handed(result: held) }
         let s = found[0]
         let text = Executors.userTask(task: task, details: details, session: s)
-        let routed = RoutingShadow.Routed(id: s.id, title: s.title, paths: s.cwd.isEmpty ? [] : [s.cwd])
+        let routed = Routed(id: s.id, title: s.title, paths: s.cwd.isEmpty ? [] : [s.cwd])
         // a closed chat: it waits and goes once the chat is open (owner: «closed sessions can be written to»)
         if s.kind == .claude && !s.open { return Handed(result: Outbox.keep(text, to: s, detail: Self.sent(task, details), via: via), routed: routed) }
         do {
@@ -1084,7 +1084,7 @@ final class Brain {
     /// suitable session, not a new one each time), a new session when there is none or `fresh`. via: said in the dialog's
     /// line (the dispatcher's reason).
     @MainActor static func askCodex(task: String, folder: String, fresh: Bool, via: String = "") async
-        -> (result: String, routed: RoutingShadow.Routed, probe: SessionState.Probe) {
+        -> (result: String, routed: Routed, probe: SessionState.Probe) {
         // off the main thread: the sessions' states (ps, files, SQLite), the folder's thread (SQLite) and the job's
         // start (a process spawned, the task written to it)
         let (probe, followed, job) = await Task.detached(priority: .userInitiated) { () -> (SessionState.Probe, CodexApp.Thread?, Int) in
@@ -1135,13 +1135,13 @@ final class Brain {
 
     /// The fix sent into that session (owner 28.11.2026: only a strong model changes Clodex's code); a closed Claude chat
     /// gets it through the outbox. via: said after the title in the dialog's line (the dispatcher's reason).
-    @MainActor static func fix(to s: AgentSession, problem: String, details: String, via: String = "") -> (String, RoutingShadow.Routed?) {
+    @MainActor static func fix(to s: AgentSession, problem: String, details: String, via: String = "") -> (String, Routed?) {
         do { try Executors.requireStrong(s) } catch {
             Log.info("brain", "fix held: weak model", ["session": s.id, "model": s.model])
             return ("Not sent: \(error) Changing Clodex's code needs Opus or a stronger model: ask the owner to switch that session's model (Claude: the session's model menu; Codex: /model) or to name another session.", nil)
         }
         let text = Executors.fixTask(problem: problem, details: details, session: s)
-        let routed = RoutingShadow.Routed(id: s.id, title: s.title, paths: s.cwd.isEmpty ? [] : [s.cwd])
+        let routed = Routed(id: s.id, title: s.title, paths: s.cwd.isEmpty ? [] : [s.cwd])
         if s.kind == .claude && !s.open {
             UserDefaults.standard.set(s.id, forKey: FIX_LAST)
             return (Outbox.keep(text, to: s, detail: Self.sent(problem, details), via: via), routed)

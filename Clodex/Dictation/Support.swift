@@ -88,18 +88,8 @@ final class Database {
             CREATE TABLE IF NOT EXISTS confirmations (
                 tool TEXT PRIMARY KEY, ids TEXT NOT NULL, asked_at INTEGER NOT NULL);
             """, nil, nil, nil)
-        // the shadow routing's trial and the folders' writers (owner 29.11.2026)
-        sqlite3_exec(db, RoutingShadow.TABLE + AreaClaims.TABLE, nil, nil, nil)
-        // the shadow rows' reach, added after the table was made (owner 29.11.2026)
-        var shadowColumns: [String] = []
-        var shadowInfo: OpaquePointer?
-        if sqlite3_prepare_v2(db, "PRAGMA table_info(routing_shadow)", -1, &shadowInfo, nil) == SQLITE_OK {
-            while sqlite3_step(shadowInfo) == SQLITE_ROW { if let name = sqlite3_column_text(shadowInfo, 1) { shadowColumns.append(String(cString: name)) } }
-        }
-        sqlite3_finalize(shadowInfo)
-        for c in RoutingShadow.COLUMNS where !shadowColumns.contains(c) {
-            sqlite3_exec(db, "ALTER TABLE routing_shadow ADD COLUMN \(c) TEXT NOT NULL DEFAULT ''", nil, nil, nil)
-        }
+        // the folders' writers (owner 29.11.2026)
+        sqlite3_exec(db, AreaClaims.TABLE, nil, nil, nil)
         // a column added after the table was made (owner 28.11.2026: a notice keeps the session it came from)
         let notices = addColumns("notices", [("session", "TEXT NOT NULL DEFAULT ''"), ("priority", "INTEGER NOT NULL DEFAULT 1"),
             // the session the dialog's line of a told notice opens (owner 29.11.2026): a Codex job's thread too, which

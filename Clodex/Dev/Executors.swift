@@ -28,6 +28,9 @@ struct AgentSession: Identifiable, Hashable {
     var about: String { "\(agent), " + (model.isEmpty ? "model unknown" : Executors.short(model)) }
 }
 
+/// The session a task or fix went to: its id, title and folders.
+struct Routed { let id: String; let title: String; var paths: [String] = [] }
+
 enum Executors {
     static let REPO = "Clodex-for-Mac"
 

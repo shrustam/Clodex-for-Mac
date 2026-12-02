@@ -123,8 +123,7 @@ permissions across updates: every build is signed with the same certificate, Clo
    `Clodex --send-to <session id> "<task>"`). Codex runs the hook once its hooks are on and you trust it. A PostToolUse
    hook in Claude's settings (`Clodex --edit-hook claude`) notes which session edits files in which folder (the path
    and the time only, in Clodex's database): the dispatcher's request names the session editing the task's folder (one
-   writer per folder). Each delivery the dispatcher chose is kept on this Mac in `routing_shadow`
-   (`Clodex --routing-shadow`). Switching the hook off, no dispatcher, or the app in the Trash takes out only Clodex's
+   writer per folder). Switching the hook off, no dispatcher, or the app in the Trash takes out only Clodex's
    own entries. The executors' list of earlier versions (`executors.json`) is not read at all: you may delete it;
    which session leads which project belongs in the Dispatcher Prompt's own part.
 8. **Codex tasks** need the Codex CLI: the ChatGPT app for Mac brings it, or install `codex` so that it is on the

@@ -708,7 +708,7 @@ enum Dispatcher {
         switch target {
         case .ask: back(p, "it asks the owner to choose", via: via)
         case .session(let sid):
-            var result = "", routed: RoutingShadow.Routed?
+            var result = "", routed: Routed?
             if p.kind == .fix {
                 guard let s = Executors.named(sid).first ?? Executors.find(sid) else { back(p, "the choice \(sid) is not found", via: via); return }
                 if let refusal = fixRefusal(model: s.model, kind: s.kind == .claude ? "claude" : "codex") { back(p, "the choice «\(s.title)» \(refusal)", via: via); return }
@@ -719,7 +719,7 @@ enum Dispatcher {
                 (result, routed) = (handed.result, handed.routed)
             }
             guard let to = routed else { back(p, "the choice \(sid) could not take it — \(result)", via: via); return }
-            let told = settled(result, to: to, p: p, why: why, probe: probe, tool: tool)
+            let told = settled(result, to: to, p: p)
             report(p.id, "\(chooser) chose «\(to.title)» for the \(what) «\(p.task)»\(via). \(told) Tell the owner in a few words where it went and why.", session: sid)
         case .codex(let given):
             let folder = given.isEmpty ? p.folder : given
@@ -730,7 +730,7 @@ enum Dispatcher {
             }
             let text = p.kind == .fix ? Executors.fixTask(problem: p.task, details: p.details) : Executors.userTask(task: p.task, details: p.details)
             let r = await Brain.askCodex(task: text, folder: folder, fresh: true, via: via)
-            let told = settled(r.result, to: r.routed, p: p, why: why, probe: r.probe, tool: tool)
+            let told = settled(r.result, to: r.routed, p: p)
             report(p.id, "\(chooser) gave the \(what) «\(p.task)» to a new Codex session in \(folder)\(via). \(told) Tell the owner in a few words where it went and why.")
         }
     }
@@ -741,16 +741,8 @@ enum Dispatcher {
             + (kind == "codex" ? "Sol or Astra" : "Opus, Fable or Mythos")
     }
 
-    /// The delivery's routing row (applied, the dispatcher's reason) and an own question closed; the text for the model.
-    @MainActor private static func settled(_ result: String, to: RoutingShadow.Routed, p: Pending, why: String, probe: SessionState.Probe,
-                                           tool: String = "give_task") -> String {
-        let chosen = RoutingShadow.Candidate(kind: to.id.hasPrefix("local_") ? .claude : .codex, id: to.id, cli: "", title: to.title,
-                                             cwd: "", model: "", updated: Date(), live: false)
-        let area = p.folder.hasPrefix("/") || p.folder.hasPrefix("~") ? [ExecutorMap.expand(p.folder)] : []
-        let route = RoutingShadow.Route(chosen: chosen, applied: true, reason: "dispatcher: " + (why.isEmpty ? "no reason given" : why),
-                                        why: why, area: area, at: Date(timeIntervalSince1970: p.created),
-                                        ms: Int((Date().timeIntervalSince1970 - p.created) * 1000))
-        RoutingShadow.record(route: route, tool: tool, task: p.task + " " + p.details, routed: to, result: result, probe: probe)
+    /// The delivery noted and an own question closed; the text for the model.
+    @MainActor private static func settled(_ result: String, to: Routed, p: Pending) -> String {
         delivered(to.id)
         Questions.closePending(p.id, to: to.title)
         if let q = p.question, Questions.settledByTask(q, to: to.title) { return result + " Your question \(q) is closed." }
