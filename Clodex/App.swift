@@ -290,7 +290,7 @@ struct MainView: View {
          Page(id: "Speech", symbol: "mic", view: AnyView(DictationView())),
          // owner 30.11.2026: no Corrector tab — auto-correct is turned on and off in the bubble
          Page(id: "Keyboard", symbol: "keyboard", view: AnyView(KeyboardView())),
-         // owner 01.12.2026: no Dispatcher tab — the dispatcher, the compaction limits and the agents' hook are on AI
+         // owner 01.12.2026: no Dispatcher tab — the dispatcher and the agents' hook are on AI
          // owner 29.11.2026: Clodex changing itself, for developers
          Page(id: "Developer", symbol: "hammer", view: AnyView(DeveloperView())),
          // owner 29.11.2026: every permission on one tab, before Other
@@ -415,13 +415,6 @@ struct AIView: View {
                     return nil
                 }
                 Text("The one marked ✓ answers Clodex's voice assistant; with both signed in, «Use» switches to the other. Your own Claude and Codex sessions do not change.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            // owner 02.12.2026: the compaction limits are the agents' sessions', not the assistant's: a section of their own
-            LitSection("Session compaction") {
-                CompactRow(agent: "codex")
-                CompactRow(agent: "claude")
-                Text("How large the context of your Claude Code and Codex sessions may grow before they summarize their conversation to free it. Saved in the agents' own settings; empty — their default.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             DispatcherSection()

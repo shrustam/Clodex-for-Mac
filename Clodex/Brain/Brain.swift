@@ -246,7 +246,7 @@ final class Brain {
         History.TOOL,
         TranscriptDelete.TOOL,
         ["type": "function", "name": "show_settings",
-         "description": "Open Clodex's settings window on a tab and make one of its sections blink, to show the owner where a setting is. Tabs and their sections: General — Mac, Conversation, Updates; AI — Voice assistant (who answers you: ChatGPT or Claude), Session compaction (the limits of Claude Code and Codex sessions), Dispatcher, Agents' hook, MCP servers; Prompts — Assistant Prompt, Corrector Prompt, Watching Prompt, Dispatcher Prompt; Speech — Dictation, Speech to text, Text to speech, Licenses; Keyboard — Shift, Fn, Status; Permissions — Microphone, Speech Recognition, Accessibility, Personal Voice, Start at login; Other — Menu bar, Welcome.",
+         "description": "Open Clodex's settings window on a tab and make one of its sections blink, to show the owner where a setting is. Tabs and their sections: General — Mac, Conversation, Updates; AI — Voice assistant (who answers you: ChatGPT or Claude), Dispatcher, Agents' hook, MCP servers; Prompts — Assistant Prompt, Corrector Prompt, Watching Prompt, Dispatcher Prompt; Speech — Dictation, Speech to text, Text to speech, Licenses; Keyboard — Shift, Fn, Status; Permissions — Microphone, Speech Recognition, Accessibility, Personal Voice, Start at login; Other — Menu bar, Welcome.",
          "parameters": ["type": "object", "additionalProperties": false, "required": ["tab"], "properties": [
             "tab": ["type": "string", "description": "The tab's name as listed."],
             "section": ["type": "string", "description": "The section's title as listed; empty — only the tab."]]]],
@@ -424,12 +424,12 @@ final class Brain {
         let context = SessionReader.Context.now(s)
         // a closed chat: it waits and goes once the chat is open (owner: «closed sessions can be written to»)
         if s.kind == .claude && !s.open {
-            return Handed(result: Outbox.keep(text, to: s, detail: Self.sent(task, details), via: via) + context.sent(agent: s.agent.lowercased()), routed: routed)
+            return Handed(result: Outbox.keep(text, to: s, detail: Self.sent(task, details), via: via) + context.sent, routed: routed)
         }
         do {
             let queued = try Executors.send(text, to: s, strongOnly: false)
             Conversation.shared.note("→ \(s.title)\(via) · task" + (queued ? " · queued" : "") + context.chip, session: s.id, detail: Self.sent(task, details))
-            return Handed(result: (queued ? Self.queuedText(s.title, s) : "Sent to \(s.title).") + context.sent(agent: s.agent.lowercased()), routed: routed)
+            return Handed(result: (queued ? Self.queuedText(s.title, s) : "Sent to \(s.title).") + context.sent, routed: routed)
         } catch {
             return Handed(result: "Not sent: \(error)")
         }
@@ -1116,7 +1116,7 @@ final class Brain {
             // the thread's context as it was when the task went (owner 02.12.2026: told with every send, Codex's too)
             let context = await Task.detached(priority: .userInitiated) { Executors.find(t.id).map(SessionReader.Context.now) }.value
             Conversation.shared.note("→ Codex · \(t.title)\(via) · job \(job)" + (context?.chip ?? ""), session: t.id, detail: Self.detail(task))
-            return ("Sent to the Codex session «\(t.title)» in \(folder) (job \(job)); it goes on there." + (context?.sent(agent: "codex") ?? ""),
+            return ("Sent to the Codex session «\(t.title)» in \(folder) (job \(job)); it goes on there." + (context?.sent ?? ""),
                     .init(id: t.id, title: t.title), probe)
         }
         Conversation.shared.note("→ Codex · \((folder as NSString).lastPathComponent)\(via) · job \(job)", detail: Self.detail(folder, task))
@@ -1162,13 +1162,13 @@ final class Brain {
         let context = SessionReader.Context.now(s)
         if s.kind == .claude && !s.open {
             UserDefaults.standard.set(s.id, forKey: FIX_LAST)
-            return (Outbox.keep(text, to: s, detail: Self.sent(problem, details), via: via) + context.sent(agent: s.agent.lowercased()), routed)
+            return (Outbox.keep(text, to: s, detail: Self.sent(problem, details), via: via) + context.sent, routed)
         }
         do {
             let queued = try Executors.send(text, to: s)
             UserDefaults.standard.set(s.id, forKey: FIX_LAST)
             Conversation.shared.note("→ \(s.title)\(via) · fix" + (queued ? " · queued" : "") + context.chip, session: s.id, detail: Self.sent(problem, details))
-            return ((queued ? Self.queuedText(s.title, s) : "Sent to \(s.title).") + context.sent(agent: s.agent.lowercased()), routed)
+            return ((queued ? Self.queuedText(s.title, s) : "Sent to \(s.title).") + context.sent, routed)
         } catch {
             return ("Not sent: \(error)", nil)
         }

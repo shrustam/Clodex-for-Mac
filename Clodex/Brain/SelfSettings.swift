@@ -130,11 +130,6 @@ enum SelfSettings {
                          throw Failure(description: "macOS's «Automatically switch to a document's input source» is on: a note asks the user to turn it off first; the switch stays off")
                      }
                      s.fnSwitch = on; return s.fnSwitch }),
-            // owner 01.12.2026: «a limit of the sessions in Settings, for Claude and for Codex; you change it too, at once»
-            Item(id: "claude_compact_tokens", label: "When Claude Code sessions compact their context: the window in tokens, at least \(CompactLimits.CLAUDE_MIN) (\"350k\"), or \"default\"; written into ~/.claude/settings.json; new chats take it, an open one after Claude Desktop starts again", confirm: false,
-                 get: { CompactLimits.shown("claude") }, set: { v in try CompactLimits.set("claude", v, why: "voice").map { $0 as Any } ?? "default" }),
-            Item(id: "codex_compact_tokens", label: "When Codex sessions compact their context: tokens, at least \(CompactLimits.CODEX_MIN) (\"900k\"), or \"default\"; written into ~/.codex/config.toml, the Codex app takes it when it is started again (its threads keep the old one until then), Codex jobs Clodex starts at once", confirm: false,
-                 get: { CompactLimits.shown("codex") }, set: { v in try CompactLimits.set("codex", v, why: "voice").map { $0 as Any } ?? "default" }),
             // owner 02.12.2026: «turn off my MCP servers, and on again»
             Item(id: "mcp_servers_on", label: "Your MCP servers, on (true) or off (false): {server name or host: true|false}; an off server is not asked and its tools are not used until it is on again", confirm: false,
                  get: { McpServer.states() }, set: { v in

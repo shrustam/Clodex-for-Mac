@@ -58,9 +58,6 @@ import SwiftUI
 ///                                                                        a reply forgets one (nothing added)
 ///   Clodex.app/Contents/MacOS/Clodex --joint-list-test                 notices and open questions as one list: the time filter
 ///                                                                        both tools share, the menu's one request
-///   Clodex.app/Contents/MacOS/Clodex --compact-test                    the sessions' compaction limits: parsing, Claude's and
-///                                                                        Codex's settings changed in place (nothing written)
-///   Clodex.app/Contents/MacOS/Clodex --compact-limit <claude|codex> [tokens|default]  shows or sets an agent's limit
 ///   Clodex.app/Contents/MacOS/Clodex --outside-click-test              a click outside Clodex: an unpinned dialog hides, a pinned
 ///                                                                        one stays; back with an answer or the pointer on the button
 ///   Clodex.app/Contents/MacOS/Clodex --watch-end-test                 a watching's end: the notice offering another hour, the
@@ -195,20 +192,6 @@ enum Cli {
             failed.forEach { say("FAIL \($0)") }
             say(failed.isEmpty ? "joint list: all checks passed" : "joint list: \(failed.count) failed")
             exit(failed.isEmpty ? 0 : 1)
-        }
-        if args.contains("--compact-test") {
-            let failed = CompactLimits.selfTest()
-            failed.forEach { say("FAIL \($0)") }
-            say(failed.isEmpty ? "compact: all checks passed" : "compact: \(failed.count) failed")
-            exit(failed.isEmpty ? 0 : 1)
-        }
-        if let i = args.firstIndex(of: "--compact-limit"), i + 1 < args.count {
-            let agent = args[i + 1]
-            do {
-                if i + 2 < args.count { try CompactLimits.set(agent, args[i + 2], why: "command line") }
-                say("\(agent): \(CompactLimits.shown(agent))")
-                exit(0)
-            } catch { say("\(error)"); exit(1) }
         }
         if args.contains("--dispatcher-test") {
             let failed = Dispatcher.selfTest() + Outbox.selfTest() + Forward.selfTest()

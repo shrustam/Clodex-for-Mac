@@ -163,28 +163,26 @@ enum SessionReader {
             return of(Executors.tail(file, bytes: 3_000_000), kind: s.kind)
         }
 
-        static func n(_ v: Int) -> String { v.formatted(.number.grouping(.automatic).locale(Locale(identifier: "en_US"))) }
+        /// Whole thousands, as the owner hears them (owner 02.12.2026: «not 106 399 — just 106 thousand tokens»).
+        static func n(_ v: Int) -> String { "\((v + 500) / 1000) thousand" }
 
-        /// «217,600 tokens» (Codex: «of 258,400»), and «, over its compaction limit of 200,000» when it is (owner
-        /// 02.12.2026: «each time you send a message to a session, tell me its context size»).
-        func size(agent: String) -> String {
+        /// «218 thousand tokens» (Codex: «of 258 thousand») (owner 02.12.2026: «each time you send a message to a
+        /// session, tell me its context size»).
+        var size: String {
             guard let tokens else { return "not known" }
-            let limit = CompactLimits.read(agent)
             return Self.n(tokens) + (window.map { " of " + Self.n($0) } ?? "") + " tokens"
-                + (limit.map { tokens > $0 ? ", over the compaction limit of \(Self.n($0)) set for \(agent == "claude" ? "Claude" : "Codex")" : "" } ?? "")
         }
 
         /// What a send's result adds for the model: the session's context, to be said with «sent».
-        func sent(agent: String) -> String { " Its context: \(size(agent: agent)) — say it when you tell the owner it went." }
+        var sent: String { " Its context: \(size) — say it when you tell the owner it went." }
 
         /// The dialog line's short part: «· 218k context».
         var chip: String { tokens.map { " · \(($0 + 500) / 1000)k context" } ?? "" }
 
-        /// «Context: 217,600 tokens; last compacted 02.12 03:15 (from 180,000).», for read_session's first line.
+        /// «Context: 218 thousand tokens; last compacted 02.12 03:15 (from 180 thousand).», for read_session's first line.
         var line: String {
-            func n(_ v: Int) -> String { Self.n(v) }
-            var out = "Context: " + (tokens.map { n($0) + (window.map { " of " + n($0) } ?? "") + " tokens" } ?? "not known")
-            out += compactedAt.map { "; last compacted " + Times.local($0, "dd.MM HH:mm") + (before.map { " (from \(n($0)))" } ?? "") }
+            var out = "Context: " + size
+            out += compactedAt.map { "; last compacted " + Times.local($0, "dd.MM HH:mm") + (before.map { " (from \(Self.n($0)))" } ?? "") }
                 ?? "; no compaction in its recent part"
             return out + "."
         }
