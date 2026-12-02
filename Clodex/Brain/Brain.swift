@@ -1498,12 +1498,8 @@ final class Brain {
                 return ("Not told: no one hears this turn, so a notice told now would be marked told unsaid. Answer only about what " +
                         "came in this turn; the waiting notices are told when the owner asks or agrees.", nil)
             }
-            if args["action"] as? String == "tell" {
-                listsThisTurn = true
-                // the first one is checked before it is told, the owner's request too (02.12.2026: since the counter's
-                // click stopped calling it, an outdated notice was told unchecked when the owner asked)
-                await Notices.shared.vetFirst()
-            }
+            // a notice is no longer checked before it is told: its session's turns close it when outdated (owner 03.12.2026)
+            if args["action"] as? String == "tell" { listsThisTurn = true }
             return (Notices.shared.tool(args), nil)
         case "read_session":
             readOutside = true   // an agent's text: tasks in this turn wait for the owner's yes

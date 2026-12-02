@@ -100,6 +100,16 @@ enum Executors {
         return codex().first { $0.id == id } ?? codexThread(id)
     }
 
+    /// One session whose transcript is known (the session watching): a Claude chat by its record, a Codex thread by the
+    /// Codex app's database, else by its rollout (the sessions' tree not walked).
+    static func session(_ id: String, kind: AgentSession.Kind, file: URL) -> AgentSession? {
+        guard kind == .codex else { return claudeOne(id) }
+        if let s = CodexApp.thread(id) {
+            return AgentSession(kind: .codex, id: s.id, cli: s.id, title: s.title, cwd: s.cwd, model: s.model, updated: s.updated, open: true)
+        }
+        return codexThread(id, file: file)
+    }
+
     /// Only the chat chosen for Clodex itself needs a strong model; ordinary executors accept any model.
     static func requireStrong(_ session: AgentSession) throws {
         let current = session.kind == .codex ? CodexApp.thread(session.cli)?.model ?? "" : session.model
@@ -111,9 +121,10 @@ enum Executors {
 
     /// A Codex thread the session index does not list (one an earlier Clodex started with `codex exec`; the threads
     /// Clodex starts now through app-server are listed), found by its rollout file; its title is its executor's.
-    static func codexThread(_ id: String) -> AgentSession? {
+    /// file: its rollout when known (the sessions' tree not walked).
+    static func codexThread(_ id: String, file known: URL? = nil) -> AgentSession? {
         guard id.range(of: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", options: .regularExpression) != nil,
-              let file = rollouts([id])[id] else { return nil }
+              let file = known ?? rollouts([id])[id] else { return nil }
         let (cwd, model) = head(file)
         let title = "Codex session"
         let updated = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
@@ -171,6 +182,9 @@ enum Executors {
         }
         return nil
     }
+
+    /// A Claude Desktop chat record by its file (whether its window is open not looked at), nil when archived or not one.
+    static func claudeRecord(_ file: URL) -> AgentSession? { claudeRecord(file, open: []) }
 
     /// A Claude Desktop chat record, nil when archived or not one.
     private static func claudeRecord(_ file: URL, open: Set<String>) -> AgentSession? {

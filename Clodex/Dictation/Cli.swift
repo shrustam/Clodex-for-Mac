@@ -13,7 +13,8 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --topic-check   the notices' judge on the dialog's last lines: is the discussion still open
 ///   Clodex.app/Contents/MacOS/Clodex --web-check ["question"]   the answering model's own web search, then a follow-up
 ///                                                              (ChatGPT: its first answer's items carried back; Claude: a local page refused)
-///   Clodex.app/Contents/MacOS/Clodex --session-watch [minutes]   the sessions' turns of the last minutes judged as the watch does, nothing told
+///   Clodex.app/Contents/MacOS/Clodex --session-watch [minutes]   the sessions' turns of the last minutes judged as the watch does (their
+///                                                              open questions and notices too), nothing told or kept
 ///   Clodex.app/Contents/MacOS/Clodex --mac-status [cpu memory disk network power]   the tool mac_status (all without sections)
 ///   Clodex.app/Contents/MacOS/Clodex --code-history '{"action":"log","repo":"…"}'   the tool code_history with these arguments
 ///   Clodex.app/Contents/MacOS/Clodex --open-page-check   the tool open_page's checks (owner's turn, outside text, scheme), nothing opened
@@ -61,6 +62,8 @@ import SwiftUI
 ///                                                                        a reply forgets one (nothing added)
 ///   Clodex.app/Contents/MacOS/Clodex --joint-list-test                 notices and open questions as one list: the time filter
 ///                                                                        both tools share, the menu's one request
+///   Clodex.app/Contents/MacOS/Clodex --turn-end-test                   the session watching: a turn's end in a transcript, the
+///                                                                        transcripts' paths, one turn's call and its verdicts
 ///   Clodex.app/Contents/MacOS/Clodex --outside-click-test              a click outside Clodex: an unpinned dialog hides, a pinned
 ///                                                                        one stays; back with an answer or the pointer on the button
 ///   Clodex.app/Contents/MacOS/Clodex --watch-end-test                 a watching's end: the notice offering another hour, the
@@ -207,6 +210,12 @@ enum Cli {
             let failed = OwnAsks.selfTest()
             failed.forEach { say("FAIL \($0)") }
             say(failed.isEmpty ? "own asks: all checks passed" : "own asks: \(failed.count) failed")
+            exit(failed.isEmpty ? 0 : 1)
+        }
+        if args.contains("--turn-end-test") {
+            let failed = SessionWatch.selfTest()
+            failed.forEach { say("FAIL \($0)") }
+            say(failed.isEmpty ? "turn end: all checks passed" : "turn end: \(failed.count) failed")
             exit(failed.isEmpty ? 0 : 1)
         }
         if args.contains("--joint-list-test") {

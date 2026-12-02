@@ -320,6 +320,66 @@ enum SessionReader {
         return out
     }
 
+    /// Where a turn ended (owner 03.12.2026: «react on every change of a session», the turn's exact end instead of a
+    /// minute's quiet). exact: Claude's stop_hook_summary (one per finished turn, written after its Stop hooks; the
+    /// end_turn message comes before them and a hook may continue the turn), Codex's task_complete or turn_aborted.
+    /// Not exact: Claude's last main-chain line is an end_turn message (a chat without Stop hooks writes no summary).
+    struct TurnEnd: Equatable { let at: Int64; let exact: Bool }
+
+    /// What a transcript's newly written part shows, the cheap way (some transcripts are hundreds of MB and written all
+    /// the time): markers found by their strings, only the rows that can hold words parsed. end — the newest turn end
+    /// in it; active — a main-chain message came after that end (or there is none and one came); last — the time of its
+    /// newest line with words (as parse gives them), 0 when none.
+    struct Glance: Equatable { var end: TurnEnd?; var active = false; var last: Int64 = 0 }
+
+    static func glance(_ text: String, kind: AgentSession.Kind) -> Glance {
+        var g = Glance(), likely: TurnEnd?, words: [Substring] = []
+        for raw in text.split(separator: "\n") {
+            switch kind {
+            case .claude:
+                guard !raw.contains("\"isSidechain\":true") else { continue }
+                if raw.contains("\"subtype\":\"stop_hook_summary\"") {
+                    if let at = stamp(raw) { g.end = TurnEnd(at: at, exact: true); likely = nil; g.active = false }
+                    continue
+                }
+                let message = raw.contains("\"type\":\"user\"") || raw.contains("\"type\":\"assistant\"")
+                if message {
+                    g.active = true
+                    likely = raw.contains("\"type\":\"assistant\"") && raw.contains("\"stop_reason\":\"end_turn\"") ? stamp(raw).map { TurnEnd(at: $0, exact: false) } : nil
+                    // a tool's output holds no words of the user's or the agent's (a question form's answer aside)
+                    if !raw.contains("\"tool_result\"") || raw.contains("answered") { words.append(raw) }
+                } else if raw.contains("queued_command") || raw.contains("compact_boundary") {
+                    words.append(raw)
+                }
+            case .codex:
+                if raw.contains("\"type\":\"task_complete\"") || raw.contains("\"type\":\"turn_aborted\"") {
+                    if let at = stamp(raw) { g.end = TurnEnd(at: at, exact: true); g.active = false }
+                    continue
+                }
+                if raw.contains("\"type\":\"task_started\"") || raw.contains("\"type\":\"response_item\"") { g.active = true }
+                if raw.contains("\"type\":\"response_item\"") && raw.contains("\"type\":\"message\"") || raw.contains("\"type\":\"compacted\"") {
+                    g.active = true
+                    words.append(raw)
+                }
+            }
+        }
+        if let likely, likely.at > g.end?.at ?? 0 { g.end = likely; g.active = false }
+        if !words.isEmpty { g.last = parse(words.joined(separator: "\n"), kind: kind).map(\.at).max() ?? 0 }
+        return g
+    }
+
+    /// The newest turn end in a transcript's text (nil: none).
+    static func turnEnd(_ text: String, kind: AgentSession.Kind) -> TurnEnd? { glance(text, kind: kind).end }
+
+    /// A row's own time, read without parsing it (ms; nil when it has none).
+    private static func stamp(_ raw: Substring) -> Int64? {
+        guard let r = raw.range(of: "\"timestamp\":\"") else { return nil }
+        let value = raw[r.upperBound...].prefix { $0 != "\"" }
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return iso.date(from: String(value)).map { Int64($0.timeIntervalSince1970 * 1000) }
+    }
+
     /// A reply's quoted lines («> …», what the user answers) cut to their start: his own words after them stay within
     /// LINE_MAX (owner 02.12.2026: his «remove them» after three long quotes was cut off, the review saw no answer).
     static func quotes(_ text: String) -> String {

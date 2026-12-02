@@ -18,6 +18,8 @@ enum Transcript {
         // the answers to click belong to the question: a later line ends them (Conversation.lineAdded)
         let id = lastId()
         DispatchQueue.main.async { Conversation.shared.lineAdded(id, kind: kind) }
+        // the owner's words may settle an open question or notice (read once the conversation is quiet)
+        if kind == "user" { SessionWatch.shared.ownerSaid() }
     }
 
     /// The dialog's last line's id (0: none).

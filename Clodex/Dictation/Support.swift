@@ -105,7 +105,8 @@ final class Database {
             // the session the dialog's line of a told notice opens (owner 29.11.2026): a Codex job's thread too, which
             // `session` leaves empty so the notice is not checked there
             ("link", "TEXT NOT NULL DEFAULT ''")]
-            // the check that an old notice is still worth telling (owner 29.11.2026, QuestionReview.vet)
+            // the check that a notice is still worth telling (owner 29.11.2026; since 03.12.2026 by its session's turns,
+            // SessionWatch)
             + QuestionReview.NOTICE_COLUMNS)
         if notices.contains("link") { sqlite3_exec(db, "UPDATE notices SET link = session", nil, nil, nil) }
         addColumns("dialog", [

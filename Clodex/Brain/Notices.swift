@@ -540,7 +540,7 @@ final class Notices {
         }.compactMap { q -> String? in
             guard let id = q["id"] as? Int64, let text = q["text"] as? String else { return nil }
             let reviewed = q["reviewed"] as? Int64 ?? 0, session = q["session"] as? String ?? ""
-            guard reviewed > 0, let found = Executors.find(session), reviewed >= Int64(found.updated.timeIntervalSince1970 * 1000) else {
+            guard let found = Executors.find(session), !QuestionReview.changed(found, since: reviewed) else {
                 unchecked.insert(session); return nil
             }
             // once in MENTION_S (02.12.2026: the GitHub question was put twice in 38 seconds, with two reports)
@@ -797,7 +797,6 @@ final class Notices {
             Brain.shared.tellLatest()
             return
         }
-        if let why = vet(Self.first(list)) { return held(why) }
         // nor over a discussion not finished: the model judges it, not a timer (owner 30.11.2026: a notice came 25 s
         // into a quiet pause of a serious talk, two more while a decision waited) — except one the owner has to act on
         let urgent = Self.first(list).contains(where: { $0.priority >= 2 })
@@ -841,48 +840,6 @@ final class Notices {
             """], session: Set(one.map(\.link)).count == 1 ? one[0].link : "", kind: .ask)
         // the answer is heard: the conversation listens, and ends when quiet again if it was started for this
 
-    }
-
-    /// An old notice is checked against its session before it is offered (owner 29.11.2026: «with old messages and
-    /// questions, first make sure they are still relevant before offering to read them to me»): one reliably outdated
-    /// is dropped (QuestionReview.vet). Those older than OLD_S, with a session, not checked in AGAIN_S; nil — offer them.
-    static let OLD_S = 300.0
-    private var vetted: [Int64: Date] = [:]
-
-    /// The first notice the counter tells is checked too, while its opening phrase is said (29.11.2026: an outdated
-    /// one was told at once, as the counter's telling went straight to the model).
-    func vetFirst() async {
-        // the tick's own check waits meanwhile (vetting): one model call per notice
-        let due = await MainActor.run { () -> [Notice] in
-            let now = Date()
-            self.vetting = true
-            return Self.first(self.waiting()).filter { n in
-                !n.session.isEmpty && now.timeIntervalSince1970 - Double(n.at) / 1000 > Self.OLD_S
-                    && now.timeIntervalSince(self.vetted[n.id] ?? .distantPast) > Self.AGAIN_S
-            }
-        }
-        for n in due { await QuestionReview.vet(n) }
-        await MainActor.run { for n in due { self.vetted[n.id] = Date() }; self.vetting = false }
-    }
-    private var vetting = false
-    private func vet(_ list: [Notice]) -> String? {
-        let now = Date()
-        let due = list.filter { n in
-            !n.session.isEmpty && now.timeIntervalSince1970 - Double(n.at) / 1000 > Self.OLD_S
-                && now.timeIntervalSince(vetted[n.id] ?? .distantPast) > Self.AGAIN_S
-        }
-        guard !due.isEmpty else { return nil }
-        if !vetting {
-            vetting = true
-            Task.detached(priority: .utility) {
-                for n in due { await QuestionReview.vet(n) }
-                DispatchQueue.main.async {
-                    for n in due { self.vetted[n.id] = Date() }
-                    self.vetting = false
-                }
-            }
-        }
-        return "checking it is still worth telling"
     }
 
     /// Whether the conversation's topic is still open, judged by the quick model on the dialog's last lines; judged
