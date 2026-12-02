@@ -15,7 +15,24 @@ enum ModelApi {
         var network: URLError.Code? = nil
         /// a failure worth one more try: the network, 408/409/429 without a spent limit, 5xx (openai_answer.transient)
         var transient: Bool {
-            code == 0 || code == 408 || code == 409 || code >= 500 || (code == 429 && !body.contains("insufficient_quota") && !body.contains("usage_limit"))
+            !limitSpent && (code == 0 || code == 408 || code == 409 || code == 429 || code >= 500)
+        }
+        /// A spent usage limit or quota, by HTTP or inside the stream (03.12.2026: the subscription's
+        /// «subscription_sharing_usage_limit_exceeded» came as a stream error with code 0, and the owner heard
+        /// «Something went wrong»).
+        var limitSpent: Bool {
+            let text = description + " " + body
+            return text.contains("usage_limit") || text.contains("insufficient_quota")
+        }
+        /// When a spent limit resets, when the service says so (resets_at or resets_in_seconds); nil otherwise.
+        var resets: Date? {
+            func number(_ key: String) -> Double? {
+                guard let r = body.range(of: "\"\(key)\"\\s*:\\s*([0-9.]+)", options: .regularExpression) else { return nil }
+                return Double(body[r].split(separator: ":").last?.trimmingCharacters(in: .whitespaces) ?? "")
+            }
+            if let at = number("resets_at"), at > 0 { return Date(timeIntervalSince1970: at > 1e12 ? at / 1000 : at) }
+            if let after = number("resets_in_seconds"), after > 0 { return Date().addingTimeInterval(after) }
+            return nil
         }
     }
 

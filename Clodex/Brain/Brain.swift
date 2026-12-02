@@ -1164,6 +1164,11 @@ final class Brain {
             }
         }
         if let e = error as? ModelApi.ServiceError, e.code == 408 { return "The model didn't answer in time. Say it again, please." }
+        // 03.12.2026: a spent subscription limit was told as «Something went wrong», and the owner asked what broke
+        if let e = error as? ModelApi.ServiceError, e.limitSpent {
+            let when = e.resets.map { " It resets at " + Times.local(Int64($0.timeIntervalSince1970 * 1000), "HH:mm") + "." } ?? ""
+            return "The model's usage limit is spent." + when + " Until then choose another model in Settings → AI."
+        }
         // anything else: no error domain or user info read out, the details stay in the log
         return "Something went wrong; the details are in the log. Say it again, please."
     }

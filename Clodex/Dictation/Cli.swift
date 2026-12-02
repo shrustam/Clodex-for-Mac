@@ -1038,7 +1038,9 @@ enum Cli {
         if args.contains("--plain-errors") {   // what the owner hears of failed model calls
             let timeout = NSError(domain: NSURLErrorDomain, code: NSURLErrorTimedOut, userInfo: [NSLocalizedDescriptionKey: "The request timed out."])
             let samples: [Error] = [timeout, ModelApi.ServiceError(description: "\(timeout)", body: "", code: 0, network: (timeout as Error as? URLError)?.code),
-                                    URLError(.notConnectedToInternet), ModelApi.ServiceError(description: "HTTP 500", body: "", code: 500)]
+                                    URLError(.notConnectedToInternet), ModelApi.ServiceError(description: "HTTP 500", body: "", code: 500),
+                                    ModelApi.ServiceError(description: "The model failed: subscription_sharing_usage_limit_exceeded: The ChatGPT user has reached their usage limit.", body: "{}", code: 0),
+                                    ModelApi.ServiceError(description: "HTTP 429", body: "{\"error\": {\"type\": \"usage_limit_reached\", \"resets_in_seconds\": 3600}}", code: 429)]
             let only = Int(value("--plain-errors") ?? "") ?? -1
             for (i, e) in samples.enumerated() where only < 0 || only == i { say("\(i): " + Brain.plain(e)) }
             exit(0)
