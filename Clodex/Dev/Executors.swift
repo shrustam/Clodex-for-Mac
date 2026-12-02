@@ -349,11 +349,13 @@ enum Executors {
 
     /// How a session talks back to Clodex, the same for Claude and Codex (owner 28.11.2026: «I want to work with Clodex
     /// alone, without going into the agents' apps»): its questions go to Clodex too, its reports name the session, so
-    /// Clodex can read it for details and send the answers back.
-    static func clodexLines(_ session: String?) -> String {
+    /// Clodex can read it for details and send the answers back. name: the session's own name when Clodex gave it one
+    /// and does not know its id yet (03.12.2026: the new watching session «Watch Clodex» signed «Clodex Watch», and
+    /// Clodex told the owner that name).
+    static func clodexLines(_ session: String?, name: String? = nil) -> String {
         let app = Bundle.main.bundleURL.path.replacingOccurrences(of: NSHomeDirectory(), with: "~") + "/Contents/MacOS/Clodex"
         guard let id = session, !id.isEmpty else {
-            return "Then tell Clodex in a sentence or two: \(app) --message \"<your session's name>\" \"<what you did>\""
+            return "Then tell Clodex in a sentence or two: \(app) --message \"\(name ?? "<your session's name>")\" \"<what you did>\""
         }
         return """
             Your user talks to you through Clodex, by voice. Your session's id for Clodex: \(id).

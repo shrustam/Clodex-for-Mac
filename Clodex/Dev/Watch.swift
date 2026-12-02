@@ -34,8 +34,10 @@ enum Watch {
     /// The last watching session of each agent (owner 02.12.2026: «remember two watching sessions, in Claude and in Codex»).
     static let LAST_CLAUDE = "watch_last_claude", LAST_CODEX = "watch_last_codex"
     static let MESSAGE_MAX = 40_000   // characters in one message to the thread: older lines beyond it are left out
-    /// The log's lines worth a look (the script the executor ran on 29.11.2026, the waits handled apart).
-    static let NOTABLE = try! NSRegularExpression(pattern: #" E |crash|turn failed|tried again|hushed|first dialog|no lines|reading|codex: job|notices: (latest|telling kept|dropped)|waits for the owner|not said|questions: review|session opened|audio setup changed|panel not on screen|voice: listening"#)
+    /// The log's lines worth a look (the script the executor ran on 29.11.2026, the waits handled apart). Every warning
+    /// too (03.12.2026: about 6 a day, and only the ones named here came: a failed update, a lost Accessibility
+    /// permission and a panel never shown were missed).
+    static let NOTABLE = try! NSRegularExpression(pattern: #" E |crash|turn failed|tried again|hushed|first dialog|no lines|reading|codex: job|notices: (latest|telling kept|dropped)|waits for the owner|not said|questions: review|session opened|audio setup changed|voice: listening|^\S+ W "#)
 
     static var until: Date? {
         let t = UserDefaults.standard.double(forKey: UNTIL)
@@ -493,7 +495,7 @@ enum Watch {
         \(RULES) A turn whose events show no fault ends with «—» alone.
         \(notesLine)\(DevMode.shared.clone.map { "\nClodex's source on this Mac (read it there; this session's own folder is not it): \($0)" } ?? "")
 
-        """ + Executors.clodexLines(id)
+        """ + Executors.clodexLines(id, name: id == nil ? TITLE : nil)
     }
 
     private static func maxId(_ table: String) -> Int64 {

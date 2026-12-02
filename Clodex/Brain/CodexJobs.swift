@@ -358,23 +358,30 @@ final class CodexJobs {
 
 /// Messages to Clodex from other sessions and tools on this Mac (owner 27.11.2026: other sessions must be able to send
 /// Clodex a message): `Clodex --message "<from>" "<text>"` and `Clodex --ask …` write a file into Application
-/// Support/Clodex/inbox and post a distributed notification; the running app takes the inbox's files at once, a
-/// stopped one when it starts (30.11.2026: a question asked while Clodex was not running was lost, the CLI still said
-/// «asked»). The brain passes a message on to the owner or acts on it; a question is kept and told as a notice.
+/// Support/Clodex/inbox; the running app sees the folder change and takes the inbox's files at once, a stopped one
+/// when it starts (30.11.2026: a question asked while Clodex was not running was lost, the CLI still said «asked»).
+/// The folder itself is watched, not a distributed notification (03.12.2026: a Codex session's sandbox drops the
+/// notification: the watching session's findings waited in the inbox for minutes, one until Clodex's next start).
+/// The brain passes a message on to the owner or acts on it; a question is kept and told as a notice.
 final class Inbox {
     static let shared = Inbox()
-    /// Only a nudge to read the inbox: a message or a question comes as a file, never in a notification (any local
-    /// process can post one).
-    static let LOOK = Notification.Name("com.robrogurus.clodex.inbox")
-    private var look: NSObjectProtocol?
+    private var look: DispatchSourceFileSystemObject?
     private var received: ((String, String, String) -> Void)?
     static var dir: URL { Paths.folder("inbox") }
 
     func start(_ received: @escaping (String, String, String) -> Void) {
         guard look == nil else { return }
         self.received = received
-        look = DistributedNotificationCenter.default().addObserver(forName: Self.LOOK, object: nil, queue: .main) { [weak self] _ in
-            self?.drain()
+        // a file added or renamed in the folder (the sender's own rename, and drain's) writes the folder
+        let fd = open(Self.dir.path, O_EVTONLY)
+        if fd >= 0 {
+            let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: .write, queue: .main)
+            source.setEventHandler { [weak self] in self?.drain() }
+            source.setCancelHandler { close(fd) }
+            source.resume()
+            look = source
+        } else {
+            Log.warn("inbox", "the folder is not watched", ["errno": errno])
         }
         drain()   // what came while Clodex was not running
     }
@@ -421,7 +428,7 @@ final class Inbox {
         }
     }
 
-    /// The sender's side (the CLI): the item written into the inbox, the running app told to look; false — not written.
+    /// The sender's side (the CLI): the item written into the inbox, where the running app sees it; false — not written.
     private static func put(_ item: [String: Any]) -> Bool {
         let data = JSON.data(item, options: [])
         guard !data.isEmpty else {
@@ -437,7 +444,6 @@ final class Inbox {
             FileHandle.standardError.write(Data("Clodex's inbox could not be written: \(error)\n".utf8))
             return false
         }
-        DistributedNotificationCenter.default().postNotificationName(LOOK, object: nil, userInfo: nil, deliverImmediately: true)
         return true
     }
 
