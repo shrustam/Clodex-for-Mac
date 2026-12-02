@@ -101,10 +101,12 @@ enum Watch {
     /// Starts the watching in a new Codex session in the source folder; its model: Codex's default, which must be
     /// strong. The session's id comes once Codex has made it. failed: told on the main thread.
     @MainActor static func startNewCodex(show: Bool, failed: @escaping (String) -> Void) {
-        // Clodex's source when it is on this Mac; else Clodex's own working folder (its database, log and corrector notes
-        // are read from there; Application Support itself is no folder a Codex session may write in, so the fallback failed)
-        let own = DevMode.shared.clone == nil
-        let folder = DevMode.shared.clone ?? CodexJobs.ownFolder("Watch")
+        // Clodex's own working folder, also when its source is here (03.12.2026: the session made in the source folder
+        // got the app's read-only defaults and asked the owner for each line to its notes and each report): it writes
+        // there (its notes) and in the inbox without asking, reads the source and the rest, and asks for anything else.
+        // Unlike the Claude watching chat (claudeFolder: the source), whose permissions are Claude's own.
+        let own = true
+        let folder = CodexJobs.ownFolder("Watch")
         guard CodexJobs.binary != nil else { failed(CodexJobs.MISSING); return }
         let model = CodexApp.defaultModel()
         guard Executors.strong(model) else { failed(newCodexRefusal(model) ?? ""); return }
@@ -291,6 +293,12 @@ enum Watch {
     @MainActor static func usable(_ id: String?) -> AgentSession? {
         guard let id, !id.isEmpty, let s = Executors.find(id), s.strong, s.blocked.isEmpty else { return nil }
         if s.kind == .claude, SessionState.blockedNow(claude: s.id) != nil { return nil }
+        // a Codex session made outside the watching's own folder has the app's read-only defaults: each write asked
+        // (03.12.2026), so a new one is made instead
+        if s.kind == .codex, URL(fileURLWithPath: s.cwd).standardizedFileURL.path != URL(fileURLWithPath: CodexJobs.ownFolder("Watch")).standardizedFileURL.path {
+            Log.info("watch", "the last codex session is not reused: made outside the watching's folder", ["session": s.id])
+            return nil
+        }
         return s
     }
 
@@ -439,7 +447,15 @@ enum Watch {
     /// The watching session's own memory of its findings (owner 30.11.2026: «the monitoring session keeps a memory note
     /// of its findings and uses it»): a file in Clodex's folder that outlives each watching and each session, read
     /// first and kept short. Every watching task names it, whatever the Watching Prompt says.
-    static var NOTES: URL { Paths.root.appendingPathComponent("watch-notes.md") }
+    /// In the watching's own folder, which a Codex watching session may write in (until 03.12.2026 beside the database).
+    static var NOTES: URL {
+        let url = URL(fileURLWithPath: CodexJobs.ownFolder("Watch")).appendingPathComponent("watch-notes.md")
+        let old = Paths.root.appendingPathComponent("watch-notes.md")
+        if !FileManager.default.fileExists(atPath: url.path), FileManager.default.fileExists(atPath: old.path) {
+            do { try FileManager.default.moveItem(at: old, to: url) } catch { Log.warn("watch", "notes not moved", ["error": "\(error)"]) }
+        }
+        return url
+    }
     static var notesLine: String {
         "Your memory across watchings is \(NOTES.path): read it before the first event; after a finding (a fault, its cause, a fix made or handed on, a false alarm worth not raising again) add or update one short dated line there, and drop lines that no longer hold. Use it: do not report again what it already has, and check its open faults when their signs come back. Write only findings there, never the owner's private words."
     }
@@ -466,7 +482,7 @@ enum Watch {
         """
         The owner pressed «Watch Clodex» in Clodex's menu: for an hour Clodex sends this session what happens in Clodex for Mac on this Mac. You run nothing for it: each later message from Clodex headed «Clodex watch» brings the new events — at once while you are idle; while you work they wait and come together after your turn.
         \(RULES) A turn whose events show no fault ends with «—» alone.
-        \(notesLine)
+        \(notesLine)\(DevMode.shared.clone.map { "\nClodex's source on this Mac (read it there; this session's own folder is not it): \($0)" } ?? "")
 
         """ + Executors.clodexLines(id)
     }

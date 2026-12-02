@@ -61,6 +61,7 @@ final class CodexJobs {
     /// dispatcher, the watching); never set from an agent's or the model's choice.
     func start(task: String, folder: String, name: String? = nil, quiet: Bool = false, own: Bool = false,
                done: ((Int, Bool, String) -> Void)? = nil) -> Int {
+        // Clodex's own sessions (own) also write in Clodex's inbox (Clodex --message, --ask) without asking
         let job = Self.take()
         if quiet { Self.quiet.insert(job) }
         let done = done ?? { [weak self] in self?.report?($0, $1, $2) }
@@ -68,12 +69,16 @@ final class CodexJobs {
             done(job, false, "Not started: \(folder) is not a project folder inside the home folder (not the home itself, not Library).")
             return job
         }
-        if let error = launch(job, task: task, cwd: path, thread: nil, name: name ?? Self.name(task), title: nil, done: done) {
+        if let error = launch(job, task: task, cwd: path, thread: nil, name: name ?? Self.name(task), title: nil,
+                              writable: own ? Self.ownWritable : [], done: done) {
             Self.quiet.remove(job)
             done(job, false, error)
         }
         return job
     }
+
+    /// What a new session of Clodex's own may write in besides its folder: Clodex's inbox, where its reports go.
+    static var ownWritable: [String] { [Inbox.dir.path] }
 
     /// Clodex's own working folders, for Codex sessions of Clodex's own (owner 01.12.2026: «don't use my folders, Clodex
     /// works on my Mac as for everyone»): a new session's folder must be one Codex may write in, and the home folder is
@@ -127,7 +132,7 @@ final class CodexJobs {
 
     /// The job's helper started and watched; an error to tell when it did not start.
     private func launch(_ job: Int, task: String, cwd: String, thread: String?, name: String?, title: String?,
-                        done: @escaping (Int, Bool, String) -> Void) -> String? {
+                        writable: [String] = [], done: @escaping (Int, Bool, String) -> Void) -> String? {
         guard Self.binary != nil else { return Self.MISSING }
         let prefix = Self.dir.appendingPathComponent("job-\(job)")
         for ext in ["last.md", "thread", "status", "withdrawn"] { try? FileManager.default.removeItem(at: Self.file(job, ext)) }
@@ -140,7 +145,7 @@ final class CodexJobs {
             Log.warn("codex", "job's description not written", ["job": job, "error": "\(error)"])
         }
         let pid: pid_t
-        do { pid = try Self.spawn(prefix: prefix.path, task: task, cwd: cwd, thread: thread, name: name) } catch {
+        do { pid = try Self.spawn(prefix: prefix.path, task: task, cwd: cwd, thread: thread, name: name, writable: writable) } catch {
             Log.warn("codex", "job did not start", ["job": job, "error": "\(error)"])
             return "Codex did not start: \(error)"
         }
@@ -161,11 +166,12 @@ final class CodexJobs {
 
     /// The helper (CodexTurn) in its own session, its stdin the task, its stdout and stderr <prefix>.log; no other
     /// file of this process goes with it.
-    static func spawn(prefix: String, task: String, cwd: String, thread: String?, name: String?) throws -> pid_t {
+    static func spawn(prefix: String, task: String, cwd: String, thread: String?, name: String?, writable: [String] = []) throws -> pid_t {
         guard let exe = Bundle.main.executablePath else { throw Executors.Failure(description: "no executable path") }
         var args = [exe, CodexTurn.FLAG, prefix, "--cwd", cwd]
         if let thread { args += ["--thread", thread] }
         if let name, !name.isEmpty { args += ["--name", name] }
+        if thread == nil { for w in writable { args += ["--writable", w] } }
         var fds: [Int32] = [-1, -1]
         guard pipe(&fds) == 0 else { throw Executors.Failure(description: "no pipe: \(String(cString: strerror(errno)))") }
         let log = open(prefix + ".log", O_WRONLY | O_CREAT | O_APPEND, 0o600)

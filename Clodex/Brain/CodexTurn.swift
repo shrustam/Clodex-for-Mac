@@ -28,7 +28,9 @@ enum CodexTurn {
 
     struct Failure: Error, CustomStringConvertible { let description: String }
 
-    static func run(prefix: String, cwd: String, thread given: String?, name: String?) -> Int32 {
+    /// writable: a new thread's folders it may write in besides its own (sandbox workspace-write); none — the app's
+    /// defaults (read-only, each write asked).
+    static func run(prefix: String, cwd: String, thread given: String?, name: String?, writable: [String] = []) -> Int32 {
         let task = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)
         var thread = given ?? "", last = ""
         func finish(_ status: String, _ error: String) -> Int32 {
@@ -51,7 +53,23 @@ enum CodexTurn {
                 // the app's own defaults, as a thread the owner starts there: approvals «on request», answered by the app
                 // (29.11.2026: a thread made with approvals «never» kept it for the app's turns too, and Codex could not
                 // run ps to check for parallel sessions before publishing)
-                let started = try server.request("thread/start", ["cwd": cwd, "threadSource": "user"])
+                var params: [String: Any] = ["cwd": cwd, "threadSource": "user"]
+                // Clodex's own sessions write in their folder and Clodex's inbox without asking (03.12.2026: the
+                // watching session asked the owner for each line to its notes and each report); the rest stays asked.
+                // The Codex app gives a turn write access only in a trusted folder (an untrusted one: read-only,
+                // whatever thread/start says), so Clodex's own folder is marked trusted in Codex's config, by the
+                // app-server's own writer; the inbox comes as the thread's other workspace root (checked 03.12.2026,
+                // `Clodex --codex-check <folder> --own`)
+                if !writable.isEmpty {
+                    let quoted = cwd.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+                    do {
+                        _ = try server.request("config/value/write", ["keyPath": "projects.\"\(quoted)\".trust_level", "mergeStrategy": "replace", "value": "trusted"])
+                        say("folder trusted in Codex: \(cwd)")
+                    } catch { say("the folder was not marked trusted (its turns may ask for each write): \(error)") }
+                    params["sandbox"] = "workspace-write"
+                    params["config"] = ["sandbox_workspace_write": ["writable_roots": writable]]
+                }
+                let started = try server.request("thread/start", params)
                 thread = (started["thread"] as? [String: Any])?["id"] as? String ?? ""
                 guard !thread.isEmpty else { throw Failure(description: "thread/start gave no thread id") }
                 if let name, !name.isEmpty { _ = try server.request("thread/name/set", ["threadId": thread, "name": name]) }

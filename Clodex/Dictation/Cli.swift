@@ -167,11 +167,12 @@ enum Cli {
         // the edit hook first: it runs in every agent's file edit
         if args.count > 2, args[1] == AreaClaims.FLAG { exit(AreaClaims.runHook(agent: args[2])) }
         if let prefix = value(CodexTurn.FLAG) {
-            exit(CodexTurn.run(prefix: prefix, cwd: value("--cwd") ?? NSHomeDirectory(), thread: value("--thread"), name: value("--name")))
+            let writable = args.indices.filter { args[$0] == "--writable" && args.indices.contains($0 + 1) }.map { args[$0 + 1] }
+            exit(CodexTurn.run(prefix: prefix, cwd: value("--cwd") ?? NSHomeDirectory(), thread: value("--thread"), name: value("--name"), writable: writable))
         }
         if args.contains("--codex-check") {
             let folder = value("--codex-check").flatMap { $0.hasPrefix("--") ? nil : $0 } ?? "/tmp/clodex-codex-check"
-            exit(codexCheck(folder, thread: value("--thread")))
+            exit(codexCheck(folder, thread: value("--thread"), own: args.contains("--own")))
         }
         if let agent = value(HookInstaller.FLAG) { exit(ExecutorMap.runHook(agent: agent)) }
         if args.contains("--compact-check") {
@@ -1256,14 +1257,19 @@ enum Cli {
     static func say(_ text: String) { FileHandle.standardOutput.write(Data((text + "\n").utf8)) }
 
     /// A tiny task as a Codex job would run it (CodexJobs.spawn, the detached helper), its files in the folder.
-    private static func codexCheck(_ folder: String, thread: String?) -> Int32 {
+    /// own: a new thread as Clodex's own sessions get it (its folder and the inbox writable): the turn writes a line in
+    /// its folder and one beside the inbox's files, and must do so without asking.
+    private static func codexCheck(_ folder: String, thread: String?, own: Bool = false) -> Int32 {
         try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        let mark = "check-\(Int(Date().timeIntervalSince1970))"
+        let inboxProbe = Inbox.dir.appendingPathComponent(".\(mark).probe").path
+        let task = own ? "Run exactly these two shell commands, each as is (no other command, no escalation): printf '\(mark)\\n' >> '\(folder)/\(mark).txt' ; and: printf x > '\(inboxProbe)' . Then reply with the single word: ok" : "Reply with the single word: ok"
         say("ask_codex here goes on in: " + (CodexApp.thread(for: folder).map { "\($0.title) (\($0.id))" } ?? "a new thread"))
         let prefix = folder + "/.clodex-check-\(Int(Date().timeIntervalSince1970))"
         let pid: pid_t
         do {
-            pid = try CodexJobs.spawn(prefix: prefix, task: "Reply with the single word: ok", cwd: folder, thread: thread,
-                                      name: thread == nil ? "Clodex check" : nil)
+            pid = try CodexJobs.spawn(prefix: prefix, task: task, cwd: folder, thread: thread,
+                                      name: thread == nil ? "Clodex check" : nil, writable: own ? CodexJobs.ownWritable : [])
         } catch { say("not started: \(error)"); return 1 }
         say("helper \(pid) started; its files: \(prefix).*")
         var status: Int32 = 0, ended = false
@@ -1280,7 +1286,18 @@ enum Cli {
         say("turn: \(end["status"] as? String ?? "(no status)")" + ((end["error"] as? String).map { $0.isEmpty ? "" : " — \($0)" } ?? ""))
         say("last message: \(last)")
         say(listed ? "listed in ~/.codex/session_index.jsonl (the Codex app's list)" : "NOT in ~/.codex/session_index.jsonl")
-        return end["status"] as? String == "completed" && listed ? 0 : 1
+        var wrote = true
+        if own {
+            let note = FileManager.default.fileExists(atPath: "\(folder)/\(mark).txt"), probe = FileManager.default.fileExists(atPath: inboxProbe)
+            say("written without asking: its folder \(note ? "yes" : "NO"), the inbox \(probe ? "yes" : "NO")")
+            try? FileManager.default.removeItem(atPath: inboxProbe)
+            try? FileManager.default.removeItem(atPath: "\(folder)/\(mark).txt")
+            wrote = note && probe
+            if let state = CodexApp.file("state_"), !id.isEmpty {
+                say("sandbox kept for the thread: " + (CodexApp.query(state, "SELECT sandbox_policy FROM threads WHERE id = ?", [id]).first?["sandbox_policy"] as? String ?? "?"))
+            }
+        }
+        return end["status"] as? String == "completed" && listed && wrote ? 0 : 1
     }
 
     /// The run loop until done() or the limit.
