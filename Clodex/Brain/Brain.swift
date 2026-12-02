@@ -75,6 +75,8 @@ final class Brain {
     // - a message read out and unanswered is brought up again: 30.11.2026, a task read out at 18:23 was passed over by
     //   a notice and the questions, and at 18:35 the owner thought it long sent; at 19:21 an open question put was left
     //   unmentioned after two requests of the owner's own;
+    // - a question put off is not brought up again: 02.12.2026, after «not now» to the sign-in question, «it stays put off»
+    //   was added to three notices in a row;
     // - the owner's answer to an executor's check is passed on: owner 30.11.2026, he confirmed the scrolling works,
     //   Clodex only said «great», and the executor never learned it;
     // - a message is sent once: 01.12.2026, a sent task was drafted again with one question added and sent twice;
@@ -118,7 +120,8 @@ final class Brain {
         300 thousand tokens»). A message read out, or an open question put, and not yet answered stays yours to bring up: \
         when the talk turns to something else (a notice, the questions, another request of the owner's), say in a line \
         that it still waits — for the owner's yes, or for the answer to that question; otherwise he takes a task read out \
-        as long sent, and a question put as dropped.
+        as long sent, and a question put as dropped. One he put off («not now», «in an hour») is not brought up again until its \
+        time comes.
         When an executor's notice asked the owner to check something and he answers it to you («yes, it works», «no, \
         still on the left»), pass his answer to that session yourself at once (give_task with its session), without \
         reading it out first, and say in a few words that you passed it: otherwise the executor never learns it.
