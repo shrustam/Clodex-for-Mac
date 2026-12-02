@@ -240,13 +240,21 @@ final class Speaker: ObservableObject {
             let known = pack.gender.isEmpty ? VoiceStore.catalog.first { $0.id == pack.id }?.gender ?? "" : pack.gender
             return known.isEmpty ? nil : known
         }
-        let id = Settings.shared.systemVoice
-        let voice = (id.isEmpty ? nil : AVSpeechSynthesisVoice(identifier: id)) ?? AVSpeechSynthesisVoice(language: chosen?.language ?? Defaults.language)
+        // macOS's voice of the owner's language: it reads the replies (SystemVoice.voice; owner 02.12.2026: Yuri read
+        // Russian while the rules said feminine, by the English system's Samantha)
+        let voice = SystemVoice.voice(speaking: Self.ownerLanguage, chosen?.language ?? Defaults.language)
         switch voice?.gender {
         case .male: return "male"
         case .female: return "female"
         default: return nil
         }
+    }
+    /// The language the owner speaks, which the replies are in: the recognition language when one is set, else the
+    /// keyboard layout's, else the system's.
+    static var ownerLanguage: String {
+        let set = Dictation.savedRecognitionLanguage
+        if set.count == 2 { return set }
+        return Layouts.language ?? Defaults.language
     }
     var ready: Bool {
         Settings.shared.customSynthesis && canSpeak && installed && PiperVoice.languageFilesMissing(chosen?.spoken ?? [Defaults.language]).isEmpty
@@ -514,7 +522,12 @@ final class SystemVoice: NSObject, AVSpeechSynthesizerDelegate {
     static func voice(for text: String, _ language: String) -> AVSpeechSynthesisVoice? {
         let recognizer = NLLanguageRecognizer()
         recognizer.processString(text)
-        let own = recognizer.dominantLanguage.map { String($0.rawValue.prefix(2)) } ?? language
+        return voice(speaking: recognizer.dominantLanguage.map { String($0.rawValue.prefix(2)) } ?? language, language)
+    }
+
+    /// The voice for this language: the user's choice when it speaks it, else macOS's default voice of it, else
+    /// `language`'s (the chosen voice's or the system's).
+    static func voice(speaking own: String, _ language: String) -> AVSpeechSynthesisVoice? {
         let chosen = Settings.shared.systemVoice
         if !chosen.isEmpty, let voice = AVSpeechSynthesisVoice(identifier: chosen), voice.language.hasPrefix(own) { return voice }
         return AVSpeechSynthesisVoice(language: own)
