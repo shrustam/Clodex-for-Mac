@@ -83,10 +83,12 @@ enum QuickModel {
     /// `afterTimeout`: false when the caller cannot wait out a second timeout (the corrector).
     static func retried<T>(_ source: String, afterTimeout: Bool = true, _ call: () async throws -> T) async throws -> T {
         do { return try await call() }
+        // the service overloaded answers at once with nothing done: tried once more too (02.12.2026: «server_is_overloaded»
+        // failed a turn and the owner was asked to say it again)
         catch let e as ModelApi.ServiceError where e.network.map({
             (afterTimeout ? [.timedOut, .networkConnectionLost, .cannotConnectToHost] : [.networkConnectionLost, .cannotConnectToHost]).contains($0)
-        }) == true {
-            Log.warn("brain", "model call failed, tried again", ["source": source, "error": "\(e.network?.rawValue ?? 0)"])
+        }) == true || e.description.contains("server_is_overloaded") {
+            Log.warn("brain", "model call failed, tried again", ["source": source, "error": e.network.map { "\($0.rawValue)" } ?? "overloaded"])
             try await Task.sleep(nanoseconds: 1_000_000_000)
             return try await call()
         }
