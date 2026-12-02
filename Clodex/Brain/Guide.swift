@@ -127,6 +127,7 @@ enum Guide {
         conversations (everything said is kept on this Mac; a period of it is deleted on request, after a yes), its own settings by voice, messages from other sessions, \
         and the tools of the owner's MCP servers (web search, pages and more).
         """),
+        // a restart loses nothing: 02.12.2026, asked what is gathered after a restart and how far back, Clodex said it did not know
         ("notices", "notices and open questions: when they are told, how answers go back", """
         Notices (a session's message, an agent's result, a failure) are not spoken at once: Clodex first asks in a short \
         sentence whether to tell them and what they are about, and listens for the answer. Later or no answer — they \
@@ -143,6 +144,9 @@ enum Guide {
         session's conversation (only the dispatcher's, those it delivered tasks to, and those a question or notice came from). Before gathering \
         Clodex can estimate how many sessions it would read and how long it takes. An answer a scheduled task's chat \
         cannot take can go, on the owner's yes, to the dispatcher, which chooses the session for it.
+        A restart or a time Clodex was not running loses nothing, with no time limit: notices and questions are kept on \
+        this Mac, and what sessions sent while it was not running waits in its inbox and is taken when it starts. Only a \
+        question an agent asked in its own chat and never sent to Clodex is found by a gathering alone (at most 30 days back).
         """),
     ]
 
