@@ -136,7 +136,9 @@ final class Brain {
         when the talk turns to something else (a notice, the questions, another request of the owner's), say in a line \
         that it still waits — for the owner's yes, or for the answer to that question; otherwise he takes a task read out \
         as long sent, and a question put as dropped. One he put off («not now», «in an hour») is not brought up again until its \
-        time comes.
+        time comes. Only a message whose text he actually heard or was shown waits for his yes: never say one waits \
+        that you have not read to him — read it now instead. Asked to repeat or explain what waits, say it again with \
+        its state, as an explanation: no new offer_choices, no new open question, nothing sent.
         When an executor's notice asked the owner to check something and he answers it to you («yes, it works», «no, \
         still on the left»), pass his answer to that session yourself at once (give_task with its session), without \
         reading it out first, and say in a few words that you passed it: otherwise the executor never learns it.
@@ -570,14 +572,19 @@ final class Brain {
     /// A task, fix or Codex task that adds to the draft the owner saw what neither it nor his words since hold: held, its
     /// additions named (owner 03.12.2026: 856 characters shown, 1615 sent with conditions and two fixes he never heard).
     @MainActor private func draftHold(_ name: String, _ args: [String: Any]) -> String? {
-        guard turnByOwner, args["open_chat"] as? Bool != true, let draft = shownDraft,
-              Date().timeIntervalSince(draft.at) < DraftCheck.HOLD_S else { return nil }
+        guard turnByOwner, args["open_chat"] as? Bool != true else { return nil }
+        // the shown text, else the last answer said before this request (a message read out: 03.12.2026)
+        let spoken = Database.shared.query("SELECT at, text FROM dialog WHERE kind = 'assistant' AND at > ? ORDER BY id DESC LIMIT 1",
+                                           [Int64(Date().addingTimeInterval(-DraftCheck.HOLD_S).timeIntervalSince1970 * 1000)]).first
+        let shown = shownDraft.flatMap { Date().timeIntervalSince($0.at) < DraftCheck.HOLD_S ? $0 : nil }
+        guard let draft = shown ?? spoken.flatMap({ r in (r["text"] as? String).map { ($0, Date(timeIntervalSince1970: Double(r["at"] as? Int64 ?? 0) / 1000)) } })
+        else { return nil }
         let sent = ["problem", "task", "details"].compactMap { args[$0] as? String }.joined(separator: "\n")
-        let since = Int64(draft.at.timeIntervalSince1970 * 1000)
+        let since = Int64(draft.1.timeIntervalSince1970 * 1000)
         let said = Database.shared.query("SELECT text FROM dialog WHERE kind = 'user' AND at >= ?", [since])
             .compactMap { $0["text"] as? String }.joined(separator: "\n")
-        guard let added = DraftCheck.added(sent: sent, draft: draft.text, said: said) else { return nil }
-        Log.info("brain", "task held: not the draft shown", ["tool": name, "shown": draft.text.count, "sent": sent.count, "added": added.count])
+        guard let added = DraftCheck.added(sent: sent, draft: draft.0, said: said) else { return nil }
+        Log.info("brain", "task held: not the draft shown", ["tool": name, "shown": draft.0.count, "sent": sent.count, "added": added.count])
         Conversation.shared.note("⏸ \(name) · not the text you saw", detail: added.joined(separator: "\n"))
         return DraftCheck.NOTE + added.map { "«\($0)»" }.joined(separator: "; ") + DraftCheck.END
     }

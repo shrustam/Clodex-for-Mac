@@ -77,6 +77,10 @@ enum Corrector {
                 record(source, text, fixed, started: started, error: "foreign script \(foreign): the text kept")
                 throw ModelApi.ServiceError(description: "The correction brought in letters of another script", body: "", code: 0)
             }
+            if let word = translated(text, fixed, known: instructions) {
+                record(source, text, fixed, started: started, error: "translated into «\(word)»: the text kept")
+                throw ModelApi.ServiceError(description: "The correction translated a word", body: "", code: 0)
+            }
             record(source, text, fixed, started: started, error: "")
             return fixed
         } catch {
@@ -105,6 +109,21 @@ enum Corrector {
         return scripts(fixed).subtracting(scripts(text)).subtracting(["Latin"]).sorted().first
     }
 
+    /// A plain Latin word the correction brought into a text of another script (03.12.2026: the Russian for «I think» came back as «think»):
+    /// a translation, the text kept. A name stays allowed — capitalized or mixed case (Claude, iPhone), with a digit, one
+    /// the text had already, or one the corrector's rules and dictionary (known) name.
+    static func translated(_ text: String, _ fixed: String, known: String) -> String? {
+        let latin = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")
+        func words(_ s: String) -> [String] { s.components(separatedBy: latin.inverted).filter { !$0.isEmpty } }
+        // only a text mostly of another script: in a Latin text a new Latin word is an ordinary correction
+        let letters = text.unicodeScalars.filter(\.properties.isAlphabetic)
+        guard !letters.isEmpty, letters.filter({ latin.contains($0) }).count * 2 < letters.count else { return nil }
+        let had = Set(words(text).map { $0.lowercased() }), rules = known.lowercased()
+        return words(fixed).first { w in
+            w == w.lowercased() && w.count >= 3 && !had.contains(w) && rules.range(of: "\\b\(w)\\b", options: .regularExpression) == nil
+        }
+    }
+
     static func selfTest() -> [String] {
         let cyrillic = "\u{0434}\u{0430}"   // two Cyrillic letters
         return [(cyrillic, cyrillic + " A\u{0648}\u{0631}", "Arabic"), (cyrillic, cyrillic + ", Claude", nil),
@@ -112,7 +131,25 @@ enum Corrector {
                 ("hello", "hello \u{4F60}\u{597D}", "U+4F00")]
             .compactMap { (a: String, b: String, want: String?) in
                 foreignScript(a, b) == want ? nil : "foreignScript(\(a) → \(b)) = \(foreignScript(a, b) ?? "nil"), not \(want ?? "nil")"
-            }
+            } + translatedTest()
+    }
+
+    /// «I think» for its Russian kept out; a name (Claude for its Cyrillic spelling), a known button, a mix already said kept.
+    static func translatedTest() -> [String] {
+        let think = "\u{042F} \u{0434}\u{0443}\u{043C}\u{0430}\u{044E}, \u{0435}\u{043C}\u{0443} \u{043D}\u{0443}\u{0436}\u{043D}\u{044B} \u{043F}\u{0440}\u{0438}\u{043C}\u{0435}\u{0440}\u{044B}"   // «I think he needs examples»
+        let fixedThink = "\u{042F} think, \u{0435}\u{043C}\u{0443} \u{043D}\u{0443}\u{0436}\u{043D}\u{044B} \u{043F}\u{0440}\u{0438}\u{043C}\u{0435}\u{0440}\u{044B}"
+        let claude = "\u{0441}\u{043A}\u{0430}\u{0436}\u{0438} \u{041A}\u{043B}\u{043E}\u{0434}\u{0443}"   // «tell Claude», its Cyrillic spelling
+        let fixedClaude = "\u{0441}\u{043A}\u{0430}\u{0436}\u{0438} Claude"
+        let button = "\u{043D}\u{0430}\u{0436}\u{043C}\u{0438} \u{0430}\u{043F}\u{0434}\u{0435}\u{0439}\u{0442}"   // «press update»
+        let fixedButton = "\u{043D}\u{0430}\u{0436}\u{043C}\u{0438} update"
+        let mixed = "\u{0441}\u{0434}\u{0435}\u{043B}\u{0430}\u{0439} commit \u{0438} push"
+        var failed: [String] = []
+        if translated(think, fixedThink, known: "") != "think" { failed.append("translated: «think» for a Russian word kept") }
+        if translated(claude, fixedClaude, known: "") != nil { failed.append("translated: Claude taken for a translation") }
+        if translated(button, fixedButton, known: "Buttons: update, settings") != nil { failed.append("translated: a known button taken for a translation") }
+        if translated(mixed, mixed + ".", known: "") != nil { failed.append("translated: words already said in English taken for a translation") }
+        if translated("I thinks so", "I think so.", known: "") != nil { failed.append("translated: a Latin text's own fix held") }
+        return failed
     }
 
     private static func record(_ source: String, _ original: String, _ corrected: String, started: Date, error: String) {

@@ -349,6 +349,9 @@ final class Notices {
     /// itself (03.12.2026: notice 73 was told within the question about the next one, stayed unread and was offered
     /// again): it is marked told; the question's answer then concerns the next one.
     static let TOLD_IN_ASK = 200
+    /// The open questions a told report reminded of, and when: not again within MENTION_S.
+    private var mentioned: [Int64: Date] = [:]
+    static let MENTION_S = 600.0
     func toldInAsk(_ text: String) {
         guard asking, text.count >= Self.TOLD_IN_ASK, !askedIds.isEmpty else { return }
         markTold(askedIds)
@@ -530,6 +533,9 @@ final class Notices {
             guard reviewed > 0, let found = Executors.find(session), reviewed >= Int64(found.updated.timeIntervalSince1970 * 1000) else {
                 unchecked.insert(session); return nil
             }
+            // once in MENTION_S (02.12.2026: the GitHub question was put twice in 38 seconds, with two reports)
+            if let at = mentioned[id], Date().timeIntervalSince(at) < Self.MENTION_S { return nil }
+            mentioned[id] = Date()
             return "- question \(id): \(text.prefix(200))"
         }
         if !unchecked.isEmpty {

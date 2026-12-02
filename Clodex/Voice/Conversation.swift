@@ -1106,11 +1106,13 @@ final class Conversation: ObservableObject {
         beforeCorrection = nil
         heardAt = Date()
         // the stop word counts only as the phrase's last word, as a trigger word (owner 28.11.2026: one said in the
-        // middle of a phrase started a turn); send() takes it off the end
+        // middle of a phrase started a turn); it is cut off the phrase before the phrase goes into the draft (owner
+        // 03.12.2026: put at the cursor in the middle of a typed draft, it stayed there and was sent — send() cut only
+        // the draft's end)
         let stop = StopWords.ends(text)
         Log.info("conversation", "phrase", ["chars": text.count, "stop_word": stop, "s": String(format: "%.1f", end - start), "db": recentPeak])
         Transcript.phrase(text, kind: stop ? "request" : "talk", start: start, end: end)
-        insert(text)
+        insert(stop ? StopWords.strip(text) : text)
         if stop { send() }
     }
 }

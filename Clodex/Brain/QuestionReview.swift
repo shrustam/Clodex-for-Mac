@@ -38,7 +38,8 @@ enum QuestionReview {
         or chose another way, or the agent solved it another way; moot — what it asks for already happened by other \
         means or its precondition is gone (e.g. a newer build deployed since). no — it still waits: nothing later \
         about it, or the asked action is still not done. unclear — anything else; an answer only implied, not said, \
-        is not a yes. Never guess what the user would answer. A question may also list lines written before it: \
+        is not a yes. A user's line quoting this very question («> …») with a short answer right under it (a yes, a \
+        no, a choice) answers it: quote that answer alone; under a quote of another question it does not. Never guess what the user would answer. A question may also list lines written before it: \
         only the user's own words there count, as answered, when they already decide this very question (the \
         permission it asks for was already given, the choice it asks for already made, naming what it is about); \
         the agent's lines before it and a general wish of the user's do not.
@@ -270,11 +271,37 @@ enum QuestionReview {
             let folded = fold(quote)
             // a line before the question counts only at its first look, only the user's own words in it
             let inTime = line.map { $0.at > q.at || ($0.at > from(q) && ($0.user || $0.text.hasPrefix(DIALOG))) } ?? false
-            guard let line, inTime, folded.count >= QUOTE_MIN, fold(line.text).contains(folded) else {
+            // a short answer counts with the quote of this very question it stands under (03.12.2026: «yes» under the
+            // quoted question 18 was too short alone, and the question was offered again)
+            let quoted = line.map { $0.user && repliesTo(q.text, line: $0.text, answer: folded) } ?? false
+            guard let line, inTime, folded.count >= QUOTE_MIN || quoted, !folded.isEmpty, fold(line.text).contains(folded) else {
                 return Verdict(id: q.id, title: q.title, resolved: "unclear", reason: "a yes without its quote in a line after the question or in the user's words before it: " + reason, quote: "")
             }
             return Verdict(id: q.id, title: q.title, resolved: "yes", reason: reason, quote: quote, how: v["how"] as? String ?? "", line: line)
         }
+    }
+
+    /// The user's line answers this question by quoting it: the words right under a «> …» quote whose words are mostly
+    /// the question's are the answer (only that part: another quote's answer in the same line is not this one's).
+    static func repliesTo(_ question: String, line: String, answer: String) -> Bool {
+        guard !answer.isEmpty else { return false }
+        let asked = DraftCheck.stems(question)
+        var quote: Set<String>? = nil, under: [String] = []
+        func matches() -> Bool {
+            guard let q = quote, q.count >= 2, Double(q.intersection(asked).count) >= 0.5 * Double(q.count) else { return false }
+            let words = fold(under.joined(separator: " "))
+            return words == answer || words.hasPrefix(answer + " ")
+        }
+        for raw in line.split(separator: "\n", omittingEmptySubsequences: false) {
+            let l = raw.trimmingCharacters(in: .whitespaces)
+            if l.hasPrefix(">") {
+                if matches() { return true }
+                quote = DraftCheck.stems(String(l.dropFirst())); under = []
+            } else if !l.isEmpty {
+                under.append(l)
+            }
+        }
+        return matches()
     }
 
     /// Letters and digits only, lower case, one space between words: a quote compared with its line.
@@ -462,6 +489,13 @@ enum QuestionReview {
         expect(verdict(later, line: 2, quote: allowed).resolved == "unclear", "after its first look only lines after it count")
         expect(prompt([first], lines).contains("lines [2] to [3] were written before it"), "the prompt marks the lines before it")
         expect(!prompt([later], lines).contains("were written before it"), "a later look lists none before it")
+        // a short answer under a quote of the question (two quotes in one line: each answer is its own)
+        let q18 = "Do the watching session's six remaining fixes now: yes or not now?"
+        let two = "> Do the watching session's six remaining fixes now: yes or not now?\n\nyes\n\n> The notices wait for an answer only after a real question\n\nbut are questions not for open questions?"
+        expect(repliesTo(q18, line: two, answer: "yes"), "a yes under the quoted question answers it")
+        expect(!repliesTo(q18, line: two, answer: "but are questions not for open questions"), "the second quote's words do not answer it")
+        expect(!repliesTo(q18, line: "yes", answer: "yes"), "a bare yes is no answer")
+        expect(!repliesTo("Push the fix to GitHub now?", line: two, answer: "yes"), "a yes under another question's quote")
         return failed
     }
 
