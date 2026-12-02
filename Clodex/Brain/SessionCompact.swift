@@ -445,12 +445,13 @@ enum SessionCompact {
 
     /// The task held in the outbox while the session is compacted, sent when the compaction ends, also when it failed
     /// (critic 02.12.2026: a send during it would make the Codex app load the thread or open the Claude chat; queueing
-    /// behind the compaction is not possible). What to tell the model.
-    @MainActor static func thenSend(_ message: String, to s: AgentSession, context: SessionReader.Context, detail: String, via: String = "") -> String {
+    /// behind the compaction is not possible). What to tell the model; nil: the task could not be held, nothing is
+    /// compacted and the caller sends it as without a compaction, adding NOT_HELD.
+    @MainActor static func thenSend(_ message: String, to s: AgentSession, context: SessionReader.Context, detail: String, via: String = "") -> String? {
         guard !running.contains(s.id) else {
             return "Not sent: «\(s.title)» is being compacted already; give the task again when that ends (it comes as a notice). Say so in a few words."
         }
-        let row = Outbox.hold(message, to: s, mark: holdMark())
+        guard let row = Outbox.hold(message, to: s, mark: holdMark()) else { return nil }
         start(s, line: "compacting, then the task", context: context, via: via, detail: detail) { text, ok in
             let went = Outbox.release(row, s)
             Brain.shared.ask(["role": "developer", "content": text + (ok ? " The task that waited for it: " : " The task that waited for it goes all the same: ") + went + "."],
@@ -458,6 +459,9 @@ enum SessionCompact {
         }
         return "Compacting «\(s.title)» (its context: \(context.size)) started; the task waits in Clodex and goes when the compaction ends, in about two minutes, also if it fails; both come as a notice. Say so in a few words."
     }
+
+    /// What the model is told when thenSend could not hold the task and it went without a compaction.
+    static let NOT_HELD = " It was not compacted first: Clodex could not keep the task while compacting, so it went the usual way."
 
     /// The outbox row's hold while its session is compacted: «compact:<Clodex's pid>:<start, seconds>».
     static func holdMark(now: Date = Date()) -> String { "compact:\(ProcessInfo.processInfo.processIdentifier):\(Int(now.timeIntervalSince1970))" }

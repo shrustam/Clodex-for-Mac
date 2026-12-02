@@ -39,16 +39,19 @@ enum Log {
 /// macOS dictation — the same keys as the iPhone's); its tables (model_usage, phrases and dialog — the same schema as the
 /// owner's other assistants: owner 24.11.2026) live in ~/Library/Application Support/Clodex/database.db.
 final class Database {
-    static let shared = Database()
+    static let shared = Database(path: Paths.root.appendingPathComponent("database.db").path)
     private var db: OpaquePointer?
     private let lock = NSLock()
+    /// A self-test's database: its deliberate failures stay out of app.log (Executors.fixTask copies its W/E lines).
+    private let quiet: Bool
 
     func setting(_ key: String) -> String? { UserDefaults.standard.string(forKey: key) }
     func setSetting(_ key: String, _ value: String) { UserDefaults.standard.set(value, forKey: key) }
 
-    private init() {
-        let path = Paths.root.appendingPathComponent("database.db").path
-        guard sqlite3_open(path, &db) == SQLITE_OK else { Log.error("database", "not opened", ["path": path]); return }
+    /// The database at `path` (shared: the app's own; a self-test: a temporary file). quiet: nothing to the journal.
+    init(path: String, quiet: Bool = false) {
+        self.quiet = quiet
+        guard sqlite3_open(path, &db) == SQLITE_OK else { error("not opened", ["path": path]); return }
         // other processes write here too (the edit hook, the command line): wait for their lock, as they wait for ours
         sqlite3_busy_timeout(db, 2000)
         sqlite3_exec(db, """
@@ -125,19 +128,25 @@ final class Database {
         sqlite3_finalize(statement)
         var added: [String] = []
         for (name, type) in columns where !existing.contains(name) {
-            sqlite3_exec(db, "ALTER TABLE \(table) ADD COLUMN \(name) \(type)", nil, nil, nil)
+            // only an ALTER that succeeded counts: the app and the command line may race it, and the loser's old rows
+            // must not be filled in again (`UPDATE notices SET link = session` would wipe the Codex threads' links)
+            guard sqlite3_exec(db, "ALTER TABLE \(table) ADD COLUMN \(name) \(type)", nil, nil, nil) == SQLITE_OK else {
+                warn("column not added", ["table": table, "column": name, "error": message()]); continue
+            }
             added.append(name)
         }
         return added
     }
 
+    private func message() -> String { String(cString: sqlite3_errmsg(db)) }
+    private func warn(_ text: String, _ fields: [String: Any]) { if !quiet { Log.warn("database", text, fields) } }
+    private func error(_ text: String, _ fields: [String: Any]) { if !quiet { Log.error("database", text, fields) } }
+
     /// The rows of a query, column name to value (Int64, Double, String, Data or NSNull).
     func query(_ sql: String, _ args: [Any?] = []) -> [[String: Any]] {
         lock.lock(); defer { lock.unlock() }
         var statement: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else {
-            Log.error("database", "bad statement", ["error": String(cString: sqlite3_errmsg(db))]); return []
-        }
+        guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else { error("bad statement", ["error": message()]); return [] }
         defer { sqlite3_finalize(statement) }
         bind(statement, args)
         var rows: [[String: Any]] = []
@@ -165,26 +174,43 @@ final class Database {
         for (i, arg) in args.enumerated() {
             let n = Int32(i + 1)
             switch arg {
+            case nil, is NSNull: sqlite3_bind_null(statement, n)
+            // before Int: a Bool would otherwise match an Int through NSNumber
+            case let v as Bool: sqlite3_bind_int64(statement, n, v ? 1 : 0)
             case let v as Int: sqlite3_bind_int64(statement, n, Int64(v))
+            case let v as Int32: sqlite3_bind_int64(statement, n, Int64(v))
             case let v as Int64: sqlite3_bind_int64(statement, n, v)
             case let v as Double: sqlite3_bind_double(statement, n, v)
             case let v as String: sqlite3_bind_text(statement, n, v, -1, transient)
-            default: sqlite3_bind_null(statement, n)
+            // an empty one as an empty blob: a nil pointer would bind NULL
+            case let v as Data where v.isEmpty: sqlite3_bind_zeroblob(statement, n, 0)
+            case let v as Data: _ = v.withUnsafeBytes { sqlite3_bind_blob(statement, n, $0.baseAddress, Int32($0.count), transient) }
+            case let v?:
+                error("unknown argument type: NULL bound", ["type": String(describing: type(of: v)), "index": n])
+                sqlite3_bind_null(statement, n)
             }
         }
     }
 
-    /// A statement with its arguments (nil, Int, Int64, Double, String); the last inserted row's id.
-    @discardableResult func run(_ sql: String, _ args: [Any?] = []) -> Int64 {
+    /// A statement with its arguments (nil, NSNull, Bool, Int, Int32, Int64, Double, String, Data); whether it ran.
+    @discardableResult func run(_ sql: String, _ args: [Any?] = []) -> Bool {
         lock.lock(); defer { lock.unlock() }
+        return step(sql, args)
+    }
+
+    /// An INSERT: the new row's id, nil when it failed (never an older row's id).
+    func insert(_ sql: String, _ args: [Any?] = []) -> Int64? {
+        lock.lock(); defer { lock.unlock() }
+        return step(sql, args) ? sqlite3_last_insert_rowid(db) : nil
+    }
+
+    private func step(_ sql: String, _ args: [Any?]) -> Bool {
         var statement: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else {
-            Log.error("database", "bad statement", ["error": String(cString: sqlite3_errmsg(db))]); return 0
-        }
+        guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else { error("bad statement", ["error": message()]); return false }
         defer { sqlite3_finalize(statement) }
         bind(statement, args)
-        if sqlite3_step(statement) != SQLITE_DONE { Log.warn("database", "step failed", ["error": String(cString: sqlite3_errmsg(db))]) }
-        return sqlite3_last_insert_rowid(db)
+        guard sqlite3_step(statement) == SQLITE_DONE else { warn("step failed", ["error": message()]); return false }
+        return true
     }
 }
 

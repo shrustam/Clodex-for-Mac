@@ -75,8 +75,10 @@ enum OwnAsks {
         let request = a.request.count > 200 ? String(a.request.prefix(200)) + "…" : a.request
         let context = String(("Clodex asked this \(Notices.came(Int64(a.at.timeIntervalSince1970 * 1000)))"
             + (request.isEmpty ? "" : " when the owner said «\(request)»") + ". Its words: " + a.said).prefix(600))
-        let id = Questions.add(session: Questions.OWN, title: "Clodex", agent: "clodex", project: project, priority: 1,
-                               text: text, context: context)
+        guard let id = Questions.add(session: Questions.OWN, title: "Clodex", agent: "clodex", project: project, priority: 1,
+                                     text: text, context: context) else {
+            Log.warn("own asks", "not kept: the question was not saved", ["why": why]); return
+        }
         Log.info("own asks", "kept as an open question", ["id": id, "why": why])
     }
 

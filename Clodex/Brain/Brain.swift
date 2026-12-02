@@ -440,7 +440,8 @@ final class Brain {
         switch SessionCompact.before(s, compact, context: context, tool: "give_task") {
         case .offer(let offer): return Handed(result: offer)
         case .compactFirst:
-            return Handed(result: SessionCompact.thenSend(text, to: s, context: context, detail: Self.sent(task, details), via: via), routed: routed)
+            if let r = SessionCompact.thenSend(text, to: s, context: context, detail: Self.sent(task, details), via: via) { return Handed(result: r, routed: routed) }
+            note = SessionCompact.NOT_HELD
         case .send(let why): note = why
         }
         // a closed chat: it waits and goes once the chat is open (owner: «closed sessions can be written to»)
@@ -1193,8 +1194,11 @@ final class Brain {
         switch SessionCompact.before(s, compact, context: context, tool: "hand_fix_to_agent") {
         case .offer(let offer): return (offer, nil)
         case .compactFirst:
-            UserDefaults.standard.set(s.id, forKey: FIX_LAST)
-            return (SessionCompact.thenSend(text, to: s, context: context, detail: Self.sent(problem, details), via: via), routed)
+            if let r = SessionCompact.thenSend(text, to: s, context: context, detail: Self.sent(problem, details), via: via) {
+                UserDefaults.standard.set(s.id, forKey: FIX_LAST)
+                return (r, routed)
+            }
+            note = SessionCompact.NOT_HELD
         case .send(let why): note = why
         }
         if s.kind == .claude && !s.open {
@@ -1259,7 +1263,9 @@ final class Brain {
                 let context = await Task.detached(priority: .userInitiated) { SessionReader.Context.now(s) }.value
                 switch SessionCompact.before(s, .ask(args["compact"] as? Bool), context: context, tool: "ask_codex") {
                 case .offer(let offer): return (offer, nil)
-                case .compactFirst: return (SessionCompact.thenSend(task, to: s, context: context, detail: Self.detail(task)), nil)
+                case .compactFirst:
+                    if let r = SessionCompact.thenSend(task, to: s, context: context, detail: Self.detail(task)) { return (r, nil) }
+                    return ((await Self.askCodex(task: task, folder: folder, fresh: false).result) + SessionCompact.NOT_HELD, nil)
                 case .send(let why): return ((await Self.askCodex(task: task, folder: folder, fresh: false).result) + why, nil)
                 }
             }

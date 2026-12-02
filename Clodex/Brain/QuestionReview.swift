@@ -497,8 +497,11 @@ enum QuestionReview {
         if v.map(\.resolved) != ["yes", "unclear", "unclear"] { failed.append("check: \(v.map(\.resolved))") }
         if !prompt(qs, after).contains("[2]") { failed.append("the prompt has no numbered lines") }
         // the rows: a yes settles with its evidence, anything else stays open with its verdict
-        let a = Questions.add(session: Questions.TEST, title: "review A", agent: "claude", project: "check", text: "A?")
-        let b = Questions.add(session: Questions.TEST, title: "review B", agent: "claude", project: "check", text: "B?")
+        guard let a = Questions.add(session: Questions.TEST, title: "review A", agent: "claude", project: "check", text: "A?"),
+              let b = Questions.add(session: Questions.TEST, title: "review B", agent: "claude", project: "check", text: "B?") else {
+            Database.shared.run("DELETE FROM questions WHERE session = ?", [Questions.TEST])
+            return (out + ["FAIL the test questions were not saved"]).joined(separator: "\n")
+        }
         apply([Verdict(id: a, title: "A", resolved: "yes", reason: "done", quote: "Renamed", line: after[1]),
                Verdict(id: b, title: "B", resolved: "unclear", reason: "nothing about it", quote: "")], updated: 1, until: 2)
         let rows = Database.shared.query("SELECT id, state, reason FROM questions WHERE id IN (?, ?) ORDER BY id", [a, b])

@@ -806,7 +806,7 @@ enum Cli {
             }
             say("offer: " + SessionCompact.offerText(s, context: context, tool: "give_task"))
             guard SessionCompact.step(.ask(true), byOwner: true, closed: true, large: large, offered: true) == .compactFirst else { exit(1) }
-            let row = Outbox.hold(args[i + 2], to: s, mark: SessionCompact.holdMark())
+            guard let row = Outbox.hold(args[i + 2], to: s, mark: SessionCompact.holdMark()) else { say("not held: the outbox row was not saved"); exit(1) }
             say("held in the outbox: row \(row)")
             let began = Date()
             do {

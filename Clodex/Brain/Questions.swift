@@ -59,9 +59,9 @@ enum Questions {
 
     @discardableResult
     static func add(session: String, title: String, agent: String, project: String, priority: Int = 0, at: Int64? = nil,
-                    text: String, options: [String] = [], context: String = "") -> Int64 {
+                    text: String, options: [String] = [], context: String = "") -> Int64? {
         let json = String(decoding: JSON.data(options, options: []), as: UTF8.self)
-        return Database.shared.run("""
+        return Database.shared.insert("""
             INSERT INTO questions (at, session, title, agent, project, text, options, priority, context) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, [at ?? now(), session, title, agent, project, text, json, Int64(priority), context])
     }
@@ -130,8 +130,9 @@ enum Questions {
         let title = s?.title ?? session
         let id = add(session: session, title: title, agent: s?.kind.rawValue ?? "", project: ((s?.cwd ?? "") as NSString).lastPathComponent,
                      priority: priority, text: text, options: options, context: context)
-        Log.info("questions", "asked by a session", ["id": id, "known": s != nil, "chars": text.count, "options": options.count])
-        Notices.shared.add("«\(title)» asks (question id \(id)): \(text)" + (options.isEmpty ? "" : " Options: " + options.joined(separator: "; ")),
+        Log.info("questions", id == nil ? "a session's question not saved" : "asked by a session",
+                 ["id": id ?? 0, "known": s != nil, "chars": text.count, "options": options.count])
+        Notices.shared.add("«\(title)» asks (\(Self.idText(id))): \(text)" + (options.isEmpty ? "" : " Options: " + options.joined(separator: "; ")),
                            cause: "A question from the session «\(title)» (session id \(session))", session: session, priority: priority)
     }
 
@@ -344,6 +345,7 @@ enum Questions {
             let id = add(session: session.isEmpty ? OWN : session, title: title, agent: s?.kind.rawValue ?? "clodex",
                          project: project, priority: priority, text: String(text.prefix(400)),
                          options: args["options"] as? [String] ?? [], context: String((args["context"] as? String ?? "").prefix(600)))
+            guard let id else { Log.warn("questions", "not added: the row was not saved"); return "Not added: Clodex could not save it." }
             Log.info("questions", "added by Clodex", ["id": id, "session": !session.isEmpty, "known": s != nil])
             return "Added as id \(id). \(open().count) open questions now."
         case "route":
@@ -379,6 +381,9 @@ enum Questions {
         }.joined(separator: "; ")
     }
 
+    /// «question id N» for a notice; a question the database did not take has no id to show.
+    static func idText(_ id: Int64?) -> String { id.map { "question id \($0)" } ?? "the question could not be saved" }
+
     /// The session of a question Clodex adds of its own (not an agent's): nothing to answer into.
     static let OWN = "clodex"
 
@@ -390,15 +395,16 @@ enum Questions {
     /// answer goes to the extension (ClodexExtension.answered). Its id, the open one's when already there.
     @discardableResult
     static func askFromExtension(key: String, title: String, project: String, text: String, options: [String] = [],
-                                 priority: Int = 1, context: String = "", notice: Bool = true) -> Int64 {
+                                 priority: Int = 1, context: String = "", notice: Bool = true) -> Int64? {
         let session = EXTENSION + key
         if let open = Database.shared.query("SELECT id FROM questions WHERE session = ? AND state = 'open'", [session]).first?["id"] as? Int64 {
             return open
         }
         let id = add(session: session, title: title, agent: "program", project: project, priority: priority, text: text,
                      options: options, context: context)
-        Log.info("questions", "asked by an extension", ["id": id, "chars": text.count, "options": options.count])
-        if notice { Notices.shared.add("«\(title)» asks (question id \(id)): \(text)" + (options.isEmpty ? "" : " Options: " + options.joined(separator: "; ")),
+        Log.info("questions", id == nil ? "an extension's question not saved" : "asked by an extension",
+                 ["id": id ?? 0, "chars": text.count, "options": options.count])
+        if notice { Notices.shared.add("«\(title)» asks (\(Self.idText(id))): \(text)" + (options.isEmpty ? "" : " Options: " + options.joined(separator: "; ")),
                            cause: "A question from «\(title)», a program on this Mac", session: session, priority: priority) }
         return id
     }
@@ -463,15 +469,15 @@ enum Questions {
     /// The question about a pending task the dispatcher has not placed, kept and told as a notice; the open one's id
     /// when it is there already.
     @discardableResult
-    static func askAboutPending(_ pending: String, project: String, text: String, context: String, options: [String]) -> Int64 {
+    static func askAboutPending(_ pending: String, project: String, text: String, context: String, options: [String]) -> Int64? {
         let session = PENDING + pending
         if let open = Database.shared.query("SELECT id FROM questions WHERE session = ? AND state = 'open'", [session]).first?["id"] as? Int64 {
             return open
         }
         let id = add(session: session, title: "Dispatcher", agent: "clodex", project: project, priority: 1, text: text,
                      options: options, context: context)
-        Log.info("questions", "pending task asked", ["id": id, "pending": pending])
-        Notices.shared.add("The dispatcher has not placed a task (question id \(id)): \(text)", cause: "A task the dispatcher has not placed",
+        Log.info("questions", id == nil ? "pending task's question not saved" : "pending task asked", ["id": id ?? 0, "pending": pending])
+        Notices.shared.add("The dispatcher has not placed a task (\(Self.idText(id))): \(text)", cause: "A task the dispatcher has not placed",
                            session: session, priority: 1)
         return id
     }
@@ -513,7 +519,7 @@ enum Questions {
         case "program":   // a program's (an extension's) question: kept once, told as such, an answer no extension takes keeps it open
             var failed: [String] = []
             let a = askFromExtension(key: "check-program", title: "check program", project: "check", text: "Check program?",
-                                     options: ["Yes", "No"], priority: 100, notice: false)
+                                     options: ["Yes", "No"], priority: 100, notice: false) ?? -1
             if askFromExtension(key: "check-program", title: "check program", project: "check", text: "Again?", notice: false) != a {
                 failed.append("the same key was added twice")
             }
@@ -526,8 +532,9 @@ enum Questions {
             return failed.isEmpty ? "program: all checks passed" : "program: FAILED " + failed.joined(separator: "; ")
         case "check":   // the tool's steps on two rows of its own above any other (removed after)
             var failed: [String] = []
-            let a = add(session: TEST, title: "check A", agent: "claude", project: "check", priority: 100, text: "Check A?")
-            let b = add(session: TEST, title: "check B", agent: "claude", project: "check", priority: 99, text: "Check B?")
+            // -1 for a row not saved: no row has it, so every check on it fails
+            let a = add(session: TEST, title: "check A", agent: "claude", project: "check", priority: 100, text: "Check A?") ?? -1
+            let b = add(session: TEST, title: "check B", agent: "claude", project: "check", priority: 99, text: "Check B?") ?? -1
             if !tool(["action": "next"]).hasPrefix("id \(a).") { failed.append("next did not give the most important") }
             _ = tool(["action": "later", "id": a])
             if !tool(["action": "next"]).hasPrefix("id \(b).") { failed.append("later did not put it off") }
@@ -550,10 +557,10 @@ enum Questions {
             if open().contains(where: { $0.id == a }) { failed.append("drop left it open") }
             if !tool(["action": "answer", "id": a, "words": "No, keep it"]).hasPrefix("A test question") { failed.append("a dropped question took no answer") }
             // an own question given as a task is closed; another session's is not
-            let own = add(session: OWN, title: "Clodex", agent: "clodex", project: "check", priority: 0, text: "Check own?")
+            let own = add(session: OWN, title: "Clodex", agent: "clodex", project: "check", priority: 0, text: "Check own?") ?? -1
             if !settledByTask(own, to: "check executor") || open().contains(where: { $0.id == own }) { failed.append("an own question given as a task stayed open") }
             if settledByTask(own, to: "again") { failed.append("an own question closed twice") }
-            let other = add(session: TEST, title: "check C", agent: "claude", project: "check", priority: 0, text: "Check C?")
+            let other = add(session: TEST, title: "check C", agent: "claude", project: "check", priority: 0, text: "Check C?") ?? -1
             if settledByTask(other, to: "check executor") { failed.append("a session's question closed by a task") }
             Database.shared.run("DELETE FROM questions WHERE id IN (?, ?, ?, ?)", [a, b, own, other])
             return failed.isEmpty ? "questions: all checks passed" : failed.map { "FAIL " + $0 }.joined(separator: "\n")

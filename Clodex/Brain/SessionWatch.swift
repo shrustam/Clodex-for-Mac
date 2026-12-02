@@ -122,11 +122,12 @@ final class SessionWatch {
             let id = Questions.add(session: s.id, title: s.title, agent: s.kind.rawValue, project: (s.cwd as NSString).lastPathComponent,
                                    priority: priority, at: lines.last?.at, text: String(said.prefix(400)), options: Array(options),
                                    context: String(text.suffix(600)))
+            if id == nil { Log.warn("sessions", "question not saved", ["session": s.id]) }
             await MainActor.run {
-                Notices.shared.add("«\(s.title)» asks (question id \(id)): \(said)", cause: "A session's turn: a question (session id \(s.id))",
+                Notices.shared.add("«\(s.title)» asks (\(Questions.idText(id))): \(said)", cause: "A session's turn: a question (session id \(s.id))",
                                    session: s.id, priority: priority)
             }
-            return "question \(id) p\(priority): \(said)"
+            return "question \(id.map(String.init) ?? "not saved") p\(priority): \(said)"
         }
         let head = ["error": "stopped on a problem", "done": "finished", "unexpected": "something to know"][kind] ?? kind
         await MainActor.run {

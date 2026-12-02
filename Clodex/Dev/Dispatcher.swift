@@ -570,7 +570,7 @@ enum Dispatcher {
         let (text, context) = question(p, why: why)
         let project = p.kind == .fix ? "Clodex" : p.folder.isEmpty ? "all projects" : (ExecutorMap.expand(p.folder) as NSString).lastPathComponent
         let id = Questions.askAboutPending(p.id, project: project, text: text, context: context, options: OPTIONS)
-        Conversation.shared.note("Dispatcher has not chosen yet · question \(id)", detail: Brain.sent(p.task, p.details))
+        Conversation.shared.note("Dispatcher has not chosen yet · question \(id.map(String.init) ?? "not saved")", detail: Brain.sent(p.task, p.details))
     }
 
     /// Options of the question about the dispatcher's choice that is closed and can be compacted first (owner
@@ -593,7 +593,7 @@ enum Dispatcher {
         let project = p.kind == .fix ? "Clodex" : p.folder.isEmpty ? "all projects" : (ExecutorMap.expand(p.folder) as NSString).lastPathComponent
         let id = Questions.askAboutPending(p.id, project: project, text: text, context: context, options: COMPACT_OPTIONS)
         Log.info("dispatcher", "compact first? asked", ["id": p.id, "session": s.id, "tokens": c.tokens ?? -1])
-        Conversation.shared.note("Dispatcher chose «\(s.title)» · compact first? question \(id)" + c.chip, session: s.id, detail: whole)
+        Conversation.shared.note("Dispatcher chose «\(s.title)» · compact first? question \(id.map(String.init) ?? "not saved")" + c.chip, session: s.id, detail: whole)
     }
 
     /// The owner's answer to a pending task's question, as the decision gives it.

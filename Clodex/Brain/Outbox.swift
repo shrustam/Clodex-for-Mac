@@ -200,11 +200,12 @@ enum Outbox {
     }
 
     /// A task kept held while its session is compacted (owner 02.12.2026: «compact first, then send»): deliver skips it
-    /// until release, so it never goes during the compaction and is never lost. The row's id.
-    static func hold(_ message: String, to s: AgentSession, mark: String) -> Int64 {
-        Database.shared.run("INSERT INTO outbox (at, session, title, message, hold) VALUES (?, ?, ?, ?, ?)",
-                            [Int64(Date().timeIntervalSince1970 * 1000), s.id, s.title, message, mark])
-        let id = Database.shared.query("SELECT MAX(id) AS id FROM outbox WHERE session = ? AND hold = ?", [s.id, mark]).first?["id"] as? Int64 ?? 0
+    /// until release, so it never goes during the compaction and is never lost. The row's id; nil: not kept.
+    static func hold(_ message: String, to s: AgentSession, mark: String) -> Int64? {
+        guard let id = Database.shared.insert("INSERT INTO outbox (at, session, title, message, hold) VALUES (?, ?, ?, ?, ?)",
+                                              [Int64(Date().timeIntervalSince1970 * 1000), s.id, s.title, message, mark]) else {
+            Log.warn("outbox", "not held: the row was not saved", ["session": s.id]); return nil
+        }
         Log.info("outbox", "held for a compaction", ["session": s.id, "row": id, "chars": message.count])
         return id
     }
