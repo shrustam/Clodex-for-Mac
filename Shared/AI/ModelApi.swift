@@ -116,7 +116,12 @@ enum ModelApi {
                             completed = c
                         }
                     case "response.failed", "error":
-                        throw ServiceError(description: "The model failed", body: data, code: 0)
+                        // the service's own words go with it (02.12.2026: a turn failed, the log and model_usage kept only
+                        // «The model failed»)
+                        let failure = ((event["response"] as? [String: Any])?["error"] ?? event["error"]) as? [String: Any]
+                        let why = [failure?["code"] ?? event["code"], failure?["message"] ?? event["message"]]
+                            .compactMap { $0 as? String }.filter { !$0.isEmpty }.joined(separator: ": ")
+                        throw ServiceError(description: "The model failed" + (why.isEmpty ? "" : ": " + String(why.prefix(300))), body: data, code: 0)
                     default: break
                     }
                 }
