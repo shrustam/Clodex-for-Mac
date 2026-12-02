@@ -495,7 +495,7 @@ enum Watch {
         \(RULES) A turn whose events show no fault ends with «—» alone.
         \(notesLine)\(DevMode.shared.clone.map { "\nClodex's source on this Mac (read it there; this session's own folder is not it): \($0)" } ?? "")
 
-        """ + Executors.clodexLines(id, name: id == nil ? TITLE : nil)
+        """ + Executors.clodexLines(id, name: TITLE)
     }
 
     private static func maxId(_ table: String) -> Int64 {
