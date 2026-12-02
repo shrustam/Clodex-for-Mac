@@ -552,6 +552,10 @@ enum Watch {
         """ + (id.map { Executors.clodexLines($0, name: TITLE) } ?? NO_ID_YET)
     }
 
+    /// How a watching's fix details begin: the fix task is built from them, whichever way it goes (straight, through the
+    /// dispatcher, kept for a closed chat), as the watching's and not the owner's (Executors.fixTask).
+    static let FOUND = "Found by the watching session "
+
     /// A new Codex session's task cannot name its id (Codex makes it after): it comes with the first lines (Pump intro).
     static let NO_ID_YET = "Your session's id for Clodex comes with Clodex's first «Clodex watch» message, with how to ask the owner and how to report; until then hand fixes on as above and keep questions for after it."
 
@@ -572,7 +576,7 @@ enum Watch {
             return
         }
         Log.info("watch", "fix asked", ["chars": problem.count + details.count])
-        let from = "Found by the watching session «\(title)» (Clodex's monitor), which the user lets hand Clodex's faults on by itself, not by the user's request.\n\n"
+        let from = FOUND + "«\(title)» (Clodex's monitor), which the user lets hand Clodex's faults on by itself, not by the user's request.\n\n"
         Task { @MainActor in
             let (result, to) = await handOn(problem: problem, details: from + details)
             // counted only once it went (03.12.2026: the first fix found no dispatcher, was counted, and could not be tried again)

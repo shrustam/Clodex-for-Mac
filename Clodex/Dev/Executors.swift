@@ -283,6 +283,9 @@ enum Executors {
     @discardableResult
     static func send(_ task: String, to s: AgentSession, strongOnly: Bool = true, latest: Bool = true) throws -> Bool {
         if strongOnly { try requireStrong(s) }
+        // the watching's fix is not the owner's latest task, by whatever way it comes here (03.12.2026: it took the place
+        // of the owner's task whose report he waited for)
+        let latest = latest && !task.hasPrefix(WATCH_HEAD)
         if s.kind == .claude && latest { Notices.shared.handed(session: s.id) }   // a Codex task is noted by its job (CodexJobs)
         switch s.kind {
         case .claude:
@@ -301,6 +304,9 @@ enum Executors {
             return busy
         }
     }
+
+    /// How a fix the watching session found begins (not the owner's request: not his latest task either).
+    static let WATCH_HEAD = "Clodex for Mac: a fault its watching session found (not a request of the user's)."
 
     /// The task a fix is handed over with.
     /// A task from the user for an executor (give_task): what, the details, his last words, how to report.
@@ -335,13 +341,15 @@ enum Executors {
                 return when > since
             }
             .suffix(8).map { String($0.prefix(200)).replacingOccurrences(of: home, with: "~") }
+        // the watching's own: said so, without the owner's conversation (it was not his request)
+        let watch = details.hasPrefix(Watch.FOUND)
         var text = """
-            Clodex for Mac: a change its user asked for.
+            \(watch ? WATCH_HEAD : "Clodex for Mac: a change its user asked for.")
 
             What: \(problem)
             Details: \(details)
             """
-        text += saidPart(conversation)
+        if !watch { text += saidPart(conversation) }
         if !warnings.isEmpty { text += "\n\nRecent warnings and errors in its log:\n" + warnings.joined(separator: "\n") }
         text += "\n\n\(Updater.shown), macOS \(ProcessInfo.processInfo.operatingSystemVersionString).\n" + Self.howToChange()
         return text + "\n" + clodexLines(session?.id)

@@ -238,8 +238,14 @@ enum Questions {
             if q.session != TEST, q.session != OWN, !program, Executors.find(q.session) == nil {
                 text += "\nIts session is no longer on this Mac (gone or archived): it cannot be checked there, and an answer cannot go to it."
             }
+            // checked in its session after its last activity: not read again (03.12.2026: a read_session after a fresh
+            // review brought 5 925 characters and a model turn, and nothing new)
+            let review = Database.shared.query("SELECT reviewed, reason FROM questions WHERE id = ?", [q.id]).first
+            let reviewed = review?["reviewed"] as? Int64 ?? 0, why = review?["reason"] as? String ?? ""
+            let fresh = reviewed > 0 && Executors.find(q.session).map { reviewed >= Int64($0.updated.timeIntervalSince1970 * 1000) } == true
             let check = q.session == OWN ? "It is one you added yourself"
                 : program ? "It comes from a program on this Mac, not a session: nothing to check, the answer goes to it"
+                : fresh ? "Checked in its session after its last activity and still open" + (why.isEmpty ? "" : " (\(why))") + ": do not read the session again"
                 : "Check it is still open (read_session of \(q.session))"
             return text + "\n\(all.count - 1) more after this one\(w.line). \(check), then put it so it is clear without the session, saying when it was asked (as above): what it is about, what is proposed, what the owner decides. Too little to explain it — say what is unclear and offer to put it off."
         case "message":

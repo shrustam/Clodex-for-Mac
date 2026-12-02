@@ -423,9 +423,12 @@ enum QuestionReview {
     /// What the user said to Clodex after a time, his last DIALOG_MAX lines: a notice can be overtaken there, not
     /// in its session (owner 30.11.2026: a notice about the copy button was offered after he had asked to change it).
     static func dialog(after: Int64) -> [SessionReader.Line] {
-        Array(Database.shared.query("SELECT at, text FROM dialog WHERE kind = 'user' AND at > ? ORDER BY at DESC LIMIT ?", [after, Int64(DIALOG_MAX)])
+        // the menu counter's request is Clodex's own words in the owner's name, no answer (03.12.2026: a click was the
+        // one «new» line, and a question checked half a minute before was checked again)
+        let counter = Set(Greeting.COUNTER.values)
+        return Array(Database.shared.query("SELECT at, text FROM dialog WHERE kind = 'user' AND at > ? ORDER BY at DESC LIMIT ?", [after, Int64(DIALOG_MAX)])
             .compactMap { r in
-                guard let at = r["at"] as? Int64, let text = r["text"] as? String, !text.isEmpty else { return nil }
+                guard let at = r["at"] as? Int64, let text = r["text"] as? String, !text.isEmpty, !counter.contains(text) else { return nil }
                 return SessionReader.Line(user: true, text: DIALOG + SessionReader.redact(String(text.prefix(LINE_MAX))), at: at)
             }.reversed())
     }
