@@ -279,6 +279,9 @@ enum Questions {
                   // was dropped, and the session that asked never heard it)
                   ["open", "dropped"].contains(q["state"] as? String ?? "") else { return "No open question \(id)." }
             if q["context"] as? String == APPROVAL {
+                // settled already (the session no longer waits): nothing to open (03.12.2026: a dropped one brought
+                // its session up again); a dropped ordinary question still takes the answer, below
+                guard q["state"] as? String == "open" else { return "Already settled: that session no longer waits for the permission, nothing to do. Say so in a sentence." }
                 SessionLink.open(q["session"] as? String ?? "")
                 return "Not sent: it is answered only by the owner's click in that session (open in front now). Say so in a sentence."
             }
