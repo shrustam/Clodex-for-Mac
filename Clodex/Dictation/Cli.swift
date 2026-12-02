@@ -217,7 +217,7 @@ enum Cli {
         }
         if args.contains("--dispatcher-test") {
             var failed = Dispatcher.selfTest() + Outbox.selfTest() + Forward.selfTest()
-            failed += QuestionReview.beforeTest() + SessionsTool.selfTest()
+            failed += QuestionReview.beforeTest() + SessionsTool.selfTest() + DraftCheck.selfTest()
             failed.forEach { say("FAIL \($0)") }
             say(failed.isEmpty ? "dispatcher: all checks passed" : "dispatcher: \(failed.count) failed")
             exit(failed.isEmpty ? 0 : 1)

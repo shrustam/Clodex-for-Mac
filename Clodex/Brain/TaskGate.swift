@@ -34,6 +34,50 @@ enum TaskGate {
     }
 }
 
+/// A task sent after the owner's yes to a draft he saw (show_text) is that draft: what it adds beyond the draft and his
+/// own words since is shown to him before it goes (owner 03.12.2026: «the text shown and the text sent are the same; any
+/// material addition is read out and confirmed first»).
+enum DraftCheck {
+    static let HOLD_S = 1800.0
+    static let NOTE = "Not sent: this is not the text the owner saw. It adds what neither that text nor his words since hold: "
+    static let END = ". Send the text as he saw it, or show him the changed text with show_text and ask again: his yes sends it."
+
+    /// Word stems: lowercased, letters and digits, four letters at least, cut to five (an ending does not make a new word).
+    static func stems(_ s: String) -> Set<String> {
+        Set(s.lowercased().split { !$0.isLetter && !$0.isNumber }.filter { $0.count >= 4 }.map { String($0.prefix(5)) })
+    }
+
+    /// nil — not that draft (under 40% of its words in the text), or nothing material added; else the sentences that are
+    /// mostly new (the additions, for the note).
+    static func added(sent: String, draft: String, said: String) -> [String]? {
+        let s = stems(sent), d = stems(draft), known = d.union(stems(said))
+        guard d.count >= 8, Double(d.intersection(s).count) >= 0.4 * Double(d.count) else { return nil }
+        let new = s.subtracting(known)
+        guard new.count > 12, Double(new.count) > 0.25 * Double(s.count) else { return nil }
+        let sentences = sent.components(separatedBy: CharacterSet(charactersIn: ".!?;\n")).map { $0.trimmingCharacters(in: .whitespaces) }
+        let out = sentences.filter { line in
+            let w = stems(line)
+            return w.count >= 3 && Double(w.subtracting(known).count) >= 0.5 * Double(w.count)
+        }
+        return out.isEmpty ? [new.sorted().prefix(20).joined(separator: " ")] : out.map { String($0.prefix(200)) }
+    }
+
+    /// Checks, no database: the same text, a yes that adds words, a rewrite with new demands, another task.
+    static func selfTest() -> [String] {
+        var failed: [String] = []
+        let draft = "Clodex shows a notice from the watching session that says nothing is needed from the owner. The watching session should create an open question or hand the fix to the executor instead. Check the whole watching mechanism and its rules."
+        if added(sent: draft, draft: draft, said: "send it") != nil { failed.append("draft: the same text held") }
+        let more = draft + " Also find out why the monitoring did not send it itself."
+        if added(sent: more, draft: draft, said: "yes, and add: find out why the monitoring did not send it itself") != nil { failed.append("draft: the owner's own addition held") }
+        let rewritten = draft + " Bind every affirmative choice to an immutable reviewed text and its recipient session. Rebuild the question review cursor so it never advances past unreviewed eligible lines. Move estimate, gather, review, route and message schemas behind call_tool to shrink each request considerably."
+        if added(sent: rewritten, draft: draft, said: "send it") == nil { failed.append("draft: new demands sent") }
+        if added(sent: "Update the README of the website project with the new pricing table and screenshots from yesterday.", draft: draft, said: "") != nil {
+            failed.append("draft: another task taken for the draft")
+        }
+        return failed
+    }
+}
+
 extension TaskGate {
     /// Checks (--gate-test) on a fake tool name, its rows removed after: the turns' cases.
     static func selfTest() -> [String] {

@@ -550,7 +550,27 @@ final class Brain {
     /// The running turn's blocks as one, taken (nil: none).
     @MainActor func takeBlock() -> TextBlock? {
         defer { blocks = [] }
-        return TextBlock.joined(blocks)
+        let block = TextBlock.joined(blocks)
+        if let block { shownDraft = (block.text, Date()) }
+        return block
+    }
+
+    /// The last turn's shown text and when: a draft the owner saw, which a task sent after his yes must be (DraftCheck).
+    @MainActor private var shownDraft: (text: String, at: Date)?
+
+    /// A task, fix or Codex task that adds to the draft the owner saw what neither it nor his words since hold: held, its
+    /// additions named (owner 03.12.2026: 856 characters shown, 1615 sent with conditions and two fixes he never heard).
+    @MainActor private func draftHold(_ name: String, _ args: [String: Any]) -> String? {
+        guard turnByOwner, args["open_chat"] as? Bool != true, let draft = shownDraft,
+              Date().timeIntervalSince(draft.at) < DraftCheck.HOLD_S else { return nil }
+        let sent = ["problem", "task", "details"].compactMap { args[$0] as? String }.joined(separator: "\n")
+        let since = Int64(draft.at.timeIntervalSince1970 * 1000)
+        let said = Database.shared.query("SELECT text FROM dialog WHERE kind = 'user' AND at >= ?", [since])
+            .compactMap { $0["text"] as? String }.joined(separator: "\n")
+        guard let added = DraftCheck.added(sent: sent, draft: draft.text, said: said) else { return nil }
+        Log.info("brain", "task held: not the draft shown", ["tool": name, "shown": draft.text.count, "sent": sent.count, "added": added.count])
+        Conversation.shared.note("⏸ \(name) · not the text you saw", detail: added.joined(separator: "\n"))
+        return DraftCheck.NOTE + added.map { "«\($0)»" }.joined(separator: "; ") + DraftCheck.END
     }
 
     /// A block whose turn ended with no answer: a dialog line of its own.
@@ -1283,6 +1303,7 @@ final class Brain {
                 return (held, nil)
             }
         }
+        if ["ask_codex", "give_task", "hand_fix_to_agent"].contains(name), let held = draftHold(name, args) { return (held, nil) }
         switch name {
         case "ask_codex":
             let task = args["task"] as? String ?? "", folder = (args["folder"] as? String ?? "").trimmingCharacters(in: .whitespaces)
