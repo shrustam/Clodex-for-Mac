@@ -82,7 +82,10 @@ final class CodexJobs {
     static let OWN = ["Dispatcher", "Watch"]
     static func ownFolder(_ name: String) -> String {
         let url = Paths.root.appendingPathComponent(name, isDirectory: true)
-        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        // told: a session started in a folder that is not there fails, and the journal should say why
+        do { try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true) } catch {
+            Log.warn("codex", "own folder not made", ["folder": name, "error": "\(error)"])
+        }
         return url.path
     }
     /// The folder when it is one of OWN, else nil.
@@ -132,7 +135,10 @@ final class CodexJobs {
         if let thread { about["thread"] = thread }
         if let name { about["name"] = name }
         if let title { about["title"] = title }
-        try? JSON.data(about).write(to: Self.file(job, "json"))
+        // the job's end message names its session from it (about): its loss is told
+        do { try JSON.data(about).write(to: Self.file(job, "json")) } catch {
+            Log.warn("codex", "job's description not written", ["job": job, "error": "\(error)"])
+        }
         let pid: pid_t
         do { pid = try Self.spawn(prefix: prefix.path, task: task, cwd: cwd, thread: thread, name: name) } catch {
             Log.warn("codex", "job did not start", ["job": job, "error": "\(error)"])
