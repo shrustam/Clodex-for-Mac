@@ -33,6 +33,8 @@ struct Routed { let id: String; let title: String; var paths: [String] = [] }
 
 enum Executors {
     static let REPO = "Clodex-for-Mac"
+    /// The sender Clodex's messages to Claude chats carry: read_session finds what Clodex delivered by it.
+    static let SENDER = "Clodex for Mac"
 
     static func strong(_ model: String) -> Bool {
         let m = model.lowercased().replacingOccurrences(of: "[1m]", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -285,7 +287,7 @@ enum Executors {
         switch s.kind {
         case .claude:
             let mark = DeliveryReceipt.mark(s)   // where the transcript ends before the write: the receipt is looked for after it
-            let (queued, uuid) = try ClaudeDesktop.send(cli: s.cli, message: task, from: "Clodex for Mac")
+            let (queued, uuid) = try ClaudeDesktop.send(cli: s.cli, message: task, from: SENDER)
             Log.info("executor", queued ? "task queued: the chat is busy" : "task sent",
                      ["agent": s.kind.rawValue, "session": s.id, "chars": task.count, "uuid": uuid])
             DeliveryReceipt.watch(uuid: uuid, text: task, session: s, from: mark)

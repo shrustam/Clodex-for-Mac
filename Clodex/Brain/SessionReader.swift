@@ -20,7 +20,7 @@ enum SessionReader {
 
     /// user — the user wrote (or answered the agent's question form); ask — the agent's question to the user from its
     /// question form or its turn's closing question (exact, no model needed); at — ms since 1970, 0 when not given.
-    struct Line { let user: Bool; let text: String; var at: Int64 = 0; var ask = false; var options: [String] = [] }
+    struct Line { let user: Bool; let text: String; var at: Int64 = 0; var ask = false; var options: [String] = []; var task = false }
 
     /// The sessions it may read: the executors', the one chosen for fixes, those of open questions and notices.
     static func allowed() -> Set<String> {
@@ -69,7 +69,7 @@ enum SessionReader {
         if args["open"] as? Bool == true { Executors.show(session) }
         guard let file = Executors.transcript(session) else { return (session.title, "Its conversation file was not found.", session.id, .max) }
         let tail = Executors.tail(file, bytes: 3_000_000)
-        let lines = parse(tail, kind: session.kind)
+        let lines = parse(tail, kind: session.kind, tasks: true)
         guard !lines.isEmpty else { return (session.title, "No messages in it.", session.id, .max) }
         let query = (args["query"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let picked = query.isEmpty ? end(lines) : found(lines, query)
@@ -82,7 +82,7 @@ enum SessionReader {
         }
         text += picked.isEmpty ? "Nothing found for «\(query)»." : picked.map { line in
             let timestamp = line.at > 0 ? "[\(Times.local(line.at, "dd.MM HH:mm"))] " : ""
-            let role = line.user ? "User: " : line.ask ? "Agent asks: " : "Agent: "
+            let role = line.task ? "Clodex delivered: " : line.user ? "User: " : line.ask ? "Agent asks: " : "Agent: "
             let options = line.options.isEmpty ? "" : " [\(line.options.joined(separator: " / "))]"
             return timestamp + role + line.text + options
         }.joined(separator: "\n\n")
@@ -216,7 +216,9 @@ enum SessionReader {
 
     /// The user's and the agent's text from a transcript's lines; tool calls, their output and the harness's own
     /// messages left out.
-    static func parse(_ text: String, kind: AgentSession.Kind) -> [Line] {
+    /// tasks: what Clodex delivered, as a line of its own (read_session only: the reviews look for the user's and the
+    /// agent's words).
+    static func parse(_ text: String, kind: AgentSession.Kind, tasks: Bool = false) -> [Line] {
         var out: [Line] = []
         let iso = ISO8601DateFormatter()
         iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -237,6 +239,17 @@ enum SessionReader {
                (a["origin"] as? [String: Any])?["kind"] as? String == "human", let prompt = a["prompt"] as? String {
                 let said = redact(quotes(strip(prompt)))
                 if !said.isEmpty { out.append(Line(user: true, text: said.count > LINE_MAX ? String(said.prefix(LINE_MAX)) + "…" : said, at: at)) }
+                continue
+            }
+            // what Clodex delivered (a task, a fix, an answer): a peer's row (meta when the chat worked), so it showed
+            // nowhere (02.12.2026: a task taken at 05:58 and being done was told to the owner as «not confirmed delivered»)
+            if tasks, kind == .claude, let o = row["origin"] as? [String: Any],
+               o["kind"] as? String == "peer", o["from"] as? String == Executors.SENDER,
+               let s = (row["message"] as? [String: Any])?["content"] as? String {
+                let lines = s.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+                let head = lines.first { $0.hasPrefix("Task: ") || $0.hasPrefix("What: ") }.map { String($0.dropFirst(6)) }
+                    ?? lines.first { !$0.isEmpty && !$0.hasPrefix("Another Claude session") } ?? ""
+                out.append(Line(user: false, text: redact(String(head.prefix(300))), at: at, task: true))
                 continue
             }
             var user = false, parts: [String] = []
