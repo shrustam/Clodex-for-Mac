@@ -1269,7 +1269,7 @@ enum Cli {
         return false
     }
 
-    static func say(_ text: String) { FileHandle.standardOutput.write(Data((text + "\n").utf8)) }
+    static func say(_ text: String) { try? FileHandle.standardOutput.write(contentsOf: Data((text + "\n").utf8)) }
 
     /// A tiny task as a Codex job would run it (CodexJobs.spawn, the detached helper), its files in the folder.
     /// own: a new thread as Clodex's own sessions get it (its folder and the inbox writable): the turn writes a line in

@@ -435,7 +435,7 @@ final class Inbox {
     private static func put(_ item: [String: Any]) -> Bool {
         let data = JSON.data(item, options: [])
         guard !data.isEmpty else {
-            FileHandle.standardError.write(Data("Clodex's inbox could not be written: the item is not JSON\n".utf8))
+            try? FileHandle.standardError.write(contentsOf: Data("Clodex's inbox could not be written: the item is not JSON\n".utf8))
             return false
         }
         do {
@@ -444,7 +444,7 @@ final class Inbox {
             try data.write(to: part)
             try FileManager.default.moveItem(at: part, to: dir.appendingPathComponent(name))
         } catch {
-            FileHandle.standardError.write(Data("Clodex's inbox could not be written: \(error)\n".utf8))
+            try? FileHandle.standardError.write(contentsOf: Data("Clodex's inbox could not be written: \(error)\n".utf8))
             return false
         }
         return true

@@ -32,7 +32,9 @@ beside it; the text says the rule alone.
 Also refused: a raw JSONSerialization.data(withJSONObject:) in a Swift file outside Shared/ (the iPhone app compiles
 Shared/) without an isValidJSONObject guard on its line or the few before it. NSJSONSerialization raises an Objective-C
 exception that try? does not catch for what is not JSON, and the app dies (27.11.2026, 30.11.2026): JSON.data
-(Clodex/Keys.swift) checks first.
+(Clodex/Keys.swift) checks first. So are other calls that end the app on a bad moment instead of failing: FileHandle's
+old methods (an Objective-C exception on an I/O error) and DispatchQueue.main.sync (a trap on the main thread;
+onMain in Clodex/Dictation/Support.swift waits safely). Owner 03.12.2026: no uncaught exceptions, Clodex must not fall.
 """
 from pathlib import Path
 import re
@@ -69,6 +71,14 @@ SELF = "tools/check_public.py"
 RAW_JSON = re.compile(r"JSONSerialization\.data\(withJSONObject:")
 JSON_GUARD = re.compile(r"JSONSerialization\.isValidJSONObject\(")
 GUARD_LINES = 5   # how far above the call its guard may stand
+# calls that end the app instead of failing, each with what to use (see the module's description)
+CRASHERS = [
+    (re.compile(r"\.(readDataToEndOfFile|seekToEndOfFile)\(\)|\.readData\(ofLength:|\.seek\(toFileOffset:|FileHandle\.\w+\.write\(Data\("),
+     "FileHandle's old method raises an Objective-C exception on an I/O error that try? does not catch "
+     "(use readToEnd, seekToEnd, read(upToCount:), seek(toOffset:), write(contentsOf:))"),
+    (re.compile(r"DispatchQueue\.main\.sync\b"), "DispatchQueue.main.sync traps on the main thread (use onMain)"),
+]
+CRASHERS_OK = {"Clodex/Dictation/Support.swift"}   # onMain itself
 DATED = re.compile(r"\b\d{1,2}\.\d{1,2}\.20\d{2}\b")
 COMMENT = re.compile(r"(^\s*//|\s//\s).*$")   # a whole-line or trailing comment (not https://)
 
@@ -124,6 +134,8 @@ def raw_json(everything):
         for n, line in enumerate(lines, 1):
             if RAW_JSON.search(line.split("//")[0]) and not any(JSON_GUARD.search(l) for l in lines[max(0, n - 1 - GUARD_LINES):n]):
                 problems.append(f"{path}:{n}: JSONSerialization.data(withJSONObject:) without an isValidJSONObject guard (use JSON.data)")
+            if path not in CRASHERS_OK:
+                problems += [f"{path}:{n}: {why}" for pattern, why in CRASHERS if pattern.search(line.split("//")[0])]
     return problems
 
 

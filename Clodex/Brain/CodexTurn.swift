@@ -31,7 +31,7 @@ enum CodexTurn {
     /// writable: a new thread's folders it may write in besides its own (sandbox workspace-write); none — the app's
     /// defaults (read-only, each write asked).
     static func run(prefix: String, cwd: String, thread given: String?, name: String?, writable: [String] = []) -> Int32 {
-        let task = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)
+        let task = String(decoding: (try? FileHandle.standardInput.readToEnd()) ?? Data(), as: UTF8.self)
         var thread = given ?? "", last = ""
         func finish(_ status: String, _ error: String) -> Int32 {
             try? last.write(toFile: prefix + ".last.md", atomically: true, encoding: .utf8)
@@ -167,7 +167,7 @@ enum CodexTurn {
 
     static func say(_ text: String) {
         let stamp = ISO8601DateFormatter().string(from: Date())
-        FileHandle.standardOutput.write(Data("\(stamp) \(text)\n".utf8))
+        try? FileHandle.standardOutput.write(contentsOf: Data("\(stamp) \(text)\n".utf8))
     }
 
     /// `codex app-server` over stdio: JSON-RPC, one message a line.

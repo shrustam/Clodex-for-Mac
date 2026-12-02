@@ -22,6 +22,13 @@ enum Paths {
 }
 
 /// The iPhone's journal calls, into the app's own journal (AppLog), one line each.
+/// Runs f on the main thread and gives its result: at once when already there (DispatchQueue.main.sync from the main
+/// thread traps, and the app ends). The one way to wait on the main thread.
+func onMain<T>(_ f: () throws -> T) rethrows -> T {
+    if Thread.isMainThread { return try f() }
+    return try DispatchQueue.main.sync(execute: f)
+}
+
 enum Log {
     private static let queue = DispatchQueue(label: "clodex.log", qos: .utility)
     static func info(_ where_: String, _ message: String, _ fields: [String: Any] = [:]) { write("I", where_, message, fields) }

@@ -657,11 +657,11 @@ enum Watch {
             UserDefaults.standard.set(correction, forKey: LAST_CORRECTION)
             // the log's new lines (a shorter file: it was started anew)
             if let h = FileHandle(forReadingAtPath: log) {
-                let size = h.seekToEndOfFile()
+                let size = (try? h.seekToEnd()) ?? 0
                 if size < offset { offset = 0 }
                 if size > offset {
-                    h.seek(toFileOffset: offset)
-                    let data = h.readData(ofLength: Int(size - offset))
+                    try? h.seek(toOffset: offset)
+                    let data = (try? h.read(upToCount: Int(size - offset))) ?? Data()
                     // only whole lines: a line being written waits for the next round
                     if let last = data.lastIndex(of: 0x0A) {
                         offset += UInt64(last - data.startIndex + 1)
@@ -764,7 +764,7 @@ enum Watch {
                 + (intro.isEmpty ? "" : "\n\n" + intro)
             // started on the main thread, as the jobs' other starts (their watching and quiet set are kept there)
             let (thread, folder, title) = (self.thread, self.folder, self.title)
-            let started: Result<Int, Error> = DispatchQueue.main.sync {
+            let started: Result<Int, Error> = onMain {
                 Result {
                     guard UserDefaults.standard.string(forKey: CODEX) == thread, let s = Executors.find(thread) else {
                         throw Executors.Failure(description: "The watching session is gone.")

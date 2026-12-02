@@ -872,7 +872,8 @@ final class Conversation: ObservableObject {
         if let data = buffer.floatChannelData?[0], buffer.frameLength > 0 {
             var sum: Float = 0
             for i in 0..<Int(buffer.frameLength) { sum += data[i] * data[i] }
-            let db = 10 * log10(max(sum / Float(buffer.frameLength), 1e-12))
+            let power = sum / Float(buffer.frameLength)
+            let db = power.isFinite ? 10 * log10(max(power, 1e-12)) : -120   // NaN from a broken buffer: Int(db) traps
             // about two seconds of buffers (a tap's buffer is ~0.1 s)
             levels.withLock { $0.append(db); if $0.count > 20 { $0.removeFirst($0.count - 20) } }
             // the room's floor: down at once, up slowly (about 1 dB a second at 10 buffers a second)
