@@ -466,6 +466,11 @@ enum Dispatcher {
         // an idle dispatcher answers in seconds (01.12.2026: 4.3 s): its choice is given to this turn, said once, not
         // told again as a notice after it (the owner had to say yes to hear what the dialog already showed)
         if p.how.isEmpty, let said = await quickChoice(p.id) { return said }
+        // its chat was closed: the request reaches it only once Claude Desktop starts the chat (02.12.2026: «passed on to
+        // the dispatcher» was said, and 17 s later the chat had not started at Claude Desktop's cap of loaded chats)
+        if p.how == "outbox" {
+            return "Not passed on yet: the dispatcher's chat «\(dispatcher.title)» was closed, and Clodex is opening it to give it this \(kind == .fix ? "fix" : "task") (pending \(p.id)). Say only that it is on its way to the dispatcher, never that it was passed on or delivered: you get an event once the dispatcher chose, or a notice if its chat does not start."
+        }
         return "The dispatcher «\(dispatcher.title)» is choosing where this \(kind == .fix ? "fix" : "task") goes (pending \(p.id)); Clodex then delivers the text itself and you get an event saying where it went. Say in a few words that it is on its way."
     }
 

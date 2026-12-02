@@ -266,6 +266,7 @@ final class Brain {
         Usage.TOOL,
         Questions.TOOL,
         SessionReader.TOOL,
+        SessionsTool.TOOL,
         SessionCompact.TOOL,
         CodeHistory.TOOL,
         MacStatus.TOOL,
@@ -281,7 +282,7 @@ final class Brain {
     /// parameters in every request; those come back on a tool's first call (rare).
     static let RARE: Set<String> = ["read_settings", "change_settings", "create_dispatcher", "watch_clodex", "read_clipboard",
                                     "copy_to_clipboard", "transcript_search", "transcript_delete", "show_settings", "usage",
-                                    "compact_session", "code_history", "mac_status", "open_page", "guide"]
+                                    "compact_session", "code_history", "mac_status", "open_page", "guide", "list_sessions"]
 
     /// The rare tools that change something: their first call brings their rules instead of running (the others run
     /// at once, their parameters named in call_tool's list).
@@ -1372,6 +1373,11 @@ final class Brain {
             return (history, nil)
         case "usage":
             return (await Task.detached(priority: .userInitiated) { Usage.tool(args) }.value, nil)
+        case "list_sessions":
+            readOutside = true   // the sessions' own titles: tasks in this turn wait for the owner's yes
+            let list = await Task.detached(priority: .userInitiated) { SessionsTool.tool(args) }.value
+            Conversation.shared.note("🗂 sessions", detail: Self.detail(Self.shown(args), list))
+            return (list, nil)
         case "notices":
             if args["action"] as? String == "tell" && !turnHeard {
                 return ("Not told: no one hears this turn, so a notice told now would be marked told unsaid. Answer only about what " +
