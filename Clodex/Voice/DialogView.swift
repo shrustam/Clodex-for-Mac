@@ -128,22 +128,30 @@ struct HistoryView: View {
 
     /// Owner 30.11.2026: «the dialog scrolled not to its very end — a half transparent round button with an arrow down at
     /// the bottom; its click scrolls the dialog to the end» (with the newest at the top: at the top, an arrow up).
+    /// It acts on the press, not on the release (owner 02.12.2026: «it did not work while Clodex spoke» — his subtitles
+    /// change the bubble's height, the dialog with its arrow moves under the pointer, and a button's release off it
+    /// was no click: no «scrolled to the end» in the journal).
     private func toEnd(_ reader: ScrollViewProxy) -> some View {
         let k = stack.scale
-        return Button {
+        let go = {
             Log.info("dialog", "scrolled to the end by its button")
             if let last = feed.lines.last?.id { withAnimation(.easeInOut(duration: 0.25)) { reader.scrollTo(last, anchor: newestFirst ? .top : .bottom) } }
-        } label: {
-            Image(systemName: newestFirst ? "arrow.up" : "arrow.down")
-                .font(.system(size: 14 * k, weight: .semibold)).foregroundStyle(Color.white)
-                .frame(width: 32 * k, height: 32 * k)
-                .background(Circle().fill(Color.black.opacity(0.4)))
-                .overlay(Circle().strokeBorder(Color.white.opacity(0.35), lineWidth: 0.5))
-                .contentShape(Circle())
         }
-        .buttonStyle(.plain)
-        .help("To the newest message")
-        .padding(newestFirst ? .top : .bottom, 10)
+        let size: CGFloat = 32 * k, glyph: CGFloat = 14 * k
+        let arrow: some View = Image(systemName: newestFirst ? "arrow.up" : "arrow.down")
+            .font(.system(size: glyph, weight: .semibold)).foregroundStyle(Color.white)
+            .frame(width: size, height: size)
+            .background(Circle().fill(Color.black.opacity(0.4)))
+            .overlay(Circle().strokeBorder(Color.white.opacity(0.35), lineWidth: 0.5))
+            .contentShape(Circle())
+        return arrow
+            .onLongPressGesture(minimumDuration: 0, maximumDistance: .infinity, perform: {}) { down in if down { go() } }
+            .accessibilityElement()
+            .accessibilityLabel("To the newest message")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { go() }
+            .help("To the newest message")
+            .padding(newestFirst ? .top : .bottom, 10)
         .transition(.opacity)
     }
 

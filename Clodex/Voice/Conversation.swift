@@ -911,8 +911,11 @@ final class Conversation: ObservableObject {
     }
 
     /// Clodex's dictation takes the microphone: what the conversation was hearing goes (owner 28.11.2026: its piece
-    /// stayed in the bubble and came back as a phrase once the dictation stopped).
+    /// stayed in the bubble and came back as a phrase once the dictation stopped). Clodex stops speaking at once, in a
+    /// conversation or not, as a click on the button stops him.
     func dictationStarted() {
+        // owner 02.12.2026: «when I turn the dictation on, Clodex must fall silent» (he went on speaking under it)
+        hush("dictation")
         guard active else { return }
         partial = ""
         work.async { [self] in speech?.drop(); waiting = [] }
