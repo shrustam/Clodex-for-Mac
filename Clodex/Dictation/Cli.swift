@@ -74,6 +74,9 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --receipt-test                    a task's receipt read from made-up transcripts in a
 ///                                                                        temporary folder: taken, queued, a line half written,
 ///                                                                        another message, a rewritten file (nothing is sent)
+///   Clodex.app/Contents/MacOS/Clodex --database-test                   the database's calls on a temporary file: an insert's id
+///                                                                        or nil, a bad statement, the argument types, columns
+///                                                                        added once (the app's database is not opened)
 ///   Clodex.app/Contents/MacOS/Clodex --metronome-test                  the metronome silent while the voice speaks, on after
 ///                                                                        it while thinking goes on, off at the turn's end (silent, ~2 s)
 ///   Clodex.app/Contents/MacOS/Clodex --draft-buttons-test out.png      the draft's three buttons: in a row in a low bubble, in a
@@ -534,6 +537,7 @@ enum Cli {
             exit(failed.isEmpty ? 0 : 1)
         }
         if args.contains("--receipt-test") { exit(receiptTest()) }
+        if args.contains("--database-test") { exit(databaseTest()) }
         if args.contains("--stop-tip-test") {   // the button's cross tip: what a click stops in each state
             let cases: [(Bool, Conversation.State, Bool, Bool, String?)] = [
                 (true, .listening, false, false, "Stop speaking"), (false, .speaking, true, false, "Stop speaking"),

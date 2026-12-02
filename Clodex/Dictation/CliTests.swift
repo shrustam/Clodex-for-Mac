@@ -377,6 +377,42 @@ extension Cli {
 
     /// --receipt-test: DeliveryReceipt.scan on transcripts made up in a temporary folder, rows as Claude Code writes them
     /// (seen 26–30.11.2026): no session, socket or real transcript is touched.
+    /// --database-test: Database's calls on a temporary file, quiet (its deliberate failures stay out of app.log);
+    /// Database.shared is never opened. The file and its -wal and -shm are removed after.
+    static func databaseTest() -> Int32 {
+        let path = NSTemporaryDirectory() + "clodex-database-\(UUID().uuidString).db"
+        defer { for ext in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: path + ext) } }
+        var failed: [String] = []
+        func expect(_ ok: Bool, _ what: String) { if !ok { failed.append(what) } }
+        do {
+            let db = Database(path: path, quiet: true)
+            expect(db.run("CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT NOT NULL, flag INTEGER, blob BLOB, note TEXT)"), "a good statement ran")
+            let blob = Data([0, 1, 2, 255])
+            let first = db.insert("INSERT INTO t (name, flag, blob, note) VALUES (?, ?, ?, ?)", ["a", true, blob, NSNull()])
+            let second = db.insert("INSERT INTO t (name, flag, blob, note) VALUES (?, ?, ?, ?)", ["b", false, Data(), Date()])
+            expect(first != nil && second == first.map { $0 + 1 }, "an insert gives its new row's id: \(String(describing: first)), \(String(describing: second))")
+            expect(db.insert("INSERT INTO t (name) VALUES (?)", [nil]) == nil, "a failing insert gives nil, not an older row's id")
+            expect(!db.run("NOT A STATEMENT"), "a bad statement is told as not run")
+            expect(!db.run("INSERT INTO t (name) VALUES (?)", [NSNull()]), "a failing step is told as not run")
+            let rows = db.query("SELECT name, flag, blob, note FROM t ORDER BY id")
+            expect(rows.count == 2, "two rows kept: \(rows.count)")
+            if rows.count == 2 {
+                expect(rows[0]["flag"] as? Int64 == 1 && rows[1]["flag"] as? Int64 == 0, "a Bool kept as 1 and 0")
+                expect(rows[0]["blob"] as? Data == blob && rows[1]["blob"] as? Data == Data(), "Data kept as a blob, an empty one too")
+                expect(rows[0]["note"] is NSNull, "NSNull bound as NULL")
+                expect(rows[1]["note"] is NSNull, "an unknown type bound as NULL")
+            }
+            expect(db.addColumns("t", [("extra", "TEXT NOT NULL DEFAULT ''")]) == ["extra"], "a missing column added")
+            expect(db.addColumns("t", [("extra", "TEXT NOT NULL DEFAULT ''")]).isEmpty, "a column added once")
+            // an ALTER that fails (here: NOT NULL without a default) is not reported as added
+            expect(db.addColumns("t", [("bad", "TEXT NOT NULL"), ("more", "INTEGER NOT NULL DEFAULT 0")]) == ["more"],
+                   "only the columns really added are reported")
+        }
+        failed.forEach { say("FAIL \($0)") }
+        say(failed.isEmpty ? "database: all checks passed" : "database: \(failed.count) failed")
+        return failed.isEmpty ? 0 : 1
+    }
+
     static func receiptTest() -> Int32 {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("clodex-receipt-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }

@@ -117,9 +117,11 @@ final class Database {
             + QuestionReview.COLUMNS)
     }
 
+    deinit { sqlite3_close(db) }   // a self-test's database; the shared one lives as long as the app
+
     /// The columns added to a table after it was made: each one the table lacks is added with its definition (name,
     /// type and default). Returns the names it added, for a column whose old rows are then filled in.
-    @discardableResult private func addColumns(_ table: String, _ columns: [(String, String)]) -> [String] {
+    @discardableResult func addColumns(_ table: String, _ columns: [(String, String)]) -> [String] {
         var existing: [String] = []
         var statement: OpaquePointer?
         if sqlite3_prepare_v2(db, "PRAGMA table_info(\(table))", -1, &statement, nil) == SQLITE_OK {
