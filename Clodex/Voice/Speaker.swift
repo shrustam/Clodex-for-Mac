@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import NaturalLanguage
 
 /// Clodex's voice (owner 27.11.2026: Piper without GPL): the shared Piper code (Shared/Speech/Speech —
 /// PiperVoice with the own pronunciation packs and RUAccent's stress) synthesizes sentence by sentence, an
@@ -507,15 +508,27 @@ final class SystemVoice: NSObject, AVSpeechSynthesizerDelegate {
             AVSpeechUtteranceMaximumSpeechRate)
     }
 
+    /// The voice for a piece of text in its own language (owner 02.12.2026: Russian text was read by the English
+    /// voice of an English system with an accent): the user's choice when it speaks that language, else macOS's default
+    /// voice of it; `language` (the chosen voice's or the system's) when the text's language is not clear.
+    static func voice(for text: String, _ language: String) -> AVSpeechSynthesisVoice? {
+        let recognizer = NLLanguageRecognizer()
+        recognizer.processString(text)
+        let own = recognizer.dominantLanguage.map { String($0.rawValue.prefix(2)) } ?? language
+        let chosen = Settings.shared.systemVoice
+        if !chosen.isEmpty, let voice = AVSpeechSynthesisVoice(identifier: chosen), voice.language.hasPrefix(own) { return voice }
+        return AVSpeechSynthesisVoice(language: own)
+            ?? (chosen.isEmpty ? nil : AVSpeechSynthesisVoice(identifier: chosen)) ?? AVSpeechSynthesisVoice(language: language)
+    }
+
     /// The pieces one after another; started(i) as each begins, done() after the last.
     func say(_ pieces: [String], language: String, started: @escaping (Int) -> Void, done: @escaping () -> Void) {
         self.done = done
         self.started = started
-        let chosen = Settings.shared.systemVoice
-        let voice = (chosen.isEmpty ? nil : AVSpeechSynthesisVoice(identifier: chosen)) ?? AVSpeechSynthesisVoice(language: language)
-        said = pieces.map { let u = AVSpeechUtterance(string: Speaker.speakable($0)); u.voice = voice; u.rate = Self.rate; return u }
+        said = pieces.map { let u = AVSpeechUtterance(string: Speaker.speakable($0)); u.voice = Self.voice(for: $0, language); u.rate = Self.rate; return u }
         said.forEach(synth.speak)
-        Log.info("voice", "macOS voice", ["chars": pieces.reduce(0) { $0 + $1.count }, "pieces": pieces.count, "voice": voice?.identifier ?? "default"])
+        let voices = Array(Set(said.map { $0.voice?.identifier ?? "default" })).sorted().joined(separator: ", ")
+        Log.info("voice", "macOS voice", ["chars": pieces.reduce(0) { $0 + $1.count }, "pieces": pieces.count, "voice": voices])
     }
 
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didStart utterance: AVSpeechUtterance) {
@@ -532,8 +545,7 @@ final class SystemVoice: NSObject, AVSpeechSynthesizerDelegate {
     func render(_ text: String, language: String, buffer: @escaping (AVAudioPCMBuffer?) -> Void) {
         done = nil
         let utterance = AVSpeechUtterance(string: Speaker.speakable(text))
-        let chosen = Settings.shared.systemVoice
-        utterance.voice = (chosen.isEmpty ? nil : AVSpeechSynthesisVoice(identifier: chosen)) ?? AVSpeechSynthesisVoice(language: language)
+        utterance.voice = Self.voice(for: text, language)
         utterance.rate = Self.rate
         var ended = false
         synth.write(utterance) { out in
