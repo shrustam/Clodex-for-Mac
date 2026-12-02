@@ -320,7 +320,8 @@ final class Notices {
         Log.info("notices", "latest task's update not told: the turn failed")
     }
 
-    /// The asking turn asked nothing: the model found the notice settled (01.12.2026: an open question the owner had
+    /// The asking turn asked nothing: the model found the notice settled — all of it, by its prompt (03.12.2026: one
+    /// decided question closed a notice whose other finding was never told) (01.12.2026: an open question the owner had
     /// decided in reply to its session's report was offered again every 10 minutes, and the 18 notices behind it never
     /// came). That notice is closed untold, so the next one is asked after a short pause, not the same one again.
     /// settled: false — the turn failed (no network, a refused call): nothing was judged, the notice waits and is
@@ -342,6 +343,19 @@ final class Notices {
         startedConversation = false
         Log.info("notices", "question not said: the turn asked nothing", ["closed": askedIds.count, "left": left])
         askedIds = []
+    }
+
+    /// An asking turn with no telling kept apart (no TELL_MARK) that said more than a question does told the notice
+    /// itself (03.12.2026: notice 73 was told within the question about the next one, stayed unread and was offered
+    /// again): it is marked told; the question's answer then concerns the next one.
+    static let TOLD_IN_ASK = 200
+    func toldInAsk(_ text: String) {
+        guard asking, text.count >= Self.TOLD_IN_ASK, !askedIds.isEmpty else { return }
+        markTold(askedIds)
+        Log.info("notices", "told within the question", ["count": askedIds.count, "chars": text.count])
+        // the question's conversation goes on as it was; a yes now tells the next one (no asked ids)
+        askedIds = []
+        prepared = nil
     }
 
     /// The question's turn ended: its telling kept for a yes.
@@ -505,14 +519,28 @@ final class Notices {
         prepared = nil
         // owner 02.12.2026: «nothing is needed from you» was said of an executor's report while its question 144 waited
         let sessions = Set(list.map { $0.session.isEmpty ? $0.link : $0.session }.filter { !$0.isEmpty })
+        // only those checked after their session last changed (03.12.2026: the owner had answered question 18 in its
+        // session minutes before, and the report's telling offered it again): the others are checked now, not said
+        var unchecked = Set<String>()
         let waits = sessions.flatMap { s in
-            Database.shared.query("SELECT id, text FROM questions WHERE session = ? AND state = 'open' ORDER BY at", [s])
+            Database.shared.query("SELECT id, text, reviewed, session FROM questions WHERE session = ? AND state = 'open' ORDER BY at", [s])
         }.compactMap { q -> String? in
             guard let id = q["id"] as? Int64, let text = q["text"] as? String else { return nil }
+            let reviewed = q["reviewed"] as? Int64 ?? 0, session = q["session"] as? String ?? ""
+            guard reviewed > 0, let found = Executors.find(session), reviewed >= Int64(found.updated.timeIntervalSince1970 * 1000) else {
+                unchecked.insert(session); return nil
+            }
             return "- question \(id): \(text.prefix(200))"
         }
-        let pending = waits.isEmpty ? "" : "\nThe same session still waits for the owner's answer to its open question(s) — " +
-            "so never say nothing is needed from him; say this one waits and offer it next (open_questions):\n" + waits.joined(separator: "\n")
+        if !unchecked.isEmpty {
+            Log.info("notices", "open questions of the told session not said: changed since checked", ["sessions": unchecked.count])
+            Task { await QuestionReview.soon(unchecked) }
+        }
+        // a finding the watching handed on itself: told with where it is, never offered for sending (03.12.2026)
+        let handed = list.compactMap { Watch.handed(about: $0.text) }
+        let sent = handed.isEmpty ? "" : "\nAlready handed on, so offer no sending of it: " + handed.joined(separator: "; ") + "."
+        let pending = sent + (waits.isEmpty ? "" : "\nThe same session still waits for the owner's answer to its open question(s) — " +
+            "so never say nothing is needed from him; say this one waits and offer it next (open_questions):\n" + waits.joined(separator: "\n"))
         // what it needs from the owner, always: owner 30.11.2026, «it is unclear whether anything is needed from me»
         // a repeat is passed over unsaid: 02.12.2026, «the message on the voice's languages I have told already; no new notices» was
         // said unasked, and the owner: «that message was utterly pointless»
@@ -768,9 +796,12 @@ final class Notices {
         askedIds = one.map(\.id)
         askedAt = Date()
         Log.info("notices", "asking", ["count": list.count, "conversation_on": talk.active])
+        let handed = one.compactMap { Watch.handed(about: $0.text) }
+        let sent = handed.isEmpty ? "" : "\nAlready handed on, so the telling offers no sending of it: " + handed.joined(separator: "; ") + "."
+        // a cut-off no asked about: 03.12.2026, a cut-off «no» held all 23
         Brain.shared.ask(["role": "developer", "content": """
             \(Self.ASK_HEAD); the next one:
-            \(Self.lines(one))
+            \(Self.lines(one))\(sent)
             When the telling would say no more than that sentence would (an event alone, as «the watching ended»), do not \
             ask: tell it now (notices tell) — asked, a yes only hears the same again. \
             Else ask the owner in one short sentence whether to tell it now, naming when it came (as its line says: just now, minutes ago, or today with its time), its project (when its line has one), \
@@ -778,9 +809,12 @@ final class Notices {
             not how many more wait (\(list.count - one.count)) unless the owner asks. Then a line \(Self.TELL_MARK) \
             and the telling you would give on a yes (not spoken now), ending with what it needs from the owner: a decision, \
             a check (what to try) or nothing. Then: yes — notices tell; later — notices later; \
-            no — notices hold. A question in it is answered with open_questions (its id). If the owner has already \
-            decided what it asks (an open question, or its session's report of the same thing), ask nothing: record his \
-            decision with open_questions answer (its id, his words) and say nothing more. If you were going through \
+            a clear no — notices hold; a no cut off or unclear («no, not…», a word broken off, words you cannot make \
+            out) is no answer: ask in a few words what he meant and call nothing. A question in it is answered with open_questions (its id). If the owner has already \
+            decided what it asks (an open question, or its session's report of the same thing) and it tells nothing \
+            else, ask nothing: record his decision with open_questions answer (its id, his words) and say nothing more. \
+            When it holds other news too (a finding, a report of something else), record the decision the same way and \
+            ask about that other news alone: a decided part never closes the rest. If you were going through \
             open questions, go back to the one you were on.
             """], session: Set(one.map(\.link)).count == 1 ? one[0].link : "", kind: .ask)
         // the answer is heard: the conversation listens, and ends when quiet again if it was started for this

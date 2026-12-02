@@ -583,6 +583,7 @@ enum Watch {
             if let to {
                 var now = UserDefaults.standard.stringArray(forKey: FIXES) ?? []
                 now.append(problem); UserDefaults.standard.set(now, forKey: FIXES)
+                remember(problem, to: to)
                 Log.info("watch", "fix handed on", ["to": to, "count": now.count])
             } else {
                 Log.warn("watch", "fix not sent", ["why": String(result.prefix(200))])
@@ -591,6 +592,32 @@ enum Watch {
                                          : "The watching session «\(title)» found a fault of Clodex, but its fix was not handed on: \(problem). Why: \(result)",
                                cause: "Watching Clodex", session: session, priority: to != nil ? 0 : 1)
         }
+    }
+
+    /// The watching's fixes handed on, kept across watchings (the last 50, a day long): what Clodex checks before it
+    /// offers or hands the same fix (03.12.2026: a finding the watching had queued with the executor was offered to the
+    /// owner again, as if not sent).
+    static let HANDED = "watch_handed", HANDED_S = 86400.0
+
+    private static func remember(_ problem: String, to: String) {
+        let now = Date().timeIntervalSince1970
+        var list = (UserDefaults.standard.array(forKey: HANDED) as? [[String: Any]] ?? []).filter { now - ($0["at"] as? Double ?? 0) < HANDED_S }
+        list.append(["problem": problem, "to": to, "at": now])
+        UserDefaults.standard.set(Array(list.suffix(50)), forKey: HANDED)
+    }
+
+    /// «handed on by the watching session at 02:32 to «Clodex for Mac»: queued or being done there, done only when that
+    /// session reports it» for a text about one of the fixes handed on (most of its words in the text); nil — none.
+    static func handed(about text: String) -> String? {
+        let words = DraftCheck.stems(text), now = Date().timeIntervalSince1970
+        let list = UserDefaults.standard.array(forKey: HANDED) as? [[String: Any]] ?? []
+        let hit = list.reversed().first { r in
+            let p = DraftCheck.stems(r["problem"] as? String ?? "")
+            return now - (r["at"] as? Double ?? 0) < HANDED_S && p.count >= 4 && Double(p.intersection(words).count) >= 0.5 * Double(p.count)
+        }
+        guard let hit else { return nil }
+        let at = Times.local(Int64((hit["at"] as? Double ?? 0) * 1000), "HH:mm")
+        return "«\((hit["problem"] as? String ?? "").prefix(160))» was handed on by the watching session at \(at) to \(hit["to"] as? String ?? "the executor"): queued or being done there, done only when that session reports it"
     }
 
     private static func maxId(_ table: String) -> Int64 {

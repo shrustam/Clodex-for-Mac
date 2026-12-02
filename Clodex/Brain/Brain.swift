@@ -155,7 +155,7 @@ final class Brain {
         you watch the agent sessions yourself — every turn that ended (a minute with no new lines) and sent you nothing is \
         read by the quick model, and a question, a failure, a finished task or something unexpected becomes an open \
         question or a notice; open questions are checked in their sessions every ten minutes and closed when settled \
-        there; open_questions gather looks through the last days' sessions again on his request.
+        there; question_work gather looks through the last days' sessions again on his request.
         Notices and open questions are one list for the owner: when he \
         asks what there is for him, what is new, or to read them out, call notices count (it counts both), say how many \
         there are, then go through them one at a time in the order you choose: open questions in general first — they \
@@ -282,6 +282,7 @@ final class Brain {
         Notices.TOOL,
         Usage.TOOL,
         Questions.TOOL,
+        Questions.WORK_TOOL,
         SessionReader.TOOL,
         SessionsTool.TOOL,
         SessionCompact.TOOL,
@@ -299,7 +300,7 @@ final class Brain {
     /// parameters in every request; those come back on a tool's first call (rare).
     static let RARE: Set<String> = ["read_settings", "change_settings", "create_dispatcher", "watch_clodex", "read_clipboard",
                                     "copy_to_clipboard", "transcript_search", "transcript_delete", "show_settings", "usage",
-                                    "compact_session", "code_history", "mac_status", "open_page", "guide", "list_sessions"]
+                                    "compact_session", "code_history", "mac_status", "open_page", "guide", "list_sessions", "question_work"]
 
     /// The rare tools that change something: their first call brings their rules instead of running (the others run
     /// at once, their parameters named in call_tool's list).
@@ -553,6 +554,14 @@ final class Brain {
         let block = TextBlock.joined(blocks)
         if let block { shownDraft = (block.text, Date()) }
         return block
+    }
+
+    /// A give_task folder that is Clodex's own source (a path in it, or its folder's name).
+    @MainActor static func isClodexSource(_ folder: String) -> Bool {
+        let f = folder.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !f.isEmpty, let source = Updater.source ?? DevMode.shared.clone, !source.isEmpty else { return false }
+        let root = (source as NSString).standardizingPath, path = ((f as NSString).expandingTildeInPath as NSString).standardizingPath
+        return path == root || path.hasPrefix(root + "/") || f.caseInsensitiveCompare((root as NSString).lastPathComponent) == .orderedSame
     }
 
     /// The last turn's shown text and when: a draft the owner saw, which a task sent after his yes must be (DraftCheck).
@@ -933,6 +942,7 @@ final class Brain {
                 } else if spoken {
                     Conversation.shared.answer(text, session: about, detail: block)
                     Notices.shared.toldInReply(urgent.map(\.id))
+                    if asks { Notices.shared.toldInAsk(text) }
                     self.choicesIfAsked(text)
                     // owner 01.12.2026: a question of Clodex's own left unanswered becomes an open question
                     if OwnAsks.remembers(text, byOwner: self.turnByOwner, throughLists: self.listsThisTurn) {
@@ -1326,6 +1336,11 @@ final class Brain {
             return (await Self.askCodex(task: task, folder: folder, fresh: fresh).result, nil)
         case "hand_fix_to_agent":
             let problem = args["problem"] as? String ?? "", given = args["details"] as? String ?? ""
+            // the watching handed it on already: not twice, and not offered again (03.12.2026)
+            if (args["session"] as? String ?? "").isEmpty, let line = Watch.handed(about: problem) {
+                Log.info("brain", "fix not sent: the watching handed it on")
+                return ("Not sent: " + line + ". Tell the owner so in a sentence; offer nothing more about it.", nil)
+            }
             let attach = args["pictures"] as? Bool == true
             let named = (args["session"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             return (await Self.handFix(problem: problem, details: given + (attach ? OwnerPictures.line() : ""), session: named,
@@ -1334,6 +1349,14 @@ final class Brain {
             let task = args["task"] as? String ?? "", given = args["details"] as? String ?? ""
             let attach = args["pictures"] as? Bool == true
             let folder = args["folder"] as? String ?? ""
+            // a change of Clodex's own code goes as a fix: Developer Mode checked, a strong model, how to change it
+            // (03.12.2026: a fix of Clodex went by give_task, past those)
+            if Self.isClodexSource(folder), args["open_chat"] as? Bool != true {
+                Log.info("brain", "give_task of Clodex's code: handed as a fix")
+                return (await Self.handFix(problem: task, details: given + (attach ? OwnerPictures.line() : ""),
+                                           session: (args["session"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
+                                           pending: args["pending"] as? String ?? "", compact: .ask(args["compact"] as? Bool)), nil)
+            }
             let named = (args["session"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines), openChat = args["open_chat"] as? Bool == true
             // 30.11.2026: an own question stayed open after the owner's answer went out as a task, and was asked again
             var question = (args["question"] as? Int).map(Int64.init) ?? (args["question"] as? Double).map { Int64($0) }
@@ -1465,7 +1488,7 @@ final class Brain {
                 Notices.shared.readIn(SessionReader.resolve(args["session"] as? String ?? ""), since: from)
             }
             return (text, nil)
-        case "open_questions":
+        case "open_questions", "question_work":
             if ["next", "answer", "later", "drop", "message"].contains(args["action"] as? String ?? "") { listsThisTurn = true }
             // the answer goes into an agent's session: as a task, only by the owner's own will (TaskGate)
             if ["answer", "message", "route"].contains(args["action"] as? String ?? "") {
