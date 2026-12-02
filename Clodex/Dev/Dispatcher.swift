@@ -902,6 +902,10 @@ enum Dispatcher {
         check(Greeting.watchWhere(claude: true, codex: true).options.count == 3 && Greeting.watchWhere(claude: false, codex: true).options.count == 2
               && Greeting.watchWhere(claude: false, codex: true).question.contains("Codex"), "the question names only the agents here")
 
+        // a stop takes back its queued lines: they are found among the strings of the Codex queue's payload
+        check(CodexApp.strings(["kind": "user", "items": [["type": "text", "text": "\(Watch.LINES_HEAD) 1 new line"]], "n": 3] as [String: Any])
+                .contains { $0.hasPrefix(Watch.LINES_HEAD) }, "the watching's queued lines are found in a queue payload")
+
         // a chat held by its question form is the forms' question: session watching passes it (it was open twice)
         check(SessionWatch.byForms(["status": "waiting", "waitingFor": "AskUserQuestion"]) && !SessionWatch.byForms(["status": "idle", "waitingFor": ""])
               && !SessionWatch.byForms(["status": "busy"]), "session watching leaves a chat held by its form to the forms' check")

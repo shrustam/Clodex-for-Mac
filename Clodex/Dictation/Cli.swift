@@ -46,7 +46,7 @@ import SwiftUI
 ///                                                                        the request and prompt, the watch order, the
 ///                                                                        hook, Claude Desktop's cap of running chats in
 ///                                                                        its log (nothing sent)
-///   Clodex.app/Contents/MacOS/Clodex --watch                            new dialog lines, corrector pairs and notable log lines, while the menu's watching lasts
+///   Clodex.app/Contents/MacOS/Clodex --watch [<session id>]             new dialog lines, corrector pairs and notable log lines, while the menu's watching lasts
 ///   Clodex.app/Contents/MacOS/Clodex --choices-suggest "answer"        the answers the quick model gives to the question an
 ///                                                                        answer ends with (the check when offer_choices was forgotten)
 ///   Clodex.app/Contents/MacOS/Clodex --button-size-test [out.png]     the button half as wide outside a conversation, full in
@@ -710,7 +710,10 @@ enum Cli {
             exit(ok ? 0 : 1)
         }
         if args.contains("--prompt-parts-test") { exit(MainActor.assumeIsolated { promptPartsTest() }) }
-        if args.contains("--watch") { exit(Watch.run()) }   // the floating menu's «Watch Clodex», in a Claude session's Monitor
+        if let i = args.firstIndex(of: "--watch") {   // its session's id, when the task gave one
+            let next = args.indices.contains(i + 1) ? args[i + 1] : ""
+            exit(Watch.run(session: next.hasPrefix("-") || next.isEmpty ? nil : next))
+        }   // the floating menu's «Watch Clodex», in a Claude session's Monitor
         if let i = args.firstIndex(of: "--send-to"), i + 2 < args.count {
             // an agent session hands a task to an executor (ExecutorMap): Codex has no SendMessage
             guard let s = Executors.find(args[i + 1]) else { say("no agent session \(args[i + 1]) on this Mac"); exit(2) }

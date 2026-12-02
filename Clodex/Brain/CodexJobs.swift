@@ -130,7 +130,7 @@ final class CodexJobs {
                         done: @escaping (Int, Bool, String) -> Void) -> String? {
         guard Self.binary != nil else { return Self.MISSING }
         let prefix = Self.dir.appendingPathComponent("job-\(job)")
-        for ext in ["last.md", "thread", "status"] { try? FileManager.default.removeItem(at: Self.file(job, ext)) }
+        for ext in ["last.md", "thread", "status", "withdrawn"] { try? FileManager.default.removeItem(at: Self.file(job, ext)) }
         var about: [String: Any] = ["folder": cwd]
         if let thread { about["thread"] = thread }
         if let name { about["name"] = name }
@@ -205,6 +205,23 @@ final class CodexJobs {
         }
         close(fds[1])
         return pid
+    }
+
+    /// The thread's queued quiet messages beginning with head go back (the watching stopped): deleted from the Codex
+    /// app's queue, and each quiet job of that thread still running is marked withdrawn, so its helper ends unless
+    /// the app took its turn already (it ends then as usual).
+    static func withdraw(thread: String, head: String) {
+        let gone = CodexApp.unqueue(thread: thread, head: head)
+        guard gone > 0 else { return }
+        var marked = 0
+        for key in kept.keys {
+            guard let job = Int(key), quiet.contains(job) else { continue }
+            let meta = (try? Data(contentsOf: file(job, "json"))).flatMap(JSON.object) ?? [:]
+            guard meta["thread"] as? String == thread else { continue }
+            FileManager.default.createFile(atPath: file(job, "withdrawn").path, contents: nil)
+            marked += 1
+        }
+        Log.info("codex", "queued watch lines taken back", ["thread": thread, "messages": gone, "jobs": marked])
     }
 
     /// The next job number: the kept counter, past any job whose log is there.
@@ -283,7 +300,8 @@ final class CodexJobs {
             let quiet = Self.quiet.remove(job) != nil
             // Watch reads this log too: a watching turn's good end is logged in words its NOTABLE does not take, so it
             // starts no other watching turn; a failed one is a job's end like any
-            Log.info("codex", quiet && ok ? "watch turn ended" : w.child ? "job ended" : "job ended (adopted)",
+            let withdrawn = FileManager.default.fileExists(atPath: Self.file(job, "withdrawn").path) && !ok
+            Log.info("codex", quiet && withdrawn ? "watch turn withdrawn" : quiet && ok ? "watch turn ended" : w.child ? "job ended" : "job ended (adopted)",
                      ["job": job, "ok": ok, "last_chars": text.count])
             // not told; failures remain visible in the log. A quiet job with its own handler (the Codex dispatcher's
             // answer, owner 01.12.2026) still gets it

@@ -42,6 +42,42 @@ enum CodexApp {
         NSWorkspace.shared.open(url)
     }
 
+    /// Takes back the thread's queued messages that begin with head (Clodex's own, not yet taken by the app): their
+    /// count. The queue has no command for it; a row deleted is what the app does when it takes one (its triggers
+    /// tell the app). A message is one of the strings of its row's payload.
+    static func unqueue(thread: String, head: String) -> Int {
+        guard let path = file("queue_") else { return 0 }
+        let ids = query(path, "SELECT id, payload_json FROM queued_items WHERE thread_id = ?", [thread]).compactMap { r -> String? in
+            guard let id = r["id"] as? String, let payload = r["payload_json"] as? String,
+                  let json = try? JSONSerialization.jsonObject(with: Data(payload.utf8), options: [.fragmentsAllowed]) else { return nil }
+            return strings(json).contains { $0.hasPrefix(head) } ? id : nil
+        }
+        guard !ids.isEmpty else { return 0 }
+        var db: OpaquePointer?
+        guard sqlite3_open_v2(path, &db, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK else { sqlite3_close(db); return 0 }
+        defer { sqlite3_close(db) }
+        sqlite3_busy_timeout(db, 2000)
+        var gone = 0
+        for id in ids {
+            var statement: OpaquePointer?
+            guard sqlite3_prepare_v2(db, "DELETE FROM queued_items WHERE id = ?", -1, &statement, nil) == SQLITE_OK else { continue }
+            sqlite3_bind_text(statement, 1, id, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+            if sqlite3_step(statement) == SQLITE_DONE { gone += Int(sqlite3_changes(db)) }
+            sqlite3_finalize(statement)
+        }
+        return gone
+    }
+
+    /// Every string in a JSON value.
+    static func strings(_ json: Any) -> [String] {
+        switch json {
+        case let s as String: return [s]
+        case let a as [Any]: return a.flatMap(strings)
+        case let o as [String: Any]: return o.values.flatMap(strings)
+        default: return []
+        }
+    }
+
     /// Messages of the thread still waiting in the queue.
     static func queued(_ thread: String) -> Int {
         guard let db = file("queue_") else { return 0 }

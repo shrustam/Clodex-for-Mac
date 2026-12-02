@@ -89,6 +89,10 @@ enum CodexTurn {
         while true {
             Thread.sleep(forTimeInterval: 3)
             guard let t = CodexApp.turn(thread: thread, message: task, since: since) else {
+                // taken back from the queue by Clodex before the app took it (CodexJobs.withdraw)
+                if let job, FileManager.default.fileExists(atPath: CodexJobs.file(job, "withdrawn").path) {
+                    return ("withdrawn", "taken back from the queue before the Codex app took it")
+                }
                 if Date() > taken { return ("failed", "the Codex app did not take the task in \(Int(QUEUE_LIMIT / 3600)) h: is it open and signed in?") }
                 // woken again while the app is open (a turn of the thread may hold the queue); a closed app is not reopened
                 if Date().timeIntervalSince(woken) > 60, CodexApp.running { CodexApp.wake(thread); woken = Date() }

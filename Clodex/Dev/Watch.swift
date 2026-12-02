@@ -334,11 +334,15 @@ enum Watch {
     static func stop(_ why: String, tell: Bool = true) {
         guard UserDefaults.standard.object(forKey: UNTIL) != nil else { return }
         let session = UserDefaults.standard.string(forKey: SESSION) ?? ""
+        let codex = UserDefaults.standard.string(forKey: CODEX) ?? ""
         let left = on ? minutesLeft : 0
         UserDefaults.standard.removeObject(forKey: UNTIL)
         UserDefaults.standard.removeObject(forKey: CODEX)
         UserDefaults.standard.removeObject(forKey: SESSION)
         pump.stop()
+        // lines queued in the thread and not yet taken by the Codex app go back (03.12.2026: one queued 4 s before a stop
+        // was taken 36 minutes later and ran a watching turn in a session no longer watching)
+        if !codex.isEmpty { CodexJobs.withdraw(thread: codex, head: LINES_HEAD) }
         endTimer?.invalidate(); endTimer = nil
         Log.info("watch", "stopped", ["why": why])
         // every stop alike (owner 02.12.2026: the menu's start went straight on and its stop through the dialog): a
@@ -446,7 +450,7 @@ enum Watch {
         return """
         The owner pressed «Watch Clodex» in Clodex's menu: watch Clodex for Mac on this Mac for an hour.
         Start your Monitor tool now with:
-        - command: '\(binary)' --watch
+        - command: '\(binary)' --watch \(s.id)
         - description: Clodex activity on this Mac
         - timeout_ms: \(MONITOR_MS)
         \(RULES)
@@ -473,11 +477,18 @@ enum Watch {
 
     // MARK: the command (Clodex --watch), in the executor's Monitor
 
-    static func run() -> Int32 {
+    /// session: the chat it runs in (the task names it). It ends with the watching, and when the watching moves on
+    /// (03.12.2026: moved to Codex, the old chat's command went on streaming, each event a paid turn there): another
+    /// session watches, or the watching began anew (its end changes with every start; a stop and a start come within a
+    /// second, between two looks).
+    static func run(session given: String? = nil) -> Int32 {
         setvbuf(stdout, nil, _IOLBF, 0)
         func say(_ s: String) { print(s); fflush(stdout) }
         let ended = "watch: the watching ended (an hour passed or the owner stopped it in Clodex's menu)"
+        let moved = "watch: the watching moved to another session: this command ends, do not start it again"
         guard on else { say(ended); return 0 }
+        if let given, UserDefaults.standard.string(forKey: SESSION) != given { say(moved); return 0 }
+        let started = UserDefaults.standard.double(forKey: UNTIL)
         // a local extension may keep the app's log elsewhere and sets AppLog.url when it loads; a command-line run loads
         // none by itself, so without this the watch would read a log only other command-line runs write to
         _ = Extensions.all
@@ -485,6 +496,8 @@ enum Watch {
         while true {
             UserDefaults.standard.synchronize()
             guard on else { say(ended); return 0 }
+            let d = UserDefaults.standard
+            guard d.double(forKey: UNTIL) == started, given.map({ d.string(forKey: SESSION) == $0 }) ?? true else { say(moved); return 0 }
             cursor.next().forEach(say)
             Thread.sleep(forTimeInterval: 1)
         }
@@ -577,6 +590,8 @@ enum Watch {
     }
 
     static let pump = Pump()
+    /// How each message of new lines to a Codex session begins (a stop takes back the ones not taken by it).
+    static let LINES_HEAD = "Clodex watch:"
 
     /// Each second: the new lines are taken; while the thread works (the watching's own turn still running, or a turn
     /// in its rollout) they wait; once it is idle, all that waits goes as one turn.
@@ -620,7 +635,7 @@ enum Watch {
             if CodexJobs.busy(thread: thread) { return }
             var lines = waiting, left = 0
             while lines.count > 1, lines.reduce(0, { $0 + $1.count + 1 }) > MESSAGE_MAX { lines.removeFirst(); left += 1 }
-            let text = "Clodex watch: \(lines.count) new line\(lines.count == 1 ? "" : "s")"
+            let text = "\(LINES_HEAD) \(lines.count) new line\(lines.count == 1 ? "" : "s")"
                 + (left > 0 ? " (\(left) older ones left out: too long for one message)" : "") + "\n" + lines.joined(separator: "\n")
             // started on the main thread, as the jobs' other starts (their watching and quiet set are kept there)
             let (thread, folder, title) = (self.thread, self.folder, self.title)
