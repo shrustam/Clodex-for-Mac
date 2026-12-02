@@ -822,7 +822,9 @@ final class Notices {
     // The owner comments on each told notice or put question before the next: owner 30.11.2026, «don't go on to the
     // next notice by yourself while I have not commented on the previous one; the same for open questions». One that
     // needs nothing from him holds nothing: owner 02.12.2026, a told site's publication held the review's report six
-    // minutes; «yes, offer the next».
+    // minutes; «yes, offer the next». A gathering's count is such a one: 02.12.2026, «two new open questions wait for
+    // your decision» was judged open and held the next question and a session's report unsaid; the owner: «it is
+    // silent, though it could speak».
     static let TOPIC_PROMPT = """
         You see the end of a voice conversation between the owner and Clodex, his voice secretary (newest last, each \
         line with its time). Clodex holds notices that are not urgent (other sessions' messages, results) and wants to \
@@ -835,7 +837,9 @@ final class Notices {
         Clodex told that asks him to decide or check something, or an open question it put, with no line of the \
         owner's after it keeps the topic open: he comments on each before the next («next», «go on», «what else» are \
         such a word). A notice told that needs nothing from him (it ends so: nothing is \
-        needed from him) keeps nothing open: the next is offered. When unsure, it is open. \
+        needed from him) keeps nothing open: the next is offered. A report that open questions were found or wait (a \
+        gathering's count, «they wait for your decision») asks nothing itself and keeps nothing open: the questions \
+        are put next, one by one, each held until he answers. When unsure, it is open. \
         JSON: open — true or false; reason — a few words why.
         """
     private var topic: (lastId: Int64, open: Bool, reason: String)?
