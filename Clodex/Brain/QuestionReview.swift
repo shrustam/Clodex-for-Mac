@@ -18,6 +18,10 @@ enum QuestionReview {
                           ("reviewed", "INTEGER NOT NULL DEFAULT 0"),      // the session's change time at the last look
                           ("reviewed_until", "INTEGER NOT NULL DEFAULT 0")] // the last line judged (ms)
     static let PERIOD_S = 600.0, AGE_MS: Int64 = 300_000, WAIT_S = 25.0
+    /// A question's first look also reads the user's own words this long before it (owner 02.12.2026: «why ask a
+    /// second time?» — he had allowed a check in the executor's chat at 05:44, its question came at 05:51 and was put
+    /// to him; only the lines after a question were read). They count only as his answer, never the agent's lines.
+    static let BEFORE_MS: Int64 = 1_800_000
     static let TEXT_MAX = 10000, LINE_MAX = 600, QUOTE_MIN = 6, PARALLEL = 3
     static let SOURCE = "questions-review"
 
@@ -34,7 +38,10 @@ enum QuestionReview {
         or chose another way, or the agent solved it another way; moot — what it asks for already happened by other \
         means or its precondition is gone (e.g. a newer build deployed since). no — it still waits: nothing later \
         about it, or the asked action is still not done. unclear — anything else; an answer only implied, not said, \
-        is not a yes. Never guess what the user would answer.
+        is not a yes. Never guess what the user would answer. A question may also list lines written before it: \
+        only the user's own words there count, as answered, when they already decide this very question (the \
+        permission it asks for was already given, the choice it asks for already made, naming what it is about); \
+        the agent's lines before it and a general wish of the user's do not.
         """ + SHARED
     /// The notices' check (owner 29.11.2026: «with old messages and questions, first make sure they are still relevant
     /// before offering to read them to me»).
@@ -177,12 +184,11 @@ enum QuestionReview {
     private static func one(_ s: AgentSession, _ file: URL, _ qs: [Question], dry: Bool) async -> (verdicts: [Verdict], unchanged: Int, called: Bool, failed: Bool) {
         // the owner's words to Clodex count too (02.12.2026: he decided question 138 to Clodex, the model never recorded
         // it, and the review, reading only the session, put it to him again)
-        let since = qs.map { max($0.at, $0.until) }.min() ?? 0
+        let since = qs.map(from).min() ?? 0
         let said = dialog(after: since)
         let updated = max(Int64(s.updated.timeIntervalSince1970 * 1000), said.last?.at ?? 0)
         let changed = qs.filter { updated > $0.reviewed }
         guard !changed.isEmpty else { return ([], qs.count, false, false) }
-        func from(_ q: Question) -> Int64 { max(q.at, q.until) }
         let lines = (read(s, file, after: changed.map(from).min() ?? 0) + said).sorted { $0.at < $1.at }
         let judged = changed.filter { q in lines.contains { $0.at > from(q) } }
         let quiet = changed.filter { q in !judged.contains { $0.id == q.id } }
@@ -202,13 +208,19 @@ enum QuestionReview {
         return (verdicts, unchanged, true, false)
     }
 
+    /// Where a question is read from: at its first look the user's words BEFORE_MS before it, then after the last
+    /// line judged.
+    static func from(_ q: Question) -> Int64 { q.until == 0 ? q.at - BEFORE_MS : max(q.at, q.until) }
+
     /// The model's prompt: the questions, each with the first line after it, and the lines (the start and the end
     /// when they are longer than TEXT_MAX).
     static func prompt(_ qs: [Question], _ lines: [SessionReader.Line], head: String = "Open questions") -> String {
         var out = head + ":\n"
         for q in qs {
             let first = (lines.firstIndex { $0.at > max(q.at, q.until) } ?? lines.count) + 1
-            out += "- id \(q.id), at \(Times.local(q.at, "dd.MM HH:mm")), judged by lines [\(first)] on: \(q.text.prefix(500))"
+            let before = q.until == 0 ? (lines.firstIndex { $0.at > from(q) } ?? lines.count) + 1 : first
+            out += "- id \(q.id), at \(Times.local(q.at, "dd.MM HH:mm")), judged by lines [\(first)] on"
+                + (before < first ? " (lines [\(before)] to [\(first - 1)] were written before it)" : "") + ": \(q.text.prefix(500))"
             if !q.options.isEmpty, q.options != "[]" { out += " Options: \(q.options.prefix(200))" }
             if !q.reason.isEmpty { out += " (An earlier look said: \(q.reason.prefix(200)))" }
             out += "\n"
@@ -253,8 +265,10 @@ enum QuestionReview {
             guard resolved == "yes" else { return Verdict(id: q.id, title: q.title, resolved: resolved == "no" ? "no" : "unclear", reason: reason, quote: "") }
             let line = (1...max(1, lines.count)).contains(n) && !lines.isEmpty ? lines[n - 1] : nil
             let folded = fold(quote)
-            guard let line, line.at > q.at, folded.count >= QUOTE_MIN, fold(line.text).contains(folded) else {
-                return Verdict(id: q.id, title: q.title, resolved: "unclear", reason: "a yes without its quote in a line after the question: " + reason, quote: "")
+            // a line before the question counts only at its first look, only the user's own words in it
+            let inTime = line.map { $0.at > q.at || ($0.at > from(q) && ($0.user || $0.text.hasPrefix(DIALOG))) } ?? false
+            guard let line, inTime, folded.count >= QUOTE_MIN, fold(line.text).contains(folded) else {
+                return Verdict(id: q.id, title: q.title, resolved: "unclear", reason: "a yes without its quote in a line after the question or in the user's words before it: " + reason, quote: "")
             }
             return Verdict(id: q.id, title: q.title, resolved: "yes", reason: reason, quote: quote, how: v["how"] as? String ?? "", line: line)
         }
@@ -409,6 +423,32 @@ enum QuestionReview {
     static func ask(_ text: String, system: String, schema: [String: Any] = SCHEMA, name: String = "verdicts",
                     source: String = SOURCE) async throws -> [String: Any] {
         try await QuickModel.json(system: system, user: text, schema: schema, name: name, source: source, timeout: 60)
+    }
+
+    /// The user's words before a question (run by --dispatcher-test, no database): a yes quoting them counts only at
+    /// the question's first look, only for his own lines and only within BEFORE_MS.
+    static func beforeTest() -> [String] {
+        var failed: [String] = []
+        func expect(_ ok: Bool, _ what: String) { if !ok { failed.append("questions review: " + what) } }
+        let t: Int64 = 1_800_000_000_000, minute: Int64 = 60_000
+        let allowed = "you may pick another small closed session for the check"
+        let lines = [SessionReader.Line(user: true, text: allowed, at: t - 40 * minute),
+                     SessionReader.Line(user: true, text: allowed, at: t - 7 * minute),
+                     SessionReader.Line(user: false, text: "I will check it on a small closed session", at: t - 5 * minute),
+                     SessionReader.Line(user: false, text: "Asked the user which session to compact", at: t + minute)]
+        let first = Question(id: 1, at: t, session: "local_a", title: "A", text: "May I compact a small closed session?", options: "",
+                             reason: "", reviewed: 0, until: 0)
+        func verdict(_ q: Question, line: Int, quote: String) -> Verdict {
+            check(["verdicts": [["id": Int(q.id), "resolved": "yes", "line": line, "quote": quote, "how": "answered", "reason": "r"]]], [q], lines)[0]
+        }
+        expect(verdict(first, line: 2, quote: allowed).resolved == "yes", "his words minutes before the question answer it at its first look")
+        expect(verdict(first, line: 1, quote: allowed).resolved == "unclear", "his words older than BEFORE_MS do not")
+        expect(verdict(first, line: 3, quote: "I will check it on a small closed session").resolved == "unclear", "the agent's line before it does not")
+        let later = Question(id: 2, at: t, session: "local_a", title: "A", text: first.text, options: "", reason: "", reviewed: 1, until: t + minute)
+        expect(verdict(later, line: 2, quote: allowed).resolved == "unclear", "after its first look only lines after it count")
+        expect(prompt([first], lines).contains("lines [2] to [3] were written before it"), "the prompt marks the lines before it")
+        expect(!prompt([later], lines).contains("were written before it"), "a later look lists none before it")
+        return failed
     }
 
     /// A pass over these sessions, waited for at most `wait` seconds (it goes on after): before a question is put.

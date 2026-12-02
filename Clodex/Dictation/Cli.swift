@@ -210,7 +210,7 @@ enum Cli {
             exit(failed.isEmpty ? 0 : 1)
         }
         if args.contains("--dispatcher-test") {
-            let failed = Dispatcher.selfTest() + Outbox.selfTest() + Forward.selfTest()
+            let failed = Dispatcher.selfTest() + Outbox.selfTest() + Forward.selfTest() + QuestionReview.beforeTest()
             failed.forEach { say("FAIL \($0)") }
             say(failed.isEmpty ? "dispatcher: all checks passed" : "dispatcher: \(failed.count) failed")
             exit(failed.isEmpty ? 0 : 1)
