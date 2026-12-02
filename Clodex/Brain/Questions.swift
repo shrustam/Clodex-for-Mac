@@ -368,7 +368,10 @@ enum Questions {
                 : " The owner types it into that session, or drops it (drop, id \(id))."
             return "id \(id) · \(r["title"] as? String ?? "") · answered \(Times.local(r["answered_at"] as? Int64 ?? 0, "dd.MM HH:mm")): «\((r["answer"] as? String ?? "").prefix(200))» to «\((r["text"] as? String ?? "").prefix(160))»." + to
         }
-        return " Answers already given that never reached their session — offer to pass each on first; do not ask its question again:\n" + lines.joined(separator: "\n")
+        // his no to passing one on is a drop at once (02.12.2026: Clodex said «I won't pass it on» without a drop, offered
+        // it again 20 minutes later, and the owner: «I already said not to pass it on»)
+        return " Answers already given that never reached their session — offer to pass each on first; do not ask its question again."
+            + " When he says not to pass one on, drop it (drop, its id) in that same turn, or it is offered again:\n" + lines.joined(separator: "\n")
     }
 
     /// Questions put off (later): how many and until when, so «no open questions» does not hide them (owner 30.11.2026:
