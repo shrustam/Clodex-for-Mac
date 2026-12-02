@@ -130,7 +130,8 @@ struct HistoryView: View {
     /// the bottom; its click scrolls the dialog to the end» (with the newest at the top: at the top, an arrow up).
     /// It acts on the press, not on the release (owner 02.12.2026: «it did not work while Clodex spoke» — his subtitles
     /// change the bubble's height, the dialog with its arrow moves under the pointer, and a button's release off it
-    /// was no click: no «scrolled to the end» in the journal).
+    /// was no click: no «scrolled to the end» in the journal). The panel takes that press itself (KeyPanel.arrowHit, by
+    /// the frame this view reports): a SwiftUI press gesture here (18dca38) took no press at all in this panel.
     private func toEnd(_ reader: ScrollViewProxy) -> some View {
         let k = stack.scale
         let go = {
@@ -145,7 +146,7 @@ struct HistoryView: View {
             .overlay(Circle().strokeBorder(Color.white.opacity(0.35), lineWidth: 0.5))
             .contentShape(Circle())
         return arrow
-            .onLongPressGesture(minimumDuration: 0, maximumDistance: .infinity, perform: {}) { down in if down { go() } }
+            .reportsArrow(stack, go)
             .accessibilityElement()
             .accessibilityLabel("To the newest message")
             .accessibilityAddTraits(.isButton)
@@ -605,5 +606,18 @@ struct SessionLinkButton: View {
                    tip: SessionLink.claude(session) ? "Open the session this is about in Claude" : "Open the session this is about in Codex") {
             SessionLink.open(session)
         }
+    }
+}
+
+extension View {
+    /// The dialog's arrow tells the panel where it is and what it does (KeyPanel.arrowHit): its frame in the window's
+    /// top-left coordinates while shown, none once gone.
+    func reportsArrow(_ stack: StackModel, _ go: @escaping () -> Void) -> some View {
+        background(GeometryReader { g in
+            Color.clear
+                .onAppear { stack.arrow(g.frame(in: .global), go) }
+                .onChange(of: g.frame(in: .global)) { _, frame in stack.arrow(frame, go) }
+        })
+        .onDisappear { stack.arrow(.null, nil) }
     }
 }

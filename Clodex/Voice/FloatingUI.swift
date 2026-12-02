@@ -327,6 +327,7 @@ final class FloatingUI {
             host.sizingOptions = []   // the frame is set here alone, never by the content
             p.contentView = host
             p.pressed = { [weak self] in DispatchQueue.main.async { self?.keepButtonOnTop("a press on the dialog") } }
+            p.arrowHit = Self.arrowHit(stackModel, host)
             stack = p
         }
         guard let stack else { return }
@@ -445,6 +446,18 @@ final class FloatingUI {
     /// The button over the stack's panel, whose frame takes in the button's corner (owner 30.11.2026: after a click on
     /// a quick answer the panel stood in front, and a click on the button's cross while listening only hid the cross —
     /// the press went to the panel).
+    /// KeyPanel.arrowHit of the panel hosting the stack: a press at this window point on the dialog's arrow runs it.
+    static func arrowHit(_ model: StackModel, _ host: NSView) -> (NSPoint) -> Bool {
+        { [weak model, weak host] point in
+            guard let model, let go = model.arrowAction, let host else { return false }
+            var at = host.convert(point, from: nil)
+            if !host.isFlipped { at.y = host.bounds.height - at.y }
+            guard model.arrowFrame.contains(at) else { return false }
+            go()
+            return true
+        }
+    }
+
     private func keepButtonOnTop(_ why: String) {
         guard let button, let stack, button.isVisible, stack.isVisible else { return }
         // the window server's order, front first (NSApp.orderedWindows leaves panels out)

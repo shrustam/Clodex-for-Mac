@@ -82,7 +82,10 @@ final class KeyPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     /// A press on the panel: macOS puts the panel it lands on in front, over the button beside it.
     var pressed: (() -> Void)?
+    /// A press at this point of the window was the dialog's arrow to its newest line, and it acted: the event goes no further.
+    var arrowHit: ((NSPoint) -> Bool)?
     override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown, arrowHit?(event.locationInWindow) == true { pressed?(); return }
         super.sendEvent(event)
         if event.type == .leftMouseDown || event.type == .rightMouseDown { pressed?() }
     }
@@ -104,6 +107,14 @@ final class StackModel: ObservableObject {
     /// The dialog's last line with its quick answers, at scale 1: the shrunk dialog's height (FloatingUI.choicesLine).
     var lastFull: CGFloat = 0
     var dialogFull: CGFloat = 0
+    /// The dialog's round arrow to its newest line while shown: its frame in the panel's top-left coordinates and what it does.
+    private(set) var arrowFrame: CGRect = .null
+    private(set) var arrowAction: (() -> Void)?
+
+    func arrow(_ frame: CGRect, _ action: (() -> Void)?) {
+        arrowFrame = action == nil ? .null : frame
+        arrowAction = action
+    }
 
     func set(right: Bool, top: Bool, bubble: Bool, dialog: Bool, dialogHeight: CGFloat) {
         if self.right != right { self.right = right }

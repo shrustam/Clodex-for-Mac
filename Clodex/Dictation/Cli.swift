@@ -88,6 +88,7 @@ import SwiftUI
 ///                                                                        settings, the bubble's width and height at a scale;
 ///                                                                        with a path, the dialog drawn at 140 % (the size put back)
 ///   Clodex.app/Contents/MacOS/Clodex --cursor-test                     the resize pointer shown by an inactive app (the corner)
+///   Clodex.app/Contents/MacOS/Clodex --arrow-test                      a press on the dialog's arrow runs it; one beside it does not
 ///   Clodex.app/Contents/MacOS/Clodex --bubble-fit-test                 the bubble's height for short, long and cleared drafts
 ///   Clodex.app/Contents/MacOS/Clodex --prompt-parts-test               Clodex's prompt: the built-in general rules, then the
 ///                                                                        personal ones saved and read back (the user's own put back)
@@ -228,6 +229,40 @@ enum Cli {
             let failed = Notices.selfTest()
             failed.forEach { say("FAIL \($0)") }
             say(failed.isEmpty ? "received: all checks passed" : "received: \(failed.count) failed")
+            exit(failed.isEmpty ? 0 : 1)
+        }
+        if args.contains("--arrow-test") {
+            // the dialog's arrow in a panel as the stack's: a press on it runs it and goes no further, one beside it does not
+            let model = StackModel()
+            var hits = 0
+            let panel = KeyPanel(contentRect: NSRect(x: -4000, y: -4000, width: 300, height: 200),
+                                 styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            let probe = Circle().fill(Color.black.opacity(0.4)).frame(width: 32, height: 32)
+                .reportsArrow(model) { hits += 1 }
+                .padding(.bottom, 10).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+            let host = NSHostingView(rootView: probe)
+            host.sizingOptions = []
+            panel.contentView = host
+            panel.arrowHit = FloatingUI.arrowHit(model, host)
+            panel.alphaValue = 0
+            panel.orderFrontRegardless()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+            func press(_ x: CGFloat, _ y: CGFloat) {
+                if let e = NSEvent.mouseEvent(with: .leftMouseDown, location: NSPoint(x: x, y: y), modifierFlags: [], timestamp: 0,
+                                              windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) {
+                    panel.sendEvent(e)
+                }
+            }
+            var failed: [String] = []
+            if model.arrowFrame.isNull { failed.append("the arrow reported no frame") }
+            press(150, 26)    // the arrow's middle: 10 above the bottom plus half its 32
+            if hits != 1 { failed.append("a press on the arrow ran it \(hits) times, not once (frame \(model.arrowFrame))") }
+            press(150, 174)   // as far from the top: where a wrong flip would put the arrow
+            press(40, 26)     // beside it
+            if hits != 1 { failed.append("presses off the arrow ran it (\(hits - 1))") }
+            panel.orderOut(nil)
+            failed.forEach { say("FAIL \($0)") }
+            say(failed.isEmpty ? "arrow: all checks passed" : "arrow: \(failed.count) failed")
             exit(failed.isEmpty ? 0 : 1)
         }
         if args.contains("--session-link-test") {
