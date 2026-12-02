@@ -51,7 +51,7 @@ enum Greeting {
     /// The menu's one counter (owner 01.12.2026: «notices and open questions are the same thing for me: one button»),
     /// sent as the owner's own request.
     static func counter() -> String {
-        COUNTER[String(Defaults.language.prefix(2)).lowercased()] ?? COUNTER["en"]!
+        COUNTER[String(Speaker.ownerLanguage.prefix(2)).lowercased()] ?? COUNTER["en"]!
     }
 
     static let COUNTER: [String: String] = [
@@ -70,9 +70,10 @@ enum Greeting {
 
     /// The menu's «Watch Clodex» when no session has watched yet: Clodex asks at once where to create one (owner
     /// 02.12.2026: the model took 9 s to ask). Each language: the question for both agents, the one for one ({app}),
-    /// the buttons In Claude, In Codex, Not now.
+    /// the buttons In Claude, In Codex, Not now. In the language the owner speaks, as the counter's request (03.12.2026:
+    /// in the system's, English, it was asked a Russian-speaking owner in English).
     static func watchWhere(claude: Bool, codex: Bool) -> (question: String, options: [String]) {
-        let t = WATCH_WHERE[String(Defaults.language.prefix(2)).lowercased()] ?? WATCH_WHERE["en"]!
+        let t = WATCH_WHERE[String(Speaker.ownerLanguage.prefix(2)).lowercased()] ?? WATCH_WHERE["en"]!
         if claude && codex { return (t[0], [t[2], t[3], t[4]]) }
         return (t[1].replacingOccurrences(of: "{app}", with: claude ? "Claude" : "Codex"), [claude ? t[2] : t[3], t[4]])
     }
