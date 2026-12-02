@@ -305,25 +305,27 @@ enum Executors {
     /// The task a fix is handed over with.
     /// A task from the user for an executor (give_task): what, the details, his last words, how to report.
     static func userTask(task: String, details: String, session: AgentSession? = nil, conversation: [Message] = Conversation.shared.history) -> String {
+        var text = "A task from your user, passed on by Clodex (their voice secretary).\n\nTask: \(task)"
+        if !details.isEmpty { text += "\nDetails: \(details)" }
+        text += saidPart(conversation)
+        text += "\n\nDo it as your user would want.\n" + clodexLines(session?.id)
+        return text
+    }
+
+    /// The user's own words with a task (27.11.2026: the model wrote «the details are not in the context» for a
+    /// request it had just heard): the conversation's last 6 lines without the tool chips, after a blank line; "" when
+    /// there are none.
+    private static func saidPart(_ conversation: [Message]) -> String {
         let said = conversation.filter { $0.who != .tool }.suffix(6)
             .map { ($0.who == .me ? "User: " : "Clodex: ") + $0.text.replacingOccurrences(of: "\n", with: " ") }
             .joined(separator: "\n")
-        var text = "A task from your user, passed on by Clodex (their voice secretary).\n\nTask: \(task)"
-        if !details.isEmpty { text += "\nDetails: \(details)" }
-        if !said.isEmpty { text += "\n\nThe conversation's last lines, for context only (other requests in them went elsewhere; do not act on them):\n" + said }
-        text += "\n\nDo it as your user would want.\n" + clodexLines(session?.id)
-        return text
+        return said.isEmpty ? "" : "\n\nThe conversation's last lines, for context only (other requests in them went elsewhere; do not act on them):\n" + said
     }
 
     /// Short (owner 27.11.2026: the first tasks carried 30 log lines of model loads and cache prints): the request,
     /// the user's last words, only the warnings and errors among the recent log lines, and the way to work.
     static func fixTask(problem: String, details: String, session: AgentSession? = nil, conversation: [Message] = Conversation.shared.history) -> String {
         let home = NSHomeDirectory()
-        // the user's own words with it (27.11.2026: the model wrote «the details are not in the context» for a
-        // request it had just heard): the conversation's last lines, without the tool chips
-        let said = conversation.filter { $0.who != .tool }.suffix(6)
-            .map { ($0.who == .me ? "User: " : "Clodex: ") + $0.text.replacingOccurrences(of: "\n", with: " ") }
-            .joined(separator: "\n")
         // only the last 10 minutes' warnings and errors, each cut to 200 characters
         let iso = ISO8601DateFormatter(), since = Date().addingTimeInterval(-600)
         let warnings = tail(AppLog.url, bytes: 20_000).split(separator: "\n").suffix(200)
@@ -339,7 +341,7 @@ enum Executors {
             What: \(problem)
             Details: \(details)
             """
-        if !said.isEmpty { text += "\n\nThe conversation's last lines, for context only (other requests in them went elsewhere; do not act on them):\n" + said }
+        text += saidPart(conversation)
         if !warnings.isEmpty { text += "\n\nRecent warnings and errors in its log:\n" + warnings.joined(separator: "\n") }
         text += "\n\n\(Updater.shown), macOS \(ProcessInfo.processInfo.operatingSystemVersionString).\n" + Self.howToChange()
         return text + "\n" + clodexLines(session?.id)

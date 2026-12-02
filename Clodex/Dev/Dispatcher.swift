@@ -1082,6 +1082,19 @@ enum Dispatcher {
         // kept across a restart
         let encoded = try? JSONEncoder().encode([p])
         check(encoded.flatMap { try? JSONDecoder().decode([Pending].self, from: $0) } == [p], "a pending task kept and read back")
+
+        // the conversation's tail in a task and a fix: the last 6 lines that are not tool chips, one line each
+        let talk = [Message(who: .me, text: "line 1"), Message(who: .clodex, text: "line 2"), Message(who: .me, text: "line 3"),
+                    Message(who: .tool, text: "→ chip"), Message(who: .clodex, text: "line 4\nwrapped"), Message(who: .me, text: "line 5"),
+                    Message(who: .clodex, text: "line 6"), Message(who: .me, text: "line 7")]
+        let tail = "\n\nThe conversation's last lines, for context only (other requests in them went elsewhere; do not act on them):\n"
+            + "Clodex: line 2\nUser: line 3\nClodex: line 4 wrapped\nUser: line 5\nClodex: line 6\nUser: line 7\n\n"
+        let task = Executors.userTask(task: "Check it", details: "", conversation: talk)
+        check(task.contains("Task: Check it" + tail + "Do it as your user would want."), "a task's conversation tail")
+        let fixed = Executors.fixTask(problem: "Check it", details: "none", conversation: talk)
+        check(fixed.contains("Details: none" + tail), "a fix's conversation tail")
+        check(!Executors.userTask(task: "Check it", details: "", conversation: [Message(who: .tool, text: "→ chip")]).contains("last lines")
+              && !Executors.fixTask(problem: "Check it", details: "", conversation: []).contains("last lines"), "no tail without the user's words")
         return failed
     }
 }
