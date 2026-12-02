@@ -65,6 +65,8 @@ import SwiftUI
 ///   Clodex.app/Contents/MacOS/Clodex --watch-end-test                 a watching's end: the notice offering another hour, the
 ///                                                                        tool that starts it (nothing kept, nothing started)
 ///   Clodex.app/Contents/MacOS/Clodex --voice-pack-test                a voice's languages: read, kept in model.json, shown, offered
+///   Clodex.app/Contents/MacOS/Clodex --voice-language-test            the macOS voice: one language for a reply's sentences of
+///                                                                        one script, another script keeps its own
 ///   Clodex.app/Contents/MacOS/Clodex --links-test                     links in the dialog: a markdown link shown by its label
 ///                                                                        (tracking parameters dropped), bare addresses, what is said
 ///   Clodex.app/Contents/MacOS/Clodex --escalation-test                a Codex call asking to run outside the sandbox: reason, command, question
@@ -416,6 +418,11 @@ enum Cli {
                 failed.append("the countdown on the menu's watch button")
             }
             say(failed.isEmpty ? "watch end: a notice offers another hour, watch_clodex starts it, the owner's own stop is not told, the model gets every start and stop" : "FAIL watch end:\n" + failed.joined(separator: "\n"))
+            exit(failed.isEmpty ? 0 : 1)
+        }
+        if args.contains("--voice-language-test") {   // one language for a reply's sentences of one script
+            let failed = SystemVoice.languageTest()
+            say(failed.isEmpty ? "voice language: one per reply, another script keeps its own" : failed.joined(separator: "\n"))
             exit(failed.isEmpty ? 0 : 1)
         }
         if args.contains("--voice-pack-test") {   // a voice's languages: read, kept, shown, offered

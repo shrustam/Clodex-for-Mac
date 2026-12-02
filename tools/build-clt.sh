@@ -191,7 +191,7 @@ codesign --verify --strict "$APP"
 # current calendar, which a non-Gregorian locale changes; git's user and system config are left out (a test's scratch
 # repository: commit signing there would fail its commit).
 # The other *-test commands stay out: they touch the live data, devices (audio, keyboard layouts) or the network.
-TESTS=(--database-test --tool-detail-test --escalation-test --received-test --corrector-test --stop-tip-test --receipt-test --joint-list-test --own-asks-test --prompt-parts-test --dispatcher-test --watch-end-test --context-test --links-test --arrow-test --compact-session-test --voice-pack-test)
+TESTS=(--database-test --tool-detail-test --escalation-test --received-test --corrector-test --stop-tip-test --receipt-test --joint-list-test --own-asks-test --prompt-parts-test --dispatcher-test --watch-end-test --context-test --links-test --arrow-test --compact-session-test --voice-pack-test --voice-language-test)
 for t in $TESTS; do
   if ! out=$(GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 "$APP/Contents/MacOS/Clodex" $t -AppleLocale en_US_POSIX 2>&1); then
     print -r -- "$out"

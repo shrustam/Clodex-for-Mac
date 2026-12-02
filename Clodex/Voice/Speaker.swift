@@ -520,9 +520,44 @@ final class SystemVoice: NSObject, AVSpeechSynthesizerDelegate {
     /// voice of an English system with an accent): the user's choice when it speaks that language, else macOS's default
     /// voice of it; `language` (the chosen voice's or the system's) when the text's language is not clear.
     static func voice(for text: String, _ language: String) -> AVSpeechSynthesisVoice? {
+        voice(speaking: detect(text) ?? language, language)
+    }
+
+    /// Each piece's voice (owner 03.12.2026: a Russian reply's third sentence was read by a Bulgarian voice: each
+    /// sentence's language was told apart, and that sentence alone looked Bulgarian): the whole text's language, unless
+    /// a piece is written in another script (an English sentence in a Russian reply keeps its own voice).
+    static func voices(for pieces: [String], _ language: String) -> [AVSpeechSynthesisVoice?] {
+        languages(of: pieces, language).map { voice(speaking: $0, language) }
+    }
+    static func languages(of pieces: [String], _ language: String) -> [String] {
+        let whole = pieces.joined(separator: " ")
+        let main = detect(whole) ?? language, mainScript = script(whole)
+        return pieces.map { piece in
+            let own = detect(piece) ?? main
+            return own != main && script(piece) == mainScript ? main : own
+        }
+    }
+    static func detect(_ text: String) -> String? {
         let recognizer = NLLanguageRecognizer()
         recognizer.processString(text)
-        return voice(speaking: recognizer.dominantLanguage.map { String($0.rawValue.prefix(2)) } ?? language, language)
+        return recognizer.dominantLanguage.map { String($0.rawValue.prefix(2)) }
+    }
+    /// A text's main script, roughly: the Unicode block most of its letters are in (all of Latin counts as one).
+    static func script(_ text: String) -> Int {
+        var count: [Int: Int] = [:]
+        for u in text.unicodeScalars where u.properties.isAlphabetic { count[u.value < 0x250 ? 0 : Int(u.value >> 8), default: 0] += 1 }
+        return count.max { $0.value < $1.value }?.key ?? -1
+    }
+    /// `Clodex --voice-language-test`: one language for a reply's sentences of one script, a sentence in another script
+    /// keeps its own.
+    static func languageTest() -> [String] {
+        var failed: [String] = []
+        let mixed = languages(of: ["Everything is ready.", "Status: OK, Clodex ativo."], "en")
+        if mixed != ["en", "en"] { failed.append("a sentence that alone looks Portuguese in an English reply: \(mixed)") }
+        if detect("Status: OK, Clodex ativo.") != "pt" { failed.append("the test's sentence is no longer told Portuguese alone") }
+        let greek = languages(of: ["The word means thank you very much.", "Ευχαριστώ πολύ."], "en")
+        if greek != ["en", "el"] { failed.append("a Greek sentence in an English reply: \(greek)") }
+        return failed
     }
 
     /// The voice for this language: the user's choice when it speaks it, else macOS's default voice of it, else
@@ -538,10 +573,11 @@ final class SystemVoice: NSObject, AVSpeechSynthesizerDelegate {
     func say(_ pieces: [String], language: String, started: @escaping (Int) -> Void, done: @escaping () -> Void) {
         self.done = done
         self.started = started
-        said = pieces.map { let u = AVSpeechUtterance(string: Speaker.speakable($0)); u.voice = Self.voice(for: $0, language); u.rate = Self.rate; return u }
+        let voices = Self.voices(for: pieces, language)
+        said = pieces.indices.map { let u = AVSpeechUtterance(string: Speaker.speakable(pieces[$0])); u.voice = voices[$0]; u.rate = Self.rate; return u }
         said.forEach(synth.speak)
-        let voices = Array(Set(said.map { $0.voice?.identifier ?? "default" })).sorted().joined(separator: ", ")
-        Log.info("voice", "macOS voice", ["chars": pieces.reduce(0) { $0 + $1.count }, "pieces": pieces.count, "voice": voices])
+        let named = Array(Set(said.map { $0.voice?.identifier ?? "default" })).sorted().joined(separator: ", ")
+        Log.info("voice", "macOS voice", ["chars": pieces.reduce(0) { $0 + $1.count }, "pieces": pieces.count, "voice": named])
     }
 
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didStart utterance: AVSpeechUtterance) {
