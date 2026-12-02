@@ -155,7 +155,10 @@ struct SessionState: Equatable {
         guard let r = record else { return SessionState(kind: .noRecord, reach: .unknown, reason: "no Claude Desktop record of this chat on this Mac") }
         if r["isArchived"] as? Bool == true { return SessionState(kind: .archived, reach: .no, reason: "archived in Claude Desktop") }
         guard desktopUp else {
-            return SessionState(kind: .desktopOff, reach: .no, reason: "Claude Desktop is not running or not signed in: no chat has an agent running")
+            // owner 03.12.2026: «if Claude or Codex has to be opened, Clodex opens what it needs»: a task or answer the
+            // owner gives starts Claude Desktop (Outbox.launch) and opens the chat; signed out, a notice tells
+            return SessionState(kind: .desktopOff, reach: .resume,
+                                reason: "no Claude Desktop chat runs now (it is closed, or not signed in): Clodex starts Claude Desktop for the owner's task and opens this chat; signed out, a notice says so")
         }
         // owner 29.11.2026: «we can write into closed sessions»: the outbox opens it (claude://code/continue) and sends
         return SessionState(kind: .closed, reach: .resume,

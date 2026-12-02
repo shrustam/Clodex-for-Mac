@@ -366,7 +366,7 @@ enum Dispatcher {
                 making = false
                 guard !thread.isEmpty else {
                     Log.warn("dispatcher", "codex dispatcher not made", ["job": job])
-                    tell("Clodex could not make the Codex dispatcher within a minute. The tasks waiting for it stay pending: ask the owner to choose a dispatcher (Settings → AI → Dispatcher) or to name a session for each.")
+                    tell("Clodex could not make the Codex dispatcher within a minute. The tasks waiting for it stay pending: ask the owner to name a session for each, or to make a dispatcher again (create_dispatcher).")
                     return
                 }
                 if Settings.shared.dispatcherId.isEmpty { Settings.shared.dispatcherId = thread }

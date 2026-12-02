@@ -423,6 +423,52 @@ enum ClaudeDesktop {
         return true
     }
 
+    static let BUNDLE = "com.anthropic.claudefordesktop"
+
+    /// Claude Desktop's process runs (signed in or not: live() tells that, once a chat's agent runs).
+    static var running: Bool { !NSRunningApplication.runningApplications(withBundleIdentifier: BUNDLE).isEmpty }
+
+    /// Starts Claude Desktop in the background, its window not brought forward; false when it is not installed.
+    @discardableResult
+    static func launch() -> Bool {
+        guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: BUNDLE) else { return false }
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = false
+        NSWorkspace.shared.openApplication(at: app, configuration: config) { _, error in
+            if let error { Log.warn("outbox", "Claude Desktop did not start", ["error": "\(error)"]) }
+        }
+        return true
+    }
+
+    /// Starts Claude Desktop when it is not running, then calls done on the main thread once it has run SETTLE_S or
+    /// a chat's agent runs: true; false when it is not installed or did not start within LAUNCH_S. Owner 03.12.2026:
+    /// «you should start Claude Desktop yourself in such situations» — a task waited with «start it and sign in».
+    /// Only for the owner's own request (a task, an answer, the watching he asked for); the background never starts it.
+    static let LAUNCH_S = 60.0, SETTLE_S = 8.0
+    private static var launchedAt = Date.distantPast
+    static func startThen(_ done: @escaping (Bool) -> Void) {
+        if !running && Date().timeIntervalSince(launchedAt) > LAUNCH_S {
+            guard launch() else { done(false); return }
+            launchedAt = Date()
+            Log.info("claude-desktop", "starting it")
+        }
+        let since = Date()
+        var up: Date?
+        func check() {
+            if running { up = up ?? Date() }
+            if let up, Date().timeIntervalSince(up) >= SETTLE_S || !live().isEmpty {
+                Log.info("claude-desktop", "it runs", ["s": Int(Date().timeIntervalSince(since)), "agents": live().count])
+                done(true); return
+            }
+            guard Date().timeIntervalSince(since) < LAUNCH_S else {
+                Log.warn("claude-desktop", "it did not start", ["s": Int(LAUNCH_S)])
+                done(false); return
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { check() }
+        }
+        check()
+    }
+
     /// The open chats' rows.
     static func live() -> [[String: Any]] {
         let dir = Executors.claudeHome.appendingPathComponent("sessions")

@@ -102,7 +102,8 @@ permissions across updates: every build is signed with the same certificate, Clo
    dispatcher choice, as the watching has none: Clodex remembers the one it made, and forgets it once it is gone.
    Its rules are the Dispatcher Prompt in Settings → Prompts (your notes, read after the built-in rules). A task you name a session
    for goes straight there. A Claude Desktop session takes a task while it is open (Clodex writes into it, as you would;
-   not in Bypass permissions; a closed one Clodex opens); a Codex session gets it as its next turn (after the turn it is
+   not in Bypass permissions; a closed one Clodex opens, starting Claude Desktop when it is closed); a Codex session gets it
+   as its next turn (the Codex app is started when it is closed; after the turn it is
    busy with), and Clodex tells you when that turn ends. A task the dispatcher has not placed within 3 minutes stays
    pending and becomes an open question: send it to a session you name, wait, or cancel it.
 6. **For developers:** Settings → Developer → Developer Mode lets Clodex change its own code with you in the loop: it

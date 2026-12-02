@@ -21,6 +21,15 @@ enum Outbox {
     /// a failure is told (01.12.2026: «not delivered» came 2 s after the open, before its own tries).
     static let GRACE_S = 15.0, TRIES = [4.0, 10.0, 16.0]
     static let ATTEMPTS = "chat_open_attempts"
+    /// Claude Desktop is not running: the owner's own request starts it (launch), the background waits.
+    static let NOT_RUNNING = "Claude Desktop is not running: start it, and the task goes by itself"
+    /// It runs, its chat was opened and no chat's agent started: signed out, most likely (28.11.2026: signed out, an
+    /// open only brought its window up).
+    static let NO_AGENTS = "Claude Desktop runs, but none of its sessions started when Clodex opened this one: it may not be signed in; sign in there, and the task goes by itself"
+    static let NOT_STARTED = "Claude Desktop did not start within a minute: start it yourself, and the task goes by itself"
+    /// Sessions whose Claude Desktop is being started for them: deliver tells nothing about them meanwhile.
+    private static var launching: Set<String> = []
+    static func isLaunching(_ id: String) -> Bool { launching.contains(id) }
     /// Why a kept message waits when its chat is closed and nothing else stops it.
     static let CLOSED = "its session is not open in Claude Desktop: open it there and it goes by itself"
 
@@ -47,8 +56,14 @@ enum Outbox {
         // Claude Desktop not running or signed out: none of its chats has an agent running — opening would only
         // bring its window up (28.11.2026)
         if let why = SessionState.Blocked.of(claude: id)?.why { return why }
-        if ClaudeDesktop.live().isEmpty { return "Claude Desktop is not running or not signed in: start it and sign in, and the task goes by itself" }
-        if attempts(id).count >= OPENS { return atCap(id) ?? "Clodex opened that session and it did not take the message; open it in Claude Desktop yourself" }
+        let live = ClaudeDesktop.live()
+        if live.isEmpty && !ClaudeDesktop.running { return NOT_RUNNING }
+        // running with no chat's agent (just started, or signed out): the chat is opened once, which starts its agent
+        // when signed in (03.12.2026: Clodex now starts Claude Desktop itself, and none runs then)
+        if attempts(id).count >= OPENS {
+            if live.isEmpty { return NO_AGENTS }
+            return atCap(id) ?? "Clodex opened that session and it did not take the message; open it in Claude Desktop yourself"
+        }
         return nil
     }
 
@@ -100,7 +115,7 @@ enum Outbox {
     static func wouldNotOpen(_ id: String) -> String? {
         guard ClaudeDesktop.isChat(id) else { return "not a Claude Desktop chat" }
         if let why = SessionState.Blocked.of(claude: id)?.why { return why }
-        if ClaudeDesktop.live().isEmpty { return "Claude Desktop is not running or not signed in" }
+        // Claude Desktop not running: keep starts it (launch)
         if Date().timeIntervalSince(opened[id] ?? .distantPast) <= 60 || Date().timeIntervalSince(opened.values.max() ?? .distantPast) <= 12 {
             return "another chat was opened a moment ago"
         }
@@ -128,6 +143,20 @@ enum Outbox {
         return true
     }
 
+    /// Claude Desktop is started for the owner's own request (ClaudeDesktop.startThen), then the chat is opened as keep
+    /// does and the task goes on the open's tries. Told only when it does not start, or when no chat's agent starts
+    /// after the open (deliver's last try: NO_AGENTS). key: the failure's, as deliver tells it.
+    static func launch(for s: AgentSession, key: String, what: String = "A task") {
+        launching.insert(s.id)
+        Log.info("outbox", "Claude Desktop is started for a delivery", ["session": s.id])
+        ClaudeDesktop.startThen { ok in
+            launching.remove(s.id)
+            guard ok else { failed(key, title: s.title, what: what, why: NOT_STARTED, session: s.id); return }
+            // opened already (another delivery's start): the kept items go now, or on their own tries
+            if !open(s.id) { deliver(); Questions.deliverKept() }
+        }
+    }
+
     /// A dispatcher's request for a pending task, while it waits here unsent, is taken back once the task is settled
     /// another way (the owner placed or cancelled it, or the dispatcher answered): 02.12.2026, a route request kept for
     /// the unloaded dispatcher was forwarded 4 minutes after the owner had sent the task himself, and only the chat that
@@ -149,10 +178,15 @@ enum Outbox {
     /// Keeps the message for the session; what to tell the owner. via: said after the title in the dialog's line (the
     /// dispatcher's reason).
     static func keep(_ message: String, to s: AgentSession, detail: String? = nil, via: String = "") -> String {
-        Database.shared.run("INSERT INTO outbox (at, session, title, message) VALUES (?, ?, ?, ?)",
-                            [Int64(Date().timeIntervalSince1970 * 1000), s.id, s.title, message])
+        let row = Database.shared.insert("INSERT INTO outbox (at, session, title, message) VALUES (?, ?, ?, ?)",
+                                         [Int64(Date().timeIntervalSince1970 * 1000), s.id, s.title, message])
         Log.info("outbox", "kept", ["session": s.id, "chars": message.count])
         reached(s.id)   // a new task: the chat may be opened once for it
+        if cannotOpen(s.id) == NOT_RUNNING {
+            Conversation.shared.note("→ \(s.title)\(via) · starting Claude Desktop", session: s.id, detail: detail)
+            launch(for: s, key: row.map { "outbox \($0)" } ?? "launch \(s.id)")
+            return "Not delivered yet: Claude Desktop was not running; you start it and open «\(s.title)»'s session, and the task goes once it starts, within a minute (a notice comes if it does not). Say so in a few words, of yourself (I), never that it was sent or passed on."
+        }
         if let why = cannotOpen(s.id) {
             Conversation.shared.note("→ \(s.title)\(via) · waits for its session", session: s.id, detail: detail)
             return "«\(s.title)»'s session is closed and Clodex does not open it now: \(why). The task waits and goes once the session is open. Say so in a few words."
@@ -227,7 +261,16 @@ enum Outbox {
             return sent ? "it was sent" : "it was not sent yet: a notice tells why"
         }
         reached(s.id)
-        if let why = cannotOpen(s.id) { return "it waits for its session: \(why)" }
+        if let why = cannotOpen(s.id) {
+            if why == NOT_RUNNING {
+                launch(for: s, key: "outbox \(id)")
+                return "Claude Desktop was not running: Clodex starts it and opens the session, and the task goes within a minute (a notice comes if it does not)"
+            }
+            // told now (the watching session, 03.12.2026: the notice came only on the 2-minute recheck); that recheck
+            // finds the same item and reason told and adds none
+            failed("outbox \(id)", title: s.title, what: "A task", why: Forward.why(Forward.ref(outbox: id), why), session: s.id)
+            return "it waits for its session: \(why); a notice tells the owner"
+        }
         open(s.id)
         return "its session is being opened in Claude Desktop, and the task goes in a few seconds"
     }
@@ -262,8 +305,8 @@ enum Outbox {
             // a closed chat waits: the background never opens one (owner 29.11.2026: «do not open sessions without my
             // explicit command»), only the owner's own turn does (keep)
             guard s.open || s.kind == .codex else {
-                // a chat opened a moment ago is still starting: its later tries tell, not this one
-                if justOpened(s.id) { continue }
+                // a chat opened a moment ago is still starting, or its Claude Desktop: their later tries tell, not this one
+                if justOpened(s.id) || launching.contains(s.id) { continue }
                 // opened and still not started: the dispatcher forwards it (owner 02.12.2026)
                 if Forward.start(ref, message: message, to: s) { continue }
                 failed("outbox \(id)", title: s.title, what: "A task", why: Forward.why(ref, cannotOpen(s.id) ?? Self.CLOSED), session: s.id)

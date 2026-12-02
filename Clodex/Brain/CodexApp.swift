@@ -219,8 +219,49 @@ enum CodexApp {
         return Thread(id: id, title: row?["title"] as? String ?? "Codex session", cwd: row?["cwd"] as? String ?? path)
     }
 
-    /// The model a new thread gets (config.toml's top-level «model»; thread/start names none), «» when not set.
+    /// The model a thread Clodex makes runs: config.toml's top-level «model», else Codex's own default (its catalog's,
+    /// app-server model/list isDefault). Checked 03.12.2026: thread/start's «model» and thread/settings/update are not
+    /// kept for a thread with no turn yet, and a queued item carries no model — the Codex app runs the first turn with
+    /// config.toml's. A «model» left there since October (GPT-6.1-Sol) gave the watching session 6.1 while the app's
+    /// own chats offered 6.2; the owner had it removed, so Codex's default is taken and follows its new models.
+    /// «» when neither is known.
     static func defaultModel() -> String {
+        let pinned = configModel()
+        if !pinned.isEmpty {
+            if let own = catalogDefault(), own != pinned {
+                Log.warn("codex", "config.toml pins a model other than Codex's default: Clodex's sessions run it", ["pinned": pinned, "default": own])
+            }
+            return pinned
+        }
+        return catalogDefault() ?? ""
+    }
+
+    /// Codex's own default model, from an app-server started for the question (about 0.3 s); nil when not read.
+    static func catalogDefault() -> String? {
+        guard let binary = CodexJobs.binary else { return nil }
+        let server = CodexTurn.Server(binary: binary, cwd: NSHomeDirectory())
+        defer { server.stop() }
+        guard (try? server.start()) != nil,
+              (try? server.request("initialize", ["clientInfo": ["name": "Codex Desktop", "title": "Codex", "version": "1"]], timeout: 5)) != nil else { return nil }
+        server.notify("initialized")
+        return catalogDefault(server)
+    }
+
+    /// The catalog's default model, nil when the server does not say.
+    private static func catalogDefault(_ server: CodexTurn.Server) -> String? {
+        var cursor: Any = NSNull()
+        for _ in 0..<5 {
+            guard let page = try? server.request("model/list", ["includeHidden": false, "cursor": cursor, "limit": 100], timeout: 5) else { return nil }
+            let rows = page["data"] as? [[String: Any]] ?? []
+            if let m = rows.first(where: { $0["isDefault"] as? Bool == true })?["model"] as? String, !m.isEmpty { return m }
+            guard let next = page["nextCursor"] as? String, !next.isEmpty else { return nil }
+            cursor = next
+        }
+        return nil
+    }
+
+    /// config.toml's top-level «model», «» when not set.
+    static func configModel() -> String {
         let text = (try? String(contentsOf: Executors.codexHome.appendingPathComponent("config.toml"), encoding: .utf8)) ?? ""
         for line in text.split(separator: "\n") {
             let l = line.trimmingCharacters(in: .whitespaces)

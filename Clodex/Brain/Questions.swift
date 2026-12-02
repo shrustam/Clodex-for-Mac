@@ -83,7 +83,11 @@ enum Questions {
         // a closed chat is opened (owner 28.11.2026) and the answer goes a few seconds later; the background waits
         // for the owner to open it (owner 29.11.2026: «do not open sessions without my explicit command»)
         if Outbox.waits(s) {
-            if let why = Outbox.cannotOpen(s.id) { return why }
+            if let why = Outbox.cannotOpen(s.id) {
+                guard open, why == Outbox.NOT_RUNNING else { return why }
+                Outbox.launch(for: s, key: "answer \(id)", what: "Your answer")
+                return "its session was closed and Claude Desktop was not running: you start it and open the session, and the answer goes within a minute"
+            }
             guard open else { return Outbox.CLOSED }
             Outbox.open(s.id)
             return "its session was closed: you open it and send the answer in a few seconds"
@@ -104,7 +108,7 @@ enum Questions {
             if let why = deliver(id, open: false) {
                 Log.info("questions", "answer still waits", ["id": id, "why": why.prefix(160).description])
                 let session = row["session"] as? String ?? ""
-                if Outbox.justOpened(session) { continue }   // still starting: its later tries tell
+                if Outbox.justOpened(session) || Outbox.isLaunching(session) { continue }   // still starting: its later tries tell
                 // opened and still not started: the dispatcher forwards it (owner 02.12.2026)
                 if let s = Executors.find(session), Outbox.waits(s), let message = row["message"] as? String,
                    Forward.start(ref, message: message, to: s) { continue }

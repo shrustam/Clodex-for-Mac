@@ -80,8 +80,17 @@ enum Watch {
     static let OPEN_S = 30.0
     @MainActor private static func open(_ s: AgentSession, show: Bool, failed: @escaping (String) -> Void) throws {
         if let why = SessionState.Blocked.of(claude: s.id)?.why { throw Executors.Failure(description: "«\(s.title)» can't take messages: \(why).") }
-        guard !ClaudeDesktop.live().isEmpty else {
-            throw Executors.Failure(description: "Claude Desktop is not running or not signed in: start it and sign in, then ask again.")
+        // Claude Desktop not running: started for the owner's request, then the chat opened (owner 03.12.2026, as a
+        // delivery: Outbox.launch)
+        guard ClaudeDesktop.running else {
+            Log.info("watch", "starting Claude Desktop", ["session": s.id])
+            ClaudeDesktop.startThen { ok in
+                MainActor.assumeIsolated {
+                    guard ok else { failed("Claude Desktop did not start within a minute: start it yourself, then ask again."); return }
+                    do { try open(s, show: show, failed: failed) } catch { failed(String(describing: error)) }
+                }
+            }
+            return
         }
         guard ClaudeDesktop.open(s.id, show: show) else {
             throw Executors.Failure(description: "That session is not open in Claude Desktop: open it there (its title in the sidebar), then ask again.")
@@ -95,7 +104,7 @@ enum Watch {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2) { attempt() }
             } else {
                 Log.warn("watch", "not started", ["why": "the session did not open", "session": s.id])
-                failed("Clodex opened «\(s.title)» in Claude Desktop, but it did not start within \(Int(OPEN_S)) s: open it there yourself, then ask again.")
+                failed("Clodex opened «\(s.title)» in Claude Desktop, but it did not start within \(Int(OPEN_S)) s (Claude Desktop may not be signed in): open it there yourself, then ask again.")
             }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { attempt() }
@@ -236,7 +245,7 @@ enum Watch {
 
     /// Why a new Codex session cannot watch, or nil: Codex's default model is not Sol or Astra.
     static func newCodexRefusal(_ model: String) -> String? {
-        Executors.strong(model) ? nil : "Codex's default model is \(model.isEmpty ? "not set" : Executors.short(model)); watching needs Sol or Astra (Codex: /model, or «model» in ~/.codex/config.toml)."
+        Executors.strong(model) ? nil : "Codex's default model is \(model.isEmpty ? "not set" : Executors.short(model)); watching needs Sol or Astra."
     }
 
     /// The hour begins: the end, the session, and the lines from now on.

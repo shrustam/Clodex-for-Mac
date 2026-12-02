@@ -69,6 +69,8 @@ enum CodexTurn {
                     params["sandbox"] = "workspace-write"
                     params["config"] = ["sandbox_workspace_write": ["writable_roots": writable]]
                 }
+                // no «model» here: the Codex app runs the queued first turn with config.toml's model, else its own
+                // default, whatever thread/start names (checked 03.12.2026, CodexApp.defaultModel)
                 let started = try server.request("thread/start", params)
                 thread = (started["thread"] as? [String: Any])?["id"] as? String ?? ""
                 guard !thread.isEmpty else { throw Failure(description: "thread/start gave no thread id") }
@@ -112,8 +114,10 @@ enum CodexTurn {
                     return ("withdrawn", "taken back from the queue before the Codex app took it")
                 }
                 if Date() > taken { return ("failed", "the Codex app did not take the task in \(Int(QUEUE_LIMIT / 3600)) h: is it open and signed in?") }
-                // woken again while the app is open (a turn of the thread may hold the queue); a closed app is not reopened
-                if Date().timeIntervalSince(woken) > 60, CodexApp.running { CodexApp.wake(thread); woken = Date() }
+                // woken again while the app is open (a turn of the thread may hold the queue); a closed app is started
+                // again (owner 03.12.2026: «Clodex opens what it needs»), at most every 10 minutes (28.11.2026: an
+                // open every 2 minutes made 128 a day)
+                if Date().timeIntervalSince(woken) > (CodexApp.running ? 60 : 600) { CodexApp.wake(thread); woken = Date() }
                 continue
             }
             if turnId.isEmpty {

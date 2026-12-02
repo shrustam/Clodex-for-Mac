@@ -452,12 +452,19 @@ enum SessionCompact {
             return "Not sent: «\(s.title)» is being compacted already; give the task again when that ends (it comes as a notice). Say so in a few words."
         }
         guard let row = Outbox.hold(message, to: s, mark: holdMark()) else { return nil }
+        // what the task will wait for after the compaction, said now (the watching session, 03.12.2026: «waits for
+        // Claude Desktop» came only when the compaction ended)
+        var after = ""
+        if Outbox.waits(s), let why = Outbox.cannotOpen(s.id) {
+            after = why == Outbox.NOT_RUNNING ? " Claude Desktop is not running: when the compaction ends you start it and open the session, and the task goes then."
+                : " When it ends the task still waits: \(why)."
+        }
         start(s, line: "compacting, then the task", context: context, via: via, detail: detail) { text, ok in
             let went = Outbox.release(row, s)
             Brain.shared.ask(["role": "developer", "content": text + (ok ? " The task that waited for it: " : " The task that waited for it goes all the same: ") + went + "."],
                              session: s.id)
         }
-        return "Compacting «\(s.title)» (its context: \(context.size)) started; the task waits in Clodex and goes when the compaction ends, in about two minutes, also if it fails; both come as a notice. Say so in a few words."
+        return "Compacting «\(s.title)» (its context: \(context.size)) started; the task waits in Clodex and goes when the compaction ends, in about two minutes, also if it fails; both come as a notice.\(after) Say so in a few words."
     }
 
     /// What the model is told when thenSend could not hold the task and it went without a compaction.
