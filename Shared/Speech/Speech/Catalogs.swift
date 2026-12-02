@@ -3,13 +3,17 @@ import Foundation
 /// The speech catalogs — the recognition models (asr_catalog), the voices (tts_catalog), the pronunciation packs
 /// (tts_g2p) and RUAccent's files (tts_ruaccent): the app's own copy (Resources/shared) or a newer one from the public
 /// repository's main, fetched by refresh() (owner 30.11.2026: «put our voices' list on GitHub and load it dynamically,
-/// so as not to change the code in every app»). A fetched catalog is kept only when it has the same format as the app's
-/// own, parses, and every file it names is an https address on a public host (github.com, huggingface.co), as
-/// tools/public_catalog.py keeps them; it holds no mirrors. The newer of the kept copy and the app's own is read.
+/// so as not to change the code in every app»). A fetched catalog is kept only when it has the format this code reads
+/// (FORMATS; the app's own copy's, when it has one), parses, and every file it names is an https address on a public
+/// host (github.com, huggingface.co), as tools/public_catalog.py keeps them; it holds no mirrors. The newer of the kept
+/// copy and the app's own is read. An app may carry no copy of its own (owner 02.12.2026: an app whose AI needs the
+/// network anyway): it reads only what it fetched, the lists empty until the first refresh.
 enum Catalogs {
     static let NAMES = ["asr_catalog", "tts_catalog", "tts_g2p", "tts_ruaccent"]
     static let BASE = "https://raw.githubusercontent.com/shrustam/Clodex-for-Mac/main/Resources/shared/"
     static let PUBLIC_HOSTS = ["github.com", "huggingface.co"]
+    /// The format field each catalog has in the form this code reads (none: the catalog has no such field).
+    static let FORMATS: [String: Int] = ["asr_catalog": 1, "tts_catalog": 1]
     /// A refresh at most this often (each start of the app and each look at the speech settings asks for one).
     static let REFRESH_S = 3600.0
 
@@ -90,11 +94,11 @@ enum Catalogs {
         }
     }
 
-    /// Why a fetched catalog is not taken ("" — it is): another format than the app's own, an entry the app cannot
-    /// read, a file off the public hosts, a mirror.
+    /// Why a fetched catalog is not taken ("" — it is): another format than the app's own copy's (FORMATS when the
+    /// app has none), an entry the app cannot read, a file off the public hosts, a mirror.
     static func check(_ name: String, _ fetched: [String: Any]) -> String {
         let own = json(bundled(name).flatMap { try? Data(contentsOf: $0) })
-        if (fetched["format"] as? Int) != (own?["format"] as? Int) { return "another format" }
+        if (fetched["format"] as? Int) != wanted(name, own: own) { return "another format" }
         var urls: [String] = [], mirrors = 0
         func walk(_ node: Any) {
             if let d = node as? [String: Any] {
@@ -125,5 +129,10 @@ enum Catalogs {
         default:
             return "unknown catalog"
         }
+    }
+
+    /// The format a fetched catalog must have: the app's own copy's when it carries one, else FORMATS.
+    static func wanted(_ name: String, own: [String: Any]?) -> Int? {
+        own.map { $0["format"] as? Int } ?? FORMATS[name]
     }
 }
