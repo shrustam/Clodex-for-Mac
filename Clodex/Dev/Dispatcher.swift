@@ -628,6 +628,7 @@ enum Dispatcher {
         case .cancel:
             _ = book.drop(id)
             kept()
+            Outbox.withdraw(route: id)
             Conversation.shared.note("✕ Dispatcher · pending \(id) cancelled", detail: Brain.sent(p.task, p.details))
             Log.info("dispatcher", "pending cancelled by the owner", ["id": id])
             return ("answered", "Cancelled: the \(p.kind == .fix ? "fix" : "task") goes nowhere. Say so in a few words.")
@@ -647,6 +648,7 @@ enum Dispatcher {
             let s = found[0]
             _ = book.drop(id)
             kept()
+            Outbox.withdraw(route: id)
             Task { @MainActor in await deliver(p, .session(s.id), why: "the owner's choice", by: "the owner", compact: first ? .first : .now) }
             return ("answered", first ? "Compacting «\(s.title)» first, then sending it; both come as events. Say so in a few words."
                                       : "Sending it to «\(s.title)»; where it went comes as an event. Say so in a few words.")
@@ -658,6 +660,7 @@ enum Dispatcher {
     @MainActor static func settle(_ id: String) -> Pending? {
         guard let p = book.drop(id.trimmingCharacters(in: .whitespaces)) else { return nil }
         kept()
+        Outbox.withdraw(route: p.id)
         Log.info("dispatcher", "pending settled by a named session", ["id": p.id])
         return p
     }
@@ -676,6 +679,7 @@ enum Dispatcher {
             return
         }
         kept()
+        Outbox.withdraw(route: p.id)
         await handle(p, target: target, why: given)
     }
 
@@ -991,6 +995,8 @@ enum Dispatcher {
         let r = request(p, prompt: composed, app: "~/A/Clodex", holder: "«Web» id local_w, 2 files edited")
         check(r.hasPrefix(composed), "the request begins with the whole prompt")
         check(r.contains("--route \(p.id) \(p.nonce) <target>"), "the request carries the id, the key and the command")
+        check(r.contains(Outbox.routeMark(p.id)) && !Outbox.routeMark(p.id).contains("%") && Outbox.routeMark("a%b").isEmpty,
+              "a settled task's waiting request is found by its id (and only a plain id is matched)")
         check(r.contains("Fix the login page") && r.contains("It hangs after the password.") && r.contains("~/Projects/Site"), "the task, details and folder")
         check(r.contains("local_w"), "the folder's holder")
         check(request(p, prompt: composed, app: "~/A/Clodex", watching: "local_watch").contains("Watching Clodex now: local_watch — never a target")

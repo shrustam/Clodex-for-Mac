@@ -124,6 +124,24 @@ enum Outbox {
         return true
     }
 
+    /// A dispatcher's request for a pending task, while it waits here unsent, is taken back once the task is settled
+    /// another way (the owner placed or cancelled it, or the dispatcher answered): 02.12.2026, a route request kept for
+    /// the unloaded dispatcher was forwarded 4 minutes after the owner had sent the task himself, and only the chat that
+    /// forwarded it saw the duplicate.
+    static func withdraw(route id: String) {
+        let mark = routeMark(id)
+        guard !mark.isEmpty else { return }
+        let rows = Database.shared.query("SELECT id FROM outbox WHERE sent_at IS NULL AND instr(message, ?) > 0", [mark])
+        guard !rows.isEmpty else { return }
+        Database.shared.run("DELETE FROM outbox WHERE sent_at IS NULL AND instr(message, ?) > 0", [mark])
+        Log.info("outbox", "request withdrawn: its task is settled", ["pending": id, "rows": rows.count])
+    }
+
+    /// The text a dispatcher's request carries for pending task `id` («--route <id> »); "" for an id that is not plain.
+    static func routeMark(_ id: String) -> String {
+        id.range(of: "^[A-Za-z0-9_-]{1,64}$", options: .regularExpression) == nil ? "" : "--route \(id) "
+    }
+
     /// Keeps the message for the session; what to tell the owner. via: said after the title in the dialog's line (the
     /// dispatcher's reason).
     static func keep(_ message: String, to s: AgentSession, detail: String? = nil, via: String = "") -> String {
