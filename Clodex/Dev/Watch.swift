@@ -37,15 +37,18 @@ enum Watch {
     /// send the executor a fix of Clodex's faults by itself, so as not to pester the user»): `Clodex --fix <key> …`, the
     /// key new with each watching and named only in its task; FIXES: the faults handed in this watching (none twice).
     static let FIX_KEY = "watch_fix_key", FIXES = "watch_fixes"
-    static let FIXES_MAX = 6   // in one watching: a runaway watcher does not flood the executor
+    /// The stop's reason when Developer Mode is off: the watching lives there (owner 03.12.2026), its fixes need it.
+    static let NO_DEV_MODE = "Developer Mode is off"
     /// The rules the watching session was given (RULES): an update that changes them sends it the new ones at launch
     /// (03.12.2026: a watching that began before an update went on under the old rules for the rest of its hour).
     static let RULES_GIVEN = "watch_rules_given"
+    /// What a change of is sent again: the rules and how to hand a fix on.
+    static var given: String { RULES + "\n" + fixLine }
     static let MESSAGE_MAX = 40_000   // characters in one message to the thread: older lines beyond it are left out
     /// The log's lines worth a look (the script the executor ran on 29.11.2026, the waits handled apart). Every warning
     /// too (03.12.2026: about 6 a day, and only the ones named here came: a failed update, a lost Accessibility
     /// permission and a panel never shown were missed).
-    static let NOTABLE = try! NSRegularExpression(pattern: #" E |crash|turn failed|tried again|hushed|first dialog|no lines|reading|codex: job|notices: (latest|telling kept|dropped)|waits for the owner|not said|questions: review|session opened|audio setup changed|voice: listening|^\S+ W "#)
+    static let NOTABLE = try! NSRegularExpression(pattern: #" E |crash|turn failed|tried again|hushed|first dialog|no lines|reading|codex: job|notices: (latest|telling kept|dropped)|watch: fix|waits for the owner|not said|questions: review|session opened|audio setup changed|voice: listening|^\S+ W "#)
 
     static var until: Date? {
         let t = UserDefaults.standard.double(forKey: UNTIL)
@@ -277,7 +280,7 @@ enum Watch {
         d.set(session, forKey: SESSION)
         d.set(Dispatcher.hex(16), forKey: FIX_KEY)
         d.removeObject(forKey: FIXES)
-        d.set(RULES, forKey: RULES_GIVEN)
+        d.set(given, forKey: RULES_GIVEN)
         if !session.isEmpty { remember(session, codex: codex) }
         d.removeObject(forKey: CODEX)
         if !FileManager.default.fileExists(atPath: NOTES.path) {
@@ -337,6 +340,12 @@ enum Watch {
     /// The text for the model.
     /// menu: the menu's click (no model turn: Clodex itself asks, if it must).
     @MainActor static func request(agent given: String?, menu: Bool = false) -> String {
+        // only in Developer Mode (owner 03.12.2026): the menu shows no button without it; the model is told why
+        guard DevMode.shared.enabled || on else {
+            Log.info("watch", "not started", ["why": NO_DEV_MODE])
+            Highlight.shared.show("Developer Mode", tab: "Developer")
+            return "Not started: watching Clodex works only in Developer Mode, and it is off (its session hands Clodex's faults to an AI agent, which needs it). Settings are open at Developer: the owner finishes its steps there and turns it on. Say so in a sentence."
+        }
         if on {
             let now = session.map(kind)
             if given == nil || given == now { return "Already watching: \(minutesLeft) minutes left." }
@@ -432,6 +441,7 @@ enum Watch {
     private static var endTimer: Timer?
     @MainActor private static func resumeEnd() {
         guard UserDefaults.standard.object(forKey: UNTIL) != nil else { return }
+        guard DevMode.shared.enabled else { stop(NO_DEV_MODE, tell: false); return }   // no offer of another hour
         guard let until else { stop("the hour passed while Clodex was not running"); return }
         schedule(until)
     }
@@ -510,7 +520,7 @@ enum Watch {
         let app = Bundle.main.bundleURL.path.replacingOccurrences(of: NSHomeDirectory(), with: "~") + "/Contents/MacOS/Clodex"
         let d = UserDefaults.standard
         if (d.string(forKey: FIX_KEY) ?? "").isEmpty { d.set(Dispatcher.hex(16), forKey: FIX_KEY) }
-        return "Hand a fix on: \(app) --fix \(d.string(forKey: FIX_KEY) ?? "") \"<the fault: what went wrong, as the owner met it>\" \"<its cause, the evidence (log lines, D…/C… ids, code places) and the fix you propose>\". Clodex gives it to the session that works on its code and tells the owner in a line. At most \(FIXES_MAX) in one watching: put small faults of one place into one."
+        return "Hand a fix on: \(app) --fix \(d.string(forKey: FIX_KEY) ?? "") \"<the fault: what went wrong, as the owner met it>\" \"<its cause, the evidence (log lines, D…/C… ids, code places) and the fix you propose>\". Clodex gives it to the session that works on its code and tells the owner in a line. Put small faults of one place into one."
     }
 
     /// What the executor gets: start the Monitor, look at each event, start it again only while the command lasts.
@@ -547,41 +557,59 @@ enum Watch {
 
     /// `Clodex --fix <key> "<problem>" "<details>"` from the watching session: handed on as hand_fix_to_agent with no
     /// session named (the dispatcher chooses the session working on Clodex), the owner told in a minor notice. Refused:
-    /// no watching, another key (a key is new with each watching), a fault handed already, over FIXES_MAX, Developer Mode
-    /// off (told: Clodex changes its code only there).
+    /// no watching, another key (a key is new with each watching), a fault handed already (no cap on their number: owner
+    /// 03.12.2026), Developer Mode off (told: Clodex changes its code only there).
     @MainActor static func fix(key: String, problem: String, details: String) {
         let d = UserDefaults.standard, want = d.string(forKey: FIX_KEY) ?? ""
         guard on, !want.isEmpty, Dispatcher.same(want, key) else {
             Log.warn("watch", "fix refused", ["why": on ? "another key" : "not watching"]); return
         }
-        var handed = d.stringArray(forKey: FIXES) ?? []
+        let handed = d.stringArray(forKey: FIXES) ?? []
         guard !handed.contains(problem) else { Log.info("watch", "fix not handed again", ["chars": problem.count]); return }
         let title = session.flatMap { Executors.find($0)?.title } ?? TITLE
-        guard handed.count < FIXES_MAX else {
-            Log.warn("watch", "fix refused", ["why": "\(FIXES_MAX) handed in this watching"])
-            Notices.shared.add("The watching session «\(title)» found another fault of Clodex, but it has handed \(FIXES_MAX) fixes in this watching already, so this one was not sent: \(problem). Ask the owner whether to hand it on (hand_fix_to_agent).", cause: "Watching Clodex", session: session, priority: 1)
-            return
-        }
         guard DevMode.shared.enabled else {
             Notices.shared.add("The watching session «\(title)» found a fault of Clodex, but Developer Mode is off, so Clodex cannot hand its fix to an AI agent: \(problem)", cause: "Watching Clodex", session: session, priority: 1)
             return
         }
-        handed.append(problem)
-        d.set(handed, forKey: FIXES)
-        Log.info("watch", "fix handed on", ["chars": problem.count + details.count, "count": handed.count])
+        Log.info("watch", "fix asked", ["chars": problem.count + details.count])
         let from = "Found by the watching session «\(title)» (Clodex's monitor), which the user lets hand Clodex's faults on by itself, not by the user's request.\n\n"
         Task { @MainActor in
-            let result = await Brain.handFix(problem: problem, details: from + details)
-            let sent = !result.hasPrefix("Not sent")
-            if !sent { Log.warn("watch", "fix not sent", ["why": String(result.prefix(200))]) }
-            Notices.shared.add(sent ? "The watching session «\(title)» found a fault of Clodex and handed its fix on by itself: \(problem). Nothing is needed from the owner."
-                                    : "The watching session «\(title)» found a fault of Clodex, but its fix was not handed on: \(problem). Why: \(result)",
-                               cause: "Watching Clodex", session: session, priority: sent ? 0 : 1)
+            let (result, to) = await handOn(problem: problem, details: from + details)
+            // counted only once it went (03.12.2026: the first fix found no dispatcher, was counted, and could not be tried again)
+            if let to {
+                var now = UserDefaults.standard.stringArray(forKey: FIXES) ?? []
+                now.append(problem); UserDefaults.standard.set(now, forKey: FIXES)
+                Log.info("watch", "fix handed on", ["to": to, "count": now.count])
+            } else {
+                Log.warn("watch", "fix not sent", ["why": String(result.prefix(200))])
+            }
+            Notices.shared.add(to != nil ? "The watching session «\(title)» found a fault of Clodex and handed its fix to \(to ?? "") by itself: \(problem). Nothing is needed from the owner."
+                                         : "The watching session «\(title)» found a fault of Clodex, but its fix was not handed on: \(problem). Why: \(result)",
+                               cause: "Watching Clodex", session: session, priority: to != nil ? 0 : 1)
         }
     }
 
     private static func maxId(_ table: String) -> Int64 {
         Database.shared.query("select coalesce(max(id), 0) as m from \(table)").first?["m"] as? Int64 ?? 0
+    }
+
+    /// Where a watching's fix goes: the dispatcher when there is one (it chooses, the last fix's session its hint); else,
+    /// straight, the session the last fix of Clodex went to, or the one editing Clodex's source (03.12.2026: with no
+    /// dispatcher set the watching's first fix went nowhere, though the executor was known). The result and the session
+    /// it went to (nil: not sent).
+    @MainActor static func handOn(problem: String, details: String) async -> (String, String?) {
+        let source = Updater.source ?? DevMode.shared.clone ?? ""
+        // none set: given back at once, nothing kept
+        let r = await Brain.handFix(problem: problem, details: details)
+        if !r.hasPrefix("Not sent") { return (r, "the dispatcher, which chooses the session") }
+        let watchers = watchers
+        let holders = await Task.detached(priority: .userInitiated) { source.isEmpty ? [] : AreaClaims.holders(of: [source]).map(\.session) }.value
+        let ids = [UserDefaults.standard.string(forKey: Brain.FIX_LAST) ?? ""] + holders
+        guard let s = ids.lazy.filter({ !$0.isEmpty && !watchers.contains($0) }).compactMap({ Executors.find($0) }).first(where: { $0.strong && $0.blocked.isEmpty }) else {
+            return ("no dispatcher is set and no session is known to work on Clodex's code: the owner names one (hand_fix_to_agent with session) or creates a dispatcher", nil)
+        }
+        let (sent, routed) = Brain.fix(to: s, problem: problem, details: details, via: " · from the watching")
+        return (sent, routed == nil ? nil : "«\(s.title)»")
     }
 
     // MARK: the command (Clodex --watch), in the executor's Monitor
@@ -706,8 +734,8 @@ enum Watch {
     /// The rules again when an update changed them since the watching began (marked given), else "".
     static func newRules(_ id: String) -> String {
         let d = UserDefaults.standard
-        guard d.string(forKey: RULES_GIVEN) != RULES else { return "" }
-        d.set(RULES, forKey: RULES_GIVEN)
+        guard d.string(forKey: RULES_GIVEN) != given else { return "" }
+        d.set(given, forKey: RULES_GIVEN)
         Log.info("watch", "new rules for the watching session", ["session": id])
         return "Clodex was updated and your watching rules changed; from now on they are:\n\(RULES)\n\(fixLine)\n" + Executors.clodexLines(id, name: TITLE)
     }

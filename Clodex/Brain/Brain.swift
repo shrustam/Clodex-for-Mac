@@ -660,7 +660,7 @@ final class Brain {
             Each owner message begins with its local time, [dd.MM HH:mm]: the time now is the last one's; do not repeat it unless asked.
             A tool these rules name that is not in your tool list (read_settings, show_settings, guide, transcript_search…) \
             is one of call_tool's: call call_tool with its name.
-            """ + genderLine(Speaker.shared.gender) + dispatcherLine() + (mine.isEmpty ? "" : "\n\nYour Assistant Prompt (the user's personal rules, on top of the general ones above):\n" + mine)
+            """ + genderLine(Speaker.gender) + dispatcherLine() + (mine.isEmpty ? "" : "\n\nYour Assistant Prompt (the user's personal rules, on top of the general ones above):\n" + mine)
     }
 
     /// The grammatical gender of the voice speaking (Speaker.gender): nothing when it is not known.

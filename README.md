@@ -108,10 +108,10 @@ permissions across updates: every build is signed with the same certificate, Clo
    pending and becomes an open question: send it to a session you name, wait, or cancel it.
 6. **For developers:** Settings → Developer → Developer Mode lets Clodex change its own code with you in the loop: it
    fixes what goes wrong, changes how it behaves and builds your ideas, sending each change as a pull request with your
-   yes. It turns on after three steps there: the Command Line Tools, Clodex's source (Download clones it), «Run Clodex
-   from its source». Then a fix goes to the session the dispatcher chooses, which must run Opus or a stronger model
+   yes. It is on by default and works once three steps there are done: the Command Line Tools, Clodex's source
+   (Download clones it), «Run Clodex from its source»; its switch turns it off. Then a fix goes to the session the dispatcher chooses, which must run Opus or a stronger model
    (Claude: Opus, Fable, Mythos; Codex: Sol, Astra); your merged pull requests show as badges.
-   **Watch Clodex** (the floating button's menu, for everyone): for an hour a session — the last watching one of Claude
+   **Watch Clodex** (the floating button's menu, in Developer Mode): for an hour a session — the last watching one of Claude
    or Codex, else a new one (the first time Clodex asks you where) — gets each line of your conversation, the
    corrector's fixes and Clodex's notable log lines, and fixes Clodex's faults: it hands each fix to the session working
    on Clodex's code by itself (`Clodex --fix`, in Developer Mode) and asks you only when a fix needs your choice. What it does is

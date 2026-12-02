@@ -446,8 +446,10 @@ final class Notices {
             let open = Set(waiting(withMuted: true).map(\.id))
             let closing = ids.filter { open.contains($0) }
             guard !closing.isEmpty else { return "None of these ids waits: nothing closed. Call notices list for the ids." }
-            markTold(closing, unsaid: "closed by the owner")
-            Log.info("notices", "dropped by the owner", ["count": closing.count, "left": waiting().count])
+            // not «by the owner»: the model also closes repeats of news already told (03.12.2026: a dedup was
+            // recorded as the owner's)
+            markTold(closing, unsaid: "closed without telling")
+            Log.info("notices", "dropped", ["count": closing.count, "left": waiting().count])
             return "Closed \(closing.count), not told; \(waiting().count) still wait. Say in a few words how many you closed."
         }
         if ["hold", "later", "away"].contains(args["action"] as? String ?? "") { stopReading(args["action"] as? String ?? "") }
@@ -823,8 +825,13 @@ final class Notices {
     /// finished, the notices may be offered; a failed model call counts as finished (as before this check).
     static let TOPIC_LINES = 12
     static let TOPIC_SOURCE = "notices-topic"
-    static let TOPIC_SCHEMA: [String: Any] = ["type": "object", "additionalProperties": false, "required": ["open", "reason"], "properties": [
-        "open": ["type": "boolean"], "reason": ["type": "string"]]]
+    static let TOPIC_SCHEMA: [String: Any] = ["type": "object", "additionalProperties": false, "required": ["open", "pending", "reason"], "properties": [
+        "open": ["type": "boolean"], "pending": ["type": "boolean"], "reason": ["type": "string"]]]
+    /// An open topic with nothing pending from the owner (an explanation he may or may not comment on) holds the notices
+    /// only this long after the conversation's last words (03.12.2026: an explanation that asked nothing was judged open
+    /// and held 13 notices for five minutes, until the owner pressed the counter): a short quiet, then they go on. A
+    /// pending answer or decision holds them until he speaks.
+    static let TOPIC_QUIET_S = 60.0
     // The owner comments on each told notice or put question before the next: owner 30.11.2026, «don't go on to the
     // next notice by yourself while I have not commented on the previous one; the same for open questions». One that
     // needs nothing from him holds nothing: owner 02.12.2026, a told site's publication held the review's report six
@@ -848,9 +855,12 @@ final class Notices {
         needed from him) keeps nothing open: the next is offered. A report that open questions were found or wait (a \
         gathering's count, «they wait for your decision») asks nothing itself and keeps nothing open: the questions \
         are put next, one by one, each held until he answers. When unsure, it is open. \
-        JSON: open — true or false; reason — a few words why.
+        Pending is narrower: true only when Clodex's last words asked the owner something or proposed something he \
+        has not answered, or a decision of his is awaited; an explanation, an answer or a report that asks nothing is \
+        not pending, even when he might comment on it. When unsure, it is not pending. \
+        JSON: open — true or false; pending — true or false; reason — a few words why.
         """
-    private var topic: (lastId: Int64, open: Bool, reason: String)?
+    private var topic: (lastId: Int64, open: Bool, pending: Bool, reason: String)?
     private var topicChecking = false
 
     /// The dialog's last lines for the judge, newest last: the last line's id and the text. The tool lines (events:
@@ -870,27 +880,33 @@ final class Notices {
     }
 
     /// The quick model's verdict on those lines: open and why; a failure — finished.
-    static func judgeTopic(_ text: String) async -> (open: Bool, reason: String) {
+    static func judgeTopic(_ text: String) async -> (open: Bool, pending: Bool, reason: String) {
         do {
             let json = try await QuestionReview.ask(text, system: TOPIC_PROMPT, schema: TOPIC_SCHEMA, name: "topic", source: TOPIC_SOURCE)
-            return (json["open"] as? Bool ?? false, json["reason"] as? String ?? "")
+            let open = json["open"] as? Bool ?? false
+            return (open, open && json["pending"] as? Bool == true, json["reason"] as? String ?? "")
         } catch {
             Log.warn("notices", "topic check failed", ["error": "\(error)".prefix(200).description])
-            return (false, "the check failed")
+            return (false, false, "the check failed")
         }
     }
 
     private func topicHolds() -> String? {
         guard let (lastId, text) = Self.topicLines() else { return nil }
-        if let t = topic, t.lastId == lastId { return t.open ? "the discussion goes on: " + t.reason : nil }
+        if let t = topic, t.lastId == lastId {
+            guard t.open else { return nil }
+            let talk = Conversation.shared, last = max(talk.spokeAt, talk.requestAt, talk.heardAt)
+            if !t.pending, Date().timeIntervalSince(last) > Self.TOPIC_QUIET_S { return nil }
+            return "the discussion goes on: " + t.reason + (t.pending ? "" : " (nothing pending: a short quiet)")
+        }
         if topicChecking { return "judging whether the discussion is finished" }
         topicChecking = true
         Task.detached(priority: .userInitiated) {
             let verdict = await Self.judgeTopic(text)
             DispatchQueue.main.async {
-                self.topic = (lastId, verdict.0, verdict.1)
+                self.topic = (lastId, verdict.open, verdict.pending, verdict.reason)
                 self.topicChecking = false
-                Log.info("notices", "topic judged", ["open": verdict.0, "reason": verdict.1.prefix(120).description, "line": lastId])
+                Log.info("notices", "topic judged", ["open": verdict.open, "pending": verdict.pending, "reason": verdict.reason.prefix(120).description, "line": lastId])
             }
         }
         return "judging whether the discussion is finished"

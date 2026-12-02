@@ -16,6 +16,8 @@ final class DevMode: ObservableObject {
         didSet {
             UserDefaults.standard.set(on, forKey: Self.ON)
             Log.info("dev", on ? "developer mode on" : "developer mode off")
+            // the watching lives in Developer Mode (owner 03.12.2026): turned off, it stops
+            if !on { DispatchQueue.main.async { Watch.stop(Watch.NO_DEV_MODE, tell: false) } }
         }
     }
     /// The Command Line Tools found: «Command Line Tools · git 2.50.1»; nil: not installed.
@@ -28,7 +30,9 @@ final class DevMode: ObservableObject {
     private var poll: Timer?
 
     private init() {
-        on = UserDefaults.standard.bool(forKey: Self.ON)
+        // on by default (owner 03.12.2026: «Developer Mode on by default when its conditions hold — the source and the
+        // tools to build it»): enabled needs every step besides; only the user's own switch turns it off
+        on = UserDefaults.standard.object(forKey: Self.ON) as? Bool ?? true
         // no process here (xcode-select, git): waiting for one turns the main run loop, and a view drawn meanwhile
         // that reads DevMode.shared would find it still being made (a crash); the git version comes with refresh()
         tools = Self.findTools(version: false)

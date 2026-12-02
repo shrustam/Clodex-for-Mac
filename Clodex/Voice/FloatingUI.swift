@@ -602,9 +602,14 @@ final class FloatingUI {
         // I want to hear how Clodex answers»)
         // owner 01.12.2026: notices and open questions one list for him, one button with their sum
         items.append(("bell.fill", "Notices and open questions: read them out", "\(notices + questions)", { Brain.shared.clicked() }))
-        // owner 30.11.2026: watching back in this menu, for everyone (it was in Developer Mode only since 29.11)
-        items.append(Watch.on ? ("eye.slash", "Stop watching Clodex (\(Watch.minutesLeft) min left)", nil, { Watch.stop(Watch.BY_OWNER) })
-                              : ("eye", "Watch Clodex for an hour: a session sees each line and fixes Clodex's faults", nil, { MainActor.assumeIsolated { _ = Watch.request(agent: nil, menu: true) } }))
+        // owner 30.11.2026: watching back in this menu, for everyone; 03.12.2026: in Developer Mode only again («the
+        // watching hands its fixes on, which works only in Developer Mode, so its start and its button only there»);
+        // a watching still on keeps its stop
+        if Watch.on {
+            items.append(("eye.slash", "Stop watching Clodex (\(Watch.minutesLeft) min left)", nil, { Watch.stop(Watch.BY_OWNER) }))
+        } else if DevMode.shared.enabled {
+            items.append(("eye", "Watch Clodex for an hour: a session sees each line and fixes Clodex's faults", nil, { MainActor.assumeIsolated { _ = Watch.request(agent: nil, menu: true) } }))
+        }
         // owner 01.12.2026: quitting from this menu too, after its other commands (the menu bar icon's menu has it)
         items.append(("power", "Quit Clodex", nil, { Log.info("menu", "quit"); NSApp.terminate(nil) }))
         Log.info("menu", "opened", ["notices": notices, "questions": questions])

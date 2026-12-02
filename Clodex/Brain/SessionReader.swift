@@ -181,8 +181,10 @@ enum SessionReader {
         /// session, tell me its context size»).
         var size: String {
             if fresh, tokens == nil {
-                return "not known yet: just compacted" + (before.map { " from " + Self.n($0) + " tokens" } ?? "")
-                    + (after.map { ", at least " + Self.n($0) + " now" } ?? "")
+                // no figure (owner 03.12.2026: «just compacted from 236 thousand, at least 15 thousand now» — «say the exact
+                // size or none»): what the compaction left is only a lower estimate, the next turn adds the system prompt
+                return "just compacted" + (before.map { " from " + Self.n($0) + " tokens" } ?? "")
+                    + "; its size now is not known until its next turn: say no figure for it"
             }
             guard let tokens else { return "not known" }
             return Self.n(tokens) + (window.map { " of " + Self.n($0) } ?? "") + " tokens"

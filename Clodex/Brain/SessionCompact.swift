@@ -207,7 +207,8 @@ enum SessionCompact {
                 let r = s.kind == .claude ? try runClaude(s) { _ in } : try run(thread: s.id, cwd: s.cwd) { _ in }
                 let before = r.before ?? context.tokens
                 text = "The \(s.agent) session «\(s.title)» was compacted: its context was " + (before.map { SessionReader.Context.n($0) } ?? "of unknown size")
-                    + (r.after.map { " tokens, now \(SessionReader.Context.n($0))" } ?? " tokens; its new size shows after its next turn")
+                    // no «now N» (owner 03.12.2026: the exact size or none): what it left is a lower estimate
+                    + " tokens; its new size is known after its next turn: say no figure for it"
                     + ". Its history stays in \(app); its next turns carry the summary."
                 ok = true
                 Log.info("compact", "done", ["session": s.id, "before": r.before ?? -1, "after": r.after ?? -1])
@@ -535,6 +536,7 @@ enum SessionCompact {
         let just = SessionReader.Context.of([usage("2026-12-02T01:32:28.000Z", 137_025), boundary].joined(separator: "\n"), kind: .claude)
         expect(just.tokens == nil && just.fresh && just.before == 137_488 && just.after == 24_186, "a compaction after the last size: not the old size")
         expect(just.size.contains("just compacted from 137 thousand") && !just.chip.contains("137"), "it is said as just compacted, never as 137k")
+        expect(!just.size.contains("24 thousand"), "what the compaction left is no figure to say (the exact size or none)")
         expect(step(.ask(nil), byOwner: true, closed: true, large: (just.tokens ?? 0) >= OFFER_TOKENS, offered: false) == .send,
                "the old size does not make an offer")
         let later = SessionReader.Context.of([usage("2026-12-02T01:32:28.000Z", 137_025), boundary, usage("2026-12-02T01:36:26.000Z", 107_801)]

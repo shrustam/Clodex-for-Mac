@@ -282,20 +282,28 @@ final class Speaker: ObservableObject {
         armUnload()
     }
 
-    var chosenId: String { Settings.shared.voice }
-    var chosen: VoicePack? { VoiceStore.find(chosenId) ?? VoiceStore.catalog.first { $0.id == chosenId } }
-    var installed: Bool { VoiceStore.find(chosenId) != nil }
+    var chosenId: String { Self.chosenId }
+    var chosen: VoicePack? { Self.chosen }
+    var installed: Bool { Self.installed }
+    /// Static, as gender (below), read without making the speaker and its audio engine.
+    static var chosenId: String { Settings.shared.voice }
+    static var chosen: VoicePack? { VoiceStore.find(chosenId) ?? VoiceStore.catalog.first { $0.id == chosenId } }
+    static var installed: Bool { VoiceStore.find(chosenId) != nil }
     /// A Piper voice speaks only a language with a pronunciation pack (G2pPacks: Russian and English); another
     /// language, or the time the pack downloads, speaks with macOS's own voice
     /// (owner 27.11.2026: macOS's default voices until then).
-    var canSpeak: Bool { G2pPacks.supported(chosen?.language ?? Defaults.language) }
+    var canSpeak: Bool { Self.canSpeak }
+    static var canSpeak: Bool { G2pPacks.supported(chosen?.language ?? Defaults.language) }
     /// Some Piper voice can speak in this build at all (a pronunciation pack for its language): else Use Custom
     /// Synthesis cannot be turned on (owner 28.11.2026: «it is on and does not work — don't let it be turned on»).
     static var synthesisPossible: Bool { (VoiceStore.all() + VoiceStore.catalog).contains { G2pPacks.supported($0.language) } }
     /// The gender of the voice that speaks now (owner 29.11.2026: Clodex speaks of itself in its voice's grammatical
     /// gender): a voice of Clodex's own by its model.json or the catalog, macOS's by the system; nil when not known
     /// (a Personal Voice, Sam, ARU). A voice of many speakers speaks with its default one, whose gender the catalog gives.
-    var gender: String? {
+    var gender: String? { Self.gender }
+    /// Static: the instructions read it in a command-line run too (03.12.2026: `--context-test` in the watching's Codex
+    /// sandbox made Speaker.shared, whose audio engine aborted there).
+    static var gender: String? {
         if ready, let pack = chosen {
             let known = pack.gender.isEmpty ? VoiceStore.catalog.first { $0.id == pack.id }?.gender ?? "" : pack.gender
             return known.isEmpty ? nil : known
@@ -316,7 +324,8 @@ final class Speaker: ObservableObject {
         if set.count == 2 { return set }
         return Layouts.language ?? Defaults.language
     }
-    var ready: Bool {
+    var ready: Bool { Self.ready }
+    static var ready: Bool {
         Settings.shared.customSynthesis && canSpeak && installed && PiperVoice.languageFilesMissing(chosen?.spoken ?? [Defaults.language]).isEmpty
     }
 

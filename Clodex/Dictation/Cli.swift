@@ -1013,10 +1013,10 @@ enum Cli {
         if args.contains("--topic-check") {   // the notices' judge on the dialog's last lines: open or finished
             guard let (_, text) = Notices.topicLines() else { say("no dialog"); exit(1) }
             say(text)
-            var verdict: (open: Bool, reason: String)?
+            var verdict: (open: Bool, pending: Bool, reason: String)?
             Task { verdict = await Notices.judgeTopic(text) }
             wait(90) { verdict != nil }
-            say(verdict.map { "open=\($0.open): \($0.reason)" } ?? "no verdict")
+            say(verdict.map { "open=\($0.open) pending=\($0.pending): \($0.reason)" } ?? "no verdict")
             exit(0)
         }
         if args.contains("--open-page-check") {   // the tool open_page's checks, nothing opened
@@ -1256,7 +1256,8 @@ enum Cli {
             guard rest.count >= 2, !rest[1].isEmpty else { say("usage: --fix <key> \"<problem>\" [\"<details>\"]"); exit(2) }
             guard Inbox.fix(key: rest[0], problem: rest[1], details: rest.count > 2 ? rest[2] : "") else { exit(1) }
             // the running app checks the key; its answer is not seen here
-            say("sent: Clodex hands it to the session working on its code and tells the user"); exit(0)
+            // queued only (03.12.2026: «sent» was printed for a fix that then went nowhere): the outcome comes as a log line
+            say("queued for Clodex: it checks the key, hands the fix on and tells the user; whether it went comes in your next events as a «watch: fix handed on» or «watch: fix not sent» line"); exit(0)
         }
         if let path = value("--transcribe") {
             exit(transcribe(path, model: value("--model"), whole: args.contains("--whole"), shared: args.contains("--shared")))
