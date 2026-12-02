@@ -503,12 +503,16 @@ final class Notices {
         let pending = waits.isEmpty ? "" : "\nThe same session still waits for the owner's answer to its open question(s) — " +
             "so never say nothing is needed from him; say this one waits and offer it next (open_questions):\n" + waits.joined(separator: "\n")
         // what it needs from the owner, always: owner 30.11.2026, «it is unclear whether anything is needed from me»
+        // a repeat is passed over unsaid: 02.12.2026, «the message on the voice's languages I have told already; no new notices» was
+        // said unasked, and the owner: «that message was utterly pointless»
         return "Nothing of it has been said to the owner yet: your answer itself must tell it now, briefly (never only " +
             "that it is told), naming when it came and the project, as its line says, and ending with what it needs from the owner: " +
             "a decision, a check (what to try) or nothing («nothing is needed from you»), so it is never unclear whether " +
             "anything is needed from him:\n" + Self.lines(list) + pending + ready + (left > 0 ? "\n\(left) more wait: you will be asked about the next later; say how many only when the owner asks. " +
-            "If this one's news was already said or is done, say so in a few words and call notices tell again in this turn: " +
-            "never promise to go on to the next without telling it." : "")
+            "If this one's news was already said or is done, never say that it was: call notices tell again in this turn; " +
+            "never promise to go on to the next without telling it." : "\nIf its news was already said or is done, never say that " +
+            "it was: in a turn the owner did not start, answer nothing (an empty answer is silence); to his own request, say only " +
+            "that there is no other news.")
     }
 
     /// The notice told next: the most important, with its repeats (the same text).
