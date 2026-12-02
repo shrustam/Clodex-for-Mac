@@ -170,12 +170,13 @@ final class Brain {
         disks, network, Wi-Fi, by process): mac_status.
         """
 
-    /// A session the owner named: its id or name (Executors.named), or «watching» — the session watching Clodex now
-    /// (owner 02.12.2026: «ask the monitoring session» went to the dispatcher, which may not send there, as Clodex could
-    /// not name it). Never the dispatcher's choice: that goes through Executors.named and cannot reach it.
+    /// A session the owner named: its id or name (Executors.named), or «watching» — the monitoring session, the one
+    /// that watched Clodex last (Watch.LAST, kept after the hour), not looked for among the titles (owner 02.12.2026:
+    /// «ask the monitoring session» went to the dispatcher, which may not send there, as Clodex could not name it; then
+    /// «the monitoring session is the last one used»). Never the dispatcher's choice: that goes through Executors.named.
     static func ownerNamed(_ name: String) -> [AgentSession] {
         guard name.trimmingCharacters(in: .whitespaces).lowercased() == WATCHING else { return Executors.named(name) }
-        return Watch.session.flatMap(Executors.find).map { [$0] } ?? []
+        return UserDefaults.standard.string(forKey: Watch.LAST).flatMap(Executors.find).map { [$0] } ?? []
     }
     static let WATCHING = "watching"
 
@@ -195,13 +196,13 @@ final class Brain {
             "problem": ["type": "string", "description": "What does not work or what the user wants changed, concretely, in a sentence."],
             "details": ["type": "string", "description": "Everything the user said about it and what you saw: how it should look or work, steps, error texts."],
             "pictures": ["type": "boolean", "description": "True when the user wants the pictures he gave in this conversation (screenshots) attached: they go as files the session opens."],
-            "session": ["type": "string", "description": "The session for this fix when it is unambiguous: the one the owner names, or the one you know works on Clodex — an earlier Clodex fix of this conversation went there, or it reported its Clodex fix (its id from that event or message). Its id, else its name. Unsure, or several might: empty, the dispatcher chooses. Never the session watching Clodex unless the owner names it himself: then «watching»."],   // owner 02.12.2026: «you can use the monitoring session if I say so explicitly; the dispatcher cannot»
+            "session": ["type": "string", "description": "The session for this fix when it is unambiguous: the one the owner names, or the one you know works on Clodex — an earlier Clodex fix of this conversation went there, or it reported its Clodex fix (its id from that event or message). Its id, else its name. Unsure, or several might: empty, the dispatcher chooses. Never the monitoring session (the one that watches or last watched Clodex) unless the owner names it himself: then «watching»."],   // owner 02.12.2026: «you can use the monitoring session if I say so explicitly; the dispatcher cannot»
             "pending": ["type": "string", "description": "With session: the id of a fix still pending with the dispatcher (an event named it) that the owner now sends to this session himself."],
             "confirmed": ["type": "boolean", "description": Brain.CONFIRMED]]]],
         ["type": "function", "name": "give_task",
          "description": "Pass a task of the user's on to an agent session: into the session it belongs to when that is unambiguous (session), else to the dispatcher, which chooses the session while Clodex delivers the task itself; where it went comes later as an event. Only after the user agreed. Not for fixes of Clodex itself (hand_fix_to_agent).",   // the dispatcher chooses, Clodex delivers: owner 01.12.2026
          "parameters": ["type": "object", "additionalProperties": false, "required": ["task", "details"], "properties": [
-            "session": ["type": "string", "description": "The session when it is unambiguous (where you can choose it yourself, choose it, without the dispatcher): the one the user names (his words, or its id); one an answer to its question or notice goes to; or the one you know does this work — it asked or reported about this very thing in this conversation, or an earlier task on it went there (its id from that event or message). Its id when you know it, else its name. A session he only describes that you cannot tell for sure («the one that made the site»), or several that might fit: leave it empty and put his description into details — the dispatcher chooses. Empty: the dispatcher chooses. Never the session watching Clodex unless the owner names it himself: then «watching»."],   // owner 02.12.2026: «where you can choose the session yourself, choose it, without the dispatcher»
+            "session": ["type": "string", "description": "The session when it is unambiguous (where you can choose it yourself, choose it, without the dispatcher): the one the user names (his words, or its id); one an answer to its question or notice goes to; or the one you know does this work — it asked or reported about this very thing in this conversation, or an earlier task on it went there (its id from that event or message). Its id when you know it, else its name. A session he only describes that you cannot tell for sure («the one that made the site»), or several that might fit: leave it empty and put his description into details — the dispatcher chooses. Empty: the dispatcher chooses. Never the monitoring session (the one that watches or last watched Clodex) unless the owner names it himself: then «watching»."],   // owner 02.12.2026: «where you can choose the session yourself, choose it, without the dispatcher»
             "open_chat": ["type": "boolean", "description": "With session: true only after this tool offered to open that session and the user said yes; it is brought up, nothing is sent."],
             "task": ["type": "string", "description": "What to do, concretely, in a sentence."],
             "details": ["type": "string", "description": "Everything the user said about it."],
