@@ -46,7 +46,7 @@ final class Brain {
         return said
     }
     static let SUMMARY = "Earlier in this conversation (a summary):"
-    static let SUMMARY_PROMPT = "Summarize the earlier part of a voice conversation between the user and Clodex, for Clodex's own memory: facts, the user's wishes and decisions, tasks handed over and their state, names, open questions. Merge in the earlier summary if there is one. At most 1500 characters, in the conversation's language, no introduction."
+    static let SUMMARY_PROMPT = "Summarize the earlier part of a voice conversation between the user and Clodex, for Clodex's own memory: facts, the user's wishes and decisions, tasks handed over and their state, names (an agent session's id in brackets beside its name: the owner renames sessions, the id stays), open questions. Merge in the earlier summary if there is one. At most 1500 characters, in the conversation's language, no introduction."
 
     private var input: [[String: Any]] = []
     // a turn running is Clodex busy (Busy): 02.12.2026, an install restarted it while a notice's turn was telling, the
@@ -89,6 +89,10 @@ final class Brain {
     // - never the next question while one waits: owner 30.11.2026, «don't go on to the next by yourself while I have
     //   not commented on the previous one»;
     // - the session's context said with every send: owner 02.12.2026, «tell me its context size each time you send»;
+    // - a session's current name, never asked: 03.12.2026, Clodex named a session by the summary's old name, then asked
+    //   the owner how he had renamed it; «look it up yourself»;
+    // - a stale notice not retold, «not checked live» not a check for the owner: 03.12.2026, «pushed» was told, then the
+    //   same session's older «not pushed» with «I said it wrong» and a check for the owner (he is offered no live checks);
     // - where the work is goes with a notice: 02.12.2026, «page published» was told without its address, and the owner
     //   had to ask for it.
     static let INSTRUCTIONS = """
@@ -109,6 +113,9 @@ final class Brain {
         the agent fixes). What the agent can find out itself (where it goes, texts, pictures, \
         how the like was done) you do not ask the owner: write that the agent finds it («make a page like that one»: \
         the agent finds where and from what). \
+        A session's name from earlier in the conversation (the summary, an older notice) may be out of date: the owner \
+        renames sessions. Before naming one, take its current name from sessions (by its id); what a tool can tell you \
+        (a session's name, its state) you never ask the owner. \
         A task about a picture the owner gave (a screenshot) goes with pictures true, so the session sees it. \
         The owner telling you to pass something on («tell him», «ask Claude») is the yes; so is a request put as a \
         question («can you…?»): do it, do not answer that you can.
@@ -159,7 +166,9 @@ final class Brain {
         words; open_questions list finds the id), so the session gets it and it is not asked again.
         Notices: tell them one at a time and wait for the owner's answer after each that asks him to decide or check \
         something; after one that needs nothing from him, offer the next at once; join repeated \
-        messages about one event. \
+        messages about one event. A newer notice from the same session may make an older one stale («pushed» after «not \
+        pushed yet, waits for your review»): tell what is true now, once, without retelling or correcting the stale \
+        one. A notice saying something was not checked live is told as a fact; never turn it into a check for the owner. \
         Name the project each one is about and when it came (its line says both: just now, minutes ago under an hour, today with its time, else how long ago; say it as the line does, not as a clock time); \
         a sender's role alone («the executor») does not say the project.
         Open questions (open_questions): say how many there are, then go through them one at a time, the most important \
