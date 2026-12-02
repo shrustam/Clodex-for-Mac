@@ -82,7 +82,7 @@ enum ExecutorMap {
 
     /// `Clodex --session-start-hook claude|codex`: reads the hook's JSON from stdin, prints the additional context.
     static func runHook(agent: String) -> Int32 {
-        let input = JSON.object(FileHandle.standardInput.readDataToEndOfFile()) ?? [:]
+        let input = JSON.object((try? FileHandle.standardInput.readToEnd()) ?? Data()) ?? [:]
         let env = ProcessInfo.processInfo.environment
         // Claude Desktop gives its chat's own id (local_…) in the environment; the stdin's session_id is Claude Code's.
         let id = agent == "claude" ? env["CLAUDE_CODE_HOST_SESSION_ID"] ?? "" : input["session_id"] as? String ?? ""

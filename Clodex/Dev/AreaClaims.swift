@@ -22,7 +22,7 @@ enum AreaClaims {
 
     /// `Clodex --edit-hook claude`: one row per edit, nothing printed; it never fails the agent's tool.
     static func runHook(agent: String) -> Int32 {
-        let input = JSON.object(FileHandle.standardInput.readDataToEndOfFile()) ?? [:]
+        let input = JSON.object((try? FileHandle.standardInput.readToEnd()) ?? Data()) ?? [:]
         guard let claim = claim(input: input, env: ProcessInfo.processInfo.environment, agent: agent) else { return 0 }
         let path = Paths.root.appendingPathComponent("database.db").path
         guard FileManager.default.fileExists(atPath: path) else { return 0 }

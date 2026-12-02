@@ -360,7 +360,7 @@ final class Updater: ObservableObject {
         if let h = try? FileHandle(forReadingFrom: log) {
             defer { try? h.close() }
             try? h.seek(toOffset: offset)
-            let data = h.readDataToEndOfFile()
+            let data = (try? h.readToEnd()) ?? Data()
             offset += UInt64(data.count)
             let lines = (rest + String(decoding: data, as: UTF8.self)).components(separatedBy: "\n")
             rest = lines.last ?? ""

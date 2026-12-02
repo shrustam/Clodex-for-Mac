@@ -23,6 +23,7 @@ final class Speaker: ObservableObject {
     @Published private(set) var subtitle = ""
     private var pieces: [String] = []
     private var playing: [Int] = []   // the piece of each scheduled buffer, in order
+    private var donePiece = -1          // the last piece whose sound has played
 
     /// The text in subtitle pieces said one after another: its sentences.
     /// What the voice says of a piece (owner 28.11.2026: macOS's voice said «backslash» for every «): quotes,
@@ -103,7 +104,16 @@ final class Speaker: ObservableObject {
         guard configWatch == nil else { return }
         configWatch = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine,
                                                              queue: .main) { [weak self] _ in
-            guard let self, self.listening else { return }
+            guard let self else { return }
+            // headphones in or out (owner 03.12.2026): macOS stopped the engine, and what it was playing is not heard
+            let rest = self.unsaid(engineOnly: !self.listening)
+            guard self.listening else {
+                // the next sound starts the engine again on the device in use now
+                self.connected = nil
+                if rest != nil { self.stop() }
+                self.sayAgain(rest)
+                return
+            }
             // the first start's change (Voice Processing coming on) is expected: 181 of 186 in a day (29.11.2026)
             if self.settled { Log.warn("voice", "audio setup changed: the microphone starts again", ["running": self.engine.isRunning]) }
             else { Log.info("voice", "audio setup settled after Voice Processing came on: the microphone starts again") }
@@ -111,7 +121,28 @@ final class Speaker: ObservableObject {
             self.engine.inputNode.removeTap(onBus: 0)
             do { try self.startEngine() } catch { Log.warn("voice", "microphone did not start again", ["error": "\(error)"]) }
             self.settle()
+            self.sayAgain(rest)
         }
+    }
+
+    /// What is left of the answer being said, from the piece being said, with its done(); nil when nothing is said.
+    /// engineOnly: only what the engine plays (macOS's own voice speaks by itself and goes on after a device change,
+    /// but the microphone's start again stops it).
+    private func unsaid(engineOnly: Bool) -> (text: String, done: (() -> Void)?)? {
+        guard speaking, !engineOnly || pending > 0 || !synthDone else { return nil }
+        let from = playing.first { $0 >= 0 } ?? donePiece + 1
+        guard pieces.indices.contains(from) else { return nil }
+        let done = finish
+        finish = nil
+        return (pieces[from...].joined(separator: " "), done)
+    }
+
+    /// The rest said again on the engine as it is now: without it the pieces waited on a stopped engine, and Clodex
+    /// stayed «speaking» (the conversation and run.sh waited on it).
+    private func sayAgain(_ rest: (text: String, done: (() -> Void)?)?) {
+        guard let rest else { return }
+        Log.info("voice", "audio setup changed while speaking: the rest is said again", ["chars": rest.text.count])
+        speak(rest.text) { rest.done?() }
     }
 
     /// The microphone hears steadily: the first start after launch turns Voice Processing on, and macOS then changes the
@@ -371,6 +402,7 @@ final class Speaker: ObservableObject {
             system.say(pieces, language: chosen?.language ?? Defaults.language, started: { [weak self] i in
                 guard let self, self.speaking, self.pieces.indices.contains(i) else { return }
                 self.subtitle = self.pieces[i]
+                self.donePiece = i - 1
             }) { [weak self] in
                 guard let self, self.speaking else { return }
                 self.subtitle = ""
@@ -470,7 +502,7 @@ final class Speaker: ObservableObject {
             DispatchQueue.main.async {
                 guard let self, self.generation == g else { return }
                 self.pending -= 1
-                if !self.playing.isEmpty { self.playing.removeFirst() }
+                if !self.playing.isEmpty { self.donePiece = max(self.donePiece, self.playing.removeFirst()) }
                 if let next = self.playing.first, self.pieces.indices.contains(next) { self.subtitle = self.pieces[next] }
                 self.ended(g)
             }
@@ -503,6 +535,7 @@ final class Speaker: ObservableObject {
     func stop() {
         generation += 1
         playing = []
+        donePiece = -1
         held = []
         subtitle = ""
         player.stop()

@@ -125,7 +125,7 @@ enum SessionCompact {
 
     static func plan(_ s: AgentSession) -> Plan {
         var f = Facts(kind: s.kind)
-        f.running = onMainSync { running.contains(s.id) }
+        f.running = onMain { running.contains(s.id) }
         switch s.kind {
         case .claude:
             f.live = s.open || live(s)
@@ -134,7 +134,7 @@ enum SessionCompact {
             f.writtenAgo = file.flatMap { (try? $0.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate }
                 .map { Date().timeIntervalSince($0) }
             f.tool = ClaudeCli.binary != nil
-            f.signedIn = onMainSync { ClaudeSignIn.shared.loggedIn }
+            f.signedIn = onMain { ClaudeSignIn.shared.loggedIn }
         case .codex:
             f.tool = CodexJobs.binary != nil
             guard f.tool else { break }
@@ -321,7 +321,7 @@ enum SessionCompact {
     /// compaction's own estimate, when its boundary gives one). Throws when no new compact_boundary reached the transcript.
     static func runClaude(_ s: AgentSession, say: @escaping (String) -> Void) throws -> (before: Int?, after: Int?) {
         guard let binary = ClaudeCli.binary else { throw Executors.Failure(description: "the Claude Code CLI is not found") }
-        guard onMainSync({ ClaudeSignIn.shared.loggedIn }) else {
+        guard onMain({ ClaudeSignIn.shared.loggedIn }) else {
             throw Executors.Failure(description: "Clodex's own Claude sign-in is missing")
         }
         guard let file = Executors.transcript(s) else { throw Executors.Failure(description: "its transcript is not found") }
@@ -334,7 +334,7 @@ enum SessionCompact {
         var folder: ObjCBool = false
         p.currentDirectoryURL = URL(fileURLWithPath: !s.cwd.isEmpty && FileManager.default.fileExists(atPath: s.cwd, isDirectory: &folder) && folder.boolValue
                                     ? s.cwd : NSHomeDirectory())
-        p.environment = onMainSync { ClaudeSignIn.shared.environment() }   // no API key: the subscription only
+        p.environment = onMain { ClaudeSignIn.shared.environment() }   // no API key: the subscription only
         let out = Paths.folder("claude").appendingPathComponent("compact-\(UUID().uuidString.prefix(8)).json")
         FileManager.default.createFile(atPath: out.path, contents: nil)
         defer { try? FileManager.default.removeItem(at: out) }
@@ -539,5 +539,4 @@ enum SessionCompact {
         return failed
     }
 
-    private static func onMainSync<T>(_ f: () -> T) -> T { Thread.isMainThread ? f() : DispatchQueue.main.sync(execute: f) }
 }

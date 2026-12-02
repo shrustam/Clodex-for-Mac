@@ -569,7 +569,7 @@ struct Field {
         }
         guard let value else { Trace.note("ax: no value"); return nil }
         let ns = value as NSString
-        let caret = min(r.location, ns.length)
+        let caret = max(0, min(r.location, ns.length))   // another app's position: -1 when not found
         guard let word = Self.lastWord(ns.substring(to: caret)) else { Trace.note("ax: no word before the caret"); return nil }
         let span = NSRange(location: word.location, length: caret - word.location)
         let old = ns.substring(with: span)
@@ -605,11 +605,11 @@ struct Field {
         if r.length > 0 {
             span = r
         } else {
-            let caret = min(r.location, ns.length)
+            let caret = max(0, min(r.location, ns.length))
             let start = ns.range(of: "\n", options: .backwards, range: NSRange(location: 0, length: caret)).upperBound
             span = NSRange(location: start == NSNotFound ? 0 : start, length: caret - (start == NSNotFound ? 0 : start))
         }
-        guard span.length > 0, NSMaxRange(span) <= ns.length else { return nil }
+        guard span.location >= 0, span.length > 0, NSMaxRange(span) <= ns.length else { return nil }
         let text = ns.substring(with: span)
         return (text, { fixed in
             guard self.value == value, self.select(span) else { return nil }
@@ -751,7 +751,7 @@ enum OwnField {
 
     /// The selection, or the last word before the cursor, converted; called off the main thread.
     static func retype<T>(_ convert: @escaping (String) -> (String, T)?) -> Result<T> {
-        DispatchQueue.main.sync {
+        onMain {
             guard let view = focused() else { return .notOurs }
             let ns = view.string as NSString
             var span = view.selectedRange()
@@ -775,7 +775,7 @@ enum OwnField {
 
     /// The selection, or the line the cursor is on, of Clodex's own focused field; nil when it is not ours or empty.
     static func selectionOrLine() -> (String, NSRange, NSTextView)? {
-        DispatchQueue.main.sync {
+        onMain {
             guard let view = focused() else { return nil }
             let ns = view.string as NSString
             let r = view.selectedRange()
