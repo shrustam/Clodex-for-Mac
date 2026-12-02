@@ -6,8 +6,8 @@ import Foundation
 /// change the code in every app») and kept in Application Support. No app carries a copy of its own (owner
 /// 02.12.2026: without the network the AI does not work anyway; the models and voices download from it too): the
 /// lists are empty until the first refresh. A fetched catalog is kept only when it has the format this code reads
-/// (FORMATS), parses, and every file it names is an https address on a public host (github.com, huggingface.co), as
-/// tools/public_catalog.py keeps them; it holds no mirrors.
+/// (FORMATS), parses, and every file it names is an https address on a public host (github.com, huggingface.co); the
+/// public lists are edited by hand and hold no mirrors.
 enum Catalogs {
     static let NAMES = ["asr_catalog", "tts_catalog", "tts_g2p", "tts_ruaccent"]
     static let BASE = "https://raw.githubusercontent.com/shrustam/Clodex-for-Mac/main/Resources/shared/"

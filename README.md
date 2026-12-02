@@ -218,7 +218,7 @@ Pull requests that fix these install steps for a setup they did not cover are es
   the dispatcher and the agent sessions (`Dev/`), settings.
 - `Shared/` — code shared with an iPhone assistant app (speech recognition, Piper voice, model requests, the menu's
   layout). A change there must keep those apps building too.
-- `Resources/shared/` — catalogs of speech models and voices (public sources only, `tools/public_catalog.py`; the app fetches them from main, they are not built in), sounds.
+- `Resources/shared/` — catalogs of speech models and voices (public sources only, edited by hand; the app fetches them from main, they are not built in), sounds.
 - Local extensions: code in an untracked `Private/Sources` folder is compiled in and registered through
   `Clodex/Extensions.swift`.
 
