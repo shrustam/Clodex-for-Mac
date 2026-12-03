@@ -11,7 +11,7 @@ enum SessionsTool {
         "parameters": ["type": "object", "additionalProperties": false, "properties": [
             "kind": ["type": "string", "enum": ["all", "claude", "codex"], "description": "Which sessions (default all)."],
             "order": ["type": "string", "enum": ["newest", "oldest"], "description": "newest — the latest activity first (default); oldest — the earliest created first."],
-            "query": ["type": "string", "description": "Words in the title; empty — any."],
+            "query": ["type": "string", "description": "Words in the title or the folder's name; empty — any."],
             "archived": ["type": "boolean", "description": "Archived ones too (default false)."],
             "limit": ["type": "integer", "description": "How many, at most 30 (default 10)."]]]]
 
@@ -31,7 +31,13 @@ enum SessionsTool {
         let limit = min(LIMIT_MAX, max(1, (args["limit"] as? Int) ?? (args["limit"] as? Double).map { Int($0) } ?? 10))
         let all = (kind == "codex" ? [] : claude()) + (kind == "claude" ? [] : codex())
         let rows = pick(all, query: query, archived: archived, oldest: oldest)
-        guard !rows.isEmpty else { return "No sessions" + (query.isEmpty ? "" : " with «\(query)» in the title") + "." }
+        guard !rows.isEmpty else {
+            guard !query.isEmpty else { return "No sessions." }
+            // 03.12.2026: a misheard project name found no session, and Clodex told the owner it could not see the project
+            let latest = pick(all, query: "", archived: archived, oldest: oldest).prefix(limit).map { line($0, context: nil) }
+            return "No sessions with «\(query)» in the title or folder" + (latest.isEmpty ? "." : "; the words may be misheard, so the "
+                + (oldest ? "earliest created" : "latest active") + " ones:\n" + latest.joined(separator: "\n"))
+        }
         let shown = rows.prefix(limit).enumerated().map { i, r in
             line(r, context: i < CONTEXT_N ? SessionReader.Context.now(r.session).size : nil)
         }
@@ -47,7 +53,10 @@ enum SessionsTool {
     /// The rows that fit, in their order (run by --dispatcher-test).
     static func pick(_ rows: [Row], query: String, archived: Bool, oldest: Bool) -> [Row] {
         let words = query.lowercased().split(separator: " ").map(String.init)
-        return rows.filter { r in (archived || !r.archived) && words.allSatisfy { r.session.title.lowercased().contains($0) } }
+        return rows.filter { r in
+            let text = (r.session.title + " " + (r.session.cwd as NSString).lastPathComponent).lowercased()
+            return (archived || !r.archived) && words.allSatisfy { text.contains($0) }
+        }
             .sorted { oldest ? $0.created < $1.created : $0.session.updated > $1.session.updated }
     }
 
@@ -111,6 +120,7 @@ enum SessionsTool {
         expect(pick(rows, query: "", archived: false, oldest: false).first?.session.title == "Site work", "the latest active first")
         expect(pick(rows, query: "", archived: true, oldest: true).first?.session.title == "Gone", "archived ones when asked")
         expect(pick(rows, query: "site", archived: false, oldest: false).count == 2, "words in the title, any case")
+        expect(pick(rows, query: "tmp", archived: false, oldest: false).count == 3, "words in the folder's name")
         let l = line(rows[1], context: "12 thousand tokens")
         expect(l.contains("«Old notes» (Claude, id Old notes): created ") && l.contains("context 12 thousand tokens") && !l.contains("archived"), "a line: \(l)")
         expect(line(row("x", .codex, created: 0, updated: 0), context: nil).contains("created unknown"), "an unknown date")
