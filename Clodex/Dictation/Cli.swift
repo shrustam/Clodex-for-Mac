@@ -456,6 +456,20 @@ enum Cli {
             if String(shown.characters) != "Yes, search works. (python.org)" { failed.append("shown: \(String(shown.characters))") }
             if runs.count != 1 || runs.first?.0 != "python.org" || runs.first?.1 != "https://www.python.org/?hl=en_US" { failed.append("link: \(runs)") }
             if Linked.spoken(cited) != "Yes, search works. (python.org)" { failed.append("said: \(Linked.spoken(cited))") }
+            // a web search's sites kept with its answer: the sources read, a page opened, the answer's citations, each once
+            let searchOutput: [[String: Any]] = [
+                ["type": "web_search_call", "status": "completed", "action": ["type": "search", "query": "q",
+                    "sources": [["type": "url", "url": "https://www.coindesk.com/a"], ["type": "url", "url": "https://reuters.com/b"]]]],
+                ["type": "web_search_call", "action": ["type": "open_page", "url": "https://coindesk.com/c"]],
+                ["type": "message", "content": [["type": "output_text", "text": "x", "annotations": [["type": "url_citation", "url": "https://example.org/d"]]]]]]
+            let sites = ModelApi.searchedSites(searchOutput)
+            if sites != ["coindesk.com", "reuters.com", "example.org"] { failed.append("searched sites: \(sites)") }
+            let keptItem = ModelApi.kept(searchOutput[0])
+            if keptItem["status"] != nil || (keptItem["action"] as? [String: Any])?["sources"] != nil
+                || (keptItem["action"] as? [String: Any])?["query"] as? String != "q" { failed.append("kept search item: \(keptItem)") }
+            if ModelApi.include(web: false) != ["reasoning.encrypted_content"] || !ModelApi.include(web: true).contains("web_search_call.action.sources") {
+                failed.append("include: \(ModelApi.include(web: true))")
+            }
             let bare = "See https://example.com/a and [docs](https://docs.example.com/x?utm_source=openai)."
             let bareShown = Linked.text(bare)
             let bareRuns = bareShown.runs.compactMap { run in run.link.map { (String(bareShown[run.range].characters), $0.absoluteString) } }
@@ -1013,14 +1027,15 @@ enum Cli {
                             if let q { input.append(["role": "user", "content": q]) }
                             out.append("> " + (q ?? question))
                             let r = try await ModelApi.responses(["instructions": "Answer briefly.", "input": input, "tools": tools,
-                                                                  "include": ["reasoning.encrypted_content"]], profile: profile, source: "web-check", timeout: 90)
+                                                                  "include": ModelApi.include(web: Models.builtInWeb)], profile: profile, source: "web-check", timeout: 90)
                             let output = r["output"] as? [[String: Any]] ?? []
                             out.append("  items: " + output.map { $0["type"] as? String ?? "?" }.joined(separator: ", ")
                                        + " · status \(r["status"] ?? "?")")
                             for s in output where s["type"] as? String == "web_search_call" {
                                 out.append("  web_search_call: " + String(decoding: JSON.data(s["action"] ?? [String: Any]()), as: UTF8.self).prefix(160))
                             }
-                            input += output.map { var copy = $0; copy.removeValue(forKey: "status"); return copy }
+                            out.append("  sites: " + ModelApi.searchedSites(output).joined(separator: ", "))
+                            input += output.map(ModelApi.kept)
                             out.append(ModelApi.outputText(r))
                             out.append("  said: " + Speaker.speakable(ModelApi.outputText(r)))
                         }

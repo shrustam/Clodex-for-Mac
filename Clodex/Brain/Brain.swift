@@ -1092,7 +1092,7 @@ final class Brain {
             if Task.isCancelled { return "" }
             noteSettled()
             let payload: [String: Any] = ["instructions": Self.instructions(), "input": input, "tools": tools,
-                                          "include": ["reasoning.encrypted_content"]]
+                                          "include": ModelApi.include(web: web)]
             let started = Date()
             let round = Self.light(afterTell: afterTell, kinds: turnKinds) ? Self.lighter(profile) : profile
             // a minute, not three: a request that hangs keeps the owner waiting with no answer (28.11.2026)
@@ -1103,12 +1103,21 @@ final class Brain {
             if settledDuring() { continue }
             let output = response["output"] as? [[String: Any]] ?? []
             let calls = output.filter { $0["type"] as? String == "function_call" }
-            input += output.map { var copy = $0; copy.removeValue(forKey: "status"); return copy }
+            input += output.map(ModelApi.kept)
             let searched = output.filter { $0["type"] as? String == "web_search_call" }.count
+            let sites = ModelApi.searchedSites(output)
             Log.info("brain", "round", ["model": profile.model, "effort": round.effort, "ms": Int(Date().timeIntervalSince(started) * 1000), "calls": calls.count]
-                     .merging(searched > 0 ? ["web": searched] : [:]) { $1 })
+                     .merging(searched > 0 ? ["web": searched, "sites": sites.prefix(8).joined(separator: ",")] : [:]) { $1 })
+            // the sites stay with the answer that used them, for the later turns (03.12.2026: an answer said through
+            // offer_choices carried no citations, and the next round disowned it as unsourced); after the calls' outputs,
+            // as a line between a call and its output would break the request
+            let sourced: [String: Any]? = sites.isEmpty ? nil : ["role": "developer", "content":
+                "Your web search in this round read: \(sites.prefix(8).joined(separator: ", ")). What you said from it came from these sites."]
             let text = ModelApi.outputText(response)
-            if calls.isEmpty { return text.trimmingCharacters(in: .whitespacesAndNewlines) }
+            if calls.isEmpty {
+                if let sourced { input.append(sourced) }
+                return text.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
             var attachments: [[String: Any]] = []
             choiceAnswer = ""
             let named = calls.map { call -> (name: String, args: [String: Any]) in
@@ -1122,6 +1131,7 @@ final class Brain {
                 if let attachment { attachments.append(attachment) }
             }
             input += attachments
+            if let sourced { input.append(sourced) }
             if let said = Self.ending(named, text: text, answer: choiceAnswer) { return ended(said, text: text, calls: named.map(\.name)) }
             afterTell = Self.retell(named)
         }

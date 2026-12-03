@@ -163,6 +163,43 @@ enum ModelApi {
         }
     }
 
+    /// What a request asks back: the reasoning to carry into the next round, and with the built-in web search the pages
+    /// it read (03.12.2026: a search's answer kept only its query; a turn later the model saw its own claim with nothing
+    /// behind it and disowned it as unsourced).
+    static func include(web: Bool) -> [String] {
+        ["reasoning.encrypted_content"] + (web ? ["web_search_call.action.sources"] : [])
+    }
+
+    /// The sites a response's web searches read and its answer cited, each once, in order (hosts without «www.»).
+    static func searchedSites(_ output: [[String: Any]]) -> [String] {
+        var urls: [String] = []
+        for item in output {
+            if item["type"] as? String == "web_search_call", let action = item["action"] as? [String: Any] {
+                urls += (action["sources"] as? [[String: Any]] ?? []).compactMap { $0["url"] as? String }
+                if let url = action["url"] as? String { urls.append(url) }   // a page opened
+            }
+            for part in item["content"] as? [[String: Any]] ?? [] {
+                urls += (part["annotations"] as? [[String: Any]] ?? []).compactMap { $0["url"] as? String }
+            }
+        }
+        var seen = Set<String>()
+        return urls.compactMap { URL(string: $0)?.host?.lowercased() }
+            .map { $0.hasPrefix("www.") ? String($0.dropFirst(4)) : $0 }
+            .filter { seen.insert($0).inserted }
+    }
+
+    /// An output item as it is kept for the next request: no status, and a search's sources left out (they are told to
+    /// the model as a line of their own, Brain).
+    static func kept(_ item: [String: Any]) -> [String: Any] {
+        var copy = item
+        copy.removeValue(forKey: "status")
+        if var action = copy["action"] as? [String: Any], action["sources"] != nil {
+            action.removeValue(forKey: "sources")
+            copy["action"] = action
+        }
+        return copy
+    }
+
     /// The text of a completed response's messages.
     static func outputText(_ response: [String: Any]) -> String {
         (response["output"] as? [[String: Any]] ?? []).filter { $0["type"] as? String == "message" }
