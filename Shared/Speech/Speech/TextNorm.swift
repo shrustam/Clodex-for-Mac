@@ -287,7 +287,12 @@ enum TextNorm {
         let y = m.group(3)
         if !(1...31).contains(d) || !(1...12).contains(mo) { return m.value.replacingOccurrences(of: ".", with: " ") }
         let year = long(y) + (y.count == 2 ? 2000 : 0)
-        return "\(ruOrdinal(Int64(d), "е")) \(RU_MONTHS[mo]) \(ruOrdinal(year, "го")) г+ода"
+        // its case by the word before it, as a day before a month's name (03.12.2026, as the shared rules have it: Он родился 15.07.1990 ->
+        // пятн+адцатого и+юля; the nominative was wrong Russian)
+        let head = m.source.substring(to: m.range.location)
+        let before = RU_WORD_BEFORE.firstMatch(in: head, range: NSRange(location: 0, length: (head as NSString).length))
+            .map { (head as NSString).substring(with: $0.range(at: 1)).lowercased() }
+        return "\(ruOrdinal(Int64(d), before.flatMap { RU_DAY_CASE[$0] } ?? "го")) \(RU_MONTHS[mo]) \(ruOrdinal(year, "го")) г+ода"
     }
 
     private static func ruMoney(_ num: String, _ unit: String) -> String {
@@ -477,6 +482,15 @@ enum TextNorm {
     private static let RU_DAY_CASE: [String: String] = ["к": "му", "ко": "му", "о": "м", "об": "м", "обо": "м", "на": "е", "по": "е",
         "за": "е", "про": "е", "сегодня": "е", "завтра": "е", "вчера": "е", "послезавтра": "е", "позавчера": "е"]
 
+    private static let RU_WORD_BEFORE = re(#"(?<![\w.,:+-])([а-яё]+)[ \t,—–]+$"#, true)
+
+    /// с 2 -> со втор+ого, с 5 -> с п+ятого; С at the start of a sentence stays a capital.
+    private static func ruFrom(_ day: Int64, _ pre: String = "") -> String {
+        let said = ruOrdinal(day, "го")
+        let word = said.hasPrefix("втор") ? "со" : "с"
+        return (pre.first?.isUppercase == true ? word.capitalized : word) + " " + said
+    }
+
     private static func ruDayMonth(_ m: ReMatch) -> String {
         let pre = m.named("pre") ?? "", sep = m.named("sep") ?? ""
         let day = long(m.named("day")!), month = m.named("month")!
@@ -486,9 +500,12 @@ enum TextNorm {
         if let d2 = m.named("day2") {
             let to = long(d2)
             guard (1...31).contains(to) else { return m.value }
-            let from = ruOrdinal(day, "го")
+            // на 2–5 декабря -> на втор+ое — п+ятое декабря, not «на со втор+ого по»
+            if let c = RU_DAY_CASE[pre.lowercased()] {
+                return pre + sep + ruOrdinal(day, c) + " — " + ruOrdinal(to, c) + m.named("gap")! + month + year
+            }
             let lead = ["с", "со", "от"].contains(pre.lowercased()) || pre.isEmpty ? "" : pre + sep
-            return lead + (from.hasPrefix("втор") ? "со " : "с ") + from + " по " + ruOrdinal(to, "е") + m.named("gap")! + month + year
+            return lead + ruFrom(day, lead.isEmpty ? pre : "") + " по " + ruOrdinal(to, "е") + m.named("gap")! + month + year
         }
         return pre + sep + ruOrdinal(day, RU_DAY_CASE[pre.lowercased()] ?? "го") + m.named("gap")! + month + year
     }
@@ -505,6 +522,11 @@ enum TextNorm {
             ("с 2 по 5 декабря", "со \(ruOrdinal(2, "го")) по \(ruOrdinal(5, "е")) декабря"),
             ("2–5 декабря", "со \(ruOrdinal(2, "го")) по \(ruOrdinal(5, "е")) декабря"),
             ("1 января 2026", "\(ruOrdinal(1, "го")) января \(ruOrdinal(2026, "го")) г+ода"),
+            ("С 2 по 5 декабря", "Со \(ruOrdinal(2, "го")) по \(ruOrdinal(5, "е")) декабря"),
+            ("на 2–5 декабря", "на \(ruOrdinal(2, "е")) — \(ruOrdinal(5, "е")) декабря"),
+            ("Отпуск 2–5 декабря", "Отпуск со \(ruOrdinal(2, "го")) по \(ruOrdinal(5, "е")) декабря"),
+            ("Он родился 15.07.1990", "Он родился \(ruOrdinal(15, "го")) и+юля \(ruOrdinal(1990, "го")) г+ода"),
+            ("сегодня 02.12.1998", "сегодня \(ruOrdinal(2, "е")) декабр+я \(ruOrdinal(1998, "го")) г+ода"),
             ("30 ноября 2026 года", "\(ruOrdinal(30, "го")) ноября \(ruOrdinal(2026, "го")) года"),
         ]
         var failed: [String] = []
@@ -623,10 +645,7 @@ enum TextNorm {
         var t = URL_RE.replace(text) { _ in " ссылка " }
         t = EMAIL.replace(t) { _ in " адрес п+очты " }
         t = RU_DATE.replace(t, ruDate)
-        t = RU_DAY_FROM.replace(t) { m in
-            let from = ruOrdinal(long(m.named("day")!), "го")
-            return (from.hasPrefix("втор") ? "со " : "с ") + from + " по "
-        }
+        t = RU_DAY_FROM.replace(t) { m in ruFrom(long(m.named("day")!), m.named("pre")!) + " по " }
         t = RU_DAY_MONTH.replace(t, ruDayMonth)
         t = RU_YEAR.replace(t) { m in
             ruOrdinal(long(m.group(1)), RU_YEAR_ENDING[m.group(3).lowercased().replacingOccurrences(of: "+", with: "")] ?? "й") +
