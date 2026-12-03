@@ -417,7 +417,7 @@ final class Speaker: ObservableObject {
                 stop()
                 generation += 1
                 let g = generation
-                pending = 0
+                pending = 0; cut = 0
                 synthDone = false
                 finish = done
                 speaking = true
@@ -446,7 +446,7 @@ final class Speaker: ObservableObject {
         stop()
         generation += 1
         let g = generation
-        pending = 0
+        pending = 0; cut = 0
         synthDone = false
         finish = done
         speaking = true
@@ -531,6 +531,14 @@ final class Speaker: ObservableObject {
         player.scheduleBuffer(buffer) { [weak self] in
             DispatchQueue.main.async {
                 guard let self, self.generation == g else { return }
+                // macOS stopped the engine (headphones in or out): the buffer was cut, not played. It stays the piece
+                // being said, so the audio setup change says the rest again (owner 03.12.2026: headphones put on
+                // mid-answer, the answer stopped — every cut buffer counted as played, nothing was left to say again)
+                if !self.engine.isRunning, self.speaking {
+                    self.cut += 1
+                    if self.cut == 1 { self.cutFallback(g) }
+                    return
+                }
                 self.pending -= 1
                 if !self.playing.isEmpty { self.donePiece = max(self.donePiece, self.playing.removeFirst()) }
                 if let next = self.playing.first, self.pieces.indices.contains(next) { self.subtitle = self.pieces[next] }
@@ -538,6 +546,22 @@ final class Speaker: ObservableObject {
             }
         }
         if !player.isPlaying { player.play(); soundAt = Date() }
+    }
+
+    /// Buffers cut by a stopped engine, waiting for the audio setup change to say the rest again.
+    private var cut = 0
+
+    /// No audio setup change came after the cut (the engine stopped for another reason): the cut buffers count as ended,
+    /// so Clodex does not stay «speaking».
+    private func cutFallback(_ g: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            guard let self, self.generation == g, self.cut > 0 else { return }
+            Log.warn("voice", "the engine stopped mid-answer, no audio setup change came: the rest is not said", ["cut": self.cut])
+            self.pending -= self.cut
+            self.playing.removeFirst(min(self.cut, self.playing.count))
+            self.cut = 0
+            self.ended(g)
+        }
     }
 
     private func playHeld() {
@@ -570,7 +594,7 @@ final class Speaker: ObservableObject {
         subtitle = ""
         player.stop()
         system.stop()
-        pending = 0
+        pending = 0; cut = 0
         synthDone = true
         if speaking { speaking = false; let done = finish; finish = nil; done?() }
     }
