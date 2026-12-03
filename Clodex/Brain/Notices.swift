@@ -33,6 +33,9 @@ final class Notices {
             "project": ["type": "string", "description": "mute and unmute only: the project's name as list shows it."],
             "ids": ["type": "array", "items": ["type": "integer"], "description": "drop only: the ids (from list) to close."],
             "minutes": ["type": "integer", "description": "later only: the wait the owner named, in minutes (1 to 1440); without it 10."],
+            // owner 03.12.2026: «make your answers as a voice secretary fast» — later, hold and away cost a second round
+            // only to say «they wait»
+            "say": ["type": "string", "description": "later, hold and away: what you say to the owner now, in a few words (they wait, when you ask again, good night). Said as written and your turn ends with it: call nothing else with it."],
             "within_minutes": WINDOW_PARAMS["within_minutes"]!, "older_than_minutes": WINDOW_PARAMS["older_than_minutes"]!,
             "order": ["type": "string", "enum": ["important", "newest", "oldest"], "description": "tell only: which comes first — important (the most important, then the newest; the default), newest, oldest. Choose it yourself from what the owner wants («the newest first», «in the order they came»); it stays for the following ones until he says no or later, or you pass another. The one your question named is told first anyway: the owner's yes was to it."]]]]
 
@@ -152,6 +155,7 @@ final class Notices {
     func startReading() { reading = true; namedUntil = .distantPast; heldUpTo = 0; nextAt = Date(); Log.info("notices", "reading started") }
     func stopReading(_ why: String) {
         order = "important"
+        nextReady = nil   // the owner stopped going through them: a «next» now is the model's to read
         guard reading else { return }
         reading = false
         Log.info("notices", "reading ended", ["why": why])
@@ -396,6 +400,195 @@ final class Notices {
         return ready.text
     }
 
+    /// The next notice's telling made ready in the background (owner 03.12.2026: «you think long over each next notice;
+    /// if they are in your database already, don't think so long; I want your answers as a voice secretary to be
+    /// fast»): once a notice is told and more wait, the quick model writes the next one's telling; the owner's short
+    /// «next» (Words.NEXT) then has it said at once, as quickYes says the asked one. What the telling cannot know of —
+    /// a decision waiting, more notices or an open question of the same session, a finding handed on, a conversation
+    /// that moved on — leaves the turn to the model, as before.
+    static let NEXT_SOURCE = "notice-telling"
+    static let NEXT_S = 120.0
+    static let SKIP = "SKIP"
+    static let NEXT_PROMPT = """
+        You are Clodex, the owner's voice secretary, going through the notices that wait for him (other sessions' \
+        messages, agents' results, failures) one at a time. Write what you will say aloud when he asks for the next \
+        one: tell this notice briefly, naming when it came and its project as its line says, keeping where the work is \
+        (a page's address, a file) when it says it, and ending with what it needs from the owner: a decision, a check \
+        (what to try) or nothing («nothing is needed from you»). When it needs nothing from him and more wait, end with \
+        a short offer of the next as a statement, not a question (he says «next» for it); never say how many wait. \
+        Plain spoken text: no lists, no markdown, nothing about yourself. Write in the language of the conversation's \
+        lines (the owner's). When those lines show this notice's news was already said, answer only SKIP.
+        """
+    private var nextReady: (ids: [Int64], text: String, at: Date, line: Int64)?
+    private var nextGeneration = 0
+
+    /// A notice was just told (its line is the dialog's last): the next one's telling is made ready, when one waits and
+    /// nothing already known would hold it back.
+    func prepareNext() {
+        nextReady = nil
+        nextGeneration += 1
+        guard !reading, !questionWaits else { return }   // the reading tells on by itself; a question's yes has its own telling
+        let all = ordered(Self.window([:]))
+        let one = Self.first(all)
+        guard !one.isEmpty else { return }
+        let state = holds(one)
+        if let why = Self.nextHolds(NextCheck(ready: one.map(\.id), first: one.map(\.id), decision: state.decision,
+                                              sameSession: state.sameSession, openQuestion: state.openQuestion, handed: state.handed)) {
+            Log.info("notices", "next telling not prepared", ["why": why])
+            return
+        }
+        let g = nextGeneration, line = Transcript.lastId(), ids = one.map(\.id), left = all.count - one.count
+        let user = "The conversation's last lines:\n" + Corrector.recentDialog() + "\n\nThe notice to tell next:\n" + Self.lines(one)
+            + "\n" + (left > 0 ? "\(left) more wait after it." : "None waits after it.")
+        let started = Date()
+        Task.detached(priority: .userInitiated) {
+            let text: String?
+            do { text = try await QuickModel.text(system: Self.NEXT_PROMPT, user: user, source: Self.NEXT_SOURCE, timeout: 30, effort: .corrector) }
+            catch { text = nil; Log.warn("notices", "next telling failed", ["error": "\(error)".prefix(200).description]) }
+            DispatchQueue.main.async {
+                guard g == self.nextGeneration, let text, !text.isEmpty else { return }
+                self.nextReady = (ids, text, Date(), line)
+                Log.info("notices", "next telling prepared", ["ids": ids.map(String.init).joined(separator: ","), "chars": text.count,
+                                                              "skip": Self.skips(text), "ms": Int(Date().timeIntervalSince(started) * 1000)])
+            }
+        }
+    }
+
+    /// The owner's short «next», the next telling ready and nothing holding it: the telling to say at once (its notices
+    /// marked told); else nil, and the request goes to the model as usual.
+    func quickNext(_ request: String) -> String? {
+        guard Self.isNext(request), let ready = nextReady else { return nil }
+        let first = Self.first(ordered(Self.window([:])))
+        let state = holds(first)
+        // only the owner's request since the telling was prepared: anything else said or done, and «next» may be about it
+        let since = Database.shared.query("SELECT kind FROM dialog WHERE id > ? ORDER BY id", [ready.line]).map { $0["kind"] as? String ?? "" }
+        let words = Self.words(request)
+        let check = NextCheck(asking: questionWaits, ready: ready.ids, first: first.map(\.id), age: Date().timeIntervalSince(ready.at),
+                              skip: Self.skips(ready.text), movedOn: since != ["user"],
+                              yesToQuestion: words.contains(where: Words.YES.contains) && !Conversation.lastQuestion(Conversation.shared.lastSaid).isEmpty,
+                              decision: state.decision, sameSession: state.sameSession, openQuestion: state.openQuestion, handed: state.handed)
+        if let why = Self.nextHolds(check) {
+            Log.info("notices", "next not told at once", ["why": why])
+            nextReady = nil
+            return nil
+        }
+        markTold(first.map(\.id))
+        toldAts = first.map(\.at)
+        toldLinks = first.map(\.link)
+        nextReady = nil
+        Log.info("notices", "told at once", ["count": first.count, "ids": first.map { String($0.id) }.joined(separator: ","), "by": "next"])
+        return ready.text
+    }
+
+    /// The notices' question waits for its answer: the one it asked about is not told yet (a quick yes told it, and the
+    /// question only waits for the conversation's quiet to end).
+    private var questionWaits: Bool { asking && waiting().contains { askedIds.contains($0.id) } }
+
+    /// What, of the state outside the telling, keeps these notices for the model.
+    private func holds(_ list: [Notice]) -> (decision: Bool, sameSession: Bool, openQuestion: Bool, handed: Bool) {
+        let ids = Set(list.map(\.id))
+        func key(_ n: Notice) -> String { n.session.isEmpty ? n.link : n.session }
+        let sessions = Set(list.map(key).filter { !$0.isEmpty })
+        let same = waiting().contains { !ids.contains($0.id) && sessions.contains(key($0)) }
+        let open = sessions.contains { s in
+            (Database.shared.query("SELECT COUNT(*) AS n FROM questions WHERE session = ? AND state = 'open'", [s]).first?["n"] as? Int64 ?? 0) > 0
+        }
+        return (decisionWaiting() != nil, same, open, list.contains { Watch.handed(about: $0.text) != nil })
+    }
+
+    static func words(_ request: String) -> [String] {
+        Words.fold(request.lowercased()).components(separatedBy: CharacterSet.letters.inverted).filter { !$0.isEmpty }
+    }
+
+    /// A plain «next»: at most four words, one of them Words.NEXT, the rest yes words or fillers; «next about the
+    /// project X» names more than the next one and goes to the model.
+    static func isNext(_ request: String) -> Bool {
+        let words = words(request)
+        guard !words.isEmpty, words.count <= 4, words.contains(where: Words.NEXT.contains) else { return false }
+        return words.allSatisfy { Words.NEXT.contains($0) || Words.YES.contains($0) || Words.FILLERS.contains($0) }
+    }
+
+    static func skips(_ text: String) -> Bool {
+        text.trimmingCharacters(in: CharacterSet.alphanumerics.inverted).uppercased() == SKIP
+    }
+
+    struct NextCheck {
+        var asking = false
+        var ready: [Int64] = []
+        var first: [Int64] = []
+        var age: TimeInterval = 0
+        var skip = false
+        /// a line other than the owner's «next» came after the telling the preparation saw
+        var movedOn = false
+        /// the request holds a yes and Clodex's last words asked something: the yes may answer that
+        var yesToQuestion = false
+        var decision = false
+        var sameSession = false
+        var openQuestion = false
+        var handed = false
+    }
+
+    /// Why a prepared telling is not said at once; nil — it is. Pure: --quick-next-test runs it.
+    static func nextHolds(_ c: NextCheck) -> String? {
+        if c.asking { return "the notices' question waits for its answer" }
+        if c.ready.isEmpty || c.ready != c.first { return "another notice comes first now" }
+        if c.age > NEXT_S { return "prepared over two minutes ago" }
+        if c.skip { return "its news was already said" }
+        if c.movedOn { return "the conversation moved on" }
+        if c.yesToQuestion { return "a yes may answer Clodex's question" }
+        if c.decision { return "a decision's buttons wait" }
+        if c.sameSession { return "more notices of its session wait" }
+        if c.openQuestion { return "its session's open question waits" }
+        if c.handed { return "the watching handed it on" }
+        return nil
+    }
+
+    /// `--quick-next-test` (no database, no model): which phrases are a plain «next», when a prepared telling is said at
+    /// once, and the brain's rounds that go light or end at once (Brain.light, Brain.ending).
+    static func quickNextTest() -> [String] {
+        var failed: [String] = []
+        func expect(_ ok: Bool, _ what: String) { if !ok { failed.append(what) } }
+        for (phrase, next) in Words.NEXT_SAMPLES { expect(isNext(phrase) == next, "«\(phrase)» is \(next ? "" : "not ")a plain next") }
+        let fresh = NextCheck(ready: [5, 6], first: [5, 6], age: 30)
+        expect(nextHolds(fresh) == nil, "a fresh telling of the first notice is said at once")
+        func holdsIt(_ change: (inout NextCheck) -> Void, _ what: String) {
+            var c = fresh
+            change(&c)
+            expect(nextHolds(c) != nil, what)
+        }
+        holdsIt({ $0.first = [7] }, "another notice first: the model")
+        holdsIt({ $0.first = [5] }, "a repeat closed meanwhile: the model")
+        holdsIt({ $0.age = NEXT_S + 1 }, "older than two minutes: the model")
+        holdsIt({ $0.skip = true }, "SKIP is never said")
+        holdsIt({ $0.asking = true }, "the notices' question waits: its own yes")
+        holdsIt({ $0.movedOn = true }, "the conversation moved on: the model")
+        holdsIt({ $0.yesToQuestion = true }, "a yes after Clodex's question: the model")
+        holdsIt({ $0.decision = true }, "a decision waits: the model")
+        holdsIt({ $0.sameSession = true }, "another notice of the same session: the model joins them")
+        holdsIt({ $0.openQuestion = true }, "its session's open question: the model")
+        holdsIt({ $0.handed = true }, "handed on by the watching: the model")
+        expect(skips("SKIP") && skips(" skip. ") && !skips("Skip the build, it failed."), "SKIP alone")
+        // the retelling round and the notices' own turns go light; other rounds keep the profile's effort
+        let tell: [(name: String, args: [String: Any])] = [("notices", ["action": "tell"])]
+        expect(Brain.retell(tell), "a round of notices tell alone is followed by the retelling")
+        expect(!Brain.retell(tell + [("read_session", [:])]), "not with another call")
+        expect(!Brain.retell([("notices", ["action": "count"])]) && !Brain.retell([]), "not after count, nor after no call")
+        expect(Brain.light(afterTell: true, kinds: []) && Brain.light(afterTell: false, kinds: [.tellNext])
+               && Brain.light(afterTell: false, kinds: [.latest]), "light: the retelling, the next told, the latest task's update")
+        expect(!Brain.light(afterTell: false, kinds: []) && !Brain.light(afterTell: false, kinds: [.ask]), "not the owner's turns nor the question")
+        // later, hold and away end the turn with what the round said
+        for action in ["later", "hold", "away"] {
+            expect(Brain.ending([("notices", ["action": action, "say": "They wait."])], text: "", answer: "") == "They wait.", "\(action) ends with its say")
+            expect(Brain.ending([("notices", ["action": action])], text: "Fine, later.", answer: "") == "Fine, later.", "\(action) ends with the round's text")
+            expect(Brain.ending([("notices", ["action": action])], text: " ", answer: "") == nil, "\(action) with nothing to say: a second round")
+        }
+        expect(Brain.ending([("notices", ["action": "tell"])], text: "x", answer: "") == nil, "tell never ends the round")
+        expect(Brain.ending([("notices", ["action": "later"]), ("read_session", [:])], text: "x", answer: "") == nil, "nor with another call")
+        expect(Brain.ending([("offer_choices", [:]), ("show_text", [:])], text: "", answer: "Send it?") == "Send it?", "offer_choices ends as before")
+        expect(Brain.ending([("show_text", [:])], text: "x", answer: "") == nil, "show_text alone does not end")
+        return failed
+    }
+
     /// The session's waiting notices, its conversation read at the owner's request: told.
     /// since: the earliest line read — only notices that came after it were in what was read (owner 30.11.2026: reading
     /// the end of a session marked its notices from the morning told too, unheard).
@@ -513,8 +706,7 @@ final class Notices {
             return "They wait; you will ask again in \(minutes) minutes, " + (named != nil ? "not sooner, a new notice too (his own request still can)."
                 : "sooner only if a new notice comes.") + " Say so in a few words."
         }
-        let shown = waiting().filter { w.holds($0.at) }
-        let all = order == "newest" ? shown.sorted { $0.id > $1.id } : order == "oldest" ? shown.sorted { $0.id < $1.id } : shown
+        let all = ordered(w)
         guard !all.isEmpty else { stopReading("none left"); return "No notices wait" + w.line + "." + (w.on ? " \(waiting().count) wait outside the filter." : "") }
         // one at a time (owner 29.11.2026: «in a voice dialog it is unclear when you pour them all out at once»)
         // the one the owner was asked about, while it still waits (29.11.2026: a newer one came meanwhile and was told instead)
@@ -572,6 +764,12 @@ final class Notices {
             "never promise to go on to the next without telling it." : "\nIf its news was already said or is done, never say that " +
             "it was: in a turn the owner did not start, answer nothing (an empty answer is silence); to his own request, say only " +
             "that there is no other news.")
+    }
+
+    /// The waiting notices in the time filter and the order in force, as tell takes them.
+    private func ordered(_ w: Window) -> [Notice] {
+        let shown = waiting().filter { w.holds($0.at) }
+        return order == "newest" ? shown.sorted { $0.id > $1.id } : order == "oldest" ? shown.sorted { $0.id < $1.id } : shown
     }
 
     /// The notice told next: the most important, with its repeats (the same text).

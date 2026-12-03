@@ -29,21 +29,47 @@ final class Brain {
 
     /// The round's calls end the turn (owner 02.12.2026: the buttons cost a second model round of about 4 seconds in
     /// a third of the answers): only offer_choices, with show_text at most, and something to say — offer_choices'
-    /// answer, else the round's own text.
+    /// answer, else the round's own text. notices later, hold and away end it too (owner 03.12.2026: «make your
+    /// answers as a voice secretary fast» — their second round only said «they wait»), with their say or the round's text.
     static let ENDING: Set<String> = ["offer_choices", "show_text"]
-    static func ending(_ names: [String], text: String, answer: String) -> String? {
-        guard names.contains("offer_choices"), names.allSatisfy(ENDING.contains) else { return nil }
-        let said = answer.isEmpty ? text.trimmingCharacters(in: .whitespacesAndNewlines) : answer
+    static let ENDING_NOTICES: Set<String> = ["later", "hold", "away"]
+    static func ending(_ calls: [(name: String, args: [String: Any])], text: String, answer: String) -> String? {
+        func quiet(_ c: (name: String, args: [String: Any])) -> Bool { c.name == "notices" && ENDING_NOTICES.contains(c.args["action"] as? String ?? "") }
+        guard calls.contains(where: { $0.name == "offer_choices" || quiet($0) }),
+              calls.allSatisfy({ ENDING.contains($0.name) || quiet($0) }) else { return nil }
+        let say = calls.filter(quiet).compactMap { $0.args["say"] as? String }.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        let said = !answer.isEmpty ? answer : !say.isEmpty ? say : text.trimmingCharacters(in: .whitespacesAndNewlines)
         return said.isEmpty ? nil : said
     }
 
-    /// The answer offer_choices carried, into the context as Clodex's message (the round's own text is there already).
-    private func ended(_ said: String, text: String) -> String {
+    /// The answer offer_choices (or notices' say) carried, into the context as Clodex's message (the round's own text is
+    /// there already).
+    private func ended(_ said: String, text: String, calls: [String]) -> String {
         if said != text.trimmingCharacters(in: .whitespacesAndNewlines) {
             input.append(["type": "message", "role": "assistant", "content": [["type": "output_text", "text": said]]])
         }
-        Log.info("brain", "turn ended with the choices")
+        if calls.contains("offer_choices") { Log.info("brain", "turn ended with the choices") }
+        else { Log.info("brain", "turn ended with its notices call") }
         return said
+    }
+
+    /// A round whose only calls are notices tell: the next round retells what the tool gave.
+    static func retell(_ calls: [(name: String, args: [String: Any])]) -> Bool {
+        !calls.isEmpty && calls.allSatisfy { $0.name == "notices" && $0.args["action"] as? String == "tell" }
+    }
+
+    /// The rounds that go with the least reasoning effort (owner 03.12.2026: «you think long over each next notice»):
+    /// the one retelling a notice, and the turns that only tell the next notice or the latest task's update. Not the
+    /// whole brain: the owner's own requests keep the profile's effort.
+    static func light(afterTell: Bool, kinds: Set<TurnKind>) -> Bool {
+        afterTell || kinds.contains(.tellNext) || kinds.contains(.latest)
+    }
+
+    /// The profile at the least effort the model is known to accept (the corrector's, QuickModel.least); unchanged when
+    /// none is known: a refused effort would fail the turn.
+    static func lighter(_ p: AiProfile) -> AiProfile {
+        guard let least = QuickModel.least(p.model), !least.isEmpty, least != p.effort else { return p }
+        return AiProfile(provider: p.provider, model: p.model, effort: least, base: p.base, key: p.key)
     }
     static let SUMMARY = "Earlier in this conversation (a summary):"
     static let SUMMARY_PROMPT = "Summarize the earlier part of a voice conversation between the user and Clodex, for Clodex's own memory: facts, the user's wishes and decisions, tasks handed over and their state, names (an agent session's id in brackets beside its name: the owner renames sessions, the id stays), open questions. Merge in the earlier summary if there is one. At most 1500 characters, in the conversation's language, no introduction."
@@ -537,6 +563,9 @@ final class Brain {
     private var choiceAnswer = ""
     /// The turn went through the open questions or told notices: its closing question is not one of Clodex's own (OwnAsks).
     private var listsThisTurn = false
+    /// The running turn told a notice by the tool: the next one's telling is made ready after its answer (Notices.prepareNext).
+    private var toldThisTurn = false
+    private var turnKinds: Set<TurnKind> = []
     /// show_text's blocks of the running turn: shown under its answer, with it (never before it, never without it).
     private var blocks: [TextBlock] = []
 
@@ -750,13 +779,15 @@ final class Brain {
         }
         Conversation.shared.onRequest = { [weak self] text, pictures in
             // a yes to the notices' question: the telling made ready with it is said at once (owner 28.11.2026)
-            if pictures.isEmpty, let self, !self.busy, let telling = Notices.shared.quickYes(text) {
+            // and a «next» while going through them: the next one's telling made ready (owner 03.12.2026)
+            if pictures.isEmpty, let self, !self.busy, let telling = Notices.shared.quickYes(text) ?? Notices.shared.quickNext(text) {
                 self.input += [["role": "user", "content": Self.stamped(text)], ["role": "assistant", "content": telling]]
                 self.keep()
                 // no model turn, whose end stops the metronome the request started (30.11.2026: it went on while
                 // Clodex only listened, after «tell it» to a notice's question)
                 Cues.shared.thinkStop()
                 Conversation.shared.answer(telling, session: Notices.shared.toldSession)
+                Notices.shared.prepareNext()
                 return
             }
             if pictures.isEmpty { self?.ask(["role": "user", "content": Self.stamped(text)]); return }
@@ -866,6 +897,8 @@ final class Brain {
         let decision = turnByOwner ? nil : Notices.shared.decisionWaiting()
         offeredThisTurn = false
         listsThisTurn = false
+        toldThisTurn = false
+        turnKinds = kinds
         // the owner's words are his reply to Clodex's last question (OwnAsks)
         if turnByOwner { OwnAsks.replied() }
         let request = items.filter { $0["role"] as? String == "user" }.compactMap { $0["content"] as? String }.joined(separator: " ")
@@ -958,6 +991,7 @@ final class Brain {
                     }
                     Conversation.shared.answer(again.map { text + "\n\n" + $0 } ?? text, session: about, detail: block)
                     if again != nil { Conversation.shared.moveChoices(to: Transcript.lastId()) }
+                    if self.toldThisTurn { Notices.shared.prepareNext() }
                     Notices.shared.toldInReply(urgent.map(\.id))
                     if asks { Notices.shared.toldInAsk(text); Notices.shared.askLine = Transcript.lastId() }
                     self.choicesIfAsked(text)
@@ -1047,36 +1081,41 @@ final class Brain {
         await McpTools.shared.refresh(taken: Set(Self.TOOLS.compactMap { $0["name"] as? String }))
         let web = Models.builtInWeb
         let tools = Self.sentTools() + (web ? [["type": "web_search"]] : [])
+        var afterTell = false
         for _ in 0..<Self.ROUNDS {
             if Task.isCancelled { return "" }
             let payload: [String: Any] = ["instructions": Self.instructions(), "input": input, "tools": tools,
                                           "include": ["reasoning.encrypted_content"]]
             let started = Date()
+            let round = Self.light(afterTell: afterTell, kinds: turnKinds) ? Self.lighter(profile) : profile
             // a minute, not three: a request that hangs keeps the owner waiting with no answer (28.11.2026)
             // a dropped or unanswered connection is tried once more before the owner hears of it (29.11.2026: two
             // connect timeouts in four minutes, the turn lost)
-            let response = try await QuickModel.retried("clodex") { try await ModelApi.responses(payload, profile: profile, source: "clodex", timeout: 60) }
+            let response = try await QuickModel.retried("clodex") { try await ModelApi.responses(payload, profile: round, source: "clodex", timeout: 60) }
             if Task.isCancelled { return "" }   // cancelled meanwhile: nothing of it goes into the input
             let output = response["output"] as? [[String: Any]] ?? []
             let calls = output.filter { $0["type"] as? String == "function_call" }
             input += output.map { var copy = $0; copy.removeValue(forKey: "status"); return copy }
             let searched = output.filter { $0["type"] as? String == "web_search_call" }.count
-            Log.info("brain", "round", ["model": profile.model, "ms": Int(Date().timeIntervalSince(started) * 1000), "calls": calls.count]
+            Log.info("brain", "round", ["model": profile.model, "effort": round.effort, "ms": Int(Date().timeIntervalSince(started) * 1000), "calls": calls.count]
                      .merging(searched > 0 ? ["web": searched] : [:]) { $1 })
             let text = ModelApi.outputText(response)
             if calls.isEmpty { return text.trimmingCharacters(in: .whitespacesAndNewlines) }
             var attachments: [[String: Any]] = []
             choiceAnswer = ""
-            let names = calls.map { ($0["name"] as? String ?? "").replacingOccurrences(of: "clodex.", with: "") }
-            for (call, name) in zip(calls, names) {
-                let args = (call["arguments"] as? String).flatMap { JSON.object(Data($0.utf8)) } ?? [:]
+            let named = calls.map { call -> (name: String, args: [String: Any]) in
+                ((call["name"] as? String ?? "").replacingOccurrences(of: "clodex.", with: ""),
+                 (call["arguments"] as? String).flatMap { JSON.object(Data($0.utf8)) } ?? [:])
+            }
+            for (call, (name, args)) in zip(calls, named) {
                 let (result, attachment) = await self.call(name, args)
                 if Task.isCancelled { return "" }   // cancelled while the tool ran: nothing of it goes into the input
                 input.append(["type": "function_call_output", "call_id": call["call_id"] as? String ?? "", "output": Self.capped(result)])
                 if let attachment { attachments.append(attachment) }
             }
             input += attachments
-            if let said = Self.ending(names, text: text, answer: choiceAnswer) { return ended(said, text: text) }
+            if let said = Self.ending(named, text: text, answer: choiceAnswer) { return ended(said, text: text, calls: named.map(\.name)) }
+            afterTell = Self.retell(named)
         }
         return ""
     }
@@ -1232,7 +1271,8 @@ final class Brain {
                 input.append(["type": "function_call_output", "call_id": id, "output": Self.capped(result)])
             }
             input += attachments
-            if let said = Self.ending(calls.map(\.name), text: say, answer: choiceAnswer) { return ended(said, text: say) }
+            let named = calls.map { (name: $0.name, args: $0.args ?? [:]) }
+            if let said = Self.ending(named, text: say, answer: choiceAnswer) { return ended(said, text: say, calls: named.map(\.name)) }
         }
         return ""
     }
@@ -1508,7 +1548,7 @@ final class Brain {
                         "came in this turn; the waiting notices are told when the owner asks or agrees.", nil)
             }
             // a notice is no longer checked before it is told: its session's turns close it when outdated (owner 03.12.2026)
-            if args["action"] as? String == "tell" { listsThisTurn = true }
+            if args["action"] as? String == "tell" { listsThisTurn = true; toldThisTurn = true }
             return (Notices.shared.tool(args), nil)
         case "read_session":
             readOutside = true   // an agent's text: tasks in this turn wait for the owner's yes

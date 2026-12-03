@@ -62,6 +62,8 @@ import SwiftUI
 ///                                                                        a reply forgets one (nothing added)
 ///   Clodex.app/Contents/MacOS/Clodex --joint-list-test                 notices and open questions as one list: the time filter
 ///                                                                        both tools share, the menu's one request
+///   Clodex.app/Contents/MacOS/Clodex --quick-next-test                 a «next» through the notices: the phrases, when the next
+///                                                                        telling made ready is said at once, the light and ending rounds
 ///   Clodex.app/Contents/MacOS/Clodex --turn-end-test                   the session watching: a turn's end in a transcript, the
 ///                                                                        transcripts' paths, one turn's call and its verdicts
 ///   Clodex.app/Contents/MacOS/Clodex --outside-click-test              a click outside Clodex: an unpinned dialog hides, a pinned
@@ -216,6 +218,12 @@ enum Cli {
             let failed = SessionWatch.selfTest()
             failed.forEach { say("FAIL \($0)") }
             say(failed.isEmpty ? "turn end: all checks passed" : "turn end: \(failed.count) failed")
+            exit(failed.isEmpty ? 0 : 1)
+        }
+        if args.contains("--quick-next-test") {
+            let failed = Notices.quickNextTest()
+            failed.forEach { say("FAIL \($0)") }
+            say(failed.isEmpty ? "quick next: all checks passed" : "quick next: \(failed.count) failed")
             exit(failed.isEmpty ? 0 : 1)
         }
         if args.contains("--joint-list-test") {
@@ -377,11 +385,11 @@ enum Cli {
             say("largest: " + sent.map { ($0["name"] as? String ?? "?", chars($0)) }.sorted { $0.1 > $1.1 }.prefix(8)
                 .map { "\($0.0) \($0.1)" }.joined(separator: ", "))
             // the buttons end the turn
-            expect(Brain.ending(["offer_choices"], text: "", answer: "Send it?") == "Send it?", "offer_choices' answer ends the turn")
-            expect(Brain.ending(["offer_choices", "show_text"], text: "Here it is. Send it?", answer: "") == "Here it is. Send it?", "the round's text ends it")
-            expect(Brain.ending(["offer_choices", "give_task"], text: "", answer: "Sent?") == nil, "another tool's result is read first")
-            expect(Brain.ending(["offer_choices"], text: " ", answer: "") == nil, "nothing to say: another round")
-            expect(Brain.ending(["show_text"], text: "x", answer: "") == nil, "show_text alone does not end it")
+            expect(Brain.ending([("offer_choices", [:])], text: "", answer: "Send it?") == "Send it?", "offer_choices' answer ends the turn")
+            expect(Brain.ending([("offer_choices", [:]), ("show_text", [:])], text: "Here it is. Send it?", answer: "") == "Here it is. Send it?", "the round's text ends it")
+            expect(Brain.ending([("offer_choices", [:]), ("give_task", [:])], text: "", answer: "Sent?") == nil, "another tool's result is read first")
+            expect(Brain.ending([("offer_choices", [:])], text: " ", answer: "") == nil, "nothing to say: another round")
+            expect(Brain.ending([("show_text", [:])], text: "x", answer: "") == nil, "show_text alone does not end it")
             // a tool's result cut, the search's excerpts limited
             let long = String(repeating: "a", count: Brain.RESULT_MAX + 10)
             expect(Brain.capped(long).hasSuffix("[cut: 10 more characters]") && Brain.capped("ok") == "ok", "a result cut")

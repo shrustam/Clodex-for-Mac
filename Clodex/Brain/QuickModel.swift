@@ -89,6 +89,10 @@ enum QuickModel {
         return failed
     }
 
+    /// The least reasoning effort the corrector found the model accepts (Corrector.EFFORTS); nil — none known yet.
+    static func least(_ model: String) -> String? { UserDefaults.standard.string(forKey: keptKey(model)) }
+    private static func keptKey(_ model: String) -> String { "corrector_effort." + model }
+
     /// The ChatGPT request with the corrector model at the effort asked for, unless its limit is spent (the pause).
     private static func responses(_ payload: [String: Any], source: String, timeout: TimeInterval, effort: Effort) async throws -> [String: Any] {
         let base = try await Models.profile()
@@ -108,7 +112,7 @@ enum QuickModel {
         func profile(_ effort: String) -> AiProfile {
             AiProfile(provider: base.provider, model: base.model, effort: effort, base: base.base, key: base.key)
         }
-        let kept = "corrector_effort." + base.model
+        let kept = keptKey(base.model)
         switch effort {
         case .kept:
             let p = profile(UserDefaults.standard.string(forKey: kept) ?? "low")
