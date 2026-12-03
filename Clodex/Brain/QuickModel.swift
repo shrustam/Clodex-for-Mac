@@ -41,9 +41,70 @@ enum QuickModel {
         return json
     }
 
-    /// The ChatGPT request with the corrector model at the effort asked for.
+    /// A spent usage limit pauses the quick model's calls of that model until it resets (the service's resets_at, else
+    /// PAUSE_S): each such call fails at once with the same error, no request made (owner's daily check 03.12.2026: the
+    /// limit spent 03:05–04:06, the session watching failed 17 times in 18 minutes on several sessions). The owner's own
+    /// turns (Brain) are not paused: he hears the limit said as such.
+    static let PAUSE_S = 600.0
+    private static let pauseLock = NSLock()
+    nonisolated(unsafe) private static var spentUntil: [String: Date] = [:]
+
+    /// The pause of this model, when its limit is spent: the error to fail with; nil — not paused.
+    static func paused(_ key: String, now: Date = Date()) -> ModelApi.ServiceError? {
+        guard let until = pauseLock.withLock({ spentUntil[key] }), until > now else { return nil }
+        return ModelApi.ServiceError(description: "usage_limit: the model's usage limit is spent; its calls wait until it resets",
+                                     body: "{\"resets_at\": \(Int(until.timeIntervalSince1970))}", code: 429)
+    }
+
+    /// A call's outcome for the pause: a spent limit starts it, an answer ends it.
+    static func spent(_ key: String, _ error: ModelApi.ServiceError?, now: Date = Date()) {
+        guard let error, error.limitSpent else { pauseLock.withLock { _ = spentUntil.removeValue(forKey: key) }; return }
+        let until = max(error.resets ?? now.addingTimeInterval(PAUSE_S), now.addingTimeInterval(60))
+        let started = pauseLock.withLock { () -> Bool in
+            let was = spentUntil[key].map { $0 > now } ?? false
+            spentUntil[key] = until
+            return !was
+        }
+        if started { Log.warn("brain", "model limit spent: quick calls paused", ["model": key, "until": Times.local(Int64(until.timeIntervalSince1970 * 1000), "HH:mm")]) }
+    }
+
+    /// The pause's checks, without the network (`--limit-pause-test`).
+    static func pauseTest() -> [String] {
+        var failed: [String] = []
+        func expect(_ ok: Bool, _ what: String) { if !ok { failed.append("limit pause: " + what) } }
+        let key = "test/limit-pause", now = Date()
+        spent(key, nil, now: now)
+        expect(paused(key, now: now) == nil, "not paused before a spent limit")
+        spent(key, ModelApi.ServiceError(description: "server_is_overloaded", body: "", code: 503), now: now)
+        expect(paused(key, now: now) == nil, "another failure does not pause")
+        spent(key, ModelApi.ServiceError(description: "subscription_sharing_usage_limit_exceeded", body: "", code: 0), now: now)
+        let e = paused(key, now: now.addingTimeInterval(PAUSE_S - 5))
+        expect(e?.limitSpent == true && e?.transient == false, "paused with a spent-limit error, not transient")
+        expect(e?.resets.map { abs($0.timeIntervalSince(now.addingTimeInterval(PAUSE_S))) < 2 } == true, "its reset said")
+        expect(paused(key, now: now.addingTimeInterval(PAUSE_S + 5)) == nil, "the pause ends by itself")
+        spent(key, ModelApi.ServiceError(description: "usage_limit", body: "{\"resets_in_seconds\": 120}", code: 429), now: now)
+        expect(paused(key, now: now.addingTimeInterval(100)) != nil && paused(key, now: now.addingTimeInterval(130)) == nil, "the service's reset time kept")
+        spent(key, nil, now: now)
+        expect(paused(key, now: now) == nil, "an answer ends the pause")
+        return failed
+    }
+
+    /// The ChatGPT request with the corrector model at the effort asked for, unless its limit is spent (the pause).
     private static func responses(_ payload: [String: Any], source: String, timeout: TimeInterval, effort: Effort) async throws -> [String: Any] {
         let base = try await Models.profile()
+        let key = "\(base.provider)/\(base.model)"
+        if let e = paused(key) { throw e }
+        do {
+            let response = try await call(payload, base: base, source: source, timeout: timeout, effort: effort)
+            spent(key, nil)
+            return response
+        } catch let e as ModelApi.ServiceError {
+            spent(key, e)
+            throw e
+        }
+    }
+
+    private static func call(_ payload: [String: Any], base: AiProfile, source: String, timeout: TimeInterval, effort: Effort) async throws -> [String: Any] {
         func profile(_ effort: String) -> AiProfile {
             AiProfile(provider: base.provider, model: base.model, effort: effort, base: base.base, key: base.key)
         }

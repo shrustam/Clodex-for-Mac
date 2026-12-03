@@ -1192,6 +1192,12 @@ enum Cli {
             say(failed.isEmpty ? "gate: all checks passed" : "gate: \(failed.count) failed")
             exit(failed.isEmpty ? 0 : 1)
         }
+        if args.contains("--limit-pause-test") {   // a spent limit pauses the quick model's calls until it resets
+            let failed = QuickModel.pauseTest()
+            failed.forEach { say("FAIL \($0)") }
+            say(failed.isEmpty ? "limit pause: all checks passed" : "limit pause: \(failed.count) failed")
+            exit(failed.isEmpty ? 0 : 1)
+        }
         if args.contains("--try-test") {   // ClodexTry returns an Objective-C exception instead of ending the app (Speaker's tap)
             let e = ClodexTry { NSException(name: .genericException, reason: "try test", userInfo: nil).raise() }
             let none = ClodexTry {}
