@@ -1164,8 +1164,10 @@ final class Brain {
         if let code = (error as? ModelApi.ServiceError)?.network ?? (error as? URLError)?.code {
             switch code {
             case .timedOut: return "The model didn't answer in time. Say it again, please."
-            case .notConnectedToInternet, .networkConnectionLost, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed:
-                return "No connection to the model now. Check the internet and say it again."
+            case .notConnectedToInternet: return "No internet connection now. Check it and say it again."
+            // 03.12.2026: the way to the service dropped with the owner's internet working, and «check the internet» misled
+            case .networkConnectionLost, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed:
+                return "The connection to the model dropped and did not come back in half a minute. Say it again, please."
             default: return "The connection to the model failed. Say it again, please."
             }
         }

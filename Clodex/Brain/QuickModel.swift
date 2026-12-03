@@ -138,20 +138,31 @@ enum QuickModel {
         }
     }
 
-    /// A dropped or unanswered connection is tried once more, a second later, before the caller hears of it (29.11.2026:
-    /// two connect timeouts in four minutes, the dialog's turn lost). ModelApi wraps the URLError in its ServiceError
-    /// (30.11.2026: a catch of a bare URLError never matched). The model's own answers, 4xx and 5xx, go to the caller.
-    /// `afterTimeout`: false when the caller cannot wait out a second timeout (the corrector).
+    /// A dropped or unanswered connection is tried again before the caller hears of it (29.11.2026: two connect timeouts
+    /// in four minutes, the dialog's turn lost), with growing waits while RETRY_S has not passed since the first try
+    /// (owner 03.12.2026: the way to the service dropped for about 40 s, every request failed at once; one more try a
+    /// second later failed too, and the owner heard «no connection» with his internet working). ModelApi wraps the
+    /// URLError in its ServiceError (30.11.2026: a catch of a bare URLError never matched). The model's own answers, 4xx
+    /// and 5xx, go to the caller. `afterTimeout`: false when the caller cannot wait (the corrector): one more try, only
+    /// after a failure that came at once.
+    static let RETRY_S = 30.0
     static func retried<T>(_ source: String, afterTimeout: Bool = true, _ call: () async throws -> T) async throws -> T {
-        do { return try await call() }
-        // the service overloaded answers at once with nothing done: tried once more too (02.12.2026: «server_is_overloaded»
-        // failed a turn and the owner was asked to say it again)
-        catch let e as ModelApi.ServiceError where e.network.map({
-            (afterTimeout ? [.timedOut, .networkConnectionLost, .cannotConnectToHost] : [.networkConnectionLost, .cannotConnectToHost]).contains($0)
-        }) == true || e.description.contains("server_is_overloaded") {
-            Log.warn("brain", "model call failed, tried again", ["source": source, "error": e.network.map { "\($0.rawValue)" } ?? "overloaded"])
-            try await Task.sleep(nanoseconds: 1_000_000_000)
-            return try await call()
+        let first = Date()
+        var wait = 1.0, tries = 0
+        while true {
+            do { return try await call() }
+            // the service overloaded answers at once with nothing done: tried again too (02.12.2026: «server_is_overloaded»
+            // failed a turn and the owner was asked to say it again)
+            catch let e as ModelApi.ServiceError where e.network.map({
+                (afterTimeout ? [.timedOut, .networkConnectionLost, .cannotConnectToHost] : [.networkConnectionLost, .cannotConnectToHost]).contains($0)
+            }) == true || e.description.contains("server_is_overloaded") {
+                tries += 1
+                guard afterTimeout ? Date().timeIntervalSince(first) + wait < RETRY_S : tries == 1 else { throw e }
+                Log.warn("brain", "model call failed, tried again", ["source": source, "error": e.network.map { "\($0.rawValue)" } ?? "overloaded",
+                                                                     "try": tries + 1, "wait_s": wait])
+                try await Task.sleep(nanoseconds: UInt64(wait * 1e9))
+                wait = min(wait * 2.5, 8)
+            }
         }
     }
 }

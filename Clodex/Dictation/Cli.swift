@@ -1192,6 +1192,27 @@ enum Cli {
             say(failed.isEmpty ? "gate: all checks passed" : "gate: \(failed.count) failed")
             exit(failed.isEmpty ? 0 : 1)
         }
+        if args.contains("--retry-test") {   // a dropped connection tried again with growing waits (QuickModel.retried)
+            var done = false, out: [String] = []
+            Task {
+                let lost = ModelApi.ServiceError(description: "lost", body: "", code: 0, network: .networkConnectionLost)
+                var n = 0
+                let got = try? await QuickModel.retried("test") { () async throws -> Int in n += 1; if n < 3 { throw lost }; return n }
+                if got != 3 { out.append("a drop twice, then an answer: got \(got.map(String.init) ?? "a failure") after \(n) tries") }
+                n = 0
+                let quick = try? await QuickModel.retried("test", afterTimeout: false) { () async throws -> Int in n += 1; if n < 3 { throw lost }; return n }
+                if quick != nil || n != 2 { out.append("the corrector tries only once more: \(n) tries") }
+                n = 0
+                let refused = ModelApi.ServiceError(description: "HTTP 400", body: "", code: 400)
+                _ = try? await QuickModel.retried("test") { () async throws -> Int in n += 1; throw refused }
+                if n != 1 { out.append("the model's own answer is not tried again: \(n) tries") }
+                done = true
+            }
+            wait(30) { done }
+            out.forEach { say("FAIL retry: \($0)") }
+            say(out.isEmpty && done ? "retry: all checks passed" : "retry: failed")
+            exit(out.isEmpty && done ? 0 : 1)
+        }
         if args.contains("--date-speech-test") {   // a day before a month's name said as an ordinal (the 2nd of December, not two December)
             let failed = TextNorm.dayMonthTest()
             failed.forEach { say("FAIL \($0)") }
