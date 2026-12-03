@@ -5,9 +5,11 @@ import NaturalLanguage
 /// Clodex's voice (owner 27.11.2026: Piper without GPL): the shared Piper code (Shared/Speech/Speech —
 /// PiperVoice with the own pronunciation packs and RUAccent's stress) synthesizes sentence by sentence, an
 /// AVAudioPlayerNode plays them as they come. The voice, its pronunciation pack and RUAccent download by themselves
-/// the first time Clodex is to speak (until then the answer is only shown). During a conversation the microphone runs on
-/// this same engine with Voice Processing, so macOS takes Clodex's voice out of what is heard (startListening); where
-/// that fails, Conversation mutes the microphone while Clodex speaks.
+/// the first time Clodex is to speak (until then the answer is only shown). The microphone runs on an engine of its own
+/// (startListening): a change of the microphone (headphones in or out) stops only that one, and macOS moves the voice to
+/// the new output by itself (owner 03.12.2026: «the switch by macOS, not by Clodex's crutches»; with one engine the
+/// microphone's change stopped the voice, and its sentence was said again). Conversation mutes the microphone while
+/// Clodex speaks.
 final class Speaker: ObservableObject {
     static let shared = Speaker()
     static let KEY = "voice"
@@ -66,7 +68,10 @@ final class Speaker: ObservableObject {
     private let work = DispatchQueue(label: "clodex.voice", qos: .userInitiated)
     private var voice: PiperVoice?
     private var voiceId = ""
-    private var engine = AVAudioEngine()
+    /// The voice's engine: the player to the output, never the microphone.
+    private let engine = AVAudioEngine()
+    /// The microphone's engine: the listeners' tap on its input, no output.
+    private var mic = AVAudioEngine()
     private let player = AVAudioPlayerNode()
     private var connected: AVAudioFormat?
     private var generation = 0
@@ -80,48 +85,53 @@ final class Speaker: ObservableObject {
 
     private let system = SystemVoice()
 
-    private init() { engine.attach(player) }
+    private init() {
+        engine.attach(player)
+        watchOutput()
+    }
 
     // MARK: the conversation's microphone with macOS's echo cancellation (owner 27.11.2026)
 
-    /// The conversation listens on this engine.
+    /// The microphone runs (its own engine): the conversation or the dictation listens.
     private(set) var listening = false
-    /// Voice Processing (FaceTime's echo cancellation) is on: what this engine plays — Clodex's voice — is taken out of
-    /// what the microphone hears, so the user can talk over Clodex. Off (it failed): Conversation mutes the microphone
-    /// while Clodex speaks.
-    private(set) var echoCancelled = false
 
     /// Who listens: the conversation, the dictation (owner 28.11.2026: the dictation had its own engine, and with Voice
     /// Processing kept on here its microphone came in 3 channels and it heard nothing) — one engine, a tap each.
     private var taps: [String: (AVAudioPCMBuffer) -> Void] = [:]
     private let tapsLock = NSLock()
     private var mono: AVAudioFormat?
-    private var configWatch: NSObjectProtocol?
+    private var micWatch: NSObjectProtocol?
+    private var outputWatch: NSObjectProtocol?
 
-    /// macOS stops an engine when the audio setup changes (a device, Voice Processing turned on just after launch;
-    /// 27.11.2026: a conversation shown as on heard nothing, no audio thread ran): the microphone starts again.
-    private func watchConfiguration() {
-        guard configWatch == nil else { return }
-        configWatch = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine,
+    /// macOS stops an engine when the format of its device changes. The microphone's engine starts again on the microphone
+    /// in use now; what is being said goes on by itself (macOS moves the voice's engine to the new output).
+    private func watchMic() {
+        guard micWatch == nil else { return }
+        micWatch = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: mic,
+                                                          queue: .main) { [weak self] _ in
+            guard let self, self.listening else { return }
+            Log.warn("voice", "audio setup changed: the microphone starts again", ["running": self.mic.isRunning])
+            self.listening = false
+            self.mic.inputNode.removeTap(onBus: 0)
+            do { try self.startEngine() } catch { Log.warn("voice", "microphone did not start again", ["error": "\(error)"]) }
+        }
+    }
+
+    /// The voice's output changed its format (a device of another rate): macOS stopped the voice's engine and its
+    /// scheduled sound is gone, so the rest of the answer is said on the output in use now — only then (a change of
+    /// the same format macOS makes by itself, the voice going on).
+    private func watchOutput() {
+        outputWatch = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine,
                                                              queue: .main) { [weak self] _ in
             guard let self else { return }
-            // headphones in or out (owner 03.12.2026): macOS stopped the engine, and what it was playing is not heard
-            let rest = self.unsaid(engineOnly: !self.listening)
-            guard self.listening else {
-                // the next sound starts the engine again on the device in use now
-                self.connected = nil
-                if rest != nil { self.stop() }
-                self.sayAgain(rest)
+            self.connected = nil
+            guard !self.engine.isRunning, let rest = self.unsaid(engineOnly: !self.listening) else {
+                Log.info("voice", "audio output changed", ["running": self.engine.isRunning])
                 return
             }
-            // the first start's change (Voice Processing coming on) is expected: 181 of 186 in a day (29.11.2026)
-            if self.settled { Log.warn("voice", "audio setup changed: the microphone starts again", ["running": self.engine.isRunning]) }
-            else { Log.info("voice", "audio setup settled after Voice Processing came on: the microphone starts again") }
-            self.listening = false
-            self.engine.inputNode.removeTap(onBus: 0)
-            do { try self.startEngine() } catch { Log.warn("voice", "microphone did not start again", ["error": "\(error)"]) }
-            self.settle()
-            self.sayAgain(rest)
+            self.stop()
+            Log.info("voice", "audio output changed its format while speaking: the rest is said again", ["chars": rest.text.count])
+            self.speak(rest.text) { rest.done?() }
         }
     }
 
@@ -135,14 +145,6 @@ final class Speaker: ObservableObject {
         let done = finish
         finish = nil
         return (pieces[from...].joined(separator: " "), done)
-    }
-
-    /// The rest said again on the engine as it is now: without it the pieces waited on a stopped engine, and Clodex
-    /// stayed «speaking» (the conversation and run.sh waited on it).
-    private func sayAgain(_ rest: (text: String, done: (() -> Void)?)?) {
-        guard let rest else { return }
-        Log.info("voice", "audio setup changed while speaking: the rest is said again", ["chars": rest.text.count])
-        speak(rest.text) { rest.done?() }
     }
 
     /// The microphone hears steadily: the first start after launch turns Voice Processing on, and macOS then changes the
@@ -163,62 +165,46 @@ final class Speaker: ObservableObject {
         waiters.forEach { $0() }
     }
 
-    /// macOS's echo cancellation (Voice Processing) while listening: off (owner 29.11.2026, «noise cancelling is likely
-    /// not needed any more»). The microphone is deaf while Clodex speaks (Conversation.TALK_OVER off), and it took about
-    /// 22% of a core for the whole conversation; with it went noise suppression and level evening.
-    static let ECHO_CANCEL = false
+    /// macOS's echo cancellation (Voice Processing) is off (owner 29.11.2026, «noise cancelling is likely not needed any
+    /// more»; it took about 22% of a core for the whole conversation): the microphone is deaf while Clodex speaks
+    /// (Conversation.TALK_OVER off). It hears only what its own engine plays, and since 03.12.2026 the voice has an engine
+    /// of its own, so it would need them joined again.
+    private(set) var echoCancelled = false
 
-    /// Starts listening for one listener (id) on the speaking engine (with Voice Processing when ECHO_CANCEL); its tap
-    /// gets mono buffers.
+    /// Starts listening for one listener (id) on the microphone's engine; its tap gets mono buffers. What is being said
+    /// stops (a conversation or a dictation starts).
     @discardableResult
     func startListening(_ id: String = "conversation", _ tap: @escaping (AVAudioPCMBuffer) -> Void) throws -> AVAudioFormat {
         tapsLock.withLock { taps[id] = tap }
         if listening, let mono { return mono }
+        stop()
         do { return try startEngine() } catch { tapsLock.withLock { taps[id] = nil }; throw error }
     }
 
+    /// The microphone's engine started on the microphone in use now; what is being said goes on.
     @discardableResult
     private func startEngine() throws -> AVAudioFormat {
-        watchConfiguration()
-        stop()
+        watchMic()
         unload?.cancel()
-        engine.stop()
-        var input = engine.inputNode
-        if !Self.ECHO_CANCEL {
-            if input.isVoiceProcessingEnabled { try? input.setVoiceProcessingEnabled(false) }
-            echoCancelled = false
-        } else { do {
-            if !input.isVoiceProcessingEnabled { try input.setVoiceProcessingEnabled(true) }
-            // other apps' sound is not turned down while Clodex listens
-            if #available(macOS 14.0, *) {
-                input.voiceProcessingOtherAudioDuckingConfiguration = .init(enableAdvancedDucking: false, duckingLevel: .min)
-            }
-            echoCancelled = true
-        } catch {
-            echoCancelled = false
-            Log.warn("voice", "echo cancellation not available", ["error": "\(error)"])
-        } }
-        connected = nil
+        mic.stop()
+        var input = mic.inputNode
+        if input.isVoiceProcessingEnabled { try? input.setVoiceProcessingEnabled(false) }
         var format = input.outputFormat(forBus: 0)
         // the microphone changed while the engine was off (03.12.2026: a 24 kHz one, then 48 kHz after the screen was
         // unlocked): the engine's input kept the old rate, and a tap in it made macOS end Clodex with an exception
         // Swift cannot catch. A new engine reads the microphone as it is now.
-        if !input.isVoiceProcessingEnabled, input.inputFormat(forBus: 0).sampleRate != format.sampleRate {
+        if input.inputFormat(forBus: 0).sampleRate != format.sampleRate {
             let now = input.inputFormat(forBus: 0).sampleRate
-            freshEngine("the microphone changed while the audio was off: a new audio engine",
-                        ["was": Int(format.sampleRate), "now": Int(now)])
-            input = engine.inputNode
+            freshMic("the microphone changed while the audio was off: a new microphone engine",
+                     ["was": Int(format.sampleRate), "now": Int(now)])
+            input = mic.inputNode
             format = input.outputFormat(forBus: 0)
             guard input.inputFormat(forBus: 0).sampleRate == format.sampleRate else {
                 throw ModelDownloads.Failure("the microphone's format did not settle")
             }
         }
-        guard format.sampleRate > 0, format.channelCount > 0 else {
-            try? input.setVoiceProcessingEnabled(false)
-            echoCancelled = false
-            throw ModelDownloads.Failure("no microphone input")
-        }
-        // Voice Processing gives several channels, the first is the cleaned voice: the recognizers get it alone
+        guard format.sampleRate > 0, format.channelCount > 0 else { throw ModelDownloads.Failure("no microphone input") }
+        // a microphone of several channels: the recognizers get the first alone
         guard var mono = AVAudioFormat(standardFormatWithSampleRate: format.sampleRate, channels: 1) else {
             throw ModelDownloads.Failure("no mono format")
         }
@@ -226,9 +212,9 @@ final class Speaker: ObservableObject {
         // macOS throws an Objective-C exception, caught here (ClodexTry) instead of ending Clodex, and tried once more on
         // a new engine (owner's daily check 03.12.2026: the crash of 01:19)
         if let e = tap(input, format, mono) {
-            freshEngine("the microphone's format did not match the tap: a new audio engine",
-                        ["format": "\(format)", "error": e.reason ?? e.name.rawValue])
-            input = engine.inputNode
+            freshMic("the microphone's format did not match the tap: a new microphone engine",
+                     ["format": "\(format)", "error": e.reason ?? e.name.rawValue])
+            input = mic.inputNode
             format = input.outputFormat(forBus: 0)
             guard format.sampleRate > 0, format.channelCount > 0,
                   let again = AVAudioFormat(standardFormatWithSampleRate: format.sampleRate, channels: 1) else {
@@ -237,19 +223,15 @@ final class Speaker: ObservableObject {
             mono = again
             if let e = tap(input, format, mono) { throw ModelDownloads.Failure("the microphone did not take a tap: " + (e.reason ?? e.name.rawValue)) }
         }
-        // the output in a plain format: with Voice Processing the mixer's own choice fails to start (-10875, 27.11.2026)
-        engine.connect(engine.mainMixerNode, to: engine.outputNode, format: mono)
-        engine.prepare()
-        do { try engine.start() } catch {
+        mic.prepare()
+        do { try mic.start() } catch {
             input.removeTap(onBus: 0)
-            try? input.setVoiceProcessingEnabled(false)
-            echoCancelled = false
             throw error
         }
         listening = true
         self.mono = mono
-        if !echoCancelled { settle() }   // no Voice Processing coming on: no audio setup change follows
-        Log.info("voice", "listening", ["echo_cancelled": echoCancelled, "rate": Int(format.sampleRate), "channels": format.channelCount])
+        settle()   // no Voice Processing coming on: no audio setup change follows
+        Log.info("voice", "listening", ["rate": Int(format.sampleRate), "channels": format.channelCount])
         return mono
     }
 
@@ -273,33 +255,23 @@ final class Speaker: ObservableObject {
         }
     }
 
-    /// A new engine in place of a stale one, the player moved over and the audio setup watched on it; it starts without
-    /// Voice Processing.
-    private func freshEngine(_ why: String, _ fields: [String: Any]) {
-        if let configWatch { NotificationCenter.default.removeObserver(configWatch) }
-        configWatch = nil
-        player.stop()
-        engine.stop()
-        engine.detach(player)
-        engine = AVAudioEngine()
-        engine.attach(player)
-        connected = nil
-        echoCancelled = false
+    /// A new microphone engine in place of a stale one, its audio setup watched.
+    private func freshMic(_ why: String, _ fields: [String: Any]) {
+        if let micWatch { NotificationCenter.default.removeObserver(micWatch) }
+        micWatch = nil
+        mic.stop()
+        mic = AVAudioEngine()
         Log.warn("voice", why, fields)
-        watchConfiguration()
+        watchMic()
     }
 
     /// One listener done; the microphone stops with the last.
     func stopListening(_ id: String = "conversation") {
         let left = tapsLock.withLock { taps[id] = nil; return taps.count }
         guard listening, left == 0 else { return }
-        engine.inputNode.removeTap(onBus: 0)
-        engine.stop()
-        // Voice Processing stays on between conversations: turning it on again took most of a start's 1.4–1.8 s
-        // (owner 28.11.2026: «the button must answer faster»); the engine stops, so the microphone is off
-        echoCancelled = false
+        mic.inputNode.removeTap(onBus: 0)
+        mic.stop()
         listening = false
-        connected = nil
         armUnload()
     }
 
@@ -503,12 +475,6 @@ final class Speaker: ObservableObject {
 
     private func play(_ buffer: AVAudioPCMBuffer, _ g: Int, piece: Int? = nil, again: Bool = false) {
         if !held.isEmpty && !again { held.append((buffer, g, piece)); return }
-        // outside a conversation Voice Processing goes off before playing: with it on the engine opens the microphone
-        if !listening && engine.inputNode.isVoiceProcessingEnabled {
-            engine.stop()
-            try? engine.inputNode.setVoiceProcessingEnabled(false)
-            connected = nil
-        }
         if connected != buffer.format {
             engine.disconnectNodeOutput(player)
             engine.connect(player, to: engine.mainMixerNode, format: buffer.format)
