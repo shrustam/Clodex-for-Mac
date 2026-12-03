@@ -311,11 +311,25 @@ final class Speaker: ObservableObject {
         }
     }
     /// The language the owner speaks, which the replies are in: the recognition language when one is set, else the
-    /// keyboard layout's, else the system's.
+    /// language of his own latest words to Clodex, else the keyboard layout's, else the system's.
+    /// 03.12.2026: the menu counter's request went in English to a Russian-speaking owner and was answered in English:
+    /// the recognition language was «system», and the layout was English at the click (it follows whatever he typed
+    /// elsewhere), so the layout no longer comes before what he said.
     static var ownerLanguage: String {
         let set = Dictation.savedRecognitionLanguage
         if set.count == 2 { return set }
-        return Layouts.language ?? Defaults.language
+        return spokenLanguage(Database.shared.query("SELECT text FROM dialog WHERE kind = 'user' ORDER BY id DESC LIMIT 10")
+            .compactMap { $0["text"] as? String }) ?? Layouts.language ?? Defaults.language
+    }
+
+    /// The language of the latest of these requests (newest first) long enough to tell; the menu's own requests do not
+    /// count: they are written in the language chosen here, and would keep a wrong one.
+    static func spokenLanguage(_ requests: [String]) -> String? {
+        let own = Set(Greeting.COUNTER.values)
+        for text in requests where !own.contains(text) && text.filter(\.isLetter).count >= 12 {
+            if let found = SystemVoice.detect(text) { return found }
+        }
+        return nil
     }
     var ready: Bool { Self.ready }
     static var ready: Bool {
@@ -639,6 +653,10 @@ final class SystemVoice: NSObject, AVSpeechSynthesizerDelegate {
         if detect("Status: OK, Clodex ativo.") != "pt" { failed.append("the test's sentence is no longer told Portuguese alone") }
         let greek = languages(of: ["The word means thank you very much.", "Ευχαριστώ πολύ."], "en")
         if greek != ["en", "el"] { failed.append("a Greek sentence in an English reply: \(greek)") }
+        // the owner's language from his own latest words: the menu's own request and a word too short are passed over
+        let owner = Speaker.spokenLanguage([Greeting.COUNTER["en"]!, "Ja, gut.", "Kannst du mir bitte sagen, was die Sitzung gerade macht?"])
+        if owner != "de" { failed.append("the owner's latest own words in German, after the menu's English request: \(owner ?? "none")") }
+        if Speaker.spokenLanguage([Greeting.COUNTER["fr"]!]) != nil { failed.append("the menu's own request decided the language") }
         return failed
     }
 
