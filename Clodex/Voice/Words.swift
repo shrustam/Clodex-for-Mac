@@ -9,7 +9,8 @@ enum Words {
     /// A short yes to «shall I tell them?» (Notices.quickYes).
     static let YES: Set<String> = ["да", "давай", "расскажи", "рассказывай", "говори", "ага", "угу", "конечно", "ну", "ок", "окей",
                                    "yes", "yeah", "sure", "ok", "okay", "go", "tell", "please"]
-    /// A text that may hold a question or a decision for the user (QuestionScan).
+    /// A text that may hold a question or a decision for the user (SessionWatch.mayAsk: an older stretch without one needs
+    /// no model).
     static let QUESTION_MARKERS = ["?", "decide", "decision", "your call", "which one", "confirm", "решени", "решите", "выбер", "подтверд"]
 
     /// Abbreviations the system voice says as letters (Speaker.speakable): it read the Russian one for AI as the Roman

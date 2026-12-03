@@ -61,6 +61,7 @@ final class Database {
         guard sqlite3_open(path, &db) == SQLITE_OK else { error("not opened", ["path": path]); return }
         // other processes write here too (the edit hook, the command line): wait for their lock, as they wait for ours
         sqlite3_busy_timeout(db, 2000)
+        // question_scan: QuestionScan's marks, no longer written since 03.12.2026; SessionWatch.migrate reads them once
         sqlite3_exec(db, """
             PRAGMA journal_mode = WAL;
             CREATE TABLE IF NOT EXISTS model_usage (

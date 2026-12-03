@@ -610,7 +610,11 @@ enum QuestionReview {
             Question(id: id, at: at, session: Questions.TEST, title: "test", text: text, options: "[]", reason: "", reviewed: 0, until: 0)
         }
         let after = cl.filter { $0.at > t0 }
-        let qs = [q(1, "Rename the folder to tools?"), q(2, "Which color for the icon?"), q(3, "Rename it?", at: t0 + 90_000)]
+        // question 3 looked at before: a line before it no longer counts (at its first look the user's own words
+        // BEFORE_MS before it would)
+        let looked = Question(id: 3, at: t0 + 90_000, session: Questions.TEST, title: "test", text: "Rename it?", options: "[]", reason: "",
+                              reviewed: 1, until: t0 + 90_000)
+        let qs = [q(1, "Rename the folder to tools?"), q(2, "Which color for the icon?"), looked]
         let fake: [String: Any] = ["verdicts": [
             ["id": 1, "resolved": "yes", "line": 2, "quote": "Renamed the folder to tools", "reason": "done"],
             ["id": 2, "resolved": "yes", "line": 2, "quote": "the icon is blue", "reason": "made up"],

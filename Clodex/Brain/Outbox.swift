@@ -33,6 +33,17 @@ enum Outbox {
     /// Why a kept message waits when its chat is closed and nothing else stops it.
     static let CLOSED = "its session is not open in Claude Desktop: open it there and it goes by itself"
 
+    private static var timer: Timer?
+
+    /// The answers and tasks kept for chats that could not take them, again every 2 minutes and soon after a launch
+    /// (started by QuestionScan until 03.12.2026, when its gathering became the session watching's).
+    static func start() {
+        guard timer == nil else { return }
+        timer = Timer.scheduledTimer(withTimeInterval: 120, repeats: true) { _ in deliverKept() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { deliverKept() }
+    }
+    private static func deliverKept() { Questions.deliverKept(); releaseStale(); deliver() }
+
     /// The opens of a chat in the last OPENS_S.
     static func attempts(_ id: String) -> [Double] {
         let all = UserDefaults.standard.dictionary(forKey: ATTEMPTS) as? [String: [Double]] ?? [:]

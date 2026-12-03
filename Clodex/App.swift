@@ -184,7 +184,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
         FloatingUI.shared.apply()
         Brain.shared.attach()
         Notices.shared.start()
-        QuestionScan.shared.start()
+        Outbox.start()
         SessionWatch.shared.start()
         Updater.shared.start()
         Conversation.shared.restoreChoices()   // the answers to click, while their question is still the last line

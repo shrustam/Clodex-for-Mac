@@ -138,7 +138,7 @@ import SwiftUI
 ///                                                                        each configured server off is not asked and its tools
 ///                                                                        are gone, on again they are back (nothing saved)
 ///   Clodex.app/Contents/MacOS/Clodex --questions-test add|check|own|program|clear|list   test open questions (answers never sent)
-///   Clodex.app/Contents/MacOS/Clodex --questions-scan [days]   one look over the changed sessions for open questions (3 days)
+///   Clodex.app/Contents/MacOS/Clodex --questions-gather [days]   one gathering of open questions over the changed sessions (3 days)
 ///   Clodex.app/Contents/MacOS/Clodex --questions-review [--dry] [--ids 1,2]   open questions checked in their sessions
 ///       (--dry: verdicts only, nothing changed; --ids: these questions whatever their state, all their later lines)
 ///   Clodex.app/Contents/MacOS/Clodex --questions-review-test [model]   the review's checks on made-up sessions (model: its verdicts too)
@@ -954,7 +954,7 @@ enum Cli {
         if let i = args.firstIndex(of: "--session-watch") {   // the sessions' turns of the last minutes judged, nothing told
             let minutes = i + 1 < args.count ? Int(args[i + 1]) ?? 30 : 30
             var out: [String]?
-            Task { out = await SessionWatch.shared.pass(dry: true, minutes: minutes) }
+            Task { out = await SessionWatch.shared.dryPass(minutes: minutes) }
             wait(300) { out != nil }
             (out ?? ["no answer"]).forEach(say)
             if out?.isEmpty == true { say("no session's turn ended in the last \(minutes) minutes") }
@@ -1121,10 +1121,10 @@ enum Cli {
             let only = i + 2 < args.count && args[i + 2] == "--state"
             say(SessionReader.tool(["session": args[i + 1], "query": i + 2 < args.count && !only ? args[i + 2] : "", "state_only": only]).text); exit(0)
         }
-        if let i = args.firstIndex(of: "--questions-scan") {   // one look, as the tool open_questions' gather
-            let days = i + 1 < args.count ? Int(args[i + 1]) ?? QuestionScan.DAYS : QuestionScan.DAYS
+        if let i = args.firstIndex(of: "--questions-gather") {   // one gathering, as the tool question_work's gather
+            let days = i + 1 < args.count ? Int(args[i + 1]) ?? SessionWatch.DAYS : SessionWatch.DAYS
             let done = DispatchSemaphore(value: 0)
-            Task { @MainActor in say(await QuestionScan.shared.gather(days: days)); done.signal() }
+            Task { @MainActor in say(await SessionWatch.shared.gather(days: days)); done.signal() }
             while done.wait(timeout: .now() + 0.1) == .timedOut { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
             for q in Questions.open() { say("- p\(q.priority) \(q.title): \(q.text.prefix(160))") }
             exit(0)
@@ -1151,12 +1151,12 @@ enum Cli {
             Questions.deliverKept(); Outbox.deliver(); say("tried; see the log"); exit(0)
         }
         if args.contains("--gather-last-test") {   // the last gathering's state as summary tells it (the kept one restored)
-            let d = UserDefaults.standard, key = QuestionScan.LAST_KEY, kept = d.dictionary(forKey: key)
+            let d = UserDefaults.standard, key = SessionWatch.LAST_KEY, kept = d.dictionary(forKey: key)
             let t = Date().timeIntervalSince1970 - 120
             d.set(["started": t, "days": 3], forKey: key)
-            let cut = QuestionScan.shared.lastGathering()
+            let cut = SessionWatch.shared.lastGathering()
             d.set(["started": t, "days": 3, "finished": t + 27, "summary": "looked at 25 changed sessions, 12 model calls, 4 new questions, 2 closed"], forKey: key)
-            let done = QuestionScan.shared.lastGathering()
+            let done = SessionWatch.shared.lastGathering()
             if let kept { d.set(kept, forKey: key) } else { d.removeObject(forKey: key) }
             say(cut); say(done)
             let ok = cut.contains("cut by a restart") && done.contains("finished") && done.contains("4 new questions")

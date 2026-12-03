@@ -156,8 +156,9 @@ final class Brain {
         Where they come from, when the owner asks how you get them: sessions send them (Clodex --message, --ask); besides, \
         you watch the agent sessions yourself — every turn that ended (a minute with no new lines) and sent you nothing is \
         read by the quick model, and a question, a failure, a finished task or something unexpected becomes an open \
-        question or a notice; open questions are checked in their sessions every ten minutes and closed when settled \
-        there; question_work gather looks through the last days' sessions again on his request.
+        question or a notice; the same reading closes the session's open questions and notices its later lines settle; \
+        after each launch it reads the last 3 days' sessions changed while you were off (only for questions still \
+        waiting), and question_work gather does that on his request, for the days he names.
         Notices and open questions are one list for the owner: when he \
         asks what there is for him, what is new, or to read them out, call notices count (it counts both), say how many \
         there are, then go through them one at a time in the order you choose: open questions in general first — they \
@@ -1524,9 +1525,9 @@ final class Brain {
                     return (held, nil)
                 }
             }
-            let days = (args["days"] as? Int) ?? (args["days"] as? Double).map { Int($0) } ?? QuestionScan.DAYS
+            let days = (args["days"] as? Int) ?? (args["days"] as? Double).map { Int($0) } ?? SessionWatch.DAYS
             if args["action"] as? String == "estimate" {
-                let e = await Task.detached(priority: .utility) { QuestionScan.shared.estimate(days: days) }.value
+                let e = await Task.detached(priority: .utility) { SessionWatch.shared.estimate(days: days) }.value
                 return (e.text + " Gather only after the owner's yes to it.", nil)
             }
             if args["action"] as? String == "gather" {
@@ -1534,7 +1535,7 @@ final class Brain {
                 guard turnByOwner else { return ("Not gathered: only at the owner's own request.", nil) }
                 Conversation.shared.note("🔎 open questions · \(days) days")
                 // after an estimate the owner said yes to, the conversation goes on meanwhile (the first dialog)
-                return (await QuestionScan.shared.gather(days: days, background: QuestionScan.shared.estimatedRecently), nil)
+                return (await SessionWatch.shared.gather(days: days, background: SessionWatch.shared.estimatedRecently), nil)
             }
             if args["action"] as? String == "review" {
                 let told = await QuestionReview.told()

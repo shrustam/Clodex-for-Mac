@@ -42,9 +42,9 @@ extension Cli {
         while done.wait(timeout: .now() + 0.1) == .timedOut { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
         let mark = FirstDialog.shared
         say("this Mac: first dialog step \(mark.step) of \(FirstDialog.STEPS)\(mark.done ? " (done)" : ""), the model answered before: \(FirstDialog.answeredBefore)")
-        for days in [QuestionScan.DAYS, 7] {
+        for days in [SessionWatch.DAYS, 7] {
             let t = Date()
-            say("estimate: " + QuestionScan.shared.estimate(days: days).text + " (made in \(Int(Date().timeIntervalSince(t) * 1000)) ms)")
+            say("estimate: " + SessionWatch.shared.estimate(days: days).text + " (made in \(Int(Date().timeIntervalSince(t) * 1000)) ms)")
         }
         var asked = folders
         if asked.isEmpty {   // the folders the newest sessions work in

@@ -3,8 +3,9 @@ import Foundation
 /// The open questions of the owner's agent sessions (owner 28.11.2026): what Claude and Codex sessions asked the owner
 /// and wait for, kept in the database (table questions) and talked over one at a time, the most important first; the
 /// owner's answer goes into the session that asked. They come from the agents themselves: a task Clodex hands over
-/// tells the session to send its questions with `Clodex --ask <its id>` (Claude and Codex alike); gathering the older
-/// ones from the sessions is decided later. `Clodex --questions-test add` adds test questions, never sent anywhere.
+/// tells the session to send its questions with `Clodex --ask <its id>` (Claude and Codex alike); the others are found
+/// in the sessions by their watching (SessionWatch: each finished turn, and a gathering over the last days).
+/// `Clodex --questions-test add` adds test questions, never sent anywhere.
 enum Questions {
     /// The session id of the test questions: their answers are kept, not sent.
     static let TEST = "test"
@@ -34,10 +35,10 @@ enum Questions {
     /// request): its actions run as open_questions' own.
     static let WORK_TOOL: [String: Any] = [
         "type": "function", "name": "question_work",
-        "description": "Open questions' work in the sessions: estimate, gather (look for new ones), review (check all in their sessions), message (ask the session that asked), route (to the dispatcher). estimate — what a gather would read and how long it takes (no model). gather — look for new ones in the sessions active in the last days (on the owner's request). review — check every open one in its session (done, answered there, superseded, moot) and close those settled, with evidence: say how many were checked and closed, and which stay open and why. message — ask the session that asked something about it; its reply comes as a notice. route — pass an answered question its session cannot take on to the dispatcher, which chooses the session that takes it (only after the owner's yes to that).",
+        "description": "Open questions' work in the sessions: estimate, gather (look for new ones), review (check all in their sessions), message (ask the session that asked), route (to the dispatcher). estimate — what a gather would read and how long it takes (no model). gather — look for new ones in the sessions changed in the last days, as the session watching reads them (on the owner's request; it also runs after each launch). review — check every open one in its session (done, answered there, superseded, moot) and close those settled, with evidence: say how many were checked and closed, and which stay open and why. message — ask the session that asked something about it; its reply comes as a notice. route — pass an answered question its session cannot take on to the dispatcher, which chooses the session that takes it (only after the owner's yes to that).",
         "parameters": ["type": "object", "additionalProperties": false, "required": ["action"], "properties": [
             "action": ["type": "string", "enum": ["estimate", "gather", "review", "message", "route"]],
-            "days": ["type": "integer", "description": "For estimate and gather: sessions active in this many last days, 1–30; 3 when the owner names none."],
+            "days": ["type": "integer", "description": "For estimate and gather: sessions changed in this many last days, 1–30; 3 when the owner names none."],
             "id": ["type": "integer", "description": "For message and route: the question's id."],
             "text": ["type": "string", "description": "For message: what the owner asks that session, e.g. whether the question is still open or for more context."],
             "confirmed": ["type": "boolean", "description": Brain.CONFIRMED]]]]
@@ -208,7 +209,7 @@ enum Questions {
         switch action {
         case "summary":
             let list = open().filter { w.holds($0.at) }
-            let last = QuestionScan.shared.lastGathering()
+            let last = SessionWatch.shared.lastGathering()
             let muted = Muted.projects.isEmpty ? "" : Muted.line(notices: Notices.shared.waiting(withMuted: true).count - Notices.shared.waiting().count,
                                                                  questions: open(withMuted: true).count - list.count)
             let notices = Notices.shared.waiting().filter { w.holds($0.at) }.count

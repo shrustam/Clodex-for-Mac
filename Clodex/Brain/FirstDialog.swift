@@ -3,7 +3,7 @@ import Foundation
 /// The first dialog (owner 29.11.2026): once, at the owner's first request Clodex answers through a subscription, a
 /// short introduction, one spoken line per step, the owner answering after each: (1) what Clodex does for them; (2) an
 /// offer to gather the open questions of their agent sessions, with an estimate made without the model
-/// (QuestionScan.estimate: «90 sessions in three days, about 27 need the model, about a minute. Start?»). The gathering
+/// (SessionWatch.estimate: «90 sessions in three days, about 27 need the model, about a minute. Start?»). The gathering
 /// runs only on the owner's yes, in the background, its result a notice; the questions are then talked over as usual.
 /// Executors are not offered here: a folder's executor is offered at its first task (ExecutorProposal). Each step is a
 /// one-time developer message that goes with the owner's request (no standing instructions); a step counts once its
@@ -19,7 +19,7 @@ final class FirstDialog {
     static let NOTHING = "If the owner wants to go on (else just answer them): say their agent sessions have nothing new to look at now, and that they can just talk to you."
 
     let key: String
-    private var prepared: Task<QuestionScan.Estimate, Never>?
+    private var prepared: Task<SessionWatch.Estimate, Never>?
 
     init(key: String) { self.key = key }
 
@@ -71,7 +71,7 @@ final class FirstDialog {
     /// The test's key out of the defaults.
     func forget() { for k in [key, key + ".at", key + ".checked"] { UserDefaults.standard.removeObject(forKey: k) } }
 
-    private static func estimating() -> Task<QuestionScan.Estimate, Never> {
-        Task.detached(priority: .utility) { QuestionScan.shared.estimate(days: QuestionScan.DAYS) }
+    private static func estimating() -> Task<SessionWatch.Estimate, Never> {
+        Task.detached(priority: .utility) { SessionWatch.shared.estimate(days: SessionWatch.DAYS) }
     }
 }
