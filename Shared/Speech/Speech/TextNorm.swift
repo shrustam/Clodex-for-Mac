@@ -465,6 +465,60 @@ enum TextNorm {
     private static let PLUS = re(#"(?<=\d)\s?\+\s?(?=\d)"#)
     private static let RANGE = re(#"(?<=\d)\s?[-–—]\s?(?=\d)"#)
     private static let RU_DATE = re(#"(?<![\d.])(\d{1,2})\.(\d{1,2})\.(\d{4}|\d{2})(?!\d)(?!\.\d)"#)
+    // a day before a month's name is an ordinal, its case by the word before it (owner 03.12.2026: «второго декабря»,
+    // not «два декабря»; the month's stress is RUAccent's): 2 декабря -> втор+ого декабря; сегодня 2 декабря -> втор+ое; к 2 -> втор+ому; о 2 -> втор+ом;
+    // на/по/за 2 -> втор+ое; a range 2–5 декабря and с 2 по 5 декабря -> со втор+ого по п+ятое; a year right after it
+    // without «год» -> шест+ого г+ода
+    private static let RU_MONTH_NAME = #"(?:январ|феврал|сентябр|октябр|ноябр|декабр)я|марта|апреля|мая|июня|июля|августа"#
+    private static let RU_DAY_MONTH = re(#"(?<![\w.,:+-])(?:(?<pre>[а-яё]+)(?<sep>[ \t,—–]+))?(?<day>\d{1,2})"# +
+        #"(?:\s*[-–—]\s*(?<day2>\d{1,2}))?(?<gap>\s+)(?<month>"# + RU_MONTH_NAME + #")(?![а-яё])"# +
+        #"(?:(?<ygap>\s+)(?<year>\d{4})(?!\d)(?![.,]\d)(?!\s*г))?"#, true)
+    private static let RU_DAY_FROM = re(#"(?<![а-яё])(?<pre>со?)\s+(?<day>\d{1,2})\s+по\s+(?=\d{1,2}\s+(?:"# + RU_MONTH_NAME + #")(?![а-яё]))"#, true)
+    private static let RU_DAY_CASE: [String: String] = ["к": "му", "ко": "му", "о": "м", "об": "м", "обо": "м", "на": "е", "по": "е",
+        "за": "е", "про": "е", "сегодня": "е", "завтра": "е", "вчера": "е", "послезавтра": "е", "позавчера": "е"]
+
+    private static func ruDayMonth(_ m: ReMatch) -> String {
+        let pre = m.named("pre") ?? "", sep = m.named("sep") ?? ""
+        let day = long(m.named("day")!), month = m.named("month")!
+        guard (1...31).contains(day) else { return m.value }
+        var year = ""
+        if let y = m.named("year") { year = m.named("ygap")! + ruOrdinal(long(y), "го") + " г+ода" }
+        if let d2 = m.named("day2") {
+            let to = long(d2)
+            guard (1...31).contains(to) else { return m.value }
+            let from = ruOrdinal(day, "го")
+            let lead = ["с", "со", "от"].contains(pre.lowercased()) || pre.isEmpty ? "" : pre + sep
+            return lead + (from.hasPrefix("втор") ? "со " : "с ") + from + " по " + ruOrdinal(to, "е") + m.named("gap")! + month + year
+        }
+        return pre + sep + ruOrdinal(day, RU_DAY_CASE[pre.lowercased()] ?? "го") + m.named("gap")! + month + year
+    }
+
+    /// The day-before-a-month checks (`--date-speech-test`): what failed, empty when all passed.
+    static func dayMonthTest() -> [String] {
+        let cases: [(String, String)] = [
+            ("Остановка 2 декабря.", "Остановка \(ruOrdinal(2, "го")) декабря."),
+            ("Сегодня 2 декабря", "Сегодня \(ruOrdinal(2, "е")) декабря"),
+            ("Сегодня, 2 декабря, всё хорошо", "Сегодня, \(ruOrdinal(2, "е")) декабря, всё хорошо"),
+            ("к 5 мая", "к \(ruOrdinal(5, "му")) мая"),
+            ("о 3 марта", "о \(ruOrdinal(3, "м")) марта"),
+            ("на 21 июня", "на \(ruOrdinal(21, "е")) июня"),
+            ("с 2 по 5 декабря", "со \(ruOrdinal(2, "го")) по \(ruOrdinal(5, "е")) декабря"),
+            ("2–5 декабря", "со \(ruOrdinal(2, "го")) по \(ruOrdinal(5, "е")) декабря"),
+            ("1 января 2026", "\(ruOrdinal(1, "го")) января \(ruOrdinal(2026, "го")) г+ода"),
+            ("30 ноября 2026 года", "\(ruOrdinal(30, "го")) ноября \(ruOrdinal(2026, "го")) года"),
+        ]
+        var failed: [String] = []
+        for (text, expected) in cases {
+            let got = normalizeRu(text)
+            if got != expected { failed.append("«\(text)»: got «\(got)», expected «\(expected)»") }
+        }
+        // not a date: a count stays a count
+        for text in ["2 дома", "в 2 часа", "40 майских"] where normalizeRu(text).contains("+ого") || normalizeRu(text).contains("+ое") {
+            failed.append("«\(text)» read as a date: «\(normalizeRu(text))»")
+        }
+        return failed
+    }
+
     // 1812 году -> т+ысяча восемьс+от двен+адцатом г+оду: a year before год is an ordinal
     private static let RU_YEAR = re(#"(?<![\d,.-])(\d{1,4})(\s+)(г+?од(?:у|а|ом)?)(?![а-яё])"#, true)
     private static let RU_YEAR_ENDING = ["год": "й", "году": "м", "года": "го", "годом": "м"]
@@ -569,6 +623,11 @@ enum TextNorm {
         var t = URL_RE.replace(text) { _ in " ссылка " }
         t = EMAIL.replace(t) { _ in " адрес п+очты " }
         t = RU_DATE.replace(t, ruDate)
+        t = RU_DAY_FROM.replace(t) { m in
+            let from = ruOrdinal(long(m.named("day")!), "го")
+            return (from.hasPrefix("втор") ? "со " : "с ") + from + " по "
+        }
+        t = RU_DAY_MONTH.replace(t, ruDayMonth)
         t = RU_YEAR.replace(t) { m in
             ruOrdinal(long(m.group(1)), RU_YEAR_ENDING[m.group(3).lowercased().replacingOccurrences(of: "+", with: "")] ?? "й") +
                 m.group(2) + m.group(3)

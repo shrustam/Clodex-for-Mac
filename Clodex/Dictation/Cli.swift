@@ -1192,6 +1192,12 @@ enum Cli {
             say(failed.isEmpty ? "gate: all checks passed" : "gate: \(failed.count) failed")
             exit(failed.isEmpty ? 0 : 1)
         }
+        if args.contains("--date-speech-test") {   // a day before a month's name said as an ordinal (the 2nd of December, not two December)
+            let failed = TextNorm.dayMonthTest()
+            failed.forEach { say("FAIL \($0)") }
+            say(failed.isEmpty ? "date speech: all checks passed" : "date speech: \(failed.count) failed")
+            exit(failed.isEmpty ? 0 : 1)
+        }
         if args.contains("--limit-pause-test") {   // a spent limit pauses the quick model's calls until it resets
             let failed = QuickModel.pauseTest()
             failed.forEach { say("FAIL \($0)") }
