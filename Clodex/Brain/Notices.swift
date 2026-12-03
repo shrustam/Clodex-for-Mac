@@ -591,11 +591,14 @@ final class Notices {
 
     /// The project a session works on: its folder's name (owner 01.12.2026: no executors' list any more); empty for
     /// none (no session, the home folder).
+    /// None for a scheduled task's session either (03.12.2026: a daily check of all projects' logs runs in one
+    /// project's folder, and its news of the other projects was told as that project's): its title names it.
     static func project(_ id: String) -> String {
         guard !id.isEmpty else { return "" }
         if let known = projects[id] { return known }
         var name = ""
-        if let s = Executors.find(id), !s.cwd.isEmpty, ExecutorMap.expand(s.cwd) != NSHomeDirectory() {
+        let scheduled = (ClaudeDesktop.record(id)?["scheduledTaskId"] as? String)?.isEmpty == false
+        if !scheduled, let s = Executors.find(id), !s.cwd.isEmpty, ExecutorMap.expand(s.cwd) != NSHomeDirectory() {
             name = (ExecutorMap.root(s.cwd) as NSString).lastPathComponent
         }
         projects[id] = name
