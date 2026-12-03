@@ -219,22 +219,23 @@ final class Speaker: ObservableObject {
             throw ModelDownloads.Failure("no microphone input")
         }
         // Voice Processing gives several channels, the first is the cleaned voice: the recognizers get it alone
-        guard let mono = AVAudioFormat(standardFormatWithSampleRate: format.sampleRate, channels: 1) else {
+        guard var mono = AVAudioFormat(standardFormatWithSampleRate: format.sampleRate, channels: 1) else {
             throw ModelDownloads.Failure("no mono format")
         }
-        input.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, _ in
-            guard let self else { return }
-            var out = buffer
-            if buffer.format.channelCount > 1 {
-                guard let one = AVAudioPCMBuffer(pcmFormat: mono, frameCapacity: buffer.frameLength),
-                      let from = buffer.floatChannelData, let to = one.floatChannelData else { return }
-                one.frameLength = buffer.frameLength
-                to[0].update(from: from[0], count: Int(buffer.frameLength))
-                out = one
+        // the tap's format may still not match the device (another change than the rate, or between the check and here):
+        // macOS throws an Objective-C exception, caught here (ClodexTry) instead of ending Clodex, and tried once more on
+        // a new engine (owner's daily check 03.12.2026: the crash of 01:19)
+        if let e = tap(input, format, mono) {
+            freshEngine("the microphone's format did not match the tap: a new audio engine",
+                        ["format": "\(format)", "error": e.reason ?? e.name.rawValue])
+            input = engine.inputNode
+            format = input.outputFormat(forBus: 0)
+            guard format.sampleRate > 0, format.channelCount > 0,
+                  let again = AVAudioFormat(standardFormatWithSampleRate: format.sampleRate, channels: 1) else {
+                throw ModelDownloads.Failure("no microphone input")
             }
-            // while the dictation listens, it alone hears: the conversation must not take what is dictated (owner 28.11.2026)
-            let targets = self.tapsLock.withLock { self.taps["dictation"].map { [$0] } ?? Array(self.taps.values) }
-            for tap in targets { tap(out) }
+            mono = again
+            if let e = tap(input, format, mono) { throw ModelDownloads.Failure("the microphone did not take a tap: " + (e.reason ?? e.name.rawValue)) }
         }
         // the output in a plain format: with Voice Processing the mixer's own choice fails to start (-10875, 27.11.2026)
         engine.connect(engine.mainMixerNode, to: engine.outputNode, format: mono)
@@ -250,6 +251,26 @@ final class Speaker: ObservableObject {
         if !echoCancelled { settle() }   // no Voice Processing coming on: no audio setup change follows
         Log.info("voice", "listening", ["echo_cancelled": echoCancelled, "rate": Int(format.sampleRate), "channels": format.channelCount])
         return mono
+    }
+
+    /// The microphone's tap: its buffers in mono to the listeners; an Objective-C exception from macOS returned, not raised.
+    private func tap(_ input: AVAudioInputNode, _ format: AVAudioFormat, _ mono: AVAudioFormat) -> NSException? {
+        ClodexTry {
+            input.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, _ in
+                guard let self else { return }
+                var out = buffer
+                if buffer.format.channelCount > 1 {
+                    guard let one = AVAudioPCMBuffer(pcmFormat: mono, frameCapacity: buffer.frameLength),
+                          let from = buffer.floatChannelData, let to = one.floatChannelData else { return }
+                    one.frameLength = buffer.frameLength
+                    to[0].update(from: from[0], count: Int(buffer.frameLength))
+                    out = one
+                }
+                // while the dictation listens, it alone hears: the conversation must not take what is dictated (owner 28.11.2026)
+                let targets = self.tapsLock.withLock { self.taps["dictation"].map { [$0] } ?? Array(self.taps.values) }
+                for tap in targets { tap(out) }
+            }
+        }
     }
 
     /// A new engine in place of a stale one, the player moved over and the audio setup watched on it; it starts without

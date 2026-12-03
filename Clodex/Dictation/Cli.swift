@@ -1192,6 +1192,13 @@ enum Cli {
             say(failed.isEmpty ? "gate: all checks passed" : "gate: \(failed.count) failed")
             exit(failed.isEmpty ? 0 : 1)
         }
+        if args.contains("--try-test") {   // ClodexTry returns an Objective-C exception instead of ending the app (Speaker's tap)
+            let e = ClodexTry { NSException(name: .genericException, reason: "try test", userInfo: nil).raise() }
+            let none = ClodexTry {}
+            let ok = e?.reason == "try test" && none == nil
+            say(ok ? "try: an exception caught, none when nothing is thrown" : "try: FAIL caught=\(e?.reason ?? "nil") none=\(none == nil)")
+            exit(ok ? 0 : 1)
+        }
         if let kind = value("--crash-test") {   // the crash records: «exception» or «trap»; check last-crash.txt after
             Crashes.install()
             if kind == "exception" { NSException(name: .genericException, reason: "crash test", userInfo: nil).raise() }
