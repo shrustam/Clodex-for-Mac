@@ -603,10 +603,10 @@ final class Notices {
     /// Notices closed in the last hour without being said, and why (02.12.2026: the watching's end was closed unsaid by
     /// a watching started again; asked whether such a notice exists, Clodex saw only the waiting ones and said «no»).
     /// A check that kept the notice open leaves its «no:» or «unclear:» verdict in reason: such a notice was said later.
+    static let UNSAID = "told_at IS NOT NULL AND reason IS NOT NULL AND reason != '' AND reason NOT LIKE 'no: %' AND reason NOT LIKE 'unclear: %'"
     func closedUnsaid() -> String {
         let since = Int64(Date().timeIntervalSince1970 * 1000) - 3_600_000
-        let rows = Database.shared.query("SELECT id, at, cause, text, reason FROM notices WHERE told_at >= ? AND reason IS NOT NULL " +
-                                         "AND reason != '' AND reason NOT LIKE 'no: %' AND reason NOT LIKE 'unclear: %' " +
+        let rows = Database.shared.query("SELECT id, at, cause, text, reason FROM notices WHERE told_at >= ? AND \(Self.UNSAID) " +
                                          "ORDER BY id DESC LIMIT 5", [since])
         guard !rows.isEmpty else { return "" }
         return "\nClosed unsaid in the last hour (never told to the owner):\n" + rows.compactMap { r -> String? in
@@ -633,11 +633,29 @@ final class Notices {
             "is said, so do not call notices for it:\n" + lines(list)
     }
 
-    /// The answer that carried them was said: told.
+    /// The answer that carried them was said: told. One closed untold meanwhile stays as it was closed (03.12.2026: «the
+    /// watching ended» was closed when the owner started it again during the turn, and the log still named it told).
     func toldInReply(_ ids: [Int64]) {
-        guard !ids.isEmpty else { return }
-        markTold(ids)
-        Log.info("notices", "told at the end of a reply", ["ids": ids.map(String.init).joined(separator: ","), "left": waiting().count])
+        let open = ids.filter(isWaiting)
+        guard !open.isEmpty else { return }
+        markTold(open)
+        Log.info("notices", "told at the end of a reply", ["ids": open.map(String.init).joined(separator: ","), "left": waiting().count])
+    }
+
+    private func isWaiting(_ id: Int64) -> Bool {
+        Database.shared.query("SELECT 1 AS one FROM notices WHERE id = ? AND told_at IS NULL", [id]).first != nil
+    }
+
+    /// Of these notices, the ones closed untold (as closedUnsaid tells them): what they were and why.
+    static func closedUntold(_ ids: [Int64], in db: Database = Database.shared) -> [(notice: Notice, reason: String)] {
+        guard !ids.isEmpty else { return [] }
+        let marks = ids.map { _ in "?" }.joined(separator: ",")
+        return db.query("SELECT id, at, cause, text, reason FROM notices WHERE id IN (\(marks)) AND \(UNSAID)",
+                                     ids).compactMap { row in
+            guard let id = row["id"] as? Int64 else { return nil }
+            return (Notice(id: id, at: row["at"] as? Int64 ?? 0, cause: row["cause"] as? String ?? "", text: row["text"] as? String ?? ""),
+                    row["reason"] as? String ?? "")
+        }
     }
 
     /// The model's tool.

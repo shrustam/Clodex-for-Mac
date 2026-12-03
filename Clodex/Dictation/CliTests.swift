@@ -407,6 +407,14 @@ extension Cli {
             // an ALTER that fails (here: NOT NULL without a default) is not reported as added
             expect(db.addColumns("t", [("bad", "TEXT NOT NULL"), ("more", "INTEGER NOT NULL DEFAULT 0")]) == ["more"],
                    "only the columns really added are reported")
+            // a notice handed to a turn and closed untold meanwhile is found; one told or still waiting is not (03.12.2026)
+            expect(db.run("INSERT INTO notices (id, at, cause, text, told_at, reason) VALUES (1, 5, 'watching ended', 'Another hour?', 9, 'watching started again'), " +
+                          "(2, 5, 'done', 'Told.', 9, ''), (3, 5, 'done', 'Waits.', NULL, ''), (4, 5, 'done', 'Checked, then told.', 9, 'no: still news')"),
+                   "the notices written")
+            let closed = Notices.closedUntold([1, 2, 3, 4], in: db)
+            expect(closed.map(\.notice.id) == [1] && closed.first?.reason == "watching started again" && closed.first?.notice.cause == "watching ended",
+                   "only the notice closed untold is settled: \(closed.map(\.notice.id))")
+            expect(Notices.closedUntold([], in: db).isEmpty, "no notices handed, none settled")
         }
         failed.forEach { say("FAIL \($0)") }
         say(failed.isEmpty ? "database: all checks passed" : "database: \(failed.count) failed")

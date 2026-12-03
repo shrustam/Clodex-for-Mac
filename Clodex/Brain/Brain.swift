@@ -75,6 +75,11 @@ final class Brain {
     static let SUMMARY_PROMPT = "Summarize the earlier part of a voice conversation between the user and Clodex, for Clodex's own memory: facts, the user's wishes and decisions, tasks handed over and their state, names (an agent session's id in brackets beside its name: the owner renames sessions, the id stays), open questions. Merge in the earlier summary if there is one. At most 1500 characters, in the conversation's language, no introduction."
 
     private var input: [[String: Any]] = []
+    /// The notices the running turn was handed (its urgent line, the waiting ones when it called notices), and those it
+    /// was told are settled. 03.12.2026: «the watching ended» went in the owner's turn as its urgent line; he started the
+    /// watching again from the menu during that turn, the notice was closed untold, and the turn still told it and
+    /// offered another hour.
+    private var handed: Set<Int64> = [], settledTold: Set<Int64> = []
     // a turn running is Clodex busy (Busy): 02.12.2026, an install restarted it while a notice's turn was telling, the
     // notice stayed marked told and was never said
     private(set) var busy = false { didSet { if busy != oldValue { DispatchQueue.main.async { Busy.shared.changed() } } } }
@@ -919,6 +924,7 @@ final class Brain {
         let urgent = turnByOwner && !asks && !clicked ? Notices.shared.urgent() : []
         let urgentLine = urgent.isEmpty ? "" : Notices.urgentLine(urgent)
         if !urgent.isEmpty { input.append(["role": "developer", "content": urgentLine]) }
+        handed = Set(urgent.map(\.id)); settledTold = []
         let cause = items.compactMap { ($0["content"] as? String)?.split(separator: "\n").first.map(String.init) }
             .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: ": ")) }.joined(separator: "; ")
         do {
@@ -1084,6 +1090,7 @@ final class Brain {
         var afterTell = false
         for _ in 0..<Self.ROUNDS {
             if Task.isCancelled { return "" }
+            noteSettled()
             let payload: [String: Any] = ["instructions": Self.instructions(), "input": input, "tools": tools,
                                           "include": ["reasoning.encrypted_content"]]
             let started = Date()
@@ -1093,6 +1100,7 @@ final class Brain {
             // connect timeouts in four minutes, the turn lost)
             let response = try await QuickModel.retried("clodex") { try await ModelApi.responses(payload, profile: round, source: "clodex", timeout: 60) }
             if Task.isCancelled { return "" }   // cancelled meanwhile: nothing of it goes into the input
+            if settledDuring() { continue }
             let output = response["output"] as? [[String: Any]] ?? []
             let calls = output.filter { $0["type"] as? String == "function_call" }
             input += output.map { var copy = $0; copy.removeValue(forKey: "status"); return copy }
@@ -1238,6 +1246,26 @@ final class Brain {
         }
     }
 
+    /// A notice handed to this turn and closed untold since (the watching started again, its session settled it): the
+    /// turn gets a line not to tell it. Between rounds the line goes before the next request.
+    @MainActor private func noteSettled() {
+        let closed = Notices.closedUntold(Array(handed.subtracting(settledTold)))
+        guard !closed.isEmpty else { return }
+        settledTold.formUnion(closed.map(\.notice.id))
+        let lines = closed.map { "- \($0.notice.cause): \(String($0.notice.text.prefix(160))) (\($0.reason))" }.joined(separator: "\n")
+        input.append(["role": "developer", "content": "Settled meanwhile, so no longer waiting: do not tell it, offer nothing for it, and leave it out of your answer:\n" + lines])
+        Log.info("brain", "a handed notice settled meanwhile", ["ids": closed.map { String($0.notice.id) }.joined(separator: ",")])
+    }
+
+    /// One settled while a round ran: that round's output (written before) is dropped, nothing of it done, and the round
+    /// asked again with the line.
+    @MainActor private func settledDuring() -> Bool {
+        guard !Notices.closedUntold(Array(handed.subtracting(settledTold))).isEmpty else { return false }
+        noteSettled()
+        Log.info("brain", "round asked again: its notice was settled while it ran")
+        return true
+    }
+
     /// A turn through the Claude subscription (ClaudeCli): the same loop, the answer JSON with what to say and the calls.
     @MainActor private func claudeTurn() async throws -> String {
         if Settings.shared.metronome && turnByOwner { Cues.shared.thinkStart() }   // owner 28.11.2026: not for events and notices
@@ -1245,8 +1273,10 @@ final class Brain {
         let (_, names, system) = await Self.claudeSetup()
         for _ in 0..<Self.ROUNDS {
             if Task.isCancelled { return "" }
+            noteSettled()
             let answer = try await ClaudeDialog.shared.turn(system: system, schema: ClaudeCli.turnSchema(names), items: input)
             if Task.isCancelled { return "" }
+            if settledDuring() { continue }
             // plain text instead of the JSON asked for: what it says
             let json = answer.json ?? ["say": answer.text, "calls": [[String: Any]]()]
             let say = (json["say"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1549,6 +1579,7 @@ final class Brain {
             }
             // a notice is no longer checked before it is told: its session's turns close it when outdated (owner 03.12.2026)
             if args["action"] as? String == "tell" { listsThisTurn = true; toldThisTurn = true }
+            handed.formUnion(Notices.shared.waiting().map(\.id))
             return (Notices.shared.tool(args), nil)
         case "read_session":
             readOutside = true   // an agent's text: tasks in this turn wait for the owner's yes
