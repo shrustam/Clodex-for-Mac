@@ -88,21 +88,19 @@ removes only Clodex's entries.
   program is held until you say yes in your next request. This is checked in code, not left to the model.
 - **Answers to your agent sessions' questions** go into the session that asked, under the same rule as tasks: your
   words as you said them and the decision in a line.
-- **Gathering your agent sessions' open questions:** only when you ask, Clodex looks at the Claude and Codex sessions
-  active in the last days (3 unless you name more) and changed since its last look; of each, only the agent's messages after your last one, text only, keys and tokens
-  cut out, at most 4 KB, go to your AI subscription's quick model to find what the agent waits for from you. The
-  questions are kept on this Mac. Before it, Clodex can estimate
-  the gathering (at the first answer through your subscription it offers one, once): it reads those sessions'
-  transcripts on this Mac only, sends nothing anywhere, and gathers only after your yes. An answer a scheduled task's
-  chat cannot take goes to the dispatcher only after your yes to that.
-- **Checking open questions and old notices in their sessions:** every 10 minutes, after a gathering, before a
-  question is put to you and when you ask, Clodex reads, for each open question older than a few minutes whose session
-  changed since its last look, that session's messages after the question (text only, keys and tokens cut out, at
-  most 10 KB) and the subjects of the commits made since in that session's folder's git or Mercurial repository, and
-  sends them to your AI subscription's quick model, one call per session. A question is closed only when the model
-  quotes a later line that shows it settled and the quote is found in that line; the quote is kept with the question
-  on this Mac. Nothing is answered for you and nothing is sent to the session. A notice older than a few minutes is
-  checked the same way, once, before Clodex offers to tell it; one shown outdated is not offered.
+- **Watching your agent sessions:** Clodex follows the Claude and Codex session files on this Mac with macOS file
+  events (`~/.claude/projects`, `~/.codex/sessions`, Claude Desktop's chat records); it only reads them. When a
+  session's turn ends, the lines written since its last look (text only, keys and tokens cut out; the turn itself at
+  most 4 KB, with its end kept, or up to 10 KB when the session has open questions or notices to check), and the
+  subjects of the commits made since in that session's folder's git or Mercurial repository, go to your AI
+  subscription's quick model, one call per finished turn, to find what the agent waits for from you, what you should
+  hear of, and which of that session's open questions and waiting notices are settled. A question or notice is closed
+  only when the model quotes a later line that shows it settled and the quote is found in that line; the quote is kept
+  on this Mac. After Clodex starts, the sessions changed in the last 3 days since its last look are read the same way,
+  once (older turns are asked only whether the agent still waits for your answer). Asked, it gathers further back (the
+  days you name) and can first estimate that without sending anything. Nothing is answered for you and nothing is sent
+  to a session. Off with `defaults write <bundle id> session_watch_off -bool true`. An answer a scheduled task's chat
+  cannot take goes to the dispatcher only after your yes to that.
 - **The dispatcher** (Settings → AI): a task you agreed to pass on without naming a session, and a fix of
   Clodex in Developer Mode, go first as a short request to your dispatcher chat — the Dispatcher Prompt, the task's
   text, its folder, the session editing that folder now, and a one-time key. The dispatcher only chooses; Clodex itself
