@@ -989,6 +989,11 @@ final class Brain {
             Log.warn("brain", "turn failed", ["error": "\(error)"])
             if let first { input.removeAll { $0["content"] as? String == first.text } }   // it goes with the next request
             if !urgentLine.isEmpty { input.removeAll { $0["content"] as? String == urgentLine } }   // and the notice with it
+            // 03.12.2026: the owner's request failed on a spent limit and stayed in the input unanswered; the next turn, a
+            // session's message, answered that request instead («I could not read the notices»), and the message was lost
+            if turnByOwner {
+                input.append(["role": "developer", "content": "The owner's request above failed (\(Self.plain(error))): it is not answered in a later turn unless they ask again."])
+            }
             // no subscription signed in, or its sign-in no longer works (owner 28.11.2026): Settings open at AI with the
             // provider rows lit, and the answer says so
             let signIn = error is Models.NotSignedIn || error is ChatGptSignIn.Failure || (error as? ClaudeCli.Failure)?.signIn == true || ((error as? ModelApi.ServiceError).map { $0.code == 401 || $0.code == 403 } ?? false)
